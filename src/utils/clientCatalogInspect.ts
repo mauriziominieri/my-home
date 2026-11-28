@@ -24,6 +24,20 @@ function stripHtmlTagsClient(input: string): string {
   return input.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+function isClientEnergyLabel(text: string, url: string): boolean {
+  const hay = `${text} ${url}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (/(?:targhett|seriale|matricola|\bpnc\b)/i.test(hay)) return false;
+  return (
+    /(?:etichett[ae]?\s*energetic[ae]?|energy\s*label|\beprel\b|classe\s*energetica|energy\s*efficiency\s*(?:label|class|rating)|eu\s*energy|energy[-_ ]?fiche|scheda\s*informativa\s*(?:sui\s*prodotti|del\s*prodotto)\b)/i.test(
+      hay
+    ) ||
+    (/(?:\benergy\b|\benerget)/.test(hay) && /\b(?:etichett|label|classe|eprel|a\+{1,3})\b/.test(hay))
+  );
+}
+
 function inferClientDocumentKind(
   text: string,
   url: string
@@ -36,7 +50,7 @@ function inferClientDocumentKind(
   ) {
     return 'bim_3d';
   }
-  if (/(certificat|garanzia|etichetta|energy|energetic|conformit|\bce\b)/.test(hay)) {
+  if (/(certificat|conformit|\bce\b|polizz|assicuraz)/.test(hay)) {
     return 'certificato';
   }
   if (
@@ -489,6 +503,7 @@ export async function clientInspectWithOpenCatalogs(params: {
     const pushIcecatDoc = (rawTitle: string, docUrl?: string, updatedRaw?: string) => {
       const cleanU = (docUrl || '').trim();
       if (!cleanU || !/^https?:\/\/.+/i.test(cleanU)) return;
+      if (isClientEnergyLabel(rawTitle || '', cleanU)) return;
       const norm = cleanU.split('#')[0].toLowerCase();
       if (seenDocUrls.has(norm)) return;
       seenDocUrls.add(norm);

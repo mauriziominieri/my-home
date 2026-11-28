@@ -3798,12 +3798,26 @@ async function startServer() {
     ];
   }
 
+  function isEnergyLabelDocCandidate(text: string, url: string): boolean {
+    const hay = `${text} ${url}`
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    if (/(?:targhett|seriale|matricola|\bpnc\b)/i.test(hay)) return false;
+    return (
+      /(?:etichett[ae]?\s*energetic[ae]?|energy\s*label|\beprel\b|classe\s*energetica|energy\s*efficiency\s*(?:label|class|rating)|eu\s*energy|energy[-_ ]?fiche|scheda\s*informativa\s*(?:sui\s*prodotti|del\s*prodotto)\b)/i.test(
+        hay
+      ) ||
+      (/(?:\benergy\b|\benerget)/.test(hay) && /\b(?:etichett|label|classe|eprel|a\+{1,3})\b/.test(hay))
+    );
+  }
+
   function inferDocumentKind(text: string, url: string): InspectedDocumentDto['kind'] {
     const hay = `${text} ${url}`.toLowerCase();
     if (/(?:\bbim\b|\b3d\b|\bcad\b|\bdwg\b|\bdxf\b|\brfa\b|\bifc\b|\bstep\b|\bstp\b|\.obj\b|\bobj\b|modello\s*3d)/.test(hay)) {
       return 'bim_3d';
     }
-    if (/(certificat|garanzia|etichetta|energy|energetic|conformit|\bce\b)/.test(hay)) {
+    if (/(certificat|conformit|\bce\b|polizz|assicuraz)/.test(hay)) {
       return 'certificato';
     }
     if (/(scheda\s*(?:prodotto|tecnica)|datasheet|data\s*sheet|brochure|volantino|product\s*fiche|\bfiche\b)/.test(hay)) {
@@ -3839,6 +3853,7 @@ async function startServer() {
       if (seenUrls.has(normKey)) return;
 
       const cleanText = stripHtmlTags(rawText || '').replace(/\s+/g, ' ').trim();
+      if (isEnergyLabelDocCandidate(cleanText, resolvedUrl)) return;
       const lowerUrl = resolvedUrl.toLowerCase();
       const lowerText = cleanText.toLowerCase();
 
@@ -3846,7 +3861,7 @@ async function startServer() {
         lowerUrl
       );
       const hasDocKeyword =
-        /(?:scheda\s*(?:prodotto|tecnica)|istruzioni(?:\s+di\s+montaggio)?|manutenzione|manuale|libretto|bim|file\s*3d|3d\s*[-–/]\s*bim|cad|etichetta\s+energetica|certificat|dichiarazione|technical\s*sheet|datasheet|assembly\s*instructions|maintenance|user\s*guide|download)/i.test(
+        /(?:scheda\s*(?:prodotto|tecnica)|istruzioni(?:\s+di\s+montaggio)?|manutenzione|manuale|libretto|bim|file\s*3d|3d\s*[-–/]\s*bim|cad|certificat|dichiarazione|technical\s*sheet|datasheet|assembly\s*instructions|maintenance|user\s*guide|download)/i.test(
           `${lowerText} ${lowerUrl}`
         );
 
@@ -4638,6 +4653,7 @@ async function startServer() {
       const pushDoc = (docTitle: string, docUrl?: string, updatedDate?: string) => {
         const cleanU = (docUrl || '').trim();
         if (!cleanU || !/^https?:\/\/.+/i.test(cleanU)) return;
+        if (isEnergyLabelDocCandidate(docTitle || '', cleanU)) return;
         let parsedU: URL;
         try {
           parsedU = new URL(cleanU);
@@ -6403,7 +6419,7 @@ async function startServer() {
       return {
         target: 'bill_tari' as const,
         confidence: 'alta' as const,
-        documentCategory: 'Contratti & Utenze' as const,
+        documentCategory: 'Utenze & Connettività' as const,
         title: cleanName || 'Avviso TARI',
         provider: hay.includes('acegas') ? 'AcegasApsAmga TARI' : 'Comune / TARI',
         notes: 'Riconosciuto automaticamente come avviso TARI.',
@@ -6419,7 +6435,7 @@ async function startServer() {
       return {
         target: 'bill_luce' as const,
         confidence: 'alta' as const,
-        documentCategory: 'Contratti & Utenze' as const,
+        documentCategory: 'Utenze & Connettività' as const,
         title: cleanName || `Bolletta Luce ${supplier}`,
         provider: supplier,
         notes: 'Riconosciuto automaticamente come bolletta energia elettrica.',
@@ -6431,7 +6447,7 @@ async function startServer() {
       return {
         target: 'bill_acqua' as const,
         confidence: 'alta' as const,
-        documentCategory: 'Contratti & Utenze' as const,
+        documentCategory: 'Utenze & Connettività' as const,
         title: cleanName || 'Bolletta Acqua AcegasApsAmga',
         provider: 'AcegasApsAmga',
         notes: 'Riconosciuto automaticamente come bolletta servizio idrico.',
@@ -6443,10 +6459,10 @@ async function startServer() {
       return {
         target: 'document' as const,
         confidence: 'media' as const,
-        documentCategory: 'Mutuo & Casa' as const,
+        documentCategory: 'Casa & Mutuo' as const,
         title: cleanName || 'Documento Casa / Mutuo',
         provider: hay.includes('intesa') ? 'Intesa Sanpaolo' : hay.includes('unicredit') ? 'UniCredit' : 'Banca / Casa',
-        notes: 'Classificato automaticamente in Mutuo & Casa.',
+        notes: 'Classificato automaticamente in Casa & Mutuo.',
         usedAi: false,
       };
     }
@@ -6464,10 +6480,10 @@ async function startServer() {
       return {
         target: 'document' as const,
         confidence: 'media' as const,
-        documentCategory: 'Internet & Wi-Fi' as const,
+        documentCategory: 'Utenze & Connettività' as const,
         title: cleanName || `Contratto ${prov}`,
         provider: prov,
-        notes: 'Classificato automaticamente in Internet & Wi-Fi.',
+        notes: 'Classificato automaticamente in Utenze & Connettività.',
         usedAi: false,
       };
     }
@@ -6484,7 +6500,7 @@ async function startServer() {
         hay.includes('conte.it') ||
         hay.includes('rca') ||
         hay.includes('sinistr') ||
-        /garanzi[ae]?\s*(?:extra|estesa|convenzionale)|estensione\s*(?:di\s*)?garanzia/i.test(hay))
+        /attestato\s*di\s*rischio|carta\s*verde|quietanza|incendio\s*(?:e|&)\s*scoppio|extra\s*family/i.test(hay))
     ) {
       return {
         target: 'document' as const,
@@ -6497,14 +6513,55 @@ async function startServer() {
       };
     }
 
+    if (
+      /(?:libretto\s*(?:di\s*)?circolazione|bollo\s*auto|revisione\s*(?:auto|veicolo)|carta\s*(?:di\s*)?circolazione)/i.test(hay)
+    ) {
+      return {
+        target: 'document' as const,
+        confidence: 'media' as const,
+        documentCategory: 'Auto & Veicoli' as const,
+        title: cleanName || 'Documento Veicolo',
+        provider: 'Auto / Motorizzazione',
+        notes: 'Classificato automaticamente in Auto & Veicoli.',
+        usedAi: false,
+      };
+    }
+
+    if (
+      /(?:manual|istruzion|user\s*guide|libretto(?:\s+d['’]?uso)?|uso\s+e\s+manutenzione|guida\s+(?:rapida|utente)|montagg)/i.test(hay) &&
+      !isEnergyLabelDocCandidate(fileName, cloudUrl)
+    ) {
+      return {
+        target: 'document' as const,
+        confidence: 'media' as const,
+        documentCategory: 'Manuali & Istruzioni' as const,
+        title: cleanName || 'Manuale Utente',
+        provider: 'Prodotti / Casa',
+        notes: 'Classificato automaticamente in Manuali & Istruzioni.',
+        usedAi: false,
+      };
+    }
+
+    if (/(?:scontrin|fattur|ricevut|ordine|acquisto|garanzia)/i.test(hay) && !isElecBill && !isWaterBill) {
+      return {
+        target: 'document' as const,
+        confidence: 'media' as const,
+        documentCategory: 'Acquisti & Garanzie' as const,
+        title: cleanName || 'Ricevuta / Garanzia Acquisto',
+        provider: 'Acquisti / Negozio',
+        notes: 'Classificato automaticamente in Acquisti & Garanzie.',
+        usedAi: false,
+      };
+    }
+
     if (hay.includes('identit') || hay.includes('codice fiscale') || hay.includes('tessera sanitaria') || hay.includes('patente') || hay.includes('passaporto') || hay.includes('730') || hay.includes('isee') || hay.includes('agenzia delle entrate') || hay.includes('f24')) {
       return {
         target: 'document' as const,
         confidence: 'media' as const,
-        documentCategory: 'Fiscale & Identità' as const,
-        title: cleanName || 'Documento Fiscale / Identità',
+        documentCategory: 'Identità & Fisco' as const,
+        title: cleanName || 'Documento Identità / Fisco',
         provider: 'Ente / Famiglia',
-        notes: 'Classificato automaticamente in Fiscale & Identità.',
+        notes: 'Classificato automaticamente in Identità & Fisco.',
         usedAi: false,
       };
     }
@@ -6513,10 +6570,10 @@ async function startServer() {
       return {
         target: 'document' as const,
         confidence: 'media' as const,
-        documentCategory: 'Contratti & Utenze' as const,
+        documentCategory: 'Utenze & Connettività' as const,
         title: cleanName || 'Contratto Utenza',
         provider: isOctopusContract ? 'Octopus Energy' : hay.includes('gse') ? 'GSE' : 'Fornitore Utenza',
-        notes: 'Classificato automaticamente in Contratti & Utenze.',
+        notes: 'Classificato automaticamente in Utenze & Connettività.',
         usedAi: false,
       };
     }
@@ -6548,19 +6605,19 @@ async function startServer() {
       return 'scontrino_fattura';
     }
     if (
-      /garanzi[ae]?\s*(?:extra|estesa|convenzionale)|warranty\s*extension|estensione\s*(?:di\s*)?garanzia|polizza|assicuraz/.test(
+      /garanzi[ae]?\s*(?:extra|estesa|convenzionale)|warranty\s*extension|estensione\s*(?:di\s*)?garanzia|polizza|assicuraz|extra\s*family/.test(
         h
       )
     ) {
       return 'garanzia_extra_family';
     }
-    if (/etichett[ae]?\s*energetic|energy\s*label|\beprel\b|dichiarazion[ei]?\s*(?:di\s*)?conformit|\bbim\b|\b3d\b/.test(h)) {
+    if (isEnergyLabelDocCandidate(h, '') || /dichiarazion[ei]?\s*(?:di\s*)?conformit|\bbim\b|\b3d\b/.test(h)) {
       return 'altro';
     }
     if (/targhett|\bpnc\b|seriale|matricola/.test(h)) {
       return 'targhetta_pnc';
     }
-    if (/manual|istruzion|montagg|manutenz|scheda|datasheet|brochure|specif/.test(h)) {
+    if (/manual|istruzion|montagg|manutenz|libretto|scheda|datasheet|brochure|specif/.test(h)) {
       return 'manuale';
     }
     return 'altro';
@@ -6837,15 +6894,19 @@ async function startServer() {
         '- "bill_acqua": SOLO bolletta/fattura periodica acqua / servizio idrico (AcegasApsAmga, ecc.).',
         '- "bill_tari": SOLO avviso di pagamento TARI / tassa sui rifiuti.',
         '- "document": qualsiasi altro documento (contratti luce/internet/mutuo, rogito, polizze, documenti identità, fiscali, manuali/schede prodotto, bonifici GSE, ricevute).',
-        'Valori ammessi per "documentCategory": "Mutuo & Casa" | "Internet & Wi-Fi" | "Contratti & Utenze" | "Assicurazioni" | "Fiscale & Identità" | "Altro".',
-        'Nota per prodotti ed elettrodomestici: manuali utente, schede tecniche, etichette energetiche EU e dichiarazioni di conformità CE vanno SEMPRE in "documentCategory": "Altro" (MAI "Assicurazioni", che è solo per polizze/RC/garanzie extra estese).',
+        'Valori ammessi per "documentCategory": "Casa & Mutuo" | "Utenze & Connettività" | "Manuali & Istruzioni" | "Acquisti & Garanzie" | "Assicurazioni" | "Auto & Veicoli" | "Identità & Fisco" | "Altro".',
+        'Regole importanti per documentCategory:',
+        '- "Manuali & Istruzioni": manuali utente, guide di montaggio/manutenzione, libretti istruzioni.',
+        '- "Acquisti & Garanzie": scontrini, fatture acquisto, ricevute ordini, garanzie prodotto.',
+        '- "Assicurazioni": SOLO vere polizze assicurative (auto RCA, casa incendio/scoppio, vita, infortuni, polizza Extra Family). MAI usare "Assicurazioni" per manuali, schede tecniche o certificati CE!',
+        '- "Auto & Veicoli": libretto di circolazione, bollo, revisione, documenti auto (tranne polizza RCA che va in "Assicurazioni").',
         'Valori ammessi per "attachmentType": "manuale" | "scontrino_fattura" | "garanzia_extra_family" | "targhetta_pnc" | "altro".',
         'Valori ammessi per "confidence": "alta" | "media" | "bassa".',
         'Schema JSON:',
         '{',
         '  "target": "bill_luce" | "bill_acqua" | "bill_tari" | "document",',
         '  "confidence": "alta" | "media" | "bassa",',
-        '  "documentCategory": "Mutuo & Casa" | "Internet & Wi-Fi" | "Contratti & Utenze" | "Assicurazioni" | "Fiscale & Identità" | "Altro",',
+        '  "documentCategory": "Casa & Mutuo" | "Utenze & Connettività" | "Manuali & Istruzioni" | "Acquisti & Garanzie" | "Assicurazioni" | "Auto & Veicoli" | "Identità & Fisco" | "Altro",',
         '  "matchedProductId": "id del prodotto corrispondente o stringa vuota",',
         '  "attachmentType": "manuale" | "scontrino_fattura" | "garanzia_extra_family" | "targhetta_pnc" | "altro",',
         '  "title": "titolo conciso max 75 caratteri",',
@@ -6900,11 +6961,13 @@ async function startServer() {
       const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
       const validTargets = new Set(['bill_luce', 'bill_acqua', 'bill_tari', 'document']);
       const validCategories = new Set([
-        'Mutuo & Casa',
-        'Internet & Wi-Fi',
-        'Contratti & Utenze',
+        'Casa & Mutuo',
+        'Utenze & Connettività',
+        'Manuali & Istruzioni',
+        'Acquisti & Garanzie',
         'Assicurazioni',
-        'Fiscale & Identità',
+        'Auto & Veicoli',
+        'Identità & Fisco',
         'Altro',
       ]);
       const validConfidence = new Set(['alta', 'media', 'bassa']);
@@ -6922,11 +6985,13 @@ async function startServer() {
         : fallback.target;
       const documentCategory = validCategories.has(String(parsed.documentCategory || ''))
         ? (String(parsed.documentCategory) as
-            | 'Mutuo & Casa'
-            | 'Internet & Wi-Fi'
-            | 'Contratti & Utenze'
+            | 'Casa & Mutuo'
+            | 'Utenze & Connettività'
+            | 'Manuali & Istruzioni'
+            | 'Acquisti & Garanzie'
             | 'Assicurazioni'
-            | 'Fiscale & Identità'
+            | 'Auto & Veicoli'
+            | 'Identità & Fisco'
             | 'Altro')
         : fallback.documentCategory;
       const confidence = validConfidence.has(String(parsed.confidence || ''))

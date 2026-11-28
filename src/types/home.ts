@@ -369,11 +369,13 @@ export interface GroceryProduct {
 }
 
 export type HomeDocumentCategory =
-  | 'Mutuo & Casa'
-  | 'Internet & Wi-Fi'
-  | 'Contratti & Utenze'
+  | 'Casa & Mutuo'
+  | 'Utenze & Connettività'
+  | 'Manuali & Istruzioni'
+  | 'Acquisti & Garanzie'
   | 'Assicurazioni'
-  | 'Fiscale & Identità'
+  | 'Auto & Veicoli'
+  | 'Identità & Fisco'
   | 'Altro';
 
 export interface HomeDocumentRecord {

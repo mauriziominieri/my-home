@@ -60,6 +60,7 @@ import {
   formatFileSize,
   getLocalVaultFile,
   getVaultFile,
+  isEnergyLabelText,
   MAX_CLOUD_FILE_BYTES,
   resolveProductOfficialDocAttachmentType,
   saveVaultFile,
@@ -188,12 +189,12 @@ const ATTACHMENT_TYPE_OPTIONS: {
   },
   {
     value: 'garanzia_extra_family',
-    label: 'Garanzia / Extra Family',
+    label: 'Garanzia / Polizza',
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30',
   },
   {
     value: 'targhetta_pnc',
-    label: 'Foto / Etichetta',
+    label: 'Targhetta / Seriale',
     badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30',
   },
   {
@@ -2127,6 +2128,7 @@ export function ResearchesView({
         const dUrl = typeof d?.url === 'string' ? d.url.trim() : '';
         const dTitle = typeof d?.title === 'string' ? d.title.trim() : '';
         if (!dUrl || !/^https?:\/\/.+/.test(dUrl) || !dTitle) continue;
+        if (isEnergyLabelText(`${dTitle} ${dUrl}`)) continue;
         const norm = dUrl.split('#')[0].toLowerCase();
         if (seenDocUrls.has(norm)) continue;
         seenDocUrls.add(norm);
@@ -2338,7 +2340,8 @@ export function ResearchesView({
     docs: InspectedDocumentLink[],
     options?: { upgradeLinkOnly?: boolean }
   ): Promise<{ downloaded: number; linked: number }> {
-    if (!researchId || docs.length === 0) return { downloaded: 0, linked: 0 };
+    const eligibleDocs = docs.filter((d) => !isEnergyLabelText(`${d.title} ${d.url}`));
+    if (!researchId || eligibleDocs.length === 0) return { downloaded: 0, linked: 0 };
     const existingDocs = getDocumentsForResearch(researchDocuments, researchId);
     const isLinkOnlyDocRecord = (d: HomeDocumentRecord): boolean =>
       !d.fileSize && Boolean((d.cloudUrl || '').trim());
@@ -2394,7 +2397,7 @@ export function ResearchesView({
 
     let downloaded = 0;
     let linked = 0;
-    const docsToAttach = docs.filter((d) => !d.excluded).slice(0, 12);
+    const docsToAttach = eligibleDocs.filter((d) => !d.excluded).slice(0, 12);
 
     for (const docItem of docsToAttach) {
       const normUrl = docItem.url.split('#')[0].toLowerCase();

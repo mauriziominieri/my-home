@@ -33,6 +33,7 @@ import {
   SYSTEM_ROOM_CLIMATE_AUTO,
 } from './climateAutopilot';
 import {
+  isEnergyLabelDocument,
   notifyVaultUpdated,
   SYSTEM_ROOM_DOCUMENTS,
 } from './documentVault';
@@ -74,6 +75,7 @@ export type CleanupCandidateCategory =
   | 'legacy_article'
   | 'legacy_article_doc'
   | 'orphan_research_doc'
+  | 'energy_label_doc'
   | 'orphan_vault_chunk'
   | 'legacy_vault_file';
 
@@ -249,6 +251,20 @@ export async function auditFirestoreCleanup(): Promise<FirestoreCleanupAuditRepo
           docId: id,
           title: name || id,
           subtitle: `Allegato orfano di prodotto eliminato (${resRef.researchId})`,
+        });
+        if (manualFileKey) removableVaultKeys.add(manualFileKey);
+        return;
+      }
+
+      const notes = String(data.notes || '').trim();
+      if (isEnergyLabelDocument({ title: name, fileName: String(data.manualFileName || ''), notes })) {
+        candidates.push({
+          key: `homeArticles:${id}`,
+          category: 'energy_label_doc',
+          collectionName: 'homeArticles',
+          docId: id,
+          title: name || id,
+          subtitle: 'Etichetta energetica / scheda EPREL da rimuovere',
         });
         if (manualFileKey) removableVaultKeys.add(manualFileKey);
         return;

@@ -2493,6 +2493,7 @@ export function SettingsView({
                       legacy_article: 'Vecchio Articolo',
                       legacy_article_doc: 'Allegato Articolo',
                       orphan_research_doc: 'Allegato orfano',
+                      energy_label_doc: 'Etichetta energetica',
                       orphan_vault_chunk: 'Chunk residuo',
                       legacy_vault_file: 'File Vault obsoleto',
                     };

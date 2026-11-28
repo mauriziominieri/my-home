@@ -112,7 +112,11 @@ import {
   WaterBillRecord,
 } from './types/home';
 import { diffResearchSpecs, diffVariantOptionLists } from './utils/researchDiff';
-import { formatFileSize, isProductUserManualAttachment } from './utils/documentVault';
+import {
+  formatFileSize,
+  isProductUserManualAttachment,
+  resolveDefaultCategoryForResearchDoc,
+} from './utils/documentVault';
 import { autoTrimMultilingualManualPdf } from './utils/pdfItalianExtractor';
 
 function normalizeResearchStatus(raw: unknown): ProductResearchStatus {
@@ -4290,6 +4294,83 @@ export default function App() {
     }
   }
 
+  async function handleUpdateElectricityBill(
+    currentInvoiceNumber: string,
+    bill: BillRecord
+  ) {
+    if (!user) throw new Error('È necessario autenticarsi per aggiornare la bolletta.');
+    const basePath = `users/${user.uid}/electricityBills`;
+    const cachedMatches = (rawSnapshotsRef.current.electricityBills || []).filter(
+      (entry) => String(entry.data.invoiceNumber || '') === currentInvoiceNumber
+    );
+    let targetDocId = cachedMatches.find((entry) => /^[a-zA-Z0-9_-]+$/.test(entry.id))?.id;
+    let existingPdfFileKey =
+      cachedMatches[0]?.data?.pdfFileKey
+        ? String(cachedMatches[0].data.pdfFileKey)
+        : undefined;
+
+    if (!targetDocId && !isFirestoreWritesDisabled() && !isFirestoreQuotaExceededActive()) {
+      const snap = await getDocs(
+        query(collection(db, basePath), where('ownerId', '==', user.uid))
+      );
+      const found = snap.docs.find(
+        (d) => String(d.data().invoiceNumber || '') === currentInvoiceNumber
+      );
+      if (found) {
+        targetDocId = found.id;
+        existingPdfFileKey = found.data().pdfFileKey
+          ? String(found.data().pdfFileKey)
+          : undefined;
+      }
+    }
+
+    if (!targetDocId || !/^[a-zA-Z0-9_-]+$/.test(targetDocId)) {
+      const cleanInv = bill.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
+      targetDocId = `manual_elec_${cleanInv || Date.now()}`;
+    }
+
+    const pdfFileKey =
+      existingPdfFileKey ||
+      bill.pdfFileKey ||
+      getElectricityBillFileKey(currentInvoiceNumber || bill.invoiceNumber);
+
+    const payload: Record<string, unknown> = {
+      ownerId: user.uid,
+      invoiceNumber: bill.invoiceNumber.slice(0, 40),
+      pdfFileKey,
+      issueDate: bill.issueDate.slice(0, 20),
+      sortKey: bill.sortKey.slice(0, 16),
+      year: Number(bill.year),
+      period: bill.period.slice(0, 80),
+      supplier: bill.supplier.slice(0, 80),
+      offerName: bill.offerName.slice(0, 100),
+      kwh: Number(bill.kwh),
+      punText: bill.punText.slice(0, 60),
+      variableCostPerKwh: Number(bill.variableCostPerKwh),
+      canoneTv: Number(bill.canoneTv),
+      electricityOnly: Number(bill.electricityOnly),
+      totalPaid: Number(bill.totalPaid),
+      createdAt: serverTimestamp(),
+    };
+    if (bill.note && bill.note.trim()) {
+      payload.note = bill.note.trim().slice(0, 240);
+    }
+
+    try {
+      await setDoc(doc(db, basePath, targetDocId), payload);
+      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+        setElectricityBills((prev) =>
+          prev.map((b) =>
+            b.invoiceNumber === currentInvoiceNumber ? { ...bill, pdfFileKey } : b
+          )
+        );
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `${basePath}/${targetDocId}`);
+      throw error;
+    }
+  }
+
   async function handleDeleteElectricityBill(bill: BillRecord) {
     if (!user) return;
     const fileKey = getElectricityBillFileKey(bill.invoiceNumber);
@@ -4484,6 +4565,82 @@ export default function App() {
     }
   }
 
+  async function handleUpdateWaterBill(
+    id: string,
+    bill: Omit<WaterBillRecord, 'id'>
+  ) {
+    if (!user) throw new Error('È necessario autenticarsi per aggiornare la bolletta acqua.');
+    const basePath = `users/${user.uid}/waterBills`;
+    const cachedMatch = (rawSnapshotsRef.current.waterBills || []).find(
+      (entry) =>
+        entry.id === id ||
+        (bill.invoiceNumber && String(entry.data.invoiceNumber || '') === bill.invoiceNumber)
+    );
+    let targetDocId =
+      id && /^[a-zA-Z0-9_-]+$/.test(id)
+        ? id
+        : cachedMatch?.id && /^[a-zA-Z0-9_-]+$/.test(cachedMatch.id)
+          ? cachedMatch.id
+          : '';
+    let existingPdfFileKey =
+      (cachedMatch?.data?.pdfFileKey ? String(cachedMatch.data.pdfFileKey) : '') ||
+      waterBills.find((w) => w.id === id)?.pdfFileKey ||
+      bill.pdfFileKey ||
+      getWaterBillFileKey(bill.invoiceNumber);
+
+    if (!targetDocId && !isFirestoreWritesDisabled() && !isFirestoreQuotaExceededActive()) {
+      const snap = await getDocs(
+        query(collection(db, basePath), where('ownerId', '==', user.uid))
+      );
+      const found = snap.docs.find(
+        (d) => d.id === id || String(d.data().invoiceNumber || '') === bill.invoiceNumber
+      );
+      if (found) {
+        targetDocId = found.id;
+        if (found.data().pdfFileKey) {
+          existingPdfFileKey = String(found.data().pdfFileKey);
+        }
+      }
+    }
+
+    if (!targetDocId || !/^[a-zA-Z0-9_-]+$/.test(targetDocId)) {
+      throw new Error('Bolletta acqua non trovata nell’archivio Firebase.');
+    }
+
+    // Preserve pdfFileKey exactly as stored (firestore.rules forbids changing pdfFileKey on waterBills update)
+    const payload: Record<string, unknown> = {
+      ownerId: user.uid,
+      invoiceNumber: bill.invoiceNumber.slice(0, 40),
+      pdfFileKey: existingPdfFileKey,
+      issueDate: bill.issueDate.slice(0, 20),
+      year: Number(bill.year),
+      period: bill.period.slice(0, 80),
+      cubicMeters: Number(bill.cubicMeters),
+      fixedCostEur: Number(bill.fixedCostEur),
+      totalPaid: Number(bill.totalPaid),
+      createdAt: serverTimestamp(),
+    };
+    if (bill.note && bill.note.trim()) {
+      payload.note = bill.note.trim().slice(0, 240);
+    }
+
+    try {
+      await setDoc(doc(db, basePath, targetDocId), payload);
+      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+        setWaterBills((prev) =>
+          prev.map((w) =>
+            w.id === targetDocId || w.id === id
+              ? { ...bill, id: targetDocId, pdfFileKey: existingPdfFileKey }
+              : w
+          )
+        );
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `${basePath}/${targetDocId}`);
+      throw error;
+    }
+  }
+
   async function handleDeleteWaterBill(bill: WaterBillRecord) {
     if (!user) return;
     const fileKey = bill.pdfFileKey || getWaterBillFileKey(bill.invoiceNumber);
@@ -4565,6 +4722,53 @@ export default function App() {
     } catch (error) {
       await deleteVaultFiles([pdfFileKey], user.uid);
       handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
+      throw error;
+    }
+  }
+
+  async function handleUpdateTariBill(
+    id: string,
+    bill: Omit<TariBillRecord, 'id'>
+  ) {
+    if (!user) throw new Error('È necessario autenticarsi per aggiornare la bolletta TARI.');
+    const basePath = `users/${user.uid}/tariBills`;
+    const cleanNotice = bill.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '');
+    const docId =
+      id && /^[a-zA-Z0-9_-]+$/.test(id) ? id : `tari_${cleanNotice || Date.now()}`;
+    const existingPdfFileKey =
+      tariBills.find((t) => t.id === id)?.pdfFileKey ||
+      bill.pdfFileKey ||
+      getTariBillFileKey(bill.noticeNumber);
+    const payload: Record<string, unknown> = {
+      ownerId: user.uid,
+      noticeNumber: bill.noticeNumber.slice(0, 50),
+      pdfFileKey: existingPdfFileKey,
+      issueDate: (bill.issueDate || bill.dueDate || '—').slice(0, 20),
+      dueDate: (bill.dueDate || bill.issueDate || '—').slice(0, 20),
+      year: Number(bill.year),
+      period: bill.period.slice(0, 80),
+      supplier: bill.supplier.slice(0, 80),
+      totalPaid: Number(bill.totalPaid),
+      paid: Boolean(bill.paid),
+      source: bill.source === 'gmail-pdf' ? 'gmail-pdf' : 'manuale',
+      createdAt: serverTimestamp(),
+    };
+    if (bill.note && bill.note.trim()) {
+      payload.note = bill.note.trim().slice(0, 240);
+    }
+    try {
+      await setDoc(doc(db, basePath, docId), payload);
+      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+        setTariBills((prev) =>
+          prev.map((t) =>
+            t.id === docId || t.id === id
+              ? { ...bill, id: docId, pdfFileKey: existingPdfFileKey }
+              : t
+          )
+        );
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `${basePath}/${docId}`);
       throw error;
     }
   }
@@ -5074,7 +5278,10 @@ export default function App() {
     await handleUploadLinkedDocument(
       {
         title: title.slice(0, 80),
-        category: docType === 'garanzia_extra_family' ? 'Assicurazioni' : 'Altro',
+        category: resolveDefaultCategoryForResearchDoc(
+          docType,
+          `${title} ${cloudUrl || effectiveFile.name}`
+        ),
         provider: (provider || 'Prodotti').slice(0, 80),
         referenceCode: buildResearchDocumentRef(researchId, docType),
         issueDate: todayIt,
@@ -5100,7 +5307,10 @@ export default function App() {
     await handleAddDocument(
       {
         title: title.slice(0, 80),
-        category: docType === 'garanzia_extra_family' ? 'Assicurazioni' : 'Altro',
+        category: resolveDefaultCategoryForResearchDoc(
+          docType,
+          `${title} ${cloudUrl} ${noteText || ''}`
+        ),
         provider: (provider || 'Prodotti').slice(0, 80),
         referenceCode: buildResearchDocumentRef(researchId, docType),
         issueDate: todayIt,
@@ -5125,12 +5335,10 @@ export default function App() {
     await handleUpdateDocument(docId, {
       ...rest,
       attachmentKey: isLinkOnlyDoc ? undefined : existingDoc.attachmentKey,
-      category:
-        docType === 'garanzia_extra_family'
-          ? 'Assicurazioni'
-          : existingDoc.category === 'Assicurazioni' || !existingDoc.category
-            ? 'Altro'
-            : existingDoc.category,
+      category: resolveDefaultCategoryForResearchDoc(
+        docType,
+        `${existingDoc.title} ${existingDoc.cloudUrl || existingDoc.fileName || existingDoc.notes || ''}`
+      ),
       referenceCode: buildResearchDocumentRef(researchId, docType),
       pinned: isProductUserManualAttachment(
         docType,
@@ -6792,11 +7000,14 @@ export default function App() {
               onSignIn={handleSignIn}
               onConnectGmail={handleManualGmailSync}
               onAddElectricityBill={handleAddElectricityBill}
+              onUpdateElectricityBill={handleUpdateElectricityBill}
               onDeleteElectricityBill={handleDeleteElectricityBill}
               onClearAllBills={handleClearAllBills}
               onAddWaterBill={handleAddWaterBill}
+              onUpdateWaterBill={handleUpdateWaterBill}
               onDeleteWaterBill={handleDeleteWaterBill}
               onAddTariBill={handleAddTariBill}
+              onUpdateTariBill={handleUpdateTariBill}
               onToggleTariPaid={handleToggleTariPaid}
               onDeleteTariBill={handleDeleteTariBill}
               onAddGsePayment={handleAddGsePayment}
@@ -6840,8 +7051,12 @@ export default function App() {
               onDeleteDocument={handleDeleteLinkedDocument}
               onUploadLinkedDocument={handleUploadLinkedDocument}
               onAddElectricityBill={handleAddElectricityBill}
+              onUpdateElectricityBill={handleUpdateElectricityBill}
               onAddWaterBill={handleAddWaterBill}
+              onUpdateWaterBill={handleUpdateWaterBill}
               onAddTariBill={handleAddTariBill}
+              onUpdateTariBill={handleUpdateTariBill}
+              onUpdateGsePayment={handleUpdateGsePayment}
               onDeleteElectricityBill={handleDeleteElectricityBill}
               onDeleteWaterBill={handleDeleteWaterBill}
               onDeleteTariBill={handleDeleteTariBill}

@@ -493,7 +493,10 @@ export function CarView({
 
       const docPayload: Omit<HomeDocumentRecord, 'id'> = {
         title: parsed.documentTitle,
-        category: 'Assicurazioni',
+        category:
+          parsed.detectedSlotType === 'libretto_circolazione'
+            ? 'Auto & Veicoli'
+            : 'Assicurazioni',
         provider: parsed.provider || insurancePolicy.company || 'ConTe.it',
         referenceCode: buildCarDocumentRef(parsed.detectedSlotType, profile.plate),
         issueDate: parsed.issueDate || new Date().toLocaleDateString('it-IT'),

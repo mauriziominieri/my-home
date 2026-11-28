@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   ArrowUpDown,
+  BookOpen,
   Building2,
   Car,
   CheckCircle2,
@@ -11,12 +14,13 @@ import {
   Cloud,
   Database,
   Download,
-  Droplets,
   ExternalLink,
+  Eye,
   FileCheck2,
   FileText,
   FileUp,
   FolderOpen,
+  GripVertical,
   HardDrive,
   Layers,
   LayoutGrid,
@@ -33,7 +37,6 @@ import {
   Share2,
   Shield,
   ShoppingBag,
-  SlidersHorizontal,
   Sparkles,
   Star,
   Sun,
@@ -42,6 +45,7 @@ import {
   Wifi,
   X,
   Zap,
+  Droplets,
 } from 'lucide-react';
 import {
   ArticleAttachmentType,
@@ -74,17 +78,23 @@ import {
   getTariBillFileKey,
   getWaterBillFileKey,
   inferArticleAttachmentType,
+  isEnergyLabelDocument,
+  isGenuineInsuranceDocument,
   isOctopusContractRecord,
   isProductUserManualAttachment,
+  isUserManualDocument,
   listLocalCachedVaultKeys,
   listVaultFileMetadata,
   matchResearchProductForDocument,
   MAX_CLOUD_FILE_BYTES,
   migrateFirestoreVaultToDedicatedStorage,
+  normalizeDocumentCategory,
   openVaultFileInNewTab,
   precacheAllCloudVaultFiles,
+  resolveDefaultCategoryForResearchDoc,
   saveVaultFile,
   ShareableItemPayload,
+  suggestCleanCategoryForDocument,
   VAULT_UPDATED_EVENT,
   VaultFileMeta,
 } from '../utils/documentVault';
@@ -98,11 +108,13 @@ import {
 import {
   buildResearchDocumentRef,
   isCarLinkedDocument,
+  parseArticleDocumentRef,
   parseCarDocumentRef,
   parseResearchDocumentRef,
 } from '../utils/carGroceryStore';
 import { ShareSheetModal } from './ShareSheetModal';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal';
 import {
   autoTrimMultilingualManualPdf,
@@ -139,12 +151,16 @@ type OriginKey = 'documenti' | 'ricerche' | 'macchina' | 'bollette';
 type OriginFilter = 'all' | OriginKey | 'non_bollette';
 type ViewMode = 'list' | 'grid';
 type DocumentSortBy = 'pinned_name' | 'name_asc' | 'product_origin' | 'size_desc' | 'date_desc';
+type SortDirection = 'asc' | 'desc';
 type DomainSectionId = 'casa' | 'prodotti' | 'auto' | 'bollette';
 
 const VIEW_MODE_STORAGE_KEY = 'myhome_documents_view_mode_v1';
 const GROUP_BY_PRODUCT_STORAGE_KEY = 'myhome_documents_group_by_product_v1';
 const SORT_BY_STORAGE_KEY = 'myhome_documents_sort_by_v1';
+const SORT_DIR_STORAGE_KEY = 'myhome_documents_sort_dir_v1';
 const COLLAPSED_SECTIONS_STORAGE_KEY = 'myhome_documents_collapsed_sections_v1';
+const SECTION_ORDER_STORAGE_KEY = 'myhome_documents_section_order_v1';
+const DEFAULT_SECTION_ORDER: DomainSectionId[] = ['casa', 'prodotti', 'auto', 'bollette'];
 const EXPIRY_SOON_DAYS = 60;
 
 function parseDocExpiryMs(raw?: string): number | null {
@@ -268,7 +284,7 @@ interface ClassifyApiResponse {
 const PRODUCT_LINK_TYPE_OPTIONS: { value: ArticleAttachmentType; label: string }[] = [
   { value: 'manuale', label: 'Manuale / Scheda tecnica' },
   { value: 'scontrino_fattura', label: 'Scontrino / Fattura' },
-  { value: 'garanzia_extra_family', label: 'Garanzia Extra' },
+  { value: 'garanzia_extra_family', label: 'Garanzia / Polizza' },
   { value: 'targhetta_pnc', label: 'Targhetta / Seriale' },
   { value: 'altro', label: 'Altro allegato prodotto' },
 ];
@@ -284,18 +300,23 @@ const CATEGORY_ICON_STYLE: Record<
   HomeDocumentCategory,
   { icon: typeof FileText; iconColor: string; surfaceBg: string }
 > = {
-  'Mutuo & Casa': {
+  'Casa & Mutuo': {
     icon: Building2,
     iconColor: 'text-amber-600 dark:text-amber-400',
     surfaceBg: 'bg-amber-500/10 dark:bg-amber-400/10',
   },
-  'Internet & Wi-Fi': {
+  'Utenze & Connettività': {
     icon: Wifi,
     iconColor: 'text-sky-600 dark:text-sky-400',
     surfaceBg: 'bg-sky-500/10 dark:bg-sky-400/10',
   },
-  'Contratti & Utenze': {
-    icon: FileText,
+  'Manuali & Istruzioni': {
+    icon: BookOpen,
+    iconColor: 'text-violet-600 dark:text-violet-400',
+    surfaceBg: 'bg-violet-500/10 dark:bg-violet-400/10',
+  },
+  'Acquisti & Garanzie': {
+    icon: ShoppingBag,
     iconColor: 'text-emerald-600 dark:text-emerald-400',
     surfaceBg: 'bg-emerald-500/10 dark:bg-emerald-400/10',
   },
@@ -304,10 +325,15 @@ const CATEGORY_ICON_STYLE: Record<
     iconColor: 'text-teal-600 dark:text-teal-400',
     surfaceBg: 'bg-teal-500/10 dark:bg-teal-400/10',
   },
-  'Fiscale & Identità': {
-    icon: FileCheck2,
+  'Auto & Veicoli': {
+    icon: Car,
     iconColor: 'text-cyan-600 dark:text-cyan-400',
     surfaceBg: 'bg-cyan-500/10 dark:bg-cyan-400/10',
+  },
+  'Identità & Fisco': {
+    icon: FileCheck2,
+    iconColor: 'text-indigo-600 dark:text-indigo-400',
+    surfaceBg: 'bg-indigo-500/10 dark:bg-indigo-400/10',
   },
   Altro: {
     icon: FolderOpen,
@@ -355,6 +381,20 @@ function readInitialSortBy(): DocumentSortBy {
   return 'pinned_name';
 }
 
+function getDefaultSortDirection(sort: DocumentSortBy): SortDirection {
+  return sort === 'size_desc' || sort === 'date_desc' ? 'desc' : 'asc';
+}
+
+function readInitialSortDirection(initialSort: DocumentSortBy): SortDirection {
+  try {
+    const saved = localStorage.getItem(SORT_DIR_STORAGE_KEY);
+    if (saved === 'asc' || saved === 'desc') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return getDefaultSortDirection(initialSort);
+}
+
 function readInitialCollapsedSections(): Record<DomainSectionId, boolean> {
   const defaults: Record<DomainSectionId, boolean> = {
     casa: false,
@@ -375,6 +415,43 @@ function readInitialCollapsedSections(): Record<DomainSectionId, boolean> {
   } catch {
     return defaults;
   }
+}
+
+function readInitialSectionOrder(): DomainSectionId[] {
+  try {
+    const saved = localStorage.getItem(SECTION_ORDER_STORAGE_KEY);
+    if (!saved) return [...DEFAULT_SECTION_ORDER];
+    const parsed = JSON.parse(saved);
+    if (!Array.isArray(parsed)) return [...DEFAULT_SECTION_ORDER];
+    const validSet = new Set<DomainSectionId>(DEFAULT_SECTION_ORDER);
+    const ordered: DomainSectionId[] = [];
+    for (const item of parsed) {
+      if (typeof item === 'string' && validSet.has(item as DomainSectionId) && !ordered.includes(item as DomainSectionId)) {
+        ordered.push(item as DomainSectionId);
+      }
+    }
+    for (const def of DEFAULT_SECTION_ORDER) {
+      if (!ordered.includes(def)) ordered.push(def);
+    }
+    return ordered;
+  } catch {
+    return [...DEFAULT_SECTION_ORDER];
+  }
+}
+
+function swapVisibleSectionsInOrder(
+  order: DomainSectionId[],
+  visibleIds: DomainSectionId[],
+  fromVisibleIdx: number,
+  toVisibleIdx: number
+): { nextOrder: DomainSectionId[]; nextVisible: DomainSectionId[] } {
+  const nextVisible = [...visibleIds];
+  const [moved] = nextVisible.splice(fromVisibleIdx, 1);
+  nextVisible.splice(toVisibleIdx, 0, moved);
+  const visibleSet = new Set(visibleIds);
+  let visCursor = 0;
+  const nextOrder = order.map((id) => (visibleSet.has(id) ? nextVisible[visCursor++] : id));
+  return { nextOrder, nextVisible };
 }
 
 function isPdfFile(file: File): boolean {
@@ -527,9 +604,18 @@ export function DocumentsView({
   const [groupByProduct, setGroupByProduct] = useState<boolean>(readInitialGroupByProduct);
   const [viewMode, setViewMode] = useState<ViewMode>(readInitialViewMode);
   const [sortBy, setSortBy] = useState<DocumentSortBy>(readInitialSortBy);
+  const [sortDirection, setSortDirection] = useState<SortDirection>(() =>
+    readInitialSortDirection(readInitialSortBy())
+  );
   const [collapsedSections, setCollapsedSections] = useState<Record<DomainSectionId, boolean>>(
     readInitialCollapsedSections
   );
+  const [sectionOrder, setSectionOrder] = useState<DomainSectionId[]>(readInitialSectionOrder);
+  const [sectionDragState, setSectionDragState] = useState<{
+    sectionId: DomainSectionId;
+    startY: number;
+    currentY: number;
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [vaultMeta, setVaultMeta] = useState<Record<string, VaultFileMeta>>({});
   const [localCachedKeys, setLocalCachedKeys] = useState<Set<string>>(() => new Set());
@@ -546,7 +632,6 @@ export function DocumentsView({
   const [openingAttachmentKey, setOpeningAttachmentKey] = useState<string | null>(null);
 
   // Mobile sheets (< 768px)
-  const [mobileFilterSheetOpen, setMobileFilterSheetOpen] = useState(false);
   const [mobileStorageSheetOpen, setMobileStorageSheetOpen] = useState(false);
   const [mobileActionTarget, setMobileActionTarget] = useState<
     | { kind: 'doc'; row: UnifiedDocumentRow }
@@ -558,11 +643,16 @@ export function DocumentsView({
   const [showForm, setShowForm] = useState(false);
   const [editingDoc, setEditingDoc] = useState<HomeDocumentRecord | null>(null);
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<HomeDocumentCategory>('Mutuo & Casa');
+  const [category, setCategory] = useState<HomeDocumentCategory>('Casa & Mutuo');
   const [provider, setProvider] = useState('');
   const [referenceCode, setReferenceCode] = useState('');
+  const [preservedInternalRef, setPreservedInternalRef] = useState('');
   const [linkedResearchId, setLinkedResearchId] = useState('');
   const [linkedDocType, setLinkedDocType] = useState<ArticleAttachmentType>('manuale');
+  const [productPickerOpen, setProductPickerOpen] = useState(false);
+  const [productPickerQuery, setProductPickerQuery] = useState('');
+  const [linkSectionOpen, setLinkSectionOpen] = useState(false);
+  const [removeCurrentAttachment, setRemoveCurrentAttachment] = useState(false);
   const [issueDate, setIssueDate] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
   const [cloudUrl, setCloudUrl] = useState('');
@@ -573,6 +663,11 @@ export function DocumentsView({
   const [saving, setSaving] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
+  // Hygiene cleanup banner states
+  const [cleaningHygiene, setCleaningHygiene] = useState(false);
+  const [hygieneProgress, setHygieneProgress] = useState<{ done: number; total: number } | null>(null);
+  const [hygieneBannerDismissed, setHygieneBannerDismissed] = useState(false);
+
   // Smart Auto-Import states (Files + Link)
   const [autoImporting, setAutoImporting] = useState(false);
   const [importProgressLabel, setImportProgressLabel] = useState<string | null>(null);
@@ -580,8 +675,12 @@ export function DocumentsView({
   const [linkImportOpen, setLinkImportOpen] = useState(false);
   const [importLinkUrl, setImportLinkUrl] = useState('');
   const [importLinkProductChoice, setImportLinkProductChoice] = useState<string>('auto');
+  const [importLinkPickerOpen, setImportLinkPickerOpen] = useState(false);
+  const [importLinkProductQuery, setImportLinkProductQuery] = useState('');
 
   const [shareItem, setShareItem] = useState<ShareableItemPayload | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<DocumentPreviewTarget | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [trimPdfModal, setTrimPdfModal] = useState<{
     target: PdfItalianTrimTarget;
     existingDoc?: HomeDocumentRecord;
@@ -595,6 +694,21 @@ export function DocumentsView({
   const billAttachInputRef = useRef<HTMLInputElement | null>(null);
   const manuallyTrimmedFileRef = useRef<File | null>(null);
   const [attachingBillKey, setAttachingBillKey] = useState<string | null>(null);
+
+  const sectionOrderRef = useRef<DomainSectionId[]>(sectionOrder);
+  sectionOrderRef.current = sectionOrder;
+  const visibleSectionIdsRef = useRef<DomainSectionId[]>([]);
+  const domainSectionRefs = useRef<Partial<Record<DomainSectionId, HTMLElement | null>>>({});
+  const dragSlotRefs = useRef<Partial<Record<DomainSectionId, HTMLDivElement | null>>>({});
+  const longPressTimerRef = useRef<number | null>(null);
+  const pressStartRef = useRef<{
+    sectionId: DomainSectionId;
+    clientX: number;
+    clientY: number;
+  } | null>(null);
+  const suppressSectionClickRef = useRef<boolean>(false);
+  const dragInitialIndexRef = useRef<number>(0);
+  const dragSlotPitchRef = useRef<number>(72);
 
   useEffect(() => {
     return subscribeFirestoreQuotaExceeded(setQuotaExceeded);
@@ -649,12 +763,27 @@ export function DocumentsView({
   }
 
   function handleChangeSortBy(nextSort: DocumentSortBy) {
+    const defaultDir = getDefaultSortDirection(nextSort);
     setSortBy(nextSort);
+    setSortDirection(defaultDir);
     try {
       localStorage.setItem(SORT_BY_STORAGE_KEY, nextSort);
+      localStorage.setItem(SORT_DIR_STORAGE_KEY, defaultDir);
     } catch {
       // ignore storage errors
     }
+  }
+
+  function handleToggleSortDirection() {
+    setSortDirection((prev) => {
+      const next: SortDirection = prev === 'asc' ? 'desc' : 'asc';
+      try {
+        localStorage.setItem(SORT_DIR_STORAGE_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
   }
 
   function toggleDomainSection(sectionId: DomainSectionId) {
@@ -681,6 +810,202 @@ export function DocumentsView({
       return next;
     });
   }
+
+  function clearPendingLongPress() {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    pressStartRef.current = null;
+  }
+
+  function handleSectionHeaderPointerDown(
+    sectionId: DomainSectionId,
+    e: React.PointerEvent<HTMLElement>
+  ) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if ((e.target as HTMLElement | null)?.closest('[data-no-section-drag="true"]')) return;
+    if (visibleSectionIdsRef.current.length < 2) return;
+
+    clearPendingLongPress();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    pressStartRef.current = { sectionId, clientX: startX, clientY: startY };
+
+    longPressTimerRef.current = window.setTimeout(() => {
+      const pending = pressStartRef.current;
+      if (!pending || pending.sectionId !== sectionId) return;
+      longPressTimerRef.current = null;
+      pressStartRef.current = null;
+      suppressSectionClickRef.current = true;
+      dragInitialIndexRef.current = Math.max(0, visibleSectionIdsRef.current.indexOf(sectionId));
+      dragSlotPitchRef.current = 72;
+      try {
+        navigator.vibrate?.(25);
+      } catch {
+        // ignore vibration unavailability
+      }
+      setSectionDragState({
+        sectionId,
+        startY: pending.clientY,
+        currentY: pending.clientY,
+      });
+    }, 360);
+  }
+
+  useEffect(() => {
+    const cancelIfMovedOrEnded = (clientX?: number, clientY?: number) => {
+      const pending = pressStartRef.current;
+      if (!pending) return;
+      if (typeof clientX === 'number' && typeof clientY === 'number') {
+        if (Math.hypot(clientX - pending.clientX, clientY - pending.clientY) > 10) {
+          clearPendingLongPress();
+        }
+        return;
+      }
+      clearPendingLongPress();
+    };
+
+    const onPointerMove = (e: PointerEvent) => cancelIfMovedOrEnded(e.clientX, e.clientY);
+    const onTouchMove = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (t) cancelIfMovedOrEnded(t.clientX, t.clientY);
+    };
+    const onEnd = () => cancelIfMovedOrEnded();
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('pointerup', onEnd, { passive: true });
+    window.addEventListener('pointercancel', onEnd, { passive: true });
+    window.addEventListener('touchend', onEnd, { passive: true });
+    window.addEventListener('touchcancel', onEnd, { passive: true });
+
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      window.removeEventListener('touchend', onEnd);
+      window.removeEventListener('touchcancel', onEnd);
+    };
+  }, []);
+
+  useEffect(() => {
+    const activeDragId = sectionDragState?.sectionId;
+    if (!activeDragId) return;
+
+    const vis = visibleSectionIdsRef.current;
+    if (vis.length >= 2) {
+      const firstEl = dragSlotRefs.current[vis[0]];
+      const lastEl = dragSlotRefs.current[vis[vis.length - 1]];
+      if (firstEl && lastEl) {
+        const firstRect = firstEl.getBoundingClientRect();
+        const lastRect = lastEl.getBoundingClientRect();
+        const measuredPitch =
+          (lastRect.top + lastRect.height / 2 - (firstRect.top + firstRect.height / 2)) /
+          (vis.length - 1);
+        if (Number.isFinite(measuredPitch) && measuredPitch > 40) {
+          dragSlotPitchRef.current = measuredPitch;
+        }
+      }
+    }
+
+    const startY = sectionDragState.startY;
+
+    const handleMoveY = (clientY: number) => {
+      setSectionDragState((prev) => (prev ? { ...prev, currentY: clientY } : null));
+      const pitch = dragSlotPitchRef.current || 72;
+
+      for (let step = 0; step < 3; step++) {
+        const visNow = visibleSectionIdsRef.current;
+        const curIdx = visNow.indexOf(activeDragId);
+        if (curIdx === -1) break;
+        const offset = clientY - startY - (curIdx - dragInitialIndexRef.current) * pitch;
+
+        if (offset < -pitch * 0.56 && curIdx > 0) {
+          const { nextOrder, nextVisible } = swapVisibleSectionsInOrder(
+            sectionOrderRef.current,
+            visNow,
+            curIdx,
+            curIdx - 1
+          );
+          sectionOrderRef.current = nextOrder;
+          visibleSectionIdsRef.current = nextVisible;
+          setSectionOrder(nextOrder);
+          try {
+            localStorage.setItem(SECTION_ORDER_STORAGE_KEY, JSON.stringify(nextOrder));
+            navigator.vibrate?.(12);
+          } catch {
+            // ignore storage/vibrate errors
+          }
+        } else if (offset > pitch * 0.56 && curIdx < visNow.length - 1) {
+          const { nextOrder, nextVisible } = swapVisibleSectionsInOrder(
+            sectionOrderRef.current,
+            visNow,
+            curIdx,
+            curIdx + 1
+          );
+          sectionOrderRef.current = nextOrder;
+          visibleSectionIdsRef.current = nextVisible;
+          setSectionOrder(nextOrder);
+          try {
+            localStorage.setItem(SECTION_ORDER_STORAGE_KEY, JSON.stringify(nextOrder));
+            navigator.vibrate?.(12);
+          } catch {
+            // ignore storage/vibrate errors
+          }
+        } else {
+          break;
+        }
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      handleMoveY(e.clientY);
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+      const t = e.touches[0];
+      if (t) handleMoveY(t.clientY);
+    };
+
+    const finishDrag = () => {
+      try {
+        localStorage.setItem(SECTION_ORDER_STORAGE_KEY, JSON.stringify(sectionOrderRef.current));
+      } catch {
+        // ignore storage errors
+      }
+      setSectionDragState(null);
+      window.setTimeout(() => {
+        suppressSectionClickRef.current = false;
+      }, 140);
+      window.requestAnimationFrame(() => {
+        const target = domainSectionRefs.current[activeDragId];
+        if (!target) return;
+        const rect = target.getBoundingClientRect();
+        if (rect.top < 56 || rect.top > window.innerHeight - 80) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    };
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    window.addEventListener('touchend', finishDrag);
+    window.addEventListener('touchcancel', finishDrag);
+
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+      window.removeEventListener('touchend', finishDrag);
+      window.removeEventListener('touchcancel', finishDrag);
+    };
+  }, [sectionDragState?.sectionId, sectionDragState?.startY]);
 
   async function reloadVaultMeta() {
     const [meta, cached] = await Promise.all([
@@ -767,11 +1092,16 @@ export function DocumentsView({
   function resetForm() {
     setEditingDoc(null);
     setTitle('');
-    setCategory('Mutuo & Casa');
+    setCategory('Casa & Mutuo');
     setProvider('');
     setReferenceCode('');
+    setPreservedInternalRef('');
     setLinkedResearchId('');
     setLinkedDocType('manuale');
+    setProductPickerOpen(false);
+    setProductPickerQuery('');
+    setLinkSectionOpen(false);
+    setRemoveCurrentAttachment(false);
     setIssueDate('');
     setExpiryDate('');
     setCloudUrl('');
@@ -793,17 +1123,31 @@ export function DocumentsView({
   function openEditForm(doc: HomeDocumentRecord) {
     setEditingDoc(doc);
     setTitle(doc.title);
-    setCategory(doc.category);
-    setProvider(doc.provider);
-    setReferenceCode(doc.referenceCode || '');
+    setCategory(normalizeDocumentCategory(doc.category));
+    setProvider(doc.provider === 'Casa' ? '' : doc.provider);
     const parsedResearch = parseResearchDocumentRef(doc.referenceCode);
+    const parsedCar = parseCarDocumentRef(doc.referenceCode);
+    const parsedArt = parseArticleDocumentRef(doc.referenceCode);
     if (parsedResearch) {
       setLinkedResearchId(parsedResearch.researchId);
       setLinkedDocType(parsedResearch.docType || 'manuale');
+      setPreservedInternalRef('');
+      setReferenceCode('');
+    } else if (parsedCar || parsedArt || /^(RES|AUTO|ART):/i.test(doc.referenceCode || '')) {
+      setLinkedResearchId('');
+      setLinkedDocType('manuale');
+      setPreservedInternalRef(doc.referenceCode || '');
+      setReferenceCode('');
     } else {
       setLinkedResearchId('');
       setLinkedDocType('manuale');
+      setPreservedInternalRef('');
+      setReferenceCode(doc.referenceCode || '');
     }
+    setProductPickerOpen(false);
+    setProductPickerQuery('');
+    setLinkSectionOpen(Boolean((doc.cloudUrl || '').trim()));
+    setRemoveCurrentAttachment(false);
     setIssueDate(doc.issueDate || '');
     setExpiryDate(doc.expiryDate || '');
     setCloudUrl(doc.cloudUrl || '');
@@ -944,11 +1288,11 @@ export function DocumentsView({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim() || !provider.trim()) return;
+    if (!title.trim()) return;
     setSaving(true);
     setStatusNotice(null);
     try {
-      const attachmentKey =
+      let attachmentKey: string | undefined =
         editingDoc?.attachmentKey ||
         `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -966,6 +1310,7 @@ export function DocumentsView({
           isPdf &&
           !isManuallyCustomized &&
           (Boolean(linkedResearchId && (linkedDocType === 'manuale' || linkedDocType === 'altro')) ||
+            category === 'Manuali & Istruzioni' ||
             /(?:manual|istruzion|guida|libretto|uso|manutenzione|montagg|user\s*guide)/i.test(
               `${title} ${pendingFile.name}`
             ))
@@ -1000,18 +1345,35 @@ export function DocumentsView({
             ? ' File salvato in locale per quota Firestore esaurita (invio automatico al ripristino).'
             : ' File salvato e compresso sul cloud (scaricabile da ogni dispositivo).';
         }
+      } else if (removeCurrentAttachment && editingDoc) {
+        if (editingDoc.attachmentKey) {
+          await deleteVaultFile(editingDoc.attachmentKey);
+        }
+        attachmentKey = undefined;
+        fileName = undefined;
+        fileMime = undefined;
+        fileSize = undefined;
       }
 
+      const linkedProductObj = linkedResearchId
+        ? researchesMap.get(linkedResearchId)
+        : undefined;
+      const cleanManualRef = /^(RES|AUTO|ART):/i.test(referenceCode.trim())
+        ? ''
+        : referenceCode.trim().slice(0, 80);
       const effectiveReferenceCode = linkedResearchId
         ? buildResearchDocumentRef(linkedResearchId, linkedDocType)
-        : referenceCode.trim().startsWith('RES:')
-          ? undefined
-          : referenceCode.trim().slice(0, 80) || undefined;
+        : cleanManualRef || preservedInternalRef || undefined;
+      const effectiveProvider = (
+        provider.trim() ||
+        linkedProductObj?.brand ||
+        (linkedResearchId ? 'Prodotti' : 'Casa')
+      ).slice(0, 80);
 
       const payload: Omit<HomeDocumentRecord, 'id'> = {
         title: title.trim().slice(0, 80),
         category,
-        provider: provider.trim().slice(0, 80),
+        provider: effectiveProvider,
         referenceCode: effectiveReferenceCode,
         issueDate: issueDate.trim().slice(0, 20) || undefined,
         expiryDate: expiryDate.trim().slice(0, 20) || undefined,
@@ -1073,6 +1435,48 @@ export function DocumentsView({
       );
     } finally {
       setOpeningAttachmentKey(null);
+    }
+  }
+
+  function openDocumentPreview(row: UnifiedDocumentRow) {
+    const { doc, fileKey, sharePayload } = row;
+    setPreviewTarget({
+      title: doc.title,
+      subtitle: `${doc.provider} · ${doc.category}`,
+      attachmentKey: readOnly ? undefined : fileKey,
+      cloudUrl: doc.cloudUrl,
+      fileName: doc.fileName,
+      mimeType: doc.fileMime,
+      sharePayload,
+      readOnly,
+    });
+  }
+
+  function openBillPreview(bill: UnifiedBillShareItem) {
+    const localFile = bill.fileKey ? vaultMeta[bill.fileKey] : undefined;
+    setPreviewTarget({
+      title: `${bill.label} · ${bill.period}`,
+      subtitle: `${bill.supplier} · #${bill.number}`,
+      attachmentKey: readOnly ? undefined : bill.fileKey,
+      fileName: localFile?.fileName || `${bill.label}-${bill.number}.pdf`,
+      mimeType: localFile?.mimeType || 'application/pdf',
+      sharePayload: bill.payload,
+      readOnly,
+    });
+  }
+
+  async function handleDownloadItem(payload: ShareableItemPayload, busyKey?: string) {
+    const key = busyKey || payload.attachmentKey || payload.fallbackFileName;
+    setDownloadingKey(key);
+    setStatusNotice(null);
+    try {
+      await downloadShareableItem(readOnly ? { ...payload, attachmentKey: undefined } : payload);
+    } catch (err) {
+      setStatusNotice(
+        err instanceof Error ? err.message : 'Impossibile scaricare il file.'
+      );
+    } finally {
+      setDownloadingKey((prev) => (prev === key ? null : prev));
     }
   }
 
@@ -1395,17 +1799,6 @@ export function DocumentsView({
       classification.provider ||
       (matchedProduct ? 'Prodotti' : 'Archivio Casa')
     ).slice(0, 80);
-    const effectiveCategory: HomeDocumentCategory = matchedProduct
-      ? effectiveType === 'garanzia_extra_family'
-        ? 'Assicurazioni'
-        : DOCUMENT_CATEGORIES.includes(classification.documentCategory) &&
-            classification.documentCategory !== 'Altro' &&
-            classification.documentCategory !== 'Assicurazioni'
-          ? classification.documentCategory
-          : 'Altro'
-      : DOCUMENT_CATEGORIES.includes(classification.documentCategory)
-        ? classification.documentCategory
-        : 'Altro';
     const pinHintText = [
       file.name,
       cleanTitle,
@@ -1414,14 +1807,33 @@ export function DocumentsView({
     ]
       .filter(Boolean)
       .join(' ');
-    const autoPinned = matchedProduct
-      ? isProductUserManualAttachment(effectiveType, cleanTitle, pinHintText)
-      : effectiveType === 'manuale' &&
-        effectiveCategory === 'Altro' &&
-        /(?:manual|istruzion|user\s*guide|libretto|uso\s+e\s+manutenzione|guida\s+(?:rapida|utente|all['’]?uso)|montagg)/i.test(
-          pinHintText
-        ) &&
-        isProductUserManualAttachment(effectiveType, cleanTitle, pinHintText);
+    const normalizedClsCat = normalizeDocumentCategory(classification.documentCategory);
+    const effectiveCategory: HomeDocumentCategory = matchedProduct
+      ? resolveDefaultCategoryForResearchDoc(effectiveType, `${cleanTitle} ${pinHintText}`)
+      : isProductUserManualAttachment(effectiveType, cleanTitle, pinHintText)
+        ? 'Manuali & Istruzioni'
+        : normalizedClsCat === 'Assicurazioni' &&
+            !isGenuineInsuranceDocument({
+              title: cleanTitle,
+              provider: cleanProvider,
+              fileName: file.name,
+              notes: classification.notes,
+              cloudUrl: cloudUrlValue,
+            })
+          ? suggestCleanCategoryForDocument({
+              title: cleanTitle,
+              provider: cleanProvider,
+              fileName: file.name,
+              notes: classification.notes,
+              cloudUrl: cloudUrlValue,
+              category: normalizedClsCat,
+            })
+          : normalizedClsCat;
+    const autoPinned = isProductUserManualAttachment(
+      matchedProduct ? effectiveType : undefined,
+      cleanTitle,
+      pinHintText
+    );
     let fileToStore = file;
     let trimNoteSuffix = '';
     const isPdfSource = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
@@ -1429,7 +1841,7 @@ export function DocumentsView({
       isPdfSource &&
       (effectiveType === 'manuale' ||
         (matchedProduct && effectiveType === 'altro') ||
-        effectiveCategory === 'Altro')
+        effectiveCategory === 'Manuali & Istruzioni')
     ) {
       const trimmed = await autoTrimMultilingualManualPdf(file);
       if (trimmed.trimmed && trimmed.extract) {
@@ -1653,14 +2065,14 @@ export function DocumentsView({
             await saveClassifiedAsDocument(file, {
               ...classification,
               target: 'document',
-              documentCategory: 'Contratti & Utenze',
+              documentCategory: 'Utenze & Connettività',
               notes:
                 classification.notes ||
                 'Documento bolletta archiviato in Documenti (importo/consumo non completo per registro numerico Bollette).',
             });
             summary.push({
               fileName: file.name,
-              destination: 'Documenti · Contratti & Utenze',
+              destination: 'Documenti · Utenze & Connettività',
               detail: resBill.detail,
               status: 'ok',
             });
@@ -1685,7 +2097,7 @@ export function DocumentsView({
               ...classification,
               documentCategory:
                 classification.target !== 'document'
-                  ? 'Contratti & Utenze'
+                  ? 'Utenze & Connettività'
                   : classification.documentCategory,
               notes:
                 classification.target !== 'document' && !pdfFile
@@ -1708,8 +2120,8 @@ export function DocumentsView({
               fileName: file.name,
               destination: `Documenti · ${
                 classification.target !== 'document'
-                  ? 'Contratti & Utenze'
-                  : classification.documentCategory
+                  ? 'Utenze & Connettività'
+                  : normalizeDocumentCategory(classification.documentCategory)
               }`,
               detail: `${classification.title} (${classification.provider})`,
               status: 'ok',
@@ -2067,17 +2479,6 @@ export function DocumentsView({
         classification.provider ||
         urlHostProvider
       ).slice(0, 80);
-      const finalCategory: HomeDocumentCategory = matchedProduct
-        ? attachType === 'garanzia_extra_family'
-          ? 'Assicurazioni'
-          : DOCUMENT_CATEGORIES.includes(classification.documentCategory) &&
-              classification.documentCategory !== 'Altro' &&
-              classification.documentCategory !== 'Assicurazioni'
-            ? classification.documentCategory
-            : 'Altro'
-        : DOCUMENT_CATEGORIES.includes(classification.documentCategory)
-          ? classification.documentCategory
-          : 'Altro';
       const linkPinHints = [
         finalTitle,
         cleanUrl,
@@ -2086,14 +2487,31 @@ export function DocumentsView({
       ]
         .filter(Boolean)
         .join(' ');
-      const autoPinnedLink = matchedProduct
-        ? isProductUserManualAttachment(attachType, finalTitle, linkPinHints)
-        : attachType === 'manuale' &&
-          finalCategory === 'Altro' &&
-          /(?:manual|istruzion|user\s*guide|libretto|uso\s+e\s+manutenzione|guida\s+(?:rapida|utente|all['’]?uso)|montagg)/i.test(
-            linkPinHints
-          ) &&
-          isProductUserManualAttachment(attachType, finalTitle, linkPinHints);
+      const normalizedLinkClsCat = normalizeDocumentCategory(classification.documentCategory);
+      const finalCategory: HomeDocumentCategory = matchedProduct
+        ? resolveDefaultCategoryForResearchDoc(attachType, `${finalTitle} ${linkPinHints}`)
+        : isProductUserManualAttachment(attachType, finalTitle, linkPinHints)
+          ? 'Manuali & Istruzioni'
+          : normalizedLinkClsCat === 'Assicurazioni' &&
+              !isGenuineInsuranceDocument({
+                title: finalTitle,
+                provider: finalProvider,
+                notes: classification.notes || inspectedDesc,
+                cloudUrl: cleanUrl,
+              })
+            ? suggestCleanCategoryForDocument({
+                title: finalTitle,
+                provider: finalProvider,
+                notes: classification.notes || inspectedDesc,
+                cloudUrl: cleanUrl,
+                category: normalizedLinkClsCat,
+              })
+            : normalizedLinkClsCat;
+      const autoPinnedLink = isProductUserManualAttachment(
+        matchedProduct ? attachType : undefined,
+        finalTitle,
+        linkPinHints
+      );
 
       await onAddDocument({
         title: finalTitle,
@@ -2332,35 +2750,40 @@ export function DocumentsView({
 
         const sizeA = (a.fileKey ? vaultMeta[a.fileKey]?.size : undefined) ?? a.doc.fileSize ?? 0;
         const sizeB = (b.fileKey ? vaultMeta[b.fileKey]?.size : undefined) ?? b.doc.fileSize ?? 0;
+        const dir = sortDirection === 'asc' ? 1 : -1;
 
         switch (sortBy) {
           case 'name_asc': {
             const cmp = a.doc.title.localeCompare(b.doc.title, 'it');
-            if (cmp !== 0) return cmp;
+            if (cmp !== 0) return cmp * dir;
             return a.doc.pinned === b.doc.pinned ? 0 : a.doc.pinned ? -1 : 1;
           }
           case 'product_origin': {
             const origCmp = a.origin.groupTitle.localeCompare(b.origin.groupTitle, 'it');
-            if (origCmp !== 0) return origCmp;
+            if (origCmp !== 0) return origCmp * dir;
             if (a.doc.pinned !== b.doc.pinned) return a.doc.pinned ? -1 : 1;
-            return a.doc.title.localeCompare(b.doc.title, 'it');
+            return a.doc.title.localeCompare(b.doc.title, 'it') * dir;
           }
           case 'size_desc': {
-            if (sizeA !== sizeB) return sizeB - sizeA;
+            if (sizeA !== sizeB) return (sizeA - sizeB) * dir;
             if (a.doc.pinned !== b.doc.pinned) return a.doc.pinned ? -1 : 1;
             return a.doc.title.localeCompare(b.doc.title, 'it');
           }
           case 'date_desc': {
-            const da = parseFlexibleDateMs(a.doc.issueDate) ?? 0;
-            const db = parseFlexibleDateMs(b.doc.issueDate) ?? 0;
-            if (da !== db) return db - da;
+            const da = parseFlexibleDateMs(a.doc.issueDate);
+            const db = parseFlexibleDateMs(b.doc.issueDate);
+            if (da !== db) {
+              if (da === null) return 1;
+              if (db === null) return -1;
+              return (da - db) * dir;
+            }
             if (a.doc.pinned !== b.doc.pinned) return a.doc.pinned ? -1 : 1;
             return a.doc.title.localeCompare(b.doc.title, 'it');
           }
           case 'pinned_name':
           default: {
             if (a.doc.pinned !== b.doc.pinned) return a.doc.pinned ? -1 : 1;
-            return a.doc.title.localeCompare(b.doc.title, 'it');
+            return a.doc.title.localeCompare(b.doc.title, 'it') * dir;
           }
         }
       });
@@ -2373,6 +2796,7 @@ export function DocumentsView({
     expiryStats,
     searchQuery,
     sortBy,
+    sortDirection,
     vaultMeta,
   ]);
 
@@ -2421,14 +2845,17 @@ export function DocumentsView({
       }
     }
 
+    const dir = sortDirection === 'asc' ? 1 : -1;
     const productGroups = [...productMap.values()].sort((a, b) => {
       if (sortBy === 'size_desc' && a.totalSize !== b.totalSize) {
-        return b.totalSize - a.totalSize;
+        return (a.totalSize - b.totalSize) * dir;
       }
       if (sortBy === 'date_desc' && a.latestDateMs !== b.latestDateMs) {
-        return b.latestDateMs - a.latestDateMs;
+        if (a.latestDateMs === 0) return 1;
+        if (b.latestDateMs === 0) return -1;
+        return (a.latestDateMs - b.latestDateMs) * dir;
       }
-      return a.title.localeCompare(b.title, 'it');
+      return a.title.localeCompare(b.title, 'it') * dir;
     });
 
     return {
@@ -2437,7 +2864,7 @@ export function DocumentsView({
       carRows,
       productGroups,
     };
-  }, [filteredDocumentRows, sortBy, vaultMeta]);
+  }, [filteredDocumentRows, sortBy, sortDirection, vaultMeta]);
 
   const shareableElectricityBills = useMemo(
     () =>
@@ -2547,30 +2974,50 @@ export function DocumentsView({
       .sort((a, b) => {
         const sizeA = (a.fileKey ? vaultMeta[a.fileKey]?.size : undefined) ?? 0;
         const sizeB = (b.fileKey ? vaultMeta[b.fileKey]?.size : undefined) ?? 0;
-        const dateA = parseFlexibleDateMs(a.date) ?? 0;
-        const dateB = parseFlexibleDateMs(b.date) ?? 0;
+        const dateA = parseFlexibleDateMs(a.date);
+        const dateB = parseFlexibleDateMs(b.date);
+        const dir = sortDirection === 'asc' ? 1 : -1;
+
+        const compareBillDates = () => {
+          if (dateA === dateB) return 0;
+          if (dateA === null) return 1;
+          if (dateB === null) return -1;
+          return (dateA - dateB) * dir;
+        };
 
         switch (sortBy) {
           case 'size_desc': {
-            if (sizeA !== sizeB) return sizeB - sizeA;
-            if (dateA !== dateB) return dateB - dateA;
+            if (sizeA !== sizeB) return (sizeA - sizeB) * dir;
+            const dCmp = compareBillDates();
+            if (dCmp !== 0) return dCmp;
             return a.period.localeCompare(b.period, 'it');
           }
           case 'name_asc': {
             const cmp = `${a.label} ${a.period}`.localeCompare(`${b.label} ${b.period}`, 'it');
-            if (cmp !== 0) return cmp;
-            return dateB - dateA;
+            if (cmp !== 0) return cmp * dir;
+            return (dateB ?? 0) - (dateA ?? 0);
           }
           case 'product_origin': {
             const kindCmp = a.label.localeCompare(b.label, 'it');
-            if (kindCmp !== 0) return kindCmp;
-            if (dateA !== dateB) return dateB - dateA;
-            return a.period.localeCompare(b.period, 'it');
+            if (kindCmp !== 0) return kindCmp * dir;
+            const dCmp = compareBillDates();
+            if (dCmp !== 0) return dCmp;
+            return a.period.localeCompare(b.period, 'it') * dir;
           }
-          case 'date_desc':
+          case 'date_desc': {
+            const dCmp = compareBillDates();
+            if (dCmp !== 0) return dCmp;
+            const labelCmp = a.label.localeCompare(b.label, 'it');
+            if (labelCmp !== 0) return labelCmp;
+            return a.period.localeCompare(b.period, 'it') * dir;
+          }
           case 'pinned_name':
           default: {
-            if (dateA !== dateB) return dateB - dateA;
+            if (dateA !== dateB) {
+              if (dateA === null) return 1;
+              if (dateB === null) return -1;
+              return (dateA - dateB) * (sortBy === 'pinned_name' && sortDirection === 'asc' ? -1 : dir);
+            }
             const labelCmp = a.label.localeCompare(b.label, 'it');
             if (labelCmp !== 0) return labelCmp;
             return b.period.localeCompare(a.period, 'it');
@@ -2584,6 +3031,7 @@ export function DocumentsView({
     shareableGsePayments,
     searchQuery,
     sortBy,
+    sortDirection,
     vaultMeta,
   ]);
 
@@ -2664,10 +3112,129 @@ export function DocumentsView({
     return { totalFiles, cachedCount, missingOffline, legacyFirestoreCount, externalCount };
   }, [vaultMeta, localCachedKeys]);
 
-  const activeMobileFilterCount =
-    (activeTab !== 'all' && activeTab !== originFilter ? 1 : 0) +
-    (productFilter !== 'all' ? 1 : 0) +
-    (expiryOnlyFilter ? 1 : 0);
+  const documentHygieneAudit = useMemo(() => {
+    const energyLabels: HomeDocumentRecord[] = [];
+    const falseInsurances: HomeDocumentRecord[] = [];
+    const unpinnedManuals: HomeDocumentRecord[] = [];
+    const updatesById = new Map<
+      string,
+      {
+        doc: HomeDocumentRecord;
+        nextCategory: HomeDocumentCategory;
+        nextRefCode?: string;
+        nextPinned: boolean;
+      }
+    >();
+
+    for (const d of documents) {
+      if (isEnergyLabelDocument(d)) {
+        energyLabels.push(d);
+        continue;
+      }
+
+      const resRef = parseResearchDocumentRef(d.referenceCode);
+      const isMarkedInsurance =
+        d.category === 'Assicurazioni' || resRef?.docType === 'garanzia_extra_family';
+      const isFalseInsurance = isMarkedInsurance && !isGenuineInsuranceDocument(d);
+      const isManual = isUserManualDocument(d);
+      const needsManualUpdate =
+        isManual && (!d.pinned || d.category !== 'Manuali & Istruzioni');
+
+      if (isFalseInsurance) falseInsurances.push(d);
+      if (needsManualUpdate) unpinnedManuals.push(d);
+
+      if (isFalseInsurance || needsManualUpdate) {
+        const nextCategory: HomeDocumentCategory = isManual
+          ? 'Manuali & Istruzioni'
+          : isFalseInsurance
+            ? suggestCleanCategoryForDocument(d)
+            : d.category;
+        let nextRefCode = d.referenceCode;
+        if (resRef && resRef.docType === 'garanzia_extra_family' && isFalseInsurance) {
+          const repairedType: ArticleAttachmentType = isManual
+            ? 'manuale'
+            : inferArticleAttachmentType(`${d.title} ${d.fileName || ''} ${d.notes || ''}`);
+          nextRefCode = buildResearchDocumentRef(
+            resRef.researchId,
+            repairedType === 'garanzia_extra_family' ? 'altro' : repairedType
+          );
+        }
+        updatesById.set(d.id, {
+          doc: d,
+          nextCategory,
+          nextRefCode,
+          nextPinned: isManual ? true : d.pinned,
+        });
+      }
+    }
+
+    return {
+      energyLabels,
+      falseInsurances,
+      unpinnedManuals,
+      updates: [...updatesById.values()],
+      totalActions: energyLabels.length + updatesById.size,
+    };
+  }, [documents]);
+
+  async function handleRunDocumentHygieneCleanup() {
+    if (readOnly || cleaningHygiene || documentHygieneAudit.totalActions === 0) return;
+    setCleaningHygiene(true);
+    setStatusNotice(null);
+    const total = documentHygieneAudit.totalActions;
+    let done = 0;
+    let deletedEnergy = 0;
+    let updatedDocs = 0;
+    let failed = 0;
+    setHygieneProgress({ done: 0, total });
+
+    try {
+      for (const d of documentHygieneAudit.energyLabels) {
+        try {
+          if (d.attachmentKey) {
+            await deleteVaultFile(d.attachmentKey);
+          }
+          await onDeleteDocument(d.id);
+          deletedEnergy += 1;
+        } catch {
+          failed += 1;
+        }
+        done += 1;
+        setHygieneProgress({ done, total });
+      }
+
+      for (const item of documentHygieneAudit.updates) {
+        try {
+          const { id: _ignoredId, ...rest } = item.doc;
+          await onUpdateDocument(item.doc.id, {
+            ...rest,
+            category: item.nextCategory,
+            referenceCode: item.nextRefCode,
+            pinned: item.nextPinned,
+          });
+          updatedDocs += 1;
+        } catch {
+          failed += 1;
+        }
+        done += 1;
+        setHygieneProgress({ done, total });
+      }
+
+      await reloadVaultMeta();
+      const parts: string[] = [];
+      if (deletedEnergy > 0) parts.push(`${deletedEnergy} etichette energetiche rimosse`);
+      if (updatedDocs > 0) parts.push(`${updatedDocs} documenti aggiornati (categorie corrette e manuali nei preferiti)`);
+      if (failed > 0) parts.push(`${failed} non riusciti`);
+      setStatusNotice(
+        parts.length > 0
+          ? `Pulizia archivio completata: ${parts.join(', ')}.`
+          : 'Archivio documenti già pulito e allineato.'
+      );
+    } finally {
+      setCleaningHygiene(false);
+      setHygieneProgress(null);
+    }
+  }
 
   function formatStorageStatusLabel(localFile?: VaultFileMeta): string {
     if (!localFile) return '';
@@ -2990,46 +3557,141 @@ export function DocumentsView({
             </button>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2.5 md:gap-2">
-            <input
-              type="url"
-              required
-              disabled={autoImporting}
-              value={importLinkUrl}
-              onChange={(e) => setImportLinkUrl(e.target.value)}
-              placeholder="https://... (PDF, manuale o pagina prodotto)"
-              className="flex-1 min-w-0 min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-brand-500"
-            />
-            {researches.length > 0 && (
-              <select
-                aria-label="Associazione prodotto"
+          <div className="space-y-2.5">
+            <div className="flex flex-col sm:flex-row gap-2.5 md:gap-2">
+              <input
+                type="url"
+                required
                 disabled={autoImporting}
-                value={importLinkProductChoice}
-                onChange={(e) => setImportLinkProductChoice(e.target.value)}
-                className="sm:w-60 min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
-              >
-                <option value="auto">Riconoscimento automatico prodotto</option>
-                <option value="none">Nessun collegamento prodotto</option>
-                {researches.map((res) => (
-                  <option key={res.id} value={res.id}>
-                    {res.title.slice(0, 42)}
-                    {res.brand ? ` (${res.brand})` : ''}
+                value={importLinkUrl}
+                onChange={(e) => setImportLinkUrl(e.target.value)}
+                placeholder="https://... (PDF, manuale o pagina prodotto)"
+                className="flex-1 min-w-0 min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-brand-500"
+              />
+              {researches.length > 0 && (
+                <select
+                  aria-label="Modalità collegamento prodotto"
+                  disabled={autoImporting}
+                  value={
+                    importLinkProductChoice === 'auto' || importLinkProductChoice === 'none'
+                      ? importLinkPickerOpen
+                        ? '__pick__'
+                        : importLinkProductChoice
+                      : '__pick__'
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__pick__') {
+                      setImportLinkPickerOpen(true);
+                    } else {
+                      setImportLinkPickerOpen(false);
+                      setImportLinkProductChoice(val);
+                    }
+                  }}
+                  className="sm:w-60 min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                >
+                  <option value="auto">Riconoscimento automatico prodotto</option>
+                  <option value="none">Nessun collegamento prodotto</option>
+                  <option value="__pick__">
+                    {importLinkProductChoice !== 'auto' && importLinkProductChoice !== 'none'
+                      ? `Prodotto: ${(researchesMap.get(importLinkProductChoice)?.title || 'Selezionato').slice(0, 26)}`
+                      : 'Scegli prodotto specifico...'}
                   </option>
-                ))}
-              </select>
-            )}
-            <button
-              type="submit"
-              disabled={autoImporting || !importLinkUrl.trim()}
-              className="min-h-[44px] md:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm md:text-xs font-semibold whitespace-nowrap shrink-0 text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors disabled:opacity-60"
-            >
-              {autoImporting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Sparkles className="w-4 h-4" />
+                </select>
               )}
-              <span>{autoImporting ? 'Analisi...' : 'Importa'}</span>
-            </button>
+              <button
+                type="submit"
+                disabled={autoImporting || !importLinkUrl.trim()}
+                className="min-h-[44px] md:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm md:text-xs font-semibold whitespace-nowrap shrink-0 text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors disabled:opacity-60"
+              >
+                {autoImporting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4" />
+                )}
+                <span>{autoImporting ? 'Analisi...' : 'Importa'}</span>
+              </button>
+            </div>
+
+            {researches.length > 0 && importLinkPickerOpen && (() => {
+              const selectedPick =
+                importLinkProductChoice !== 'auto' && importLinkProductChoice !== 'none'
+                  ? researchesMap.get(importLinkProductChoice)
+                  : undefined;
+              const qLink = importLinkProductQuery.trim().toLowerCase();
+              const filteredLinkProducts = researches
+                .filter((r) => {
+                  if (!qLink) return true;
+                  return [r.title, r.brand, r.model, r.room ? getResearchRoomLabel(r.room) : '']
+                    .filter(Boolean)
+                    .some((f) => String(f).toLowerCase().includes(qLink));
+                })
+                .slice(0, 6);
+              return (
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={importLinkProductQuery}
+                        onChange={(e) => setImportLinkProductQuery(e.target.value)}
+                        placeholder="Cerca prodotto per nome, marca, modello..."
+                        className="w-full h-9 pl-8 pr-3 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportLinkPickerOpen(false);
+                        if (!selectedPick) setImportLinkProductChoice('auto');
+                      }}
+                      className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-2 py-1"
+                    >
+                      Chiudi
+                    </button>
+                  </div>
+                  {selectedPick && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-brand-50 dark:bg-brand-500/15 text-xs text-brand-800 dark:text-brand-200">
+                      <span className="truncate font-semibold">Selezionato: {selectedPick.title}</span>
+                      <button
+                        type="button"
+                        onClick={() => setImportLinkProductChoice('auto')}
+                        className="text-[11px] font-semibold underline shrink-0"
+                      >
+                        Auto
+                      </button>
+                    </div>
+                  )}
+                  <div className="divide-y divide-slate-200/70 dark:divide-slate-800 max-h-40 overflow-y-auto rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">
+                    {filteredLinkProducts.length === 0 ? (
+                      <div className="px-3 py-2 text-xs text-slate-500">Nessun prodotto trovato.</div>
+                    ) : (
+                      filteredLinkProducts.map((res) => (
+                        <button
+                          key={res.id}
+                          type="button"
+                          onClick={() => {
+                            setImportLinkProductChoice(res.id);
+                            setImportLinkPickerOpen(false);
+                          }}
+                          className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-800/70 ${
+                            importLinkProductChoice === res.id
+                              ? 'bg-brand-50/70 dark:bg-brand-500/10 font-semibold text-brand-700 dark:text-brand-300'
+                              : 'text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <span className="truncate">{res.title}</span>
+                          <span className="text-[11px] text-slate-400 shrink-0 truncate max-w-[120px]">
+                            {[res.brand, res.model].filter(Boolean).join(' · ')}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </form>
       )}
@@ -3103,6 +3765,59 @@ export function DocumentsView({
         </div>
       )}
 
+      {!readOnly && !hygieneBannerDismissed && documentHygieneAudit.totalActions > 0 && (
+        <div className="bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/35 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-xs font-bold text-amber-950 dark:text-amber-100 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>Pulizia e riordino automatico archivio ({documentHygieneAudit.totalActions})</span>
+            </div>
+            <p className="text-[11px] text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+              {[
+                documentHygieneAudit.energyLabels.length > 0
+                  ? `${documentHygieneAudit.energyLabels.length} etichette energetiche da rimuovere`
+                  : '',
+                documentHygieneAudit.falseInsurances.length > 0
+                  ? `${documentHygieneAudit.falseInsurances.length} documenti non assicurativi segnati come Assicurazioni`
+                  : '',
+                documentHygieneAudit.unpinnedManuals.length > 0
+                  ? `${documentHygieneAudit.unpinnedManuals.length} manuali utente da mettere nei preferiti e riordinare`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={cleaningHygiene}
+              onClick={() => void handleRunDocumentHygieneCleanup()}
+              className="min-h-[38px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-slate-950 transition-colors disabled:opacity-60 whitespace-nowrap"
+            >
+              {cleaningHygiene ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {cleaningHygiene && hygieneProgress
+                  ? `Sistema ${hygieneProgress.done}/${hygieneProgress.total}...`
+                  : `Sistema tutto (${documentHygieneAudit.totalActions})`}
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-label="Nascondi avviso pulizia"
+              onClick={() => setHygieneBannerDismissed(true)}
+              className="w-8 h-8 flex items-center justify-center text-amber-700/70 hover:text-amber-950 dark:text-amber-300/70 dark:hover:text-amber-100 rounded-lg"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {statusNotice && (() => {
         const isErrorNotice =
           /non riuscit|errore|esaurit|mancant|insufficient|disattiva|configura prima/i.test(
@@ -3131,47 +3846,28 @@ export function DocumentsView({
 
       {/* ==================== MOBILE SEARCH + HORIZONTAL TABS (<768px) ==================== */}
       <div className="md:hidden space-y-2.5">
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cerca documento, prodotto o bolletta..."
-              className="w-full h-11 pl-10 pr-10 text-base bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                aria-label="Svuota ricerca"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setMobileFilterSheetOpen(true)}
-            aria-label="Filtri avanzati"
-            className={`relative min-h-[44px] min-w-[44px] px-3.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded-2xl border shrink-0 transition-colors ${
-              activeMobileFilterCount > 0
-                ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
-                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800'
-            }`}
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-            <span>Filtri</span>
-            {activeMobileFilterCount > 0 && (
-              <span className="font-mono font-bold tabular-nums">({activeMobileFilterCount})</span>
-            )}
-          </button>
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cerca documento, prodotto o bolletta..."
+            className="w-full h-11 pl-10 pr-10 text-base bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Svuota ricerca"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
           <button
             type="button"
             onClick={() => {
@@ -3287,46 +3983,120 @@ export function DocumentsView({
           )}
         </div>
 
-        {/* Mobile quick sort & visible count bar */}
-        <div className="flex items-center justify-between gap-2 px-1">
-          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {(() => {
-              const showB =
-                !expiryOnlyFilter &&
-                (activeTab === 'bollette' ||
-                  originFilter === 'bollette' ||
-                  (activeTab === 'all' && originFilter === 'all'));
-              const showD = activeTab !== 'bollette' && originFilter !== 'bollette';
-              const count =
-                (showD ? filteredDocumentRows.length : 0) +
-                (showB ? allBillsForSharing.length : 0);
-              return `${count} ${count === 1 ? 'risultato' : 'risultati'}`;
-            })()}
-          </span>
+        {/* Right-handed Mobile Controls: Categorie + Ordine */}
+        {(() => {
+          const showCatControl =
+            activeTab !== 'bollette' &&
+            originFilter !== 'bollette' &&
+            visibleCategoryOptions.length > 0;
+          const isCatFiltered = activeTab !== 'all' && activeTab !== 'ricerche';
+          const showB =
+            !expiryOnlyFilter &&
+            (activeTab === 'bollette' ||
+              originFilter === 'bollette' ||
+              (activeTab === 'all' && originFilter === 'all'));
+          const showD = activeTab !== 'bollette' && originFilter !== 'bollette';
+          const count =
+            (showD ? filteredDocumentRows.length : 0) +
+            (showB ? allBillsForSharing.length : 0);
 
-          <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <select
-              aria-label="Ordina documenti"
-              value={sortBy}
-              onChange={(e) => handleChangeSortBy(e.target.value as DocumentSortBy)}
-              className="bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none py-1 pr-1"
-            >
-              <option value="pinned_name">Preferiti e Nome</option>
-              <option value="name_asc">Nome (A → Z)</option>
-              <option value="product_origin">Prodotto / Origine</option>
-              <option value="size_desc">Dimensione file</option>
-              <option value="date_desc">Più recenti</option>
-            </select>
-          </label>
-        </div>
+          return (
+            <div className="space-y-1.5">
+              <div className={`grid gap-2 ${showCatControl ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                {showCatControl && (
+                  <div
+                    className={`relative h-11 flex items-center rounded-xl border transition-colors overflow-hidden ${
+                      isCatFiltered
+                        ? 'bg-brand-50/70 dark:bg-brand-500/15 border-brand-400/70 dark:border-brand-500/45 text-brand-800 dark:text-brand-200'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <FolderOpen
+                      className={`w-3.5 h-3.5 ml-3 shrink-0 pointer-events-none ${
+                        isCatFiltered ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'
+                      }`}
+                    />
+                    <select
+                      aria-label="Filtra per categoria"
+                      value={isCatFiltered ? activeTab : 'all'}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        if (next === 'all') {
+                          setActiveTab(originFilter === 'ricerche' ? 'ricerche' : 'all');
+                        } else {
+                          setActiveTab(next as HomeDocumentCategory);
+                        }
+                      }}
+                      className="w-full h-full pl-2 pr-7 bg-transparent text-xs font-semibold [color-scheme:light] dark:[color-scheme:dark] appearance-none focus:outline-none truncate"
+                    >
+                      <option value="all">Categorie</option>
+                      {visibleCategoryOptions.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat} ({categoryCounts.get(cat) || 0})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 mr-2.5 text-slate-400 shrink-0 pointer-events-none absolute right-0" />
+                  </div>
+                )}
+
+                {/* Unified Sort Button Group (Right-thumb friendly) */}
+                <div className="h-11 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex items-center">
+                  <div className="flex-1 min-w-0 flex items-center gap-1.5 pl-2.5 pr-1 h-full">
+                    <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0 pointer-events-none" />
+                    <select
+                      aria-label="Ordina documenti"
+                      value={sortBy}
+                      onChange={(e) => handleChangeSortBy(e.target.value as DocumentSortBy)}
+                      className="w-full h-full bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none truncate"
+                    >
+                      <option value="pinned_name">Preferiti e Nome</option>
+                      <option value="name_asc">Nome ({sortDirection === 'asc' ? 'A → Z' : 'Z → A'})</option>
+                      <option value="product_origin">Prodotto / Origine</option>
+                      <option value="size_desc">Dimensione</option>
+                      <option value="date_desc">Data</option>
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleSortDirection}
+                    aria-label={sortDirection === 'asc' ? 'Ordine crescente (tocca per decrescente)' : 'Ordine decrescente (tocca per crescente)'}
+                    className="w-10 h-full inline-flex items-center justify-center border-l border-slate-200 dark:border-slate-800 text-brand-600 dark:text-brand-400 active:bg-slate-100 dark:active:bg-slate-800 transition-colors shrink-0"
+                  >
+                    {sortDirection === 'asc' ? (
+                      <ArrowUp className="w-4 h-4" />
+                    ) : (
+                      <ArrowDown className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  {count} {count === 1 ? 'risultato' : 'risultati'}
+                </span>
+                {hasAnyActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300 py-0.5 px-1.5 rounded-md active:bg-brand-50 dark:active:bg-brand-500/15"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Azzera filtri</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* ==================== DESKTOP UNIFIED COMMAND BAR (>=768px) ==================== */}
-      <div className="hidden md:flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-          {/* Segmented Origin Control */}
-          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+      <div className="hidden md:flex flex-col gap-2.5">
+        {/* Row 1: Segmented Origin Control + Sort / Grouping / View Mode */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <button
               type="button"
               onClick={() => {
@@ -3335,7 +4105,7 @@ export function DocumentsView({
                 setProductFilter('all');
                 setExpiryOnlyFilter(false);
               }}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
+              className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
                 activeTab === 'all' && originFilter === 'all' && productFilter === 'all' && !expiryOnlyFilter
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -3353,7 +4123,7 @@ export function DocumentsView({
                 setExpiryOnlyFilter(false);
                 if (activeTab === 'bollette' || activeTab === 'ricerche') setActiveTab('all');
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
                 originFilter === 'documenti'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -3372,7 +4142,7 @@ export function DocumentsView({
                 setExpiryOnlyFilter(false);
                 if (activeTab === 'bollette' || activeTab === 'ricerche') setActiveTab('all');
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
                 originFilter === 'macchina'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -3390,7 +4160,7 @@ export function DocumentsView({
                 setOriginFilter('ricerche');
                 setExpiryOnlyFilter(false);
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
                 activeTab === 'ricerche' || originFilter === 'ricerche'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -3409,7 +4179,7 @@ export function DocumentsView({
                 setProductFilter('all');
                 setExpiryOnlyFilter(false);
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
                 activeTab === 'bollette' || originFilter === 'bollette'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -3420,8 +4190,87 @@ export function DocumentsView({
             </button>
           </div>
 
-          {/* Search */}
-          <div className="relative flex-1 min-w-[200px] max-w-xs">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center h-9 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 h-full">
+                <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <select
+                  aria-label="Ordina documenti"
+                  value={sortBy}
+                  onChange={(e) => handleChangeSortBy(e.target.value as DocumentSortBy)}
+                  className="text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
+                >
+                  <option value="pinned_name">Preferiti e Nome</option>
+                  <option value="name_asc">Nome ({sortDirection === 'asc' ? 'A → Z' : 'Z → A'})</option>
+                  <option value="product_origin">Prodotto / Origine</option>
+                  <option value="size_desc">Dimensione file</option>
+                  <option value="date_desc">Data</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleSortDirection}
+                aria-label={sortDirection === 'asc' ? 'Ordine crescente (clicca per decrescente)' : 'Ordine decrescente (clicca per crescente)'}
+                title={sortDirection === 'asc' ? 'Ordine crescente · Clicca per invertire' : 'Ordine decrescente · Clicca per invertire'}
+                className="w-8 h-full inline-flex items-center justify-center border-l border-slate-200 dark:border-slate-800 text-brand-600 dark:text-brand-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                {sortDirection === 'asc' ? (
+                  <ArrowUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ArrowDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            {showProductGroupingControls && (
+              <button
+                type="button"
+                onClick={handleToggleGroupByProduct}
+                aria-pressed={groupByProduct}
+                title="Raggruppa i documenti per prodotto / elettrodomestico"
+                className={`h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                  groupByProduct
+                    ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Per prodotto</span>
+              </button>
+            )}
+
+            <div className="inline-flex items-center p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => handleChangeViewMode('list')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors ${
+                  viewMode === 'list'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                Elenco
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeViewMode('grid')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors ${
+                  viewMode === 'grid'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                Griglia
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Row 2: Search, Category Filter, Expiries & Reset */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[240px] max-w-md">
             <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -3498,68 +4347,6 @@ export function DocumentsView({
             </button>
           )}
         </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="inline-flex items-center gap-1.5 h-9 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl">
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <select
-              aria-label="Ordina documenti"
-              value={sortBy}
-              onChange={(e) => handleChangeSortBy(e.target.value as DocumentSortBy)}
-              className="text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
-            >
-              <option value="pinned_name">Ordine: Preferiti e Nome</option>
-              <option value="name_asc">Ordine: Nome (A → Z)</option>
-              <option value="product_origin">Ordine: Prodotto / Origine</option>
-              <option value="size_desc">Ordine: Dimensione file</option>
-              <option value="date_desc">Ordine: Più recenti</option>
-            </select>
-          </div>
-
-          {showProductGroupingControls && (
-            <button
-              type="button"
-              onClick={handleToggleGroupByProduct}
-              aria-pressed={groupByProduct}
-              title="Raggruppa i documenti per prodotto / elettrodomestico"
-              className={`h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
-                groupByProduct
-                  ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
-                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Per prodotto</span>
-            </button>
-          )}
-
-          <div className="inline-flex items-center p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900">
-            <button
-              type="button"
-              onClick={() => handleChangeViewMode('list')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors ${
-                viewMode === 'list'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" />
-              Elenco
-            </button>
-            <button
-              type="button"
-              onClick={() => handleChangeViewMode('grid')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors ${
-                viewMode === 'grid'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              Griglia
-            </button>
-          </div>
-        </div>
       </div>
 
       {/* ==================== MAIN CONTENT AREA ==================== */}
@@ -3634,11 +4421,7 @@ export function DocumentsView({
                     tabIndex={0}
                     onClick={() => {
                       if (canOpen) {
-                        void handleOpenAttachment(
-                          readOnly ? undefined : fileKey,
-                          doc.cloudUrl,
-                          doc.fileName || doc.title
-                        );
+                        openDocumentPreview(row);
                       } else {
                         setMobileActionTarget({ kind: 'doc', row });
                       }
@@ -3647,11 +4430,7 @@ export function DocumentsView({
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         if (canOpen) {
-                          void handleOpenAttachment(
-                            readOnly ? undefined : fileKey,
-                            doc.cloudUrl,
-                            doc.fileName || doc.title
-                          );
+                          openDocumentPreview(row);
                         } else {
                           setMobileActionTarget({ kind: 'doc', row });
                         }
@@ -3678,12 +4457,31 @@ export function DocumentsView({
                         <h3 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
                           {scopedTitle}
                         </h3>
-                        {doc.pinned && (
+                        {!readOnly && row.editable ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleTogglePinned(doc);
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            title={doc.pinned ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}
+                            aria-label={doc.pinned ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}
+                            aria-pressed={Boolean(doc.pinned)}
+                            className={`-mr-2 -mt-1.5 w-9 h-9 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 ${
+                              doc.pinned
+                                ? 'text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-500/15'
+                                : 'text-slate-300 hover:text-amber-500 dark:text-slate-600 dark:hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <Star className={`w-4 h-4 ${doc.pinned ? 'fill-amber-500' : ''}`} />
+                          </button>
+                        ) : doc.pinned ? (
                           <Star
                             aria-label="In evidenza"
                             className="w-4 h-4 fill-amber-500 text-amber-500 shrink-0 mt-0.5"
                           />
-                        )}
+                        ) : null}
                       </div>
 
                       {metaItems.length > 0 && (
@@ -3751,35 +4549,25 @@ export function DocumentsView({
                     {canOpen && (
                       <button
                         type="button"
-                        disabled={openingAttachmentKey === openBusyKey}
-                        onClick={() =>
-                          void handleOpenAttachment(
-                            readOnly ? undefined : fileKey,
-                            doc.cloudUrl,
-                            doc.fileName || doc.title
-                          )
-                        }
-                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-500/15 hover:bg-brand-100 dark:hover:bg-brand-500/25 rounded-xl transition-colors disabled:opacity-50"
+                        onClick={() => openDocumentPreview(row)}
+                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-500/15 hover:bg-brand-100 dark:hover:bg-brand-500/25 rounded-xl transition-colors"
                       >
-                        {openingAttachmentKey === openBusyKey ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <ExternalLink className="w-4 h-4" />
-                        )}
-                        <span>Apri</span>
+                        <Eye className="w-4 h-4" />
+                        <span>Visualizza</span>
                       </button>
                     )}
 
                     <button
                       type="button"
-                      onClick={() =>
-                        void downloadShareableItem(
-                          readOnly ? { ...sharePayload, attachmentKey: undefined } : sharePayload
-                        )
-                      }
-                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-xl transition-colors"
+                      disabled={downloadingKey === row.rowKey}
+                      onClick={() => void handleDownloadItem(sharePayload, row.rowKey)}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-xl transition-colors disabled:opacity-50"
                     >
-                      <Download className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                      {downloadingKey === row.rowKey ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-slate-600 dark:text-slate-300" />
+                      ) : (
+                        <Download className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                      )}
                       <span>Scarica</span>
                     </button>
 
@@ -3860,12 +4648,23 @@ export function DocumentsView({
 
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-2 min-w-0">
-                        {doc.pinned && (
-                          <Star
-                            aria-label="In evidenza"
-                            className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0"
-                          />
-                        )}
+                        {doc.pinned &&
+                          (!readOnly && editable ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleTogglePinned(doc)}
+                              title="Rimuovi dai preferiti"
+                              aria-label="Rimuovi dai preferiti"
+                              className="p-0.5 -m-0.5 rounded text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-500/15 transition-colors shrink-0"
+                            >
+                              <Star className="w-3.5 h-3.5 fill-amber-500" />
+                            </button>
+                          ) : (
+                            <Star
+                              aria-label="In evidenza"
+                              className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0"
+                            />
+                          ))}
                         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {scopedTitle}
                         </h3>
@@ -3985,16 +4784,17 @@ export function DocumentsView({
 
                     <button
                       type="button"
-                      onClick={() =>
-                        void downloadShareableItem(
-                          readOnly ? { ...sharePayload, attachmentKey: undefined } : sharePayload
-                        )
-                      }
+                      disabled={downloadingKey === row.rowKey}
+                      onClick={() => void handleDownloadItem(sharePayload, row.rowKey)}
                       title="Scarica"
                       aria-label="Scarica"
-                      className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                      className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
                     >
-                      <Download className="w-4 h-4" />
+                      {downloadingKey === row.rowKey ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Download className="w-4 h-4" />
+                      )}
                     </button>
 
                     <button
@@ -4121,12 +4921,23 @@ export function DocumentsView({
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {doc.pinned && (
-                          <Star
-                            aria-label="In evidenza"
-                            className="w-3.5 h-3.5 fill-amber-500 text-amber-500"
-                          />
-                        )}
+                        {doc.pinned &&
+                          (!readOnly && editable ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleTogglePinned(doc)}
+                              title="Rimuovi dai preferiti"
+                              aria-label="Rimuovi dai preferiti"
+                              className="p-0.5 -m-0.5 rounded text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-500/15 transition-colors"
+                            >
+                              <Star className="w-3.5 h-3.5 fill-amber-500" />
+                            </button>
+                          ) : (
+                            <Star
+                              aria-label="In evidenza"
+                              className="w-3.5 h-3.5 fill-amber-500 text-amber-500"
+                            />
+                          ))}
                         {localFile ? (
                           <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
                             {formatStorageStatusLabel(localFile)}
@@ -4220,14 +5031,15 @@ export function DocumentsView({
                       )}
                       <button
                         type="button"
-                        onClick={() =>
-                          void downloadShareableItem(
-                            readOnly ? { ...sharePayload, attachmentKey: undefined } : sharePayload
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors"
+                        disabled={downloadingKey === row.rowKey}
+                        onClick={() => void handleDownloadItem(sharePayload, row.rowKey)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50"
                       >
-                        <Download className="w-3.5 h-3.5" />
+                        {downloadingKey === row.rowKey ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
                         Scarica
                       </button>
                       <button
@@ -4310,11 +5122,7 @@ export function DocumentsView({
                     tabIndex={0}
                     onClick={() => {
                       if (canOpen) {
-                        void handleOpenAttachment(
-                          b.fileKey,
-                          undefined,
-                          localFile?.fileName || `${b.label}-${b.number}.pdf`
-                        );
+                        openBillPreview(b);
                       } else {
                         setMobileActionTarget({ kind: 'bill', bill: b });
                       }
@@ -4323,11 +5131,7 @@ export function DocumentsView({
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         if (canOpen) {
-                          void handleOpenAttachment(
-                            b.fileKey,
-                            undefined,
-                            localFile?.fileName || `${b.label}-${b.number}.pdf`
-                          );
+                          openBillPreview(b);
                         } else {
                           setMobileActionTarget({ kind: 'bill', bill: b });
                         }
@@ -4397,35 +5201,25 @@ export function DocumentsView({
                     {canOpen && (
                       <button
                         type="button"
-                        disabled={openingAttachmentKey === b.fileKey}
-                        onClick={() =>
-                          void handleOpenAttachment(
-                            b.fileKey,
-                            undefined,
-                            localFile?.fileName || `${b.label}-${b.number}.pdf`
-                          )
-                        }
-                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-500/15 hover:bg-brand-100 dark:hover:bg-brand-500/25 rounded-xl transition-colors disabled:opacity-50"
+                        onClick={() => openBillPreview(b)}
+                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-500/15 hover:bg-brand-100 dark:hover:bg-brand-500/25 rounded-xl transition-colors"
                       >
-                        {openingAttachmentKey === b.fileKey ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <ExternalLink className="w-4 h-4" />
-                        )}
-                        <span>Apri</span>
+                        <Eye className="w-4 h-4" />
+                        <span>Visualizza</span>
                       </button>
                     )}
 
                     <button
                       type="button"
-                      onClick={() =>
-                        void downloadShareableItem(
-                          readOnly ? { ...b.payload, attachmentKey: undefined } : b.payload
-                        )
-                      }
-                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-xl transition-colors"
+                      disabled={downloadingKey === b.id}
+                      onClick={() => void handleDownloadItem(b.payload, b.id)}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-xl transition-colors disabled:opacity-50"
                     >
-                      <Download className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                      {downloadingKey === b.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-slate-600 dark:text-slate-300" />
+                      ) : (
+                        <Download className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                      )}
                       <span>Scarica</span>
                     </button>
 
@@ -4468,37 +5262,61 @@ export function DocumentsView({
           const isCollapsed = isSectionCollapsed(sectionId);
           const contentId = `documents-domain-section-${sectionId}`;
           return (
-            <div className="flex items-center justify-between gap-2 px-1">
+            <div
+              onPointerDown={(e) => handleSectionHeaderPointerDown(sectionId, e)}
+              onContextMenu={(e) => {
+                if (sectionDragState || pressStartRef.current) e.preventDefault();
+              }}
+              onClick={() => {
+                if (suppressSectionClickRef.current) {
+                  suppressSectionClickRef.current = false;
+                  return;
+                }
+                toggleDomainSection(sectionId);
+              }}
+              className={`px-4 py-3.5 md:px-5 md:py-4 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/90 dark:hover:bg-slate-800/35 transition-colors select-none [-webkit-touch-callout:none] ${
+                !isCollapsed ? 'border-b border-slate-200 dark:border-slate-800' : ''
+              }`}
+            >
               <button
                 type="button"
-                onClick={() => toggleDomainSection(sectionId)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (suppressSectionClickRef.current) {
+                    suppressSectionClickRef.current = false;
+                    return;
+                  }
+                  toggleDomainSection(sectionId);
+                }}
                 aria-expanded={!isCollapsed}
                 aria-controls={contentId}
-                className="group flex items-center gap-3 min-w-0 flex-1 text-left min-h-[44px] py-0.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 transition-opacity hover:opacity-85"
+                className="flex items-center gap-3 min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 rounded-lg"
               >
                 <div
                   className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${iconSurfaceClass}`}
                 >
                   {icon}
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                     {title}{' '}
                     <span className="font-mono text-xs font-normal text-slate-500 dark:text-slate-400 tabular-nums">
                       ({count})
                     </span>
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                     {subtitle}
                   </p>
                 </div>
               </button>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {onFilterOnly && originFilter === 'all' && activeTab === 'all' && (
                   <button
                     type="button"
-                    onClick={() => {
+                    data-no-section-drag="true"
+                    onClick={(e) => {
+                      e.stopPropagation();
                       setDomainSectionCollapsed(sectionId, false);
                       onFilterOnly();
                     }}
@@ -4509,28 +5327,28 @@ export function DocumentsView({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => toggleDomainSection(sectionId)}
-                  aria-expanded={!isCollapsed}
-                  aria-controls={contentId}
-                  aria-label={isCollapsed ? `Espandi ${title}` : `Chiudi ${title}`}
-                  title={isCollapsed ? `Espandi ${title}` : `Chiudi ${title}`}
-                  className="min-w-[40px] min-h-[40px] md:min-w-[32px] md:min-h-[32px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                <span
+                  aria-hidden="true"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-400 dark:text-slate-500"
                 >
-                  <ChevronDown
-                    className={`w-4 h-4 transition-transform duration-150 ${
-                      isCollapsed ? '-rotate-90' : ''
-                    }`}
-                  />
-                </button>
+                  {isCollapsed ? (
+                    <ChevronRight className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </span>
               </div>
             </div>
           );
         };
 
         const billsSection = showBillsSection && (
-          <section className="space-y-3">
+          <section
+            ref={(el) => {
+              domainSectionRefs.current.bollette = el;
+            }}
+            className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none"
+          >
             {renderDomainHeader({
               sectionId: 'bollette',
               icon: <Receipt className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
@@ -4551,18 +5369,19 @@ export function DocumentsView({
             {!isSectionCollapsed('bollette') && (
               <div id="documents-domain-section-bollette">
                 {allBillsForSharing.length === 0 ? (
-                  <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                     Nessuna bolletta o ricevuta GSE trovata con questo filtro.
                   </div>
                 ) : (
                   <>
-                    <div className="md:hidden bg-white dark:bg-slate-900/85 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+                    <div className="md:hidden">
                       {renderMobileBillsCards()}
                     </div>
 
                 <div className="hidden md:block">
                   {viewMode === 'grid' ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    <div className="p-4 bg-slate-50/60 dark:bg-slate-950/35">
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                       {allBillsForSharing.map((b) => {
                         const localFile = b.fileKey ? vaultMeta[b.fileKey] : undefined;
                         const canOpen = !readOnly && Boolean(localFile);
@@ -4646,14 +5465,15 @@ export function DocumentsView({
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    void downloadShareableItem(
-                                      readOnly ? { ...b.payload, attachmentKey: undefined } : b.payload
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors"
+                                  disabled={downloadingKey === b.id}
+                                  onClick={() => void handleDownloadItem(b.payload, b.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50"
                                 >
-                                  <Download className="w-3.5 h-3.5" />
+                                  {downloadingKey === b.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Download className="w-3.5 h-3.5" />
+                                  )}
                                   <span>Scarica</span>
                                 </button>
                                 <button
@@ -4682,9 +5502,10 @@ export function DocumentsView({
                           </article>
                         );
                       })}
+                      </div>
                     </div>
                   ) : (
-                    <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden shadow-xs dark:shadow-none">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                       {allBillsForSharing.map((b) => {
                         const localFile = b.fileKey ? vaultMeta[b.fileKey] : undefined;
                         const canOpen = !readOnly && Boolean(localFile);
@@ -4782,18 +5603,17 @@ export function DocumentsView({
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    void downloadShareableItem(
-                                      readOnly
-                                        ? { ...b.payload, attachmentKey: undefined }
-                                        : b.payload
-                                    )
-                                  }
+                                  disabled={downloadingKey === b.id}
+                                  onClick={() => void handleDownloadItem(b.payload, b.id)}
                                   title="Scarica"
                                   aria-label="Scarica"
-                                  className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                                  className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
                                 >
-                                  <Download className="w-4 h-4" />
+                                  {downloadingKey === b.id ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <Download className="w-4 h-4" />
+                                  )}
                                 </button>
                                 <button
                                   type="button"
@@ -4892,511 +5712,958 @@ export function DocumentsView({
           hideLinkedOrigin = false
         ) => (
           <>
-            <div className="md:hidden bg-white dark:bg-slate-900/85 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              {renderMobileDocsList(rows, hideLinkedOrigin, true)}
-            </div>
+            {renderMobileDocsList(rows, hideLinkedOrigin, true)}
 
             <div className="hidden md:block">
               {viewMode === 'list' ? (
-                <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
-                  {renderDesktopDocsList(rows, hideLinkedOrigin)}
-                </div>
+                renderDesktopDocsList(rows, hideLinkedOrigin)
               ) : (
-                renderDocsGrid(rows, hideLinkedOrigin)
+                <div className="p-4 bg-slate-50/60 dark:bg-slate-950/35">
+                  {renderDocsGrid(rows, hideLinkedOrigin)}
+                </div>
               )}
             </div>
           </>
         );
 
-        return (
-          <div className="space-y-6">
-            {showDocsSection && houseRows.length > 0 && (
-              <section className="space-y-3">
-                {renderDomainHeader({
-                  sectionId: 'casa',
-                  icon: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
-                  iconSurfaceClass: 'bg-sky-500/10 dark:bg-sky-400/10',
-                  title: 'Documenti Casa',
-                  count: houseRows.length,
-                  subtitle: 'Mutuo, contratti, utenze, identità e documenti personali',
-                  onFilterOnly: () => {
-                    setOriginFilter('documenti');
-                    setProductFilter('all');
-                    setExpiryOnlyFilter(false);
-                    if (activeTab === 'ricerche') setActiveTab('all');
-                  },
-                })}
-                {!isSectionCollapsed('casa') && (
-                  <div id="documents-domain-section-casa">
-                    {renderFlatDocCollection(houseRows, false)}
-                  </div>
-                )}
-              </section>
+        const houseSection = showDocsSection && houseRows.length > 0 && (
+          <section
+            ref={(el) => {
+              domainSectionRefs.current.casa = el;
+            }}
+            className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none"
+          >
+            {renderDomainHeader({
+              sectionId: 'casa',
+              icon: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+              iconSurfaceClass: 'bg-sky-500/10 dark:bg-sky-400/10',
+              title: 'Documenti Casa',
+              count: houseRows.length,
+              subtitle: 'Mutuo, utenze, connettività, acquisti, polizze e identità',
+              onFilterOnly: () => {
+                setOriginFilter('documenti');
+                setProductFilter('all');
+                setExpiryOnlyFilter(false);
+                if (activeTab === 'ricerche') setActiveTab('all');
+              },
+            })}
+            {!isSectionCollapsed('casa') && (
+              <div id="documents-domain-section-casa">
+                {renderFlatDocCollection(houseRows, false)}
+              </div>
             )}
+          </section>
+        );
 
-            {showDocsSection && productRows.length > 0 && (
-              <section className="space-y-3">
-                {renderDomainHeader({
-                  sectionId: 'prodotti',
-                  icon: <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />,
-                  iconSurfaceClass: 'bg-violet-500/10 dark:bg-violet-400/10',
-                  title: 'Prodotti & Elettrodomestici',
-                  count: productRows.length,
-                  subtitle: 'Manuali utente, etichette energetiche, ricevute e garanzie',
-                  onFilterOnly: () => {
-                    setActiveTab('ricerche');
-                    setOriginFilter('ricerche');
-                    setExpiryOnlyFilter(false);
-                  },
-                })}
+        const productsSection = showDocsSection && productRows.length > 0 && (
+          <section
+            ref={(el) => {
+              domainSectionRefs.current.prodotti = el;
+            }}
+            className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none"
+          >
+            {renderDomainHeader({
+              sectionId: 'prodotti',
+              icon: <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />,
+              iconSurfaceClass: 'bg-violet-500/10 dark:bg-violet-400/10',
+              title: 'Prodotti & Elettrodomestici',
+              count: productRows.length,
+              subtitle: 'Manuali utente, ricevute e garanzie prodotti',
+              onFilterOnly: () => {
+                setActiveTab('ricerche');
+                setOriginFilter('ricerche');
+                setExpiryOnlyFilter(false);
+              },
+            })}
 
-                {!isSectionCollapsed('prodotti') && (
-                  <div id="documents-domain-section-prodotti">
-                    {useGroupedProductLayout ? (
-                      <>
-                        {/* Mobile & Desktop List: ONE unified card container divided cleanly by product header strips */}
+            {!isSectionCollapsed('prodotti') && (
+              <div id="documents-domain-section-prodotti">
+                {useGroupedProductLayout ? (
+                  <>
+                    {/* Mobile (<768px): flush full-width product groups separated by bold section bands */}
+                    <div className="md:hidden">
+                      {productGroups.map((group, idx) => (
                         <div
-                          className={`${
-                            viewMode === 'grid' ? 'md:hidden' : ''
-                          } bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none divide-y divide-slate-200 dark:divide-slate-800`}
+                          key={group.groupKey}
+                          id={`mobile-prod-group-${idx}`}
+                          className={`scroll-mt-4 ${
+                            idx > 0
+                              ? 'border-t-[6px] border-slate-100 dark:border-slate-950/90'
+                              : ''
+                          }`}
                         >
-                          {productGroups.map((group) => (
-                            <div key={group.groupKey}>
-                              <div className="px-4 py-2.5 bg-slate-50/90 dark:bg-slate-800/45 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
-                                <div className="flex items-center gap-3 min-w-0">
-                                  {group.imageUrl ? (
-                                    <img
-                                      src={group.imageUrl}
-                                      alt=""
-                                      className="w-9 h-9 rounded-lg object-cover border border-slate-200/80 dark:border-slate-700/70 bg-white shrink-0"
-                                    />
-                                  ) : (
-                                    <div className="w-9 h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/70 flex items-center justify-center shrink-0">
-                                      <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                                    </div>
-                                  )}
-                                  <div className="min-w-0">
-                                    <h3 className="text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate">
-                                      {group.title}
-                                    </h3>
-                                    {group.subtitle && (
-                                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                        {group.subtitle}
-                                      </p>
-                                    )}
-                                  </div>
+                          <div className="px-4 py-3 bg-slate-50/75 dark:bg-slate-800/35 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              {group.imageUrl ? (
+                                <img
+                                  src={group.imageUrl}
+                                  alt=""
+                                  className="w-10 h-10 rounded-xl object-cover border border-slate-200/80 dark:border-slate-700/70 bg-white shrink-0"
+                                />
+                              ) : (
+                                <div className="w-10 h-10 rounded-xl bg-violet-500/10 dark:bg-violet-400/10 flex items-center justify-center shrink-0">
+                                  <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />
                                 </div>
-                                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                                  {group.rows.length} file
-                                </span>
-                              </div>
-
-                              {renderMobileDocsList(group.rows, true, true)}
-                              <div className="hidden md:block">
-                                {renderDesktopDocsList(group.rows, true)}
+                              )}
+                              <div className="min-w-0">
+                                <h3 className="text-[14px] font-bold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2">
+                                  {group.title}
+                                </h3>
+                                {group.subtitle && (
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                    {group.subtitle}
+                                  </p>
+                                )}
                               </div>
                             </div>
-                          ))}
-                        </div>
-
-                        {/* Desktop Grid: clean product subheaders above crisp card grids */}
-                        {viewMode === 'grid' && (
-                          <div className="hidden md:block space-y-6">
-                            {productGroups.map((group) => (
-                              <div key={group.groupKey} className="space-y-3">
-                                <div className="flex items-center justify-between gap-3 px-1">
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    {group.imageUrl ? (
-                                      <img
-                                        src={group.imageUrl}
-                                        alt=""
-                                        className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-800 bg-white shrink-0"
-                                      />
-                                    ) : (
-                                      <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                                        <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                                      </div>
-                                    )}
-                                    <div className="min-w-0">
-                                      <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                                        {group.title}
-                                      </h3>
-                                      {group.subtitle && (
-                                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                          {group.subtitle}
-                                        </p>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                                    {group.rows.length} file
-                                  </span>
-                                </div>
-
-                                {renderDocsGrid(group.rows, true)}
-                              </div>
-                            ))}
+                            <span className="text-[11px] font-semibold text-violet-600 dark:text-violet-400 tabular-nums shrink-0">
+                              {group.rows.length} file
+                            </span>
                           </div>
-                        )}
-                      </>
-                    ) : (
-                      renderFlatDocCollection(productRows, false)
+
+                          {renderMobileDocsList(group.rows, true, true)}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Desktop List (>=768px): unified container cleanly divided by product header strips */}
+                    {viewMode === 'list' && (
+                      <div className="hidden md:block divide-y divide-slate-200 dark:divide-slate-800">
+                        {productGroups.map((group) => (
+                          <div key={group.groupKey}>
+                            <div className="px-4 py-2.5 bg-slate-50/90 dark:bg-slate-800/45 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                {group.imageUrl ? (
+                                  <img
+                                    src={group.imageUrl}
+                                    alt=""
+                                    className="w-9 h-9 rounded-lg object-cover border border-slate-200/80 dark:border-slate-700/70 bg-white shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-9 h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/70 flex items-center justify-center shrink-0">
+                                    <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <h3 className="text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                                    {group.title}
+                                  </h3>
+                                  {group.subtitle && (
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                      {group.subtitle}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                                {group.rows.length} file
+                              </span>
+                            </div>
+
+                            {renderDesktopDocsList(group.rows, true)}
+                          </div>
+                        ))}
+                      </div>
                     )}
-                  </div>
-                )}
-              </section>
-            )}
 
-            {showDocsSection && carRows.length > 0 && (
-              <section className="space-y-3">
-                {renderDomainHeader({
-                  sectionId: 'auto',
-                  icon: <Car className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
-                  iconSurfaceClass: 'bg-emerald-500/10 dark:bg-emerald-400/10',
-                  title: `Auto · ${carPlate}`,
-                  count: carRows.length,
-                  subtitle: 'Polizza, certificato, attestato di rischio, libretto e scadenze',
-                  onFilterOnly: () => {
-                    setOriginFilter('macchina');
-                    setProductFilter('all');
-                    setExpiryOnlyFilter(false);
-                    if (activeTab === 'ricerche') setActiveTab('all');
-                  },
-                })}
-                {!isSectionCollapsed('auto') && (
-                  <div id="documents-domain-section-auto">
-                    {renderFlatDocCollection(carRows, true)}
-                  </div>
-                )}
-              </section>
-            )}
+                    {/* Desktop Grid: clean product subheaders above crisp card grids */}
+                    {viewMode === 'grid' && (
+                      <div className="hidden md:block p-4 bg-slate-50/60 dark:bg-slate-950/35 space-y-6">
+                        {productGroups.map((group) => (
+                          <div key={group.groupKey} className="space-y-3">
+                            <div className="flex items-center justify-between gap-3 px-1">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {group.imageUrl ? (
+                                  <img
+                                    src={group.imageUrl}
+                                    alt=""
+                                    className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-800 bg-white shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                                    <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                    {group.title}
+                                  </h3>
+                                  {group.subtitle && (
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                      {group.subtitle}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                                {group.rows.length} file
+                              </span>
+                            </div>
 
-            {billsSection}
-          </div>
+                            {renderDocsGrid(group.rows, true)}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  renderFlatDocCollection(productRows, false)
+                )}
+              </div>
+            )}
+          </section>
+        );
+
+        const carSection = showDocsSection && carRows.length > 0 && (
+          <section
+            ref={(el) => {
+              domainSectionRefs.current.auto = el;
+            }}
+            className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none"
+          >
+            {renderDomainHeader({
+              sectionId: 'auto',
+              icon: <Car className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+              iconSurfaceClass: 'bg-emerald-500/10 dark:bg-emerald-400/10',
+              title: `Auto · ${carPlate}`,
+              count: carRows.length,
+              subtitle: 'Polizza, certificato, attestato di rischio, libretto e scadenze',
+              onFilterOnly: () => {
+                setOriginFilter('macchina');
+                setProductFilter('all');
+                setExpiryOnlyFilter(false);
+                if (activeTab === 'ricerche') setActiveTab('all');
+              },
+            })}
+            {!isSectionCollapsed('auto') && (
+              <div id="documents-domain-section-auto">
+                {renderFlatDocCollection(carRows, true)}
+              </div>
+            )}
+          </section>
+        );
+
+        const sectionMetaMap: Record<
+          DomainSectionId,
+          {
+            visible: boolean;
+            title: string;
+            count: number;
+            icon: React.ReactNode;
+            iconSurfaceClass: string;
+            element: React.ReactNode;
+          }
+        > = {
+          casa: {
+            visible: Boolean(houseSection),
+            title: 'Documenti Casa',
+            count: houseRows.length,
+            icon: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+            iconSurfaceClass: 'bg-sky-500/10 dark:bg-sky-400/10',
+            element: houseSection,
+          },
+          prodotti: {
+            visible: Boolean(productsSection),
+            title: 'Prodotti & Elettrodomestici',
+            count: productRows.length,
+            icon: <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />,
+            iconSurfaceClass: 'bg-violet-500/10 dark:bg-violet-400/10',
+            element: productsSection,
+          },
+          auto: {
+            visible: Boolean(carSection),
+            title: `Auto · ${carPlate}`,
+            count: carRows.length,
+            icon: <Car className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+            iconSurfaceClass: 'bg-emerald-500/10 dark:bg-emerald-400/10',
+            element: carSection,
+          },
+          bollette: {
+            visible: Boolean(billsSection),
+            title: 'Bollette & GSE',
+            count: allBillsForSharing.length,
+            icon: <Receipt className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+            iconSurfaceClass: 'bg-amber-500/10 dark:bg-amber-400/10',
+            element: billsSection,
+          },
+        };
+
+        const orderedVisibleSectionIds = sectionOrder.filter((id) => sectionMetaMap[id].visible);
+        visibleSectionIdsRef.current = orderedVisibleSectionIds;
+
+        return (
+          <>
+            <div className="space-y-6">
+              {orderedVisibleSectionIds.map((secId) => (
+                <React.Fragment key={secId}>{sectionMetaMap[secId].element}</React.Fragment>
+              ))}
+            </div>
+
+            {sectionDragState && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs select-none touch-none">
+                <div className="w-full max-w-md space-y-3">
+                  <div className="text-center text-xs font-semibold text-white/90 px-2">
+                    Sposta su o giù e rilascia per salvare l’ordine delle sezioni
+                  </div>
+                  <div className="space-y-2.5">
+                    {orderedVisibleSectionIds.map((secId, visIdx) => {
+                      const meta = sectionMetaMap[secId];
+                      const isDragging = secId === sectionDragState.sectionId;
+                      const pitch = dragSlotPitchRef.current || 72;
+                      const rawOffset = isDragging
+                        ? sectionDragState.currentY -
+                          sectionDragState.startY -
+                          (visIdx - dragInitialIndexRef.current) * pitch
+                        : 0;
+                      const clampedOffset = Math.max(-260, Math.min(260, rawOffset));
+                      return (
+                        <div
+                          key={`drag-slot-${secId}`}
+                          ref={(el) => {
+                            dragSlotRefs.current[secId] = el;
+                          }}
+                          style={
+                            isDragging
+                              ? { transform: `translate3d(0, ${clampedOffset}px, 0) scale(1.02)` }
+                              : undefined
+                          }
+                          className={`rounded-2xl border px-4 py-3.5 flex items-center justify-between gap-3 transition-shadow ${
+                            isDragging
+                              ? 'relative z-20 bg-white dark:bg-slate-900 border-brand-500 ring-2 ring-brand-500/40 shadow-2xl'
+                              : 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-800 opacity-85 transition-transform duration-150'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${meta.iconSurfaceClass}`}
+                            >
+                              {meta.icon}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                                {meta.title}{' '}
+                                <span className="font-mono text-xs font-normal text-slate-500 dark:text-slate-400 tabular-nums">
+                                  ({meta.count})
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          <GripVertical
+                            className={`w-4 h-4 shrink-0 ${
+                              isDragging
+                                ? 'text-brand-600 dark:text-brand-400'
+                                : 'text-slate-300 dark:text-slate-600'
+                            }`}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
         );
       })()}
 
       {/* ==================== ADD / EDIT MODAL (Responsive Sheet on Mobile, Dialog on Desktop) ==================== */}
-      {showForm && !readOnly && (
-        <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4"
-          onClick={() => {
-            setShowForm(false);
-            resetForm();
-          }}
-        >
-          <form
-            onSubmit={handleSubmit}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-3xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden"
+      {showForm && !readOnly && (() => {
+        const linkedProduct = linkedResearchId
+          ? researchesMap.get(linkedResearchId)
+          : undefined;
+        const hasExistingAttachedFile = Boolean(
+          editingDoc?.fileName && !removeCurrentAttachment
+        );
+        const existingLocalMeta =
+          editingDoc?.attachmentKey ? vaultMeta[editingDoc.attachmentKey] : undefined;
+        const existingSharePayload = editingDoc
+          ? buildDocumentSharePayload(editingDoc)
+          : null;
+        const canPreviewExisting = Boolean(
+          editingDoc &&
+            !removeCurrentAttachment &&
+            (existingLocalMeta || editingDoc.fileName || editingDoc.cloudUrl)
+        );
+        const qProd = productPickerQuery.trim().toLowerCase();
+        const filteredPickerProducts = researches
+          .filter((res) => {
+            if (!qProd) return true;
+            const roomLbl = res.room ? getResearchRoomLabel(res.room) : '';
+            return [res.title, res.brand, res.model, roomLbl]
+              .filter(Boolean)
+              .some((f) => String(f).toLowerCase().includes(qProd));
+          })
+          .slice(0, 8);
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4"
+            onClick={() => {
+              setShowForm(false);
+              resetForm();
+            }}
           >
-            {/* Mobile grab handle */}
-            <div className="md:hidden pt-3 pb-1 flex justify-center">
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
-            </div>
+            <form
+              onSubmit={handleSubmit}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full md:max-w-2xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden"
+            >
+              {/* Mobile grab handle */}
+              <div className="md:hidden pt-3 pb-1 flex justify-center">
+                <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+              </div>
 
-            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingDoc ? `Modifica "${editingDoc.title}"` : 'Nuovo Documento'}
-              </h2>
-              <button
-                type="button"
-                aria-label="Chiudi"
-                onClick={() => {
-                  setShowForm(false);
-                  resetForm();
-                }}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-4 text-sm md:text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Titolo documento *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={80}
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Es. Contratto Fibra WindTre"
-                    className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                  />
+              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {editingDoc ? 'Modifica dettagli / file' : 'Nuovo Documento'}
+                  </h2>
+                  {editingDoc && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      {editingDoc.title}
+                    </p>
+                  )}
                 </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Categoria *
-                  </label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as HomeDocumentCategory)}
-                    className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPinned((prev) => !prev)}
+                    aria-pressed={pinned}
+                    className={`min-h-[38px] md:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
+                      pinned
+                        ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-300'
+                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
                   >
-                    {DOCUMENT_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Ente / Banca / Fornitore *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={80}
-                    value={provider}
-                    onChange={(e) => setProvider(e.target.value)}
-                    placeholder="Es. WindTre, Intesa Sanpaolo..."
-                    className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    N° Contratto / Pratica
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={80}
-                    value={referenceCode}
-                    onChange={(e) => setReferenceCode(e.target.value)}
-                    placeholder="Es. Cod. cliente o pratica"
-                    className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Data documento
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={20}
-                    value={issueDate}
-                    onChange={(e) => setIssueDate(e.target.value)}
-                    placeholder="Es. 15/03/2024"
-                    className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Scadenza / Rinnovo
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={20}
-                    value={expiryDate}
-                    onChange={(e) => setExpiryDate(e.target.value)}
-                    placeholder="Es. 15/03/2027"
-                    className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Link esterno / Cloud (opzionale)
-                  </label>
-                  <input
-                    type="url"
-                    value={cloudUrl}
-                    onChange={(e) => setCloudUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Priorità
-                  </label>
-                  <label className="min-h-[44px] md:min-h-[34px] flex items-center gap-2.5 px-3 py-2 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-700 dark:text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={pinned}
-                      onChange={(e) => setPinned(e.target.checked)}
-                      className="h-4 w-4 rounded accent-brand-600 dark:accent-brand-400"
+                    <Star
+                      className={`w-3.5 h-3.5 ${
+                        pinned ? 'fill-amber-400 text-amber-500 dark:text-amber-400' : ''
+                      }`}
                     />
-                    <span>Fissa in alto</span>
-                  </label>
+                    <span>{pinned ? 'Preferito' : 'Aggiungi ai preferiti'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Chiudi"
+                    onClick={() => {
+                      setShowForm(false);
+                      resetForm();
+                    }}
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
+              </div>
 
-                {researches.length > 0 && (
-                  <>
-                    <div className="space-y-1 sm:col-span-2">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                        Collega a un Prodotto (opzionale)
-                      </label>
-                      <select
-                        value={linkedResearchId}
-                        onChange={(e) => setLinkedResearchId(e.target.value)}
-                        className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
-                      >
-                        <option value="">Nessun prodotto collegato</option>
-                        {researches.map((res) => (
-                          <option key={res.id} value={res.id}>
-                            {res.title}
-                            {res.brand ? ` (${res.brand})` : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {linkedResearchId && (
-                      <div className="space-y-1">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                          Tipo allegato prodotto
-                        </label>
-                        <select
-                          value={linkedDocType}
-                          onChange={(e) => setLinkedDocType(e.target.value as ArticleAttachmentType)}
-                          className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
-                        >
-                          {PRODUCT_LINK_TYPE_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                  </>
-                )}
-
-                <div className="space-y-1 sm:col-span-2 lg:col-span-3">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Note / Dati utili
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={180}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Annotazioni rapide, codice migrazione, IBAN, credenziali..."
-                    className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                  />
-                </div>
-
-                {/* File upload picker */}
-                <div className="sm:col-span-2 lg:col-span-3 bg-slate-50 dark:bg-slate-950 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-3.5 space-y-2.5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex-1 overflow-y-auto p-5 space-y-4 text-sm md:text-xs">
+                {/* 1. FILE & QUICK ACTIONS SECTION */}
+                <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="space-y-0.5 min-w-0">
                       <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                         <Paperclip className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
-                        <span>Allega File (PDF, foto, documento)</span>
+                        <span>
+                          {pendingFile
+                            ? 'Nuovo file pronto per il salvataggio'
+                            : hasExistingAttachedFile
+                              ? 'File allegato'
+                              : 'Allega file (PDF, foto, documento)'}
+                        </span>
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                         {pendingFile
-                          ? `Pronto (${localOnlySave ? 'solo locale' : vaultStorageStatus?.configured ? vaultStorageStatus.providerLabel : 'cloud compresso'}): ${pendingFile.name} (${formatFileSize(pendingFile.size)})`
-                          : editingDoc?.fileName
-                            ? `File attuale: ${editingDoc.fileName}`
-                            : vaultStorageStatus?.configured
-                              ? `Salvato su ${vaultStorageStatus.providerLabel} (fino a ${Math.floor(vaultStorageStatus.maxFileBytes / 1_000_000)} MB).`
-                              : 'Salvato su cloud (fino a 6 MB compressi) o solo in locale.'}
+                          ? `${pendingFile.name} (${formatFileSize(pendingFile.size)}) · ${
+                              localOnlySave
+                                ? 'solo locale'
+                                : vaultStorageStatus?.configured
+                                  ? vaultStorageStatus.providerLabel
+                                  : 'cloud'
+                            }`
+                          : hasExistingAttachedFile
+                            ? `${editingDoc?.fileName}${
+                                existingLocalMeta || editingDoc?.fileSize
+                                  ? ` · ${
+                                      formatStorageStatusLabel(existingLocalMeta) ||
+                                      formatFileSize(editingDoc?.fileSize || 0)
+                                    }`
+                                  : ''
+                              }`
+                            : removeCurrentAttachment
+                              ? 'Allegato rimosso (salva per confermare o scegli un nuovo file).'
+                              : vaultStorageStatus?.configured
+                                ? `Archiviazione su ${vaultStorageStatus.providerLabel} (fino a ${Math.floor(
+                                    vaultStorageStatus.maxFileBytes / 1_000_000
+                                  )} MB).`
+                                : 'Archiviazione su cloud (fino a 6 MB compressi) o solo locale.'}
                       </div>
                     </div>
 
-                    <div className="shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <input
                         ref={formFileInputRef}
                         type="file"
                         accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.txt,.csv,.json"
-                        onChange={(e) => void handleFormFileSelected(e.target.files?.[0] || null)}
+                        onChange={(e) => {
+                          setRemoveCurrentAttachment(false);
+                          void handleFormFileSelected(e.target.files?.[0] || null);
+                        }}
                         className="hidden"
                       />
                       <button
                         type="button"
                         onClick={() => formFileInputRef.current?.click()}
-                        className="min-h-[44px] md:min-h-0 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-500/15 hover:bg-brand-100 dark:hover:bg-brand-500/25 rounded-xl"
+                        className="min-h-[38px] md:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-500/15 hover:bg-brand-100 dark:hover:bg-brand-500/25 rounded-xl"
                       >
-                        <Upload className="w-4 h-4 md:w-3.5 md:h-3.5" />
-                        <span>{pendingFile || editingDoc?.fileName ? 'Cambia File' : 'Scegli File'}</span>
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>
+                          {pendingFile || hasExistingAttachedFile ? 'Sostituisci file' : 'Scegli file'}
+                        </span>
                       </button>
+                      {hasExistingAttachedFile && !pendingFile && (
+                        <button
+                          type="button"
+                          onClick={() => setRemoveCurrentAttachment(true)}
+                          className="min-h-[38px] md:min-h-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-xl"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Rimuovi</span>
+                        </button>
+                      )}
+                      {removeCurrentAttachment && !pendingFile && (
+                        <button
+                          type="button"
+                          onClick={() => setRemoveCurrentAttachment(false)}
+                          className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-xl"
+                        >
+                          Ripristina
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                    <input
-                      type="checkbox"
-                      checked={localOnlySave}
-                      onChange={(e) => setLocalOnlySave(e.target.checked)}
-                      className="h-4 w-4 rounded accent-brand-600 dark:accent-brand-400"
-                    />
-                    <span>Salva allegato solo su questo dispositivo (0 byte cloud)</span>
-                  </label>
-
-                  {((pendingFile &&
-                    (pendingFile.type === 'application/pdf' ||
-                      /\.pdf$/i.test(pendingFile.name))) ||
+                  {/* Direct utilities for current file (Visualizza / Scarica / Solo IT) */}
+                  {((!pendingFile && canPreviewExisting && editingDoc && existingSharePayload) ||
+                    (pendingFile &&
+                      (pendingFile.type === 'application/pdf' || /\.pdf$/i.test(pendingFile.name))) ||
                     (!pendingFile &&
+                      hasExistingAttachedFile &&
                       editingDoc &&
-                      isPdfDocumentCandidate(
-                        editingDoc,
-                        editingDoc.attachmentKey ? vaultMeta[editingDoc.attachmentKey] : undefined
-                      ))) && (
-                    <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Manuale multilingua lungo? Estrai solo copertina e italiano.
-                      </span>
+                      isPdfDocumentCandidate(editingDoc, existingLocalMeta))) && (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                      {!pendingFile && editingDoc && canPreviewExisting && existingSharePayload && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewTarget({
+                                title: editingDoc.title,
+                                subtitle: `${editingDoc.provider} · ${editingDoc.category}`,
+                                attachmentKey: editingDoc.attachmentKey,
+                                cloudUrl: editingDoc.cloudUrl,
+                                fileName: editingDoc.fileName,
+                                mimeType: editingDoc.fileMime,
+                                sharePayload: existingSharePayload,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+                            <span>Visualizza</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleDownloadItem(existingSharePayload, editingDoc.id)
+                            }
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                            <span>Scarica</span>
+                          </button>
+                        </>
+                      )}
+
+                      {((pendingFile &&
+                        (pendingFile.type === 'application/pdf' ||
+                          /\.pdf$/i.test(pendingFile.name))) ||
+                        (!pendingFile &&
+                          hasExistingAttachedFile &&
+                          editingDoc &&
+                          isPdfDocumentCandidate(editingDoc, existingLocalMeta))) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (pendingFile) {
+                              setTrimPdfModal({
+                                target: {
+                                  title: title.trim() || pendingFile.name,
+                                  fileName: pendingFile.name,
+                                  file: pendingFile,
+                                },
+                                isPendingFormFile: true,
+                              });
+                            } else if (editingDoc) {
+                              openPdfTrimForDocument(editingDoc, editingDoc.attachmentKey);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-brand-50 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-500/25"
+                        >
+                          <Scissors className="w-3.5 h-3.5" />
+                          <span>Solo IT (riduci PDF)</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {pendingFile && (
+                    <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={localOnlySave}
+                        onChange={(e) => setLocalOnlySave(e.target.checked)}
+                        className="h-4 w-4 rounded accent-brand-600 dark:accent-brand-400"
+                      />
+                      <span>Salva allegato solo su questo dispositivo (0 byte cloud)</span>
+                    </label>
+                  )}
+
+                  {/* Collapsible external URL */}
+                  {linkSectionOpen ? (
+                    <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                          Link esterno / URL sorgente
+                        </label>
+                        {!cloudUrl.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setLinkSectionOpen(false)}
+                            className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                          >
+                            Nascondi
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={cloudUrl}
+                        onChange={(e) => setCloudUrl(e.target.value)}
+                        placeholder="https://..."
+                        className="w-full min-h-[40px] md:min-h-0 px-3 py-1.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
+                  ) : (
+                    <div className="pt-1">
                       <button
                         type="button"
-                        onClick={() => {
-                          if (pendingFile) {
-                            setTrimPdfModal({
-                              target: {
-                                title: title.trim() || pendingFile.name,
-                                fileName: pendingFile.name,
-                                file: pendingFile,
-                              },
-                              isPendingFormFile: true,
-                            });
-                          } else if (editingDoc) {
-                            openPdfTrimForDocument(editingDoc, editingDoc.attachmentKey);
-                          }
-                        }}
-                        className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 hover:bg-brand-100 dark:bg-brand-500/15 dark:hover:bg-brand-500/25 rounded-lg"
+                        onClick={() => setLinkSectionOpen(true)}
+                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-brand-700 dark:text-brand-300 hover:underline"
                       >
-                        <Scissors className="w-3.5 h-3.5" />
-                        <span>Solo IT (riduci PDF)</span>
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>Aggiungi link esterno / Cloud</span>
                       </button>
                     </div>
                   )}
                 </div>
-              </div>
-            </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowForm(false);
-                  resetForm();
-                }}
-                className="min-h-[44px] md:min-h-0 px-4 py-2 text-sm md:text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-              >
-                Annulla
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="min-h-[44px] md:min-h-0 flex-1 md:flex-none px-5 py-2.5 md:py-2 text-sm md:text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl disabled:opacity-60"
-              >
-                {saving ? 'Salvataggio...' : editingDoc ? 'Salva modifiche' : 'Salva documento'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+                {/* 2. ESSENTIAL FIELDS */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Titolo documento *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={80}
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="Es. Manuale Lavatrice Bosch / Polizza Casa"
+                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Categoria *
+                    </label>
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value as HomeDocumentCategory)}
+                      className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                    >
+                      {DOCUMENT_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Marca / Ente / Fornitore
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={provider}
+                      onChange={(e) => setProvider(e.target.value)}
+                      placeholder="Es. Bosch, WindTre, Intesa, Comune..."
+                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                    />
+                  </div>
+                </div>
+
+                {/* 3. DATES, CODE & NOTES */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div className="space-y-1">
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Data documento
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      value={issueDate}
+                      onChange={(e) => setIssueDate(e.target.value)}
+                      placeholder="GG/MM/AAAA"
+                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Scadenza / Rinnovo
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      value={expiryDate}
+                      onChange={(e) => setExpiryDate(e.target.value)}
+                      placeholder="GG/MM/AAAA"
+                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Codice / N° Pratica
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={referenceCode}
+                      onChange={(e) => setReferenceCode(e.target.value)}
+                      placeholder="Polizza, pratica o seriale"
+                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                    />
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-3">
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Note / Dati utili
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={180}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Annotazioni rapide, IBAN, credenziali, posizione..."
+                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                    />
+                  </div>
+                </div>
+
+                {/* 4. SCALABLE PRODUCT ASSOCIATION (OPTIONAL & SEARCHABLE) */}
+                {researches.length > 0 && (
+                  <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+                    {linkedProduct ? (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {linkedProduct.imageUrl ? (
+                            <img
+                              src={linkedProduct.imageUrl}
+                              alt=""
+                              className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-800 bg-white shrink-0"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center shrink-0">
+                              <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              Collegato al prodotto
+                            </div>
+                            <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {linkedProduct.title}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <select
+                            aria-label="Tipo allegato prodotto"
+                            value={linkedDocType}
+                            onChange={(e) => setLinkedDocType(e.target.value as ArticleAttachmentType)}
+                            className="h-9 px-2.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                          >
+                            {PRODUCT_LINK_TYPE_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => setProductPickerOpen((prev) => !prev)}
+                            className="h-9 px-2.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            Cambia
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLinkedResearchId('');
+                              setProductPickerOpen(false);
+                              setProductPickerQuery('');
+                            }}
+                            className="h-9 px-2.5 text-xs font-medium rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+                          >
+                            Scollega
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                          <ShoppingBag className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
+                          <span>Nessun prodotto collegato</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setProductPickerOpen((prev) => !prev)}
+                          className="text-xs font-semibold text-brand-700 dark:text-brand-300 hover:underline"
+                        >
+                          {productPickerOpen ? 'Chiudi ricerca' : 'Collega a un prodotto...'}
+                        </button>
+                      </div>
+                    )}
+
+                    {productPickerOpen && (
+                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={productPickerQuery}
+                            onChange={(e) => setProductPickerQuery(e.target.value)}
+                            placeholder={`Cerca tra ${researches.length} prodotti (nome, marca, modello, stanza)...`}
+                            className="w-full h-10 md:h-9 pl-8 pr-8 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                          />
+                          {productPickerQuery && (
+                            <button
+                              type="button"
+                              aria-label="Svuota ricerca prodotto"
+                              onClick={() => setProductPickerQuery('')}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="max-h-44 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                          {filteredPickerProducts.length === 0 ? (
+                            <div className="px-3 py-2.5 text-xs text-slate-500">
+                              Nessun prodotto trovato per &ldquo;{productPickerQuery}&rdquo;.
+                            </div>
+                          ) : (
+                            filteredPickerProducts.map((res) => {
+                              const roomLbl = res.room ? getResearchRoomLabel(res.room) : '';
+                              const sub = [
+                                res.brand,
+                                res.model,
+                                roomLbl && roomLbl !== 'Nessuna stanza' ? roomLbl : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ');
+                              return (
+                                <button
+                                  key={res.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setLinkedResearchId(res.id);
+                                    setPreservedInternalRef('');
+                                    setProductPickerOpen(false);
+                                    setProductPickerQuery('');
+                                  }}
+                                  className={`w-full px-3 py-2 text-left flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors ${
+                                    linkedResearchId === res.id
+                                      ? 'bg-brand-50/70 dark:bg-brand-500/10'
+                                      : ''
+                                  }`}
+                                >
+                                  {res.imageUrl ? (
+                                    <img
+                                      src={res.imageUrl}
+                                      alt=""
+                                      className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-800 bg-white shrink-0"
+                                    />
+                                  ) : (
+                                    <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                                      <ShoppingBag className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                      {res.title}
+                                    </div>
+                                    {sub && (
+                                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                        {sub}
+                                      </div>
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                        {researches.length > 8 && !qProd && (
+                          <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                            Mostrati i primi 8 di {researches.length} prodotti: digita per filtrare.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowForm(false);
+                    resetForm();
+                  }}
+                  className="min-h-[44px] md:min-h-0 px-4 py-2 text-sm md:text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="min-h-[44px] md:min-h-0 flex-1 md:flex-none px-5 py-2.5 md:py-2 text-sm md:text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl disabled:opacity-60"
+                >
+                  {saving ? 'Salvataggio...' : editingDoc ? 'Salva modifiche' : 'Salva documento'}
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       {/* ==================== MOBILE STORAGE & OFFLINE BOTTOM SHEET (<768px) ==================== */}
       {mobileStorageSheetOpen && (
@@ -5510,171 +6777,6 @@ export function DocumentsView({
         </div>
       )}
 
-      {/* ==================== MOBILE FILTER BOTTOM SHEET (<768px) ==================== */}
-      {mobileFilterSheetOpen && (
-        <div
-          className="fixed inset-0 z-50 md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs"
-          onClick={() => setMobileFilterSheetOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[85vh] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl overflow-hidden"
-          >
-            <div className="pt-3 pb-1 flex justify-center shrink-0">
-              <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full" />
-            </div>
-
-            <div className="px-5 py-2.5 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 shrink-0">
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Filtra e Ordina
-              </h2>
-              <button
-                type="button"
-                aria-label="Chiudi filtri"
-                onClick={() => setMobileFilterSheetOpen(false)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Ordina per
-                </label>
-                <select
-                  value={sortBy}
-                  onChange={(e) => handleChangeSortBy(e.target.value as DocumentSortBy)}
-                  className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
-                >
-                  <option value="pinned_name">Preferiti in alto e Nome (A → Z)</option>
-                  <option value="name_asc">Nome (A → Z)</option>
-                  <option value="product_origin">Prodotto / Origine</option>
-                  <option value="size_desc">Dimensione file (più grandi prima)</option>
-                  <option value="date_desc">Data più recente</option>
-                </select>
-              </div>
-              {activeTab !== 'bollette' &&
-                originFilter !== 'bollette' &&
-                visibleCategoryOptions.length > 0 && (
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      Categoria documento
-                    </label>
-                    <select
-                      value={activeTab !== 'all' && activeTab !== 'ricerche' ? activeTab : 'all'}
-                      onChange={(e) => {
-                        const next = e.target.value;
-                        if (next === 'all') {
-                          setActiveTab(originFilter === 'ricerche' ? 'ricerche' : 'all');
-                        } else {
-                          setActiveTab(next as HomeDocumentCategory);
-                        }
-                      }}
-                      className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
-                    >
-                      <option value="all">Tutte le categorie</option>
-                      {visibleCategoryOptions.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat} ({categoryCounts.get(cat) || 0})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-              {showProductGroupingControls && (
-                <>
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Prodotto / Elettrodomestico
-                      </label>
-                      <select
-                        value={productFilter}
-                        onChange={(e) => setProductFilter(e.target.value)}
-                        className="w-full min-h-[44px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
-                      >
-                        <option value="all">Tutti i prodotti ({allUnifiedDocumentRows.length})</option>
-                        {linkedProductFilterOptions.items.map((item) => (
-                          <option key={item.groupKey} value={item.groupKey}>
-                            {item.title} ({item.count})
-                          </option>
-                        ))}
-                        {linkedProductFilterOptions.otherCount > 0 && (
-                          <option value="unlinked">
-                            Solo non collegati ({linkedProductFilterOptions.otherCount})
-                          </option>
-                        )}
-                      </select>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleToggleGroupByProduct}
-                      aria-pressed={groupByProduct}
-                      className={`min-h-[48px] w-full flex items-center justify-between px-4 py-2.5 rounded-xl border text-xs font-semibold ${
-                        groupByProduct
-                          ? 'bg-brand-50 dark:bg-brand-500/15 border-brand-300 dark:border-brand-500/40 text-brand-800 dark:text-brand-200'
-                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <Layers className="w-4 h-4" />
-                        <span>Divisi per prodotto</span>
-                      </span>
-                      <span>{groupByProduct ? 'Attivo' : 'Disattivo'}</span>
-                    </button>
-                  </>
-                )}
-
-              {(expiryStats.totalAttentionCount > 0 || expiryOnlyFilter) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !expiryOnlyFilter;
-                    setExpiryOnlyFilter(next);
-                    if (next && (activeTab === 'bollette' || originFilter === 'bollette')) {
-                      setActiveTab('all');
-                      setOriginFilter('all');
-                    }
-                  }}
-                  aria-pressed={expiryOnlyFilter}
-                  className={`min-h-[48px] w-full flex items-center justify-between px-4 py-2.5 rounded-xl border text-xs font-semibold ${
-                    expiryOnlyFilter
-                      ? 'bg-rose-50 dark:bg-rose-500/15 border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300'
-                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Clock className="w-4 h-4" />
-                    <span>Solo scaduti / in scadenza (≤{EXPIRY_SOON_DAYS} gg)</span>
-                  </span>
-                  <span className="font-mono tabular-nums">{expiryStats.totalAttentionCount}</span>
-                </button>
-              )}
-            </div>
-
-            <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={resetAllFilters}
-                className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800"
-              >
-                Reimposta
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileFilterSheetOpen(false)}
-                className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-xl bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950"
-              >
-                Mostra risultati
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* ==================== MOBILE QUICK ACTION BOTTOM SHEET (<768px) ==================== */}
       {mobileActionTarget && (
         <div
@@ -5709,16 +6811,12 @@ export function DocumentsView({
                         type="button"
                         onClick={() => {
                           setMobileActionTarget(null);
-                          void handleOpenAttachment(
-                            readOnly ? undefined : fileKey,
-                            doc.cloudUrl,
-                            doc.fileName || doc.title
-                          );
+                          openDocumentPreview(row);
                         }}
                         className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
-                        <ExternalLink className="w-4 h-4 shrink-0" />
-                        <span>Apri in nuova scheda</span>
+                        <Eye className="w-4 h-4 shrink-0" />
+                        <span>Visualizza documento</span>
                       </button>
                     )}
 
@@ -5726,11 +6824,7 @@ export function DocumentsView({
                       type="button"
                       onClick={() => {
                         setMobileActionTarget(null);
-                        void downloadShareableItem(
-                          readOnly
-                            ? { ...sharePayload, attachmentKey: undefined }
-                            : sharePayload
-                        );
+                        void handleDownloadItem(sharePayload, row.rowKey);
                       }}
                       className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
@@ -5834,16 +6928,12 @@ export function DocumentsView({
                         type="button"
                         onClick={() => {
                           setMobileActionTarget(null);
-                          void handleOpenAttachment(
-                            bill.fileKey,
-                            undefined,
-                            localFile?.fileName || `${bill.label}-${bill.number}.pdf`
-                          );
+                          openBillPreview(bill);
                         }}
                         className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
-                        <ExternalLink className="w-4 h-4 shrink-0" />
-                        <span>Apri PDF in nuova scheda</span>
+                        <Eye className="w-4 h-4 shrink-0" />
+                        <span>Visualizza PDF</span>
                       </button>
                     )}
 
@@ -5851,11 +6941,7 @@ export function DocumentsView({
                       type="button"
                       onClick={() => {
                         setMobileActionTarget(null);
-                        void downloadShareableItem(
-                          readOnly
-                            ? { ...bill.payload, attachmentKey: undefined }
-                            : bill.payload
-                        );
+                        void handleDownloadItem(bill.payload, bill.id);
                       }}
                       className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
@@ -5926,6 +7012,11 @@ export function DocumentsView({
           onClose={() => setShareItem(null)}
         />
       )}
+
+      <DocumentPreviewModal
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
 
       <PdfItalianTrimModal
         target={trimPdfModal?.target || null}

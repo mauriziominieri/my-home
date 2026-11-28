@@ -1,6 +1,13 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { BillRecord, TariBillRecord, WaterBillRecord } from '../types/home';
+import {
+  formatMonthRangeLabel,
+  formatMonthYearFromDate,
+  inferBillDateHintFromFileName,
+  normalizeCleanPeriodLabel,
+  parseItalianDateParts,
+} from './billNaming';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -231,34 +238,83 @@ export function derivePlantParamsFromBills(
   };
 }
 
+const IT_MONTH_NAME_PATTERN =
+  'gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre|t)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?';
+
+function extractNormalizedDatesFromText(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (raw: string) => {
+    const parsed = parseItalianDateParts(raw);
+    if (parsed && !seen.has(parsed.formatted)) {
+      seen.add(parsed.formatted);
+      out.push(parsed.formatted);
+    }
+  };
+  for (const m of text.matchAll(/\b(\d{1,2}[./-]\d{1,2}[./-]20\d{2})\b/g)) {
+    push(m[1]);
+  }
+  const textDateRegex = new RegExp(`\\b(\\d{1,2}\\s+(?:${IT_MONTH_NAME_PATTERN})\\s+20\\d{2})\\b`, 'gi');
+  for (const m of text.matchAll(textDateRegex)) {
+    push(m[1]);
+  }
+  return out;
+}
+
+function extractPreferredIssueDate(text: string, fileName = ''): string {
+  const labeledPatterns = [
+    /(?:data\s+(?:di\s+)?emissione|data\s+fattura|data\s+documento|emess[ao]\s+il)\s*[:.]?\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})/i,
+    /(?:fattura|bolletta|documento)\s*(?:elettronica)?\s*(?:n\.?|numero|n°)?\s*[A-Z0-9/_-]{2,35}\s+del\s+(\d{1,2}[./-]\d{1,2}[./-]20\d{2})/i,
+    new RegExp(
+      `(?:data\\s+(?:di\\s+)?emissione|data\\s+fattura|data\\s+documento|emess[ao]\\s+il)\\s*[:.]?\\s*(\\d{1,2}\\s+(?:${IT_MONTH_NAME_PATTERN})\\s+20\\d{2})`,
+      'i'
+    ),
+  ];
+  for (const pat of labeledPatterns) {
+    const m = text.match(pat);
+    if (m?.[1]) {
+      const parsed = parseItalianDateParts(m[1]);
+      if (parsed) return parsed.formatted;
+    }
+  }
+  const allDates = extractNormalizedDatesFromText(text);
+  if (allDates.length > 0) return allDates[0];
+  const fileHint = inferBillDateHintFromFileName(fileName);
+  if (fileHint.issueDate) return fileHint.issueDate;
+  return new Date().toLocaleDateString('it-IT');
+}
+
 export function parseEdisonPdfText(text: string): BillRecord | null {
   if (!text.trim()) return null;
 
-  let invMatch = text.match(/Bolletta\s+n\.?\s*(\d+)\s+del\s+(\d{2}\/\d{2}\/\d{4})/i);
+  let invMatch = text.match(/Bolletta\s+n\.?\s*(\d+)\s+del\s+(\d{2}[./-]\d{2}[./-]\d{4})/i);
   if (!invMatch) {
-    invMatch = text.match(/Fattura\s+N°?\s*(\d+)\s+del\s+(\d{2}\/\d{2}\/\d{4})/i);
+    invMatch = text.match(/Fattura\s+N°?\s*(\d+)\s+del\s+(\d{2}[./-]\d{2}[./-]\d{4})/i);
   }
   if (!invMatch) return null;
 
   const invoiceNumber = invMatch[1].slice(0, 40);
-  const issueDate = invMatch[2].slice(0, 20);
+  const issueDate = parseItalianDateParts(invMatch[2])?.formatted || invMatch[2].slice(0, 20);
 
-  const periodMatch = text.match(/Periodo\s+([A-Z]{3}\s+\d{4}\s*-\s*[A-Z]{3}\s+\d{4})/i);
-  const rawPeriod = periodMatch ? periodMatch[1].trim() : issueDate;
+  const periodMatch = text.match(
+    new RegExp(
+      `Periodo\\s+((?:${IT_MONTH_NAME_PATTERN})\\s+20\\d{2}\\s*[-–]\\s*(?:${IT_MONTH_NAME_PATTERN})\\s+20\\d{2})`,
+      'i'
+    )
+  );
+  const { year: fallbackYear, sortKey: fallbackSortKey, period: extractedPeriod } =
+    extractSortKeyAndYear(text, issueDate);
+  const rawPeriod = periodMatch ? periodMatch[1].trim() : extractedPeriod;
 
-  let year = new Date().getFullYear();
-  let sortKey = `${year}-01`;
-  const endMatch = rawPeriod.match(/-\s*([A-Z]{3})\s+(\d{4})/i);
+  let year = fallbackYear;
+  let sortKey = fallbackSortKey;
+  const endMatch = rawPeriod.match(
+    new RegExp(`[-–]\\s*(${IT_MONTH_NAME_PATTERN})\\s+(20\\d{2})`, 'i')
+  );
   if (endMatch) {
     year = Number(endMatch[2]);
     const mm = IT_MONTHS_SHORT[endMatch[1].toUpperCase()] || '01';
     sortKey = `${year}-${mm}`;
-  } else {
-    const parts = issueDate.split('/');
-    if (parts.length === 3) {
-      year = Number(parts[2]);
-      sortKey = `${parts[2]}-${parts[1]}`;
-    }
   }
 
   let kwhMatch = text.match(/(\d+(?:\.\d+)?)\s*kWh\s+0,\d+\s*€\/kWh/);
@@ -294,11 +350,7 @@ export function parseEdisonPdfText(text: string): BillRecord | null {
   const offerMatch = text.match(/Nome\s+Offerta:\s*([^\n]+)/i);
   const offerName = offerMatch ? offerMatch[1].trim().slice(0, 100) : 'EDISON DYNAMIC LUCE';
 
-  const formattedPeriod = rawPeriod
-    .toLowerCase()
-    .replace(/\b\w/g, (c) => c.toUpperCase())
-    .replace(' - ', ' – ')
-    .slice(0, 80);
+  const formattedPeriod = normalizeCleanPeriodLabel(rawPeriod, issueDate, year).slice(0, 80);
 
   return {
     invoiceNumber,
@@ -443,89 +495,114 @@ function detectElectricitySupplier(text: string, fileName: string): {
 
 function extractSortKeyAndYear(
   text: string,
-  issueDate: string
+  issueDate: string,
+  fileName = ''
 ): { year: number; sortKey: string; period: string } {
-  const dateParts = issueDate.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  const isoDateParts = issueDate.match(/^(20\d{2})[-/](\d{2})[-/]\d{2}$/);
-  let year = dateParts
-    ? Number(dateParts[3])
-    : isoDateParts
-      ? Number(isoDateParts[1])
-      : new Date().getFullYear();
-  let month = dateParts
-    ? dateParts[2]
-    : isoDateParts
-      ? isoDateParts[2]
-      : String(new Date().getMonth() + 1).padStart(2, '0');
+  const parsedIssue = parseItalianDateParts(issueDate);
+  let year = parsedIssue?.year || new Date().getFullYear();
+  let month = parsedIssue ? String(parsedIssue.month).padStart(2, '0') : String(new Date().getMonth() + 1).padStart(2, '0');
 
-  const monthRange = text.match(
-    /\b(GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)\s+(20\d{2})\s*[-–]\s*(GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)\s+(20\d{2})\b/i
+  const monthRangeTwoYears = text.match(
+    new RegExp(
+      `\\b(${IT_MONTH_NAME_PATTERN})\\s+(20\\d{2})\\s*[-–/]\\s*(${IT_MONTH_NAME_PATTERN})\\s+(20\\d{2})\\b`,
+      'i'
+    )
   );
-  if (monthRange) {
-    const startMonth = monthRange[1].slice(0, 3);
-    const endMonth = monthRange[3].slice(0, 3);
-    year = Number(monthRange[4]);
-    month = IT_MONTHS_SHORT[monthRange[3].toUpperCase()] || month;
-    const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+  if (monthRangeTwoYears) {
+    const startMm = Number(IT_MONTHS_SHORT[monthRangeTwoYears[1].toUpperCase()] || month);
+    const startYear = Number(monthRangeTwoYears[2]);
+    const endMmStr = IT_MONTHS_SHORT[monthRangeTwoYears[3].toUpperCase()] || month;
+    const endMm = Number(endMmStr);
+    const endYear = Number(monthRangeTwoYears[4]);
     return {
-      year,
-      sortKey: `${year}-${month}`,
-      period: `${cap(startMonth)} ${monthRange[2]} – ${cap(endMonth)} ${monthRange[4]}`,
+      year: endYear,
+      sortKey: `${endYear}-${endMmStr}`,
+      period: formatMonthRangeLabel(startMm, startYear, endMm, endYear),
     };
   }
 
-  const dateRange = text.match(
-    /(?:periodo(?:\s+di\s+fatturazione)?|dal)\s*[:.]?\s*(\d{2}\/\d{2}\/\d{4})\s*(?:al|-|–)\s*(\d{2}\/\d{2}\/\d{4})/i
+  const monthRangeSingleYear = text.match(
+    new RegExp(
+      `\\b(${IT_MONTH_NAME_PATTERN})\\s*[-–/]\\s*(${IT_MONTH_NAME_PATTERN})\\s+(20\\d{2})\\b`,
+      'i'
+    )
   );
+  if (monthRangeSingleYear) {
+    const startMm = Number(IT_MONTHS_SHORT[monthRangeSingleYear[1].toUpperCase()] || month);
+    const endMmStr = IT_MONTHS_SHORT[monthRangeSingleYear[2].toUpperCase()] || month;
+    const endMm = Number(endMmStr);
+    const rangeYear = Number(monthRangeSingleYear[3]);
+    const startYear = startMm > endMm ? rangeYear - 1 : rangeYear;
+    return {
+      year: rangeYear,
+      sortKey: `${rangeYear}-${endMmStr}`,
+      period: formatMonthRangeLabel(startMm, startYear, endMm, rangeYear),
+    };
+  }
+
+  const labeledDateRange = text.match(
+    /(?:periodo(?:\s+(?:di\s+)?(?:fatturazione|competenza|riferimento|consumi))?|consumi|letture|dal)\s*[:.]?\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})\s*(?:al|a|-|–)\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})/i
+  );
+  const bareDateRange = text.match(
+    /\b(\d{1,2}[./-]\d{1,2}[./-]20\d{2})\s*(?:al|-|–)\s*(\d{1,2}[./-]\d{1,2}[./-]20\d{2})\b/i
+  );
+  const dateRange = labeledDateRange || bareDateRange;
   if (dateRange) {
-    const endParts = dateRange[2].split('/');
-    if (endParts.length === 3) {
-      year = Number(endParts[2]);
-      month = endParts[1];
-      const monthNames = [
-        'Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic',
-      ];
-      const startParts = dateRange[1].split('/');
-      const sLabel =
-        startParts.length === 3
-          ? `${monthNames[Math.max(0, Number(startParts[1]) - 1)] || startParts[1]} ${startParts[2]}`
-          : dateRange[1];
-      const eLabel = `${monthNames[Math.max(0, Number(endParts[1]) - 1)] || endParts[1]} ${endParts[2]}`;
+    const d1 = parseItalianDateParts(dateRange[1]);
+    const d2 = parseItalianDateParts(dateRange[2]);
+    if (d1 && d2) {
       return {
-        year,
-        sortKey: `${year}-${month}`,
-        period: sLabel === eLabel ? sLabel : `${sLabel} – ${eLabel}`,
+        year: d2.year,
+        sortKey: d2.sortKey,
+        period: formatMonthRangeLabel(d1.month, d1.year, d2.month, d2.year),
       };
     }
   }
 
+  const quarterMatch = text.match(
+    /\b([1-4])[°º]?\s*(trimestre|quadrimestre|bimestre|semestre)\s*(?:anno\s*)?(20\d{2})\b/i
+  );
+  if (quarterMatch) {
+    const n = Number(quarterMatch[1]);
+    const unit = quarterMatch[2].toLowerCase();
+    const qYear = Number(quarterMatch[3]);
+    const span =
+      unit === 'bimestre' ? 2 : unit === 'trimestre' ? 3 : unit === 'quadrimestre' ? 4 : 6;
+    const startMm = Math.min(12, Math.max(1, (n - 1) * span + 1));
+    const endMm = Math.min(12, Math.max(1, n * span));
+    return {
+      year: qYear,
+      sortKey: `${qYear}-${String(endMm).padStart(2, '0')}`,
+      period: formatMonthRangeLabel(startMm, qYear, endMm, qYear),
+    };
+  }
+
   const numericMonth = text.match(
-    /(?:mese\s+di|competenza|periodo)\s*[:.]?\s*(0?[1-9]|1[0-2])[-/](20\d{2})\b/i
+    /(?:mese\s+di|competenza|periodo|riferimento)\s*[:.]?\s*(0?[1-9]|1[0-2])[./-](20\d{2})\b/i
   );
   if (numericMonth) {
-    year = Number(numericMonth[2]);
-    month = numericMonth[1].padStart(2, '0');
-    const monthNames = [
-      'Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic',
-    ];
+    const nYear = Number(numericMonth[2]);
+    const nMonth = numericMonth[1].padStart(2, '0');
     return {
-      year,
-      sortKey: `${year}-${month}`,
-      period: `${monthNames[Number(month) - 1]} ${year}`,
+      year: nYear,
+      sortKey: `${nYear}-${nMonth}`,
+      period: formatMonthRangeLabel(Number(nMonth), nYear, Number(nMonth), nYear),
     };
   }
 
   const singleMonth = text.match(
-    /(?:mese\s+di|competenza|periodo)\s*[:.]?\s*(gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?)\s+(20\d{2})/i
+    new RegExp(
+      `(?:mese\\s+di|competenza|periodo|riferimento)\\s*[:.]?\\s*(${IT_MONTH_NAME_PATTERN})\\s+(20\\d{2})`,
+      'i'
+    )
   );
   if (singleMonth) {
-    year = Number(singleMonth[2]);
-    month = IT_MONTHS_SHORT[singleMonth[1].toUpperCase()] || month;
-    const cap = singleMonth[1].charAt(0).toUpperCase() + singleMonth[1].slice(1).toLowerCase();
+    const sYear = Number(singleMonth[2]);
+    const sMonth = IT_MONTHS_SHORT[singleMonth[1].toUpperCase()] || month;
     return {
-      year,
-      sortKey: `${year}-${month}`,
-      period: `${cap} ${year}`,
+      year: sYear,
+      sortKey: `${sYear}-${sMonth}`,
+      period: formatMonthRangeLabel(Number(sMonth), sYear, Number(sMonth), sYear),
     };
   }
 
@@ -533,22 +610,25 @@ function extractSortKeyAndYear(
     /(?:mese\s+di|competenza|periodo)\s*[:.]?\s*(20\d{2})[-/](0?[1-9]|1[0-2])\b/i
   );
   if (isoMonth) {
-    year = Number(isoMonth[1]);
-    month = isoMonth[2].padStart(2, '0');
-    const monthNames = [
-      'Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic',
-    ];
+    const iYear = Number(isoMonth[1]);
+    const iMonth = isoMonth[2].padStart(2, '0');
     return {
-      year,
-      sortKey: `${year}-${month}`,
-      period: `${monthNames[Number(month) - 1]} ${year}`,
+      year: iYear,
+      sortKey: `${iYear}-${iMonth}`,
+      period: formatMonthRangeLabel(Number(iMonth), iYear, Number(iMonth), iYear),
     };
   }
 
+  const fileHint = inferBillDateHintFromFileName(fileName);
+  const cleanMonthYear =
+    formatMonthYearFromDate(parsedIssue?.formatted, year) ||
+    fileHint.monthYear ||
+    String(fileHint.year || year);
+
   return {
-    year,
-    sortKey: `${year}-${month}`,
-    period: issueDate !== '—' ? `Fattura ${issueDate}` : `Bolletta ${year}`,
+    year: parsedIssue?.year || fileHint.year || year,
+    sortKey: parsedIssue?.sortKey || `${fileHint.year || year}-${month}`,
+    period: cleanMonthYear,
   };
 }
 
@@ -577,18 +657,14 @@ export function parseGenericElectricityPdfText(
     }
   }
 
-  const issueMatch = text.match(
-    /(?:data\s+(?:di\s+)?emissione|emessa\s+il|del)\s*[:.]?\s*(\d{2}\/\d{2}\/\d{4})/i
-  );
-  const allDates = [...text.matchAll(/\b(\d{2}\/\d{2}\/\d{4})\b/g)].map((m) => m[1]);
-  const issueDate = issueMatch ? issueMatch[1] : allDates[0] || new Date().toLocaleDateString('it-IT');
+  const issueDate = extractPreferredIssueDate(text, fileName);
 
   if (!invoiceNumber) {
     const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '');
     invoiceNumber = baseName.slice(0, 24) || `IMP_${Date.now().toString().slice(-6)}`;
   }
 
-  const { year, sortKey, period } = extractSortKeyAndYear(text, issueDate);
+  const { year, sortKey, period } = extractSortKeyAndYear(text, issueDate, fileName);
 
   // Total paid
   const totPatterns = [
@@ -658,7 +734,7 @@ export function parseGenericElectricityPdfText(
       issueDate: issueDate.slice(0, 20),
       sortKey,
       year,
-      period: period.slice(0, 80),
+      period: normalizeCleanPeriodLabel(period, issueDate, year, fileName).slice(0, 80),
       supplier: supplier.slice(0, 80),
       offerName,
       kwh,
@@ -677,39 +753,71 @@ export function parseGenericWaterPdfText(
   text: string,
   fileName: string
 ): { bill: Omit<WaterBillRecord, 'id'>; confidence: 'alta' | 'media' | 'manuale' } {
-  const invMatch = text.match(
-    /(?:fattura|bolletta|documento)\s*(?:n\.?|numero|n°)\s*[:#]?\s*([A-Z0-9/_-]{4,35})/i
-  );
-  const allDates = [...text.matchAll(/\b(\d{2}\/\d{2}\/\d{4})\b/g)].map((m) => m[1]);
-  const issueMatch = text.match(
-    /(?:data\s+(?:di\s+)?emissione|emessa\s+il|del)\s*[:.]?\s*(\d{2}\/\d{2}\/\d{4})/i
-  );
-  const issueDate = issueMatch ? issueMatch[1] : allDates[0] || new Date().toLocaleDateString('it-IT');
-  const { year, period } = extractSortKeyAndYear(text, issueDate);
+  const invPatterns = [
+    /(?:fattura|bolletta|documento)\s*(?:elettronica)?\s*(?:n\.?|numero|n°)\s*[:#]?\s*([A-Z0-9/_-]{4,35})/i,
+    /(?:n\.?|numero|n°)\s*(?:fattura|bolletta|documento)\s*[:#]?\s*([A-Z0-9/_-]{4,35})/i,
+    /codice\s+(?:fattura|documento)\s*[:#]?\s*([A-Z0-9/_-]{4,35})/i,
+  ];
+  let matchedInvoice = '';
+  for (const pat of invPatterns) {
+    const m = text.match(pat);
+    if (m?.[1] && /\d/.test(m[1])) {
+      matchedInvoice = m[1].trim();
+      break;
+    }
+  }
 
-  const mcMatch = text.match(/([\d.,]+)\s*(?:m³|mc|metri\s+cubi)\b/i);
-  const cubicMeters = mcMatch ? Math.round(parseItNumber(mcMatch[1]) * 10) / 10 : 0;
+  const issueDate = extractPreferredIssueDate(text, fileName);
+  const { year, period } = extractSortKeyAndYear(text, issueDate, fileName);
+
+  const mcPatterns = [
+    /(?:consumo\s+fatturato|consumo\s+totale|acqua\s+fatturata|totale\s+consumo)\s*[:\s]*([\d.,]+)\s*(?:m³|m3|mc|metri\s+cubi)\b/i,
+    /\b([\d.,]+)\s*(?:m³|m3|mc|metri\s+cubi)\b/i,
+    /\bmc\s*[:\s]*([\d.,]+)\b/i,
+  ];
+  let cubicMeters = 0;
+  for (const pat of mcPatterns) {
+    const m = text.match(pat);
+    if (m?.[1]) {
+      const cand = Math.round(parseItNumber(m[1]) * 10) / 10;
+      if (cand > 0 && cand < 10000) {
+        cubicMeters = cand;
+        break;
+      }
+    }
+  }
 
   const fixedMatch = text.match(/quota\s+fissa[^\n\r]{0,50}?([\d.,]+)\s*€?/i);
   const fixedCostEur = fixedMatch ? Math.round(parseItNumber(fixedMatch[1]) * 100) / 100 : 0;
 
-  const totMatch = text.match(
-    /(?:totale\s+da\s+pagare|totale\s+fattura|totale\s+bolletta|importo\s+totale)\s*[:€\s]*([\d.,]+)/i
-  );
-  const totalPaid = totMatch ? Math.round(parseItNumber(totMatch[1]) * 100) / 100 : 0;
+  const totPatterns = [
+    /(?:totale\s+da\s+pagare|importo\s+totale\s+da\s+pagare|totale\s+fattura|totale\s+bolletta|totale\s+documento|importo\s+da\s+pagare|importo\s+addebitato|netto\s+a\s+pagare|importo\s+totale)\s*[:€\s]*([\d.,]+)/i,
+    /totale\s*[:€\s]+([\d]{1,4}[.,]\d{2})\s*€?/i,
+  ];
+  let totalPaid = 0;
+  for (const pat of totPatterns) {
+    const m = text.match(pat);
+    if (m?.[1]) {
+      const cand = Math.round(parseItNumber(m[1]) * 100) / 100;
+      if (cand > 0 && cand < 20000) {
+        totalPaid = cand;
+        break;
+      }
+    }
+  }
 
   const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '');
-  const invoiceNumber = invMatch?.[1]
-    ? invMatch[1].trim().slice(0, 40)
+  const invoiceNumber = matchedInvoice
+    ? matchedInvoice.slice(0, 40)
     : (baseName || `H2O_${Date.now().toString().slice(-6)}`).slice(0, 40);
 
-  const hits = [totalPaid > 0, cubicMeters > 0, Boolean(invMatch)].filter(Boolean).length;
+  const hits = [totalPaid > 0, cubicMeters > 0, Boolean(matchedInvoice)].filter(Boolean).length;
   return {
     bill: {
       invoiceNumber,
       issueDate: issueDate.slice(0, 20),
       year,
-      period: period.slice(0, 80),
+      period: normalizeCleanPeriodLabel(period, issueDate, year, fileName).slice(0, 80),
       cubicMeters,
       fixedCostEur,
       totalPaid,

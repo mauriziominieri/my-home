@@ -29,17 +29,41 @@ import {
   WaterBillRecord,
 } from '../types/home';
 import { resolveApiUrl } from './apiBase';
+import {
+  formatCleanTariPeriodBody,
+  normalizeCleanPeriodLabel,
+} from './billNaming';
 
 export const SYSTEM_ROOM_DOCUMENTS = '__documenti__';
 
 export const DOCUMENT_CATEGORIES: HomeDocumentCategory[] = [
-  'Mutuo & Casa',
-  'Internet & Wi-Fi',
-  'Contratti & Utenze',
+  'Casa & Mutuo',
+  'Utenze & Connettività',
+  'Manuali & Istruzioni',
+  'Acquisti & Garanzie',
   'Assicurazioni',
-  'Fiscale & Identità',
+  'Auto & Veicoli',
+  'Identità & Fisco',
   'Altro',
 ];
+
+export function normalizeDocumentCategory(raw?: string): HomeDocumentCategory {
+  const val = (raw || '').trim();
+  if (DOCUMENT_CATEGORIES.includes(val as HomeDocumentCategory)) {
+    return val as HomeDocumentCategory;
+  }
+  switch (val) {
+    case 'Mutuo & Casa':
+      return 'Casa & Mutuo';
+    case 'Internet & Wi-Fi':
+    case 'Contratti & Utenze':
+      return 'Utenze & Connettività';
+    case 'Fiscale & Identità':
+      return 'Identità & Fisco';
+    default:
+      return 'Altro';
+  }
+}
 
 export interface DocumentStarterTemplate {
   title: string;
@@ -52,19 +76,19 @@ export interface DocumentStarterTemplate {
 export const DOCUMENT_STARTER_TEMPLATES: DocumentStarterTemplate[] = [
   {
     title: 'Contratto Mutuo Prima Casa',
-    category: 'Mutuo & Casa',
+    category: 'Casa & Mutuo',
     provider: 'Banca / Mutuo',
     notes: 'Atto mutuo, piano ammortamento, IBAN rata mensile.',
   },
   {
     title: 'Contratto Fibra / Wi-Fi WindTre',
-    category: 'Internet & Wi-Fi',
+    category: 'Utenze & Connettività',
     provider: 'WindTre',
     notes: 'SSID Wi-Fi casa, password router, codice migrazione linea fissa.',
   },
   {
     title: 'Rogito Notarile & Planimetria Casa',
-    category: 'Mutuo & Casa',
+    category: 'Casa & Mutuo',
     provider: 'Notaio / Catasto',
     notes: 'Atto di compravendita, visura catastale e APE.',
   },
@@ -76,13 +100,13 @@ export const DOCUMENT_STARTER_TEMPLATES: DocumentStarterTemplate[] = [
   },
   {
     title: 'Contratto Luce / Acqua / Rifiuti',
-    category: 'Contratti & Utenze',
+    category: 'Utenze & Connettività',
     provider: 'Octopus / Edison / AcegasApsAmga',
     notes: 'POD IT001E11251419, fornitura idrica e condizioni tariffarie.',
   },
   {
     title: 'Documenti Identità & Codice Fiscale',
-    category: 'Fiscale & Identità',
+    category: 'Identità & Fisco',
     provider: 'Comune / Agenzia Entrate',
     notes: 'CIE, Tessera Sanitaria, Patente o Passaporto famiglia.',
   },
@@ -1781,9 +1805,7 @@ export function articleToHomeDocument(article: HomeArticleRecord): HomeDocumentR
   const kv = parseKv(article.specs);
   const unpacked = unpackDocNotes(article.notes);
   const unpackedExtract = unpackDocNotes(article.manualExtractText);
-  const category = DOCUMENT_CATEGORIES.includes(article.brand as HomeDocumentCategory)
-    ? (article.brand as HomeDocumentCategory)
-    : 'Altro';
+  const category = normalizeDocumentCategory(article.brand);
   const sizeNum = kv.SZ ? Number(kv.SZ) : undefined;
 
   return {
@@ -1856,23 +1878,91 @@ function normalizeMatchTokens(raw: string): string {
     .trim();
 }
 
+export function isEnergyLabelText(raw?: string): boolean {
+  const hay = (raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (!hay.trim()) return false;
+  if (/(?:targhett[ae]?\s*(?:pnc|seriale|matricola)|foto\s*\/\s*etichetta)/i.test(hay)) {
+    return false;
+  }
+  return (
+    /(?:etichett[ae]?\s*energetic[ae]?|energy\s*label|\beprel\b|classe\s*energetica|energy\s*efficiency\s*(?:label|class|rating)|eu\s*energy|etichetta\s*ue\b|energy[-_ ]?fiche|scheda\s*informativa\s*(?:sui\s*prodotti|del\s*prodotto)\b)/i.test(
+      hay
+    ) ||
+    (/(?:\benergy\b|\benerget)/.test(hay) && /\b(?:etichett|label|classe|eprel|a\+{1,3})\b/.test(hay))
+  );
+}
+
+export function isEnergyLabelDocument(doc: {
+  title?: string;
+  fileName?: string;
+  notes?: string;
+  cloudUrl?: string;
+}): boolean {
+  return isEnergyLabelText(
+    [doc.title, doc.fileName, doc.cloudUrl, doc.notes].filter(Boolean).join(' ')
+  );
+}
+
+export function isGenuineInsuranceDocument(doc: {
+  title?: string;
+  provider?: string;
+  fileName?: string;
+  notes?: string;
+  cloudUrl?: string;
+  referenceCode?: string;
+}): boolean {
+  if (isEnergyLabelDocument(doc)) return false;
+  const hay = [doc.title, doc.provider, doc.fileName, doc.notes, doc.cloudUrl]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  // Exclude obvious technical / manual / receipt / conformity / vehicle-registration non-policy docs
+  const hasTechOrNonPolicySignal =
+    /(?:dichiarazion[ei]?\s*(?:di\s*)?conformit|manual[ei]?\s*(?:utente|d['’]?uso)|istruzion|scheda\s*(?:tecnica|prodotto)|datasheet|\bbim\b|\b3d\b|\bcad\b|libretto\s*(?:di\s*)?circolazione)/i.test(
+      hay
+    );
+  const hasStrongInsuranceSignal =
+    /(?:polizz[ae]?|assicuraz|conte\.it|\brca\b|sinistr[oi]|attestato\s*di\s*rischio|certificato\s*(?:di\s*)?assicurazion|quietanza|carta\s*verde|incendio\s*(?:e|&)\s*scoppio|extra\s*family|polizza\s*vita|infortuni|rc\s*capofamiglia)/i.test(
+      hay
+    );
+  const hasExtendedWarrantySignal =
+    /(?:garanzi[ae]?\s*(?:extra|estesa|convenzionale)|estensione\s*(?:di\s*)?garanzia|warranty\s*extension)/i.test(
+      hay
+    );
+
+  if (hasStrongInsuranceSignal) return true;
+  if (hasExtendedWarrantySignal && !hasTechOrNonPolicySignal) return true;
+  // Auto insurance slots (excluding libretto_circolazione) are genuine insurance docs
+  if (/^AUTO:(?:certificato_assicurazione|polizza_contratto|attestato_rischio|carta_verde|quietanza):/i.test(doc.referenceCode || '')) {
+    return true;
+  }
+  return false;
+}
+
 export function isProductUserManualAttachment(
   docType?: ArticleAttachmentType,
   title?: string,
   urlOrNotes?: string
 ): boolean {
-  if (docType !== 'manuale') return false;
   const hay = `${title || ''} ${urlOrNotes || ''}`.toLowerCase();
-  if (!hay.trim()) return true;
+  if (isEnergyLabelText(hay)) return false;
   if (
-    /(?:etichett[ae]?\s*energetic|energy\s*label|\beprel\b|dichiarazion[ei]?\s*(?:di\s*)?conformit|\bbim\b|\b3d\b|\bcad\b|\bdwg\b|\bdxf\b|\brfa\b|\bifc\b|\bstep\b)/.test(
+    /(?:dichiarazion[ei]?\s*(?:di\s*)?conformit|\bbim\b|\b3d\b|\bcad\b|\bdwg\b|\bdxf\b|\brfa\b|\bifc\b|\bstep\b|scontrin|fattur|ricevut|polizz|assicuraz|libretto\s*(?:di\s*)?circolazione)/.test(
       hay
     )
   ) {
     return false;
   }
+  if (docType && docType !== 'manuale' && docType !== 'altro') {
+    return false;
+  }
+  if (!hay.trim()) return docType === 'manuale';
   const hasExplicitManualKeyword =
-    /(?:manual|istruzion|user\s*guide|libretto|uso\s+e\s+manutenzione|guida\s+(?:rapida|utente|all['’]?uso)|montagg)/.test(
+    /(?:manual|istruzion|user\s*guide|libretto(?:\s+d['’]?uso)?|uso\s+e\s+manutenzione|guida\s+(?:rapida|utente|all['’]?uso)|montagg)/.test(
       hay
     );
   const isDatasheetOnly =
@@ -1882,7 +1972,77 @@ export function isProductUserManualAttachment(
   if (isDatasheetOnly && !hasExplicitManualKeyword) {
     return false;
   }
-  return true;
+  if (docType === 'manuale') return true;
+  return hasExplicitManualKeyword;
+}
+
+export function isUserManualDocument(doc: {
+  title?: string;
+  fileName?: string;
+  notes?: string;
+  cloudUrl?: string;
+  referenceCode?: string;
+}): boolean {
+  if (isEnergyLabelDocument(doc)) return false;
+  const resMatch = (doc.referenceCode || '').match(/^RES:([a-zA-Z0-9_-]+)(?::([a-z_]+))?$/i);
+  const docType = (resMatch?.[2] as ArticleAttachmentType | undefined) || undefined;
+  const hay = [doc.title, doc.fileName, doc.cloudUrl, doc.notes].filter(Boolean).join(' ');
+  return isProductUserManualAttachment(docType, doc.title, hay);
+}
+
+export function resolveDefaultCategoryForResearchDoc(
+  docType: ArticleAttachmentType,
+  hints?: string
+): HomeDocumentCategory {
+  if (docType === 'manuale') {
+    return isProductUserManualAttachment('manuale', hints) ? 'Manuali & Istruzioni' : 'Altro';
+  }
+  if (docType === 'scontrino_fattura') return 'Acquisti & Garanzie';
+  if (docType === 'garanzia_extra_family') {
+    return isGenuineInsuranceDocument({ title: hints })
+      ? 'Assicurazioni'
+      : 'Acquisti & Garanzie';
+  }
+  return 'Altro';
+}
+
+export function suggestCleanCategoryForDocument(doc: {
+  title?: string;
+  provider?: string;
+  fileName?: string;
+  notes?: string;
+  cloudUrl?: string;
+  referenceCode?: string;
+  category?: HomeDocumentCategory;
+}): HomeDocumentCategory {
+  if (isUserManualDocument(doc)) return 'Manuali & Istruzioni';
+  if (/^AUTO:libretto_circolazione:/i.test(doc.referenceCode || '')) return 'Auto & Veicoli';
+  if (isGenuineInsuranceDocument(doc)) return 'Assicurazioni';
+
+  const hay = [doc.title, doc.provider, doc.fileName, doc.notes, doc.cloudUrl]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  if (/^AUTO:/i.test(doc.referenceCode || '') || /\b(?:libretto\s+circolazione|bollo\s+auto|revisione\s+auto)\b/.test(hay)) {
+    return 'Auto & Veicoli';
+  }
+  if (/(?:scontrin|fattur|ricevut|ordine|acquisto|garanzia)/.test(hay)) {
+    return 'Acquisti & Garanzie';
+  }
+  if (/(?:windtre|fibra|wi-fi|wifi|tim\b|vodafone|fastweb|iliad|bolletta|fornitura|utenza|acegas|octopus|edison|enel|\bgse\b|\btari\b|pod\b)/.test(hay)) {
+    return 'Utenze & Connettività';
+  }
+  if (/(?:mutuo|rogito|catasto|planimetria|\bape\b|notaio|compravendita)/.test(hay)) {
+    return 'Casa & Mutuo';
+  }
+  if (/(?:identit|codice\s*fiscale|tessera\s*sanitaria|patente|passaporto|\b730\b|\bisee\b|\bf24\b|agenzia\s*delle\s*entrate)/.test(hay)) {
+    return 'Identità & Fisco';
+  }
+  if (doc.category && doc.category !== 'Assicurazioni') {
+    return normalizeDocumentCategory(doc.category);
+  }
+  return 'Altro';
 }
 
 export function resolveProductOfficialDocAttachmentType(doc: {
@@ -1894,11 +2054,16 @@ export function resolveProductOfficialDocAttachmentType(doc: {
   if (/(?:scontrin|fattur|ricevut|invoice|receipt|ordine)/.test(hay)) {
     return 'scontrino_fattura';
   }
-  if (/(?:garanzi[ae]|warranty|estension[ei]|polizz|assicuraz)/.test(hay)) {
+  if (
+    /(?:polizz|assicuraz|extra\s*family|garanzi[ae]?\s*(?:extra|estesa|convenzionale)|estensione\s*(?:di\s*)?garanzia|warranty\s*extension)/.test(
+      hay
+    )
+  ) {
     return 'garanzia_extra_family';
   }
   if (
-    /(?:etichett[ae]?\s*energetic|energy\s*label|\beprel\b|dichiarazion[ei]?\s*(?:di\s*)?conformit|\bbim\b|\b3d\b|\bcad\b|\bdwg\b|\bdxf\b|\brfa\b|\bifc\b|\bstep\b)/.test(
+    isEnergyLabelText(hay) ||
+    /(?:dichiarazion[ei]?\s*(?:di\s*)?conformit|\bbim\b|\b3d\b|\bcad\b|\bdwg\b|\bdxf\b|\brfa\b|\bifc\b|\bstep\b)/.test(
       hay
     ) ||
     doc.kind === 'bim_3d'
@@ -1919,10 +2084,10 @@ export function inferArticleAttachmentType(hints: string): ArticleAttachmentType
   if (/scontrin|fattur|ricevut|invoice|receipt|ordine|acquisto/.test(h)) {
     return 'scontrino_fattura';
   }
-  if (/garanzi[ae]?\s*(?:extra|estesa|convenzionale)|warranty\s*extension|estensione\s*garanzia|polizza|assicuraz/.test(h)) {
+  if (/garanzi[ae]?\s*(?:extra|estesa|convenzionale)|warranty\s*extension|estensione\s*(?:di\s*)?garanzia|polizza|assicuraz|extra\s*family/.test(h)) {
     return 'garanzia_extra_family';
   }
-  if (/(?:etichett[ae]?\s*energetic|energy\s*label|\beprel\b|dichiarazion[ei]?\s*(?:di\s*)?conformit|\bbim\b|\b3d\b)/.test(h)) {
+  if (isEnergyLabelText(h) || /(?:dichiarazion[ei]?\s*(?:di\s*)?conformit|\bbim\b|\b3d\b)/.test(h)) {
     return 'altro';
   }
   if (/targhett|\bpnc\b|seriale|matricola/.test(h)) {
@@ -2086,23 +2251,80 @@ function renderPrintableHtml(
 </html>`;
 }
 
+function ensureDownloadFilenameExtension(filename: string, mimeType?: string): string {
+  const clean = (filename || 'documento').trim().replace(/[/\\?%*:|"<>]/g, '_') || 'documento';
+  if (/\.[a-z0-9]{2,5}$/i.test(clean)) return clean;
+  const mime = (mimeType || '').toLowerCase();
+  if (mime.includes('pdf')) return `${clean}.pdf`;
+  if (mime.includes('png')) return `${clean}.png`;
+  if (mime.includes('jpeg') || mime.includes('jpg')) return `${clean}.jpg`;
+  if (mime.includes('webp')) return `${clean}.webp`;
+  if (mime.includes('html')) return `${clean}.html`;
+  if (mime.includes('text/plain')) return `${clean}.txt`;
+  return clean;
+}
+
 export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
+  const safeName = ensureDownloadFilenameExtension(filename, blob.type);
+  const downloadBlob =
+    blob.type === 'application/octet-stream'
+      ? blob
+      : new Blob([blob], { type: 'application/octet-stream' });
+  const url = URL.createObjectURL(downloadBlob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = safeName;
+  a.rel = 'noopener';
+  a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export async function downloadShareableItem(item: ShareableItemPayload): Promise<'attached' | 'generated'> {
   if (item.attachmentKey) {
     const stored = await getVaultFile(item.attachmentKey);
     if (stored) {
-      triggerBlobDownload(stored.blob, stored.fileName);
+      triggerBlobDownload(stored.blob, stored.fileName || item.fallbackFileName);
       return 'attached';
+    }
+  }
+  if (item.cloudUrl && /^https?:\/\//i.test(item.cloudUrl.trim())) {
+    const fetchEp = resolveApiUrl('/api/researches/fetch-document');
+    if (fetchEp) {
+      try {
+        const resp = await fetch(fetchEp, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: item.cloudUrl.trim(),
+            title: item.title || item.fallbackFileName || 'documento',
+            allowLargePdf: true,
+          }),
+        });
+        const ct = (resp.headers.get('content-type') || '').toLowerCase();
+        if (resp.ok && !ct.includes('application/json') && !ct.includes('text/html')) {
+          const remoteBlob = await resp.blob();
+          if (remoteBlob.size > 0) {
+            const baseSlug = (item.title || 'documento')
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .slice(0, 48);
+            const ext = ct.includes('pdf')
+              ? '.pdf'
+              : ct.includes('png')
+                ? '.png'
+                : ct.includes('jpeg') || ct.includes('jpg')
+                  ? '.jpg'
+                  : '';
+            triggerBlobDownload(remoteBlob, `${baseSlug || 'documento'}${ext}`);
+            return 'attached';
+          }
+        }
+      } catch {
+        // fallback cleanly to HTML summary below
+      }
     }
   }
   const blob = new Blob([item.htmlDocument], { type: 'text/html;charset=utf-8' });
@@ -2190,10 +2412,15 @@ export function buildDocumentSharePayload(docItem: HomeDocumentRecord): Shareabl
 }
 
 export function buildElectricityBillSharePayload(bill: BillRecord): ShareableItemPayload {
-  const key = getElectricityBillFileKey(bill.invoiceNumber);
+  const key = bill.pdfFileKey || getElectricityBillFileKey(bill.invoiceNumber);
+  const isContract = isOctopusContractRecord(bill);
+  const cleanPeriod = normalizeCleanPeriodLabel(bill.period, bill.issueDate, bill.year);
+  const title = isContract
+    ? `Contratto Luce · ${bill.supplier} ${bill.year}`
+    : `Bolletta Luce · ${cleanPeriod}`;
   const lines = [
-    `⚡ *Bolletta Luce — ${bill.supplier}*`,
-    `Periodo: ${bill.period} (Anno ${bill.year})`,
+    `⚡ *${isContract ? 'Contratto Luce' : 'Bolletta Luce'} — ${bill.supplier}*`,
+    `Periodo: ${cleanPeriod} (Anno ${bill.year})`,
     `N° Fattura: ${bill.invoiceNumber} · Data emissione: ${bill.issueDate}`,
     `Offerta: ${bill.offerName}`,
     `Consumo fatturato: ${bill.kwh} kWh`,
@@ -2204,18 +2431,18 @@ export function buildElectricityBillSharePayload(bill: BillRecord): ShareableIte
 
   const slug = bill.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
   return {
-    title: `Bolletta Luce ${bill.period} (${bill.supplier})`,
+    title: `${title} (${bill.supplier})`,
     subtitle: `Fattura #${bill.invoiceNumber} · ${bill.totalPaid.toFixed(2).replace('.', ',')} €`,
     shareText: lines.join('\n'),
     htmlDocument: renderPrintableHtml(
-      `Bolletta Luce — ${bill.supplier} (${bill.period})`,
-      'Bolletta Elettrica',
+      `${title} — ${bill.supplier}`,
+      isContract ? 'Contratto Elettrico' : 'Bolletta Elettrica',
       [
         { label: 'Fornitore', value: bill.supplier },
         { label: 'Offerta', value: bill.offerName },
         { label: 'N° Fattura', value: bill.invoiceNumber },
         { label: 'Data emissione', value: bill.issueDate },
-        { label: 'Periodo di competenza', value: bill.period },
+        { label: 'Periodo di competenza', value: cleanPeriod },
         { label: 'Consumo fatturato', value: `${bill.kwh} kWh` },
         { label: 'Indice PUN / Prezzo', value: bill.punText },
         { label: 'Importo Solo Luce', value: `${bill.electricityOnly.toFixed(2).replace('.', ',')} €` },
@@ -2238,10 +2465,11 @@ export function isOctopusContractRecord(
 }
 
 export function buildWaterBillSharePayload(bill: WaterBillRecord): ShareableItemPayload {
-  const key = getWaterBillFileKey(bill.invoiceNumber);
+  const key = bill.pdfFileKey || getWaterBillFileKey(bill.invoiceNumber);
+  const cleanPeriod = normalizeCleanPeriodLabel(bill.period, bill.issueDate, bill.year);
   const lines = [
     `💧 *Bolletta Acqua — AcegasApsAmga*`,
-    `Periodo: ${bill.period} (Anno ${bill.year})`,
+    `Periodo: ${cleanPeriod} (Anno ${bill.year})`,
     `N° Fattura: ${bill.invoiceNumber} · Data: ${bill.issueDate}`,
     `Consumo: ${bill.cubicMeters.toFixed(1).replace('.', ',')} m³`,
     `Quota Fissa: ${bill.fixedCostEur.toFixed(2).replace('.', ',')} €`,
@@ -2251,17 +2479,17 @@ export function buildWaterBillSharePayload(bill: WaterBillRecord): ShareableItem
 
   const slug = bill.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
   return {
-    title: `Bolletta Acqua ${bill.period}`,
+    title: `Bolletta Acqua · ${cleanPeriod}`,
     subtitle: `Fattura #${bill.invoiceNumber} · ${bill.totalPaid.toFixed(2).replace('.', ',')} €`,
     shareText: lines.join('\n'),
     htmlDocument: renderPrintableHtml(
-      `Bolletta Acqua — ${bill.period}`,
+      `Bolletta Acqua · ${cleanPeriod}`,
       'Bolletta Idrica',
       [
         { label: 'Gestore', value: 'AcegasApsAmga' },
         { label: 'N° Fattura', value: bill.invoiceNumber },
         { label: 'Data emissione', value: bill.issueDate },
-        { label: 'Periodo', value: bill.period },
+        { label: 'Periodo', value: cleanPeriod },
         { label: 'Consumo fatturato', value: `${bill.cubicMeters.toFixed(1).replace('.', ',')} m³` },
         { label: 'Quota fissa', value: `${bill.fixedCostEur.toFixed(2).replace('.', ',')} €` },
         { label: 'Totale Pagato', value: `${bill.totalPaid.toFixed(2).replace('.', ',')} €` },
@@ -2274,10 +2502,16 @@ export function buildWaterBillSharePayload(bill: WaterBillRecord): ShareableItem
 }
 
 export function buildTariBillSharePayload(bill: TariBillRecord): ShareableItemPayload {
-  const key = getTariBillFileKey(bill.noticeNumber);
+  const key = bill.pdfFileKey || getTariBillFileKey(bill.noticeNumber);
+  const cleanPeriod = formatCleanTariPeriodBody(
+    bill.period,
+    bill.issueDate,
+    bill.dueDate,
+    bill.year
+  );
   const lines = [
-    `🗑️ *Avviso TARI — ${bill.supplier}*`,
-    `Periodo: ${bill.period} (Anno ${bill.year})`,
+    `🗑️ *Bolletta TARI — ${bill.supplier}*`,
+    `Periodo: ${cleanPeriod} (Anno ${bill.year})`,
     `N° Avviso: ${bill.noticeNumber}`,
     `Emissione: ${bill.issueDate} · Scadenza: ${bill.dueDate}`,
     `Stato: ${bill.paid ? 'Pagato' : 'Da pagare'}`,
@@ -2287,11 +2521,11 @@ export function buildTariBillSharePayload(bill: TariBillRecord): ShareableItemPa
 
   const slug = bill.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '');
   return {
-    title: `Avviso TARI ${bill.period}`,
+    title: `Bolletta TARI · ${cleanPeriod}`,
     subtitle: `Avviso #${bill.noticeNumber} · ${bill.totalPaid.toFixed(2).replace('.', ',')} €`,
     shareText: lines.join('\n'),
     htmlDocument: renderPrintableHtml(
-      `Avviso TARI — ${bill.period}`,
+      `Bolletta TARI · ${cleanPeriod}`,
       'Tassa Rifiuti TARI',
       [
         { label: 'Ente / Fornitore', value: bill.supplier },
