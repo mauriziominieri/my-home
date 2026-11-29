@@ -24,6 +24,7 @@ import {
   sanitizeQuickGroceryItems,
   sanitizeShoppingListIds,
 } from '../utils/carGroceryStore';
+import { runSmartGrocerySearch } from '../utils/grocerySmartSearch';
 import {
   compareSortValues,
   SortableTh,
@@ -31,6 +32,7 @@ import {
   toggleSort,
 } from './SortableHeader';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { GroceryMobileView } from './GroceryMobileView';
 
 interface GroceryViewProps {
   products: GroceryProduct[];
@@ -702,26 +704,10 @@ export function GroceryView({
         guessedCategory: 'Condimenti & Dispensa',
       };
     }
-    const q = normalizeQuickNameKey(raw);
-
-    let exactMatch: GroceryProduct | null = null;
-    const matched = effectiveProducts.filter((p) => {
-      const np = normalizeQuickNameKey(p.name);
-      if (np === q) exactMatch = p;
-      return np.includes(q);
-    });
-
-    matched.sort((a, b) => {
-      if (a.inShoppingList !== b.inShoppingList) return a.inShoppingList ? 1 : -1;
-      const aStarts = normalizeQuickNameKey(a.name).startsWith(q);
-      const bStarts = normalizeQuickNameKey(b.name).startsWith(q);
-      if (aStarts !== bStarts) return aStarts ? -1 : 1;
-      return compareSortValues(a.name, b.name, 'asc');
-    });
-
+    const res = runSmartGrocerySearch(effectiveProducts, [], raw);
     return {
-      matches: matched.slice(0, 6),
-      exactMatch,
+      matches: res.catalogMatches.slice(0, 6).map((entry) => entry.product),
+      exactMatch: res.exactCatalogMatch,
       guessedCategory: inferGroceryCategory(raw) || 'Condimenti & Dispensa',
     };
   }, [effectiveProducts, quickAddText]);
@@ -747,27 +733,25 @@ export function GroceryView({
     }));
   }
 
-  function handleQuickAddSubmit(e?: React.FormEvent) {
-    if (e) e.preventDefault();
-    const trimmed = quickAddText.trim().slice(0, 80);
-    if (!trimmed || readOnly) return;
-
-    if (quickMatches.exactMatch) {
-      ensureInShoppingList(quickMatches.exactMatch);
-      setQuickAddText('');
-      quickAddInputRef.current?.focus();
-      return;
-    }
+  function addQuickItemByName(rawName: string): boolean {
+    const trimmed = rawName.trim().slice(0, 80);
+    if (!trimmed || readOnly) return false;
 
     const qNorm = normalizeQuickNameKey(trimmed);
+    const exactCatalog = effectiveProducts.find(
+      (p) => normalizeQuickNameKey(p.name) === qNorm
+    );
+    if (exactCatalog) {
+      ensureInShoppingList(exactCatalog);
+      return true;
+    }
+
     const existingQuick = localList.quickItems.find(
       (item) => normalizeQuickNameKey(item.name) === qNorm
     );
     if (existingQuick) {
       notifyQuick(`${existingQuick.name} è già nella lista`);
-      setQuickAddText('');
-      quickAddInputRef.current?.focus();
-      return;
+      return true;
     }
 
     const newQuick: QuickGroceryItem = {
@@ -779,8 +763,14 @@ export function GroceryView({
       ids: prev.ids,
       quickItems: [newQuick, ...prev.quickItems],
     }));
-    setQuickAddText('');
     notifyQuick(`${trimmed} aggiunto alla lista (0 op DB)`);
+    return true;
+  }
+
+  function handleQuickAddSubmit(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    if (!addQuickItemByName(quickAddText)) return;
+    setQuickAddText('');
     quickAddInputRef.current?.focus();
   }
 
@@ -1022,8 +1012,14 @@ export function GroceryView({
     };
   }, [effectiveProducts, bestStoreFilter]);
 
+  const smartCatalogMatchIds = useMemo(() => {
+    const q = searchQuery.trim();
+    if (!q) return null;
+    const res = runSmartGrocerySearch(effectiveProducts, [], q);
+    return new Set(res.catalogMatches.map((entry) => entry.product.id));
+  }, [effectiveProducts, searchQuery]);
+
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return effectiveProducts
       .filter((p) => {
         if (onlyShoppingList && !p.inShoppingList) return false;
@@ -1032,10 +1028,8 @@ export function GroceryView({
           const best = getBestSupermarkets(p);
           if (!best.bestIds.includes(bestStoreFilter)) return false;
         }
-        if (!q) return true;
-        return [p.name, p.category, p.unit, p.notes]
-          .filter(Boolean)
-          .some((f) => String(f).toLowerCase().includes(q));
+        if (smartCatalogMatchIds && !smartCatalogMatchIds.has(p.id)) return false;
+        return true;
       })
       .sort((a, b) => {
         // When inside a specific supermarket, always put shopping-list items first so the user sees what to buy immediately
@@ -1075,7 +1069,7 @@ export function GroceryView({
             return compareSortValues(a.priceConad, b.priceConad, sort.dir);
         }
       });
-  }, [effectiveProducts, onlyShoppingList, selectedCategory, bestStoreFilter, searchQuery, sort]);
+  }, [effectiveProducts, onlyShoppingList, selectedCategory, bestStoreFilter, smartCatalogMatchIds, sort]);
 
   const groupedInStoreProducts = useMemo(() => {
     if (bestStoreFilter === 'all' || onlyShoppingList) {
@@ -1169,7 +1163,55 @@ export function GroceryView({
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5 pb-8 sm:pb-4">
+    <div className="space-y-4 sm:space-y-5 pb-4">
+      {/* ==================== MOBILE BRING!-STYLE EXPERIENCE (< 768px) ==================== */}
+      <GroceryMobileView
+        products={effectiveProducts}
+        quickItems={activeQuickItems}
+        filteredProducts={filteredProducts}
+        filteredQuickItems={filteredQuickItems}
+        totalCatalogCount={products.length}
+        totalShoppingListCount={totalShoppingListCount}
+        readOnly={readOnly}
+        onSignIn={onSignIn}
+        bestStoreFilter={bestStoreFilter}
+        onSelectSupermarket={selectSupermarket}
+        selectedCategory={selectedCategory}
+        onChangeCategory={setSelectedCategory}
+        categoriesPresent={categoriesPresent}
+        onlyShoppingList={onlyShoppingList}
+        onToggleOnlyShoppingList={() => setOnlyShoppingList((v) => !v)}
+        sortSelectValue={sortSelectValue}
+        sort={sort}
+        onSortSelectChange={handleSortSelectChange}
+        onSetSort={setSort}
+        hasActiveFilters={hasActiveFilters}
+        onResetFilters={resetFilters}
+        copiedList={copiedList}
+        onCopyShoppingList={handleCopyShoppingList}
+        hasPendingCloudSync={hasPendingCloudSync}
+        syncingCloud={syncingCloud}
+        cloudShoppingListState={cloudShoppingListState}
+        onSyncToCloud={handleSyncToCloud}
+        onClearLocalList={handleClearLocalList}
+        onToggleShoppingList={toggleShoppingList}
+        onEnsureInShoppingList={ensureInShoppingList}
+        onAddQuickItem={addQuickItemByName}
+        onRemoveQuickItem={removeQuickItem}
+        onOpenNewForm={openNewForm}
+        onOpenNewFormWithPrefill={openNewFormWithPrefill}
+        onOpenEditForm={openEditForm}
+        basketSummary={basketSummary}
+        inStoreStats={inStoreStats}
+        storeMeta={SUPERMARKET_META}
+        getBestSupermarkets={getBestSupermarkets}
+        formatPriceEur={formatPriceEur}
+        formatCustomUnit={formatCustomUnit}
+        inferCategory={inferGroceryCategory}
+      />
+
+      {/* ==================== DESKTOP LAYOUT (>= 768px) ==================== */}
+      <div className="hidden md:block space-y-5">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div className="min-w-0">
@@ -1846,254 +1888,8 @@ export function GroceryView({
         </div>
       )}
 
-      {/* ==================== MOBILE PRODUCT CARDS (< 768px) ==================== */}
-      <div className="md:hidden space-y-2.5">
-        {filteredProducts.length === 0 ? (
-          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2.5">
-            <ShoppingBasket className="w-7 h-7 text-slate-400 mx-auto" />
-            <p className="font-semibold text-slate-700 dark:text-slate-300">
-              Nessun prodotto trovato.
-            </p>
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15 rounded-xl"
-              >
-                Mostra tutti i prodotti
-              </button>
-            ) : (
-              !readOnly && (
-                <button
-                  type="button"
-                  onClick={openNewForm}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Aggiungi prodotto</span>
-                </button>
-              )
-            )}
-          </div>
-        ) : (
-          (groupedInStoreProducts.hasSplit
-            ? [
-                {
-                  key: 'in-list',
-                  title: `Da prendere qui · nella tua lista (${groupedInStoreProducts.inList.length})`,
-                  accent: 'text-emerald-700 dark:text-emerald-300',
-                  items: groupedInStoreProducts.inList,
-                },
-                {
-                  key: 'extra',
-                  title: `Altri convenienti qui · fuori lista (${groupedInStoreProducts.extraCatalog.length})`,
-                  accent: 'text-slate-600 dark:text-slate-400',
-                  items: groupedInStoreProducts.extraCatalog,
-                },
-              ]
-            : [
-                {
-                  key: 'all',
-                  title: null as string | null,
-                  accent: '',
-                  items: filteredProducts,
-                },
-              ]
-          ).map((section) => (
-            <div key={section.key} className="space-y-2.5">
-              {section.title && (
-                <div
-                  className={`flex items-center justify-between px-1 pt-2 pb-1 border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider ${section.accent}`}
-                >
-                  <span>{section.title}</span>
-                </div>
-              )}
-
-              {section.items.map((item) => {
-                const best = getBestSupermarkets(item);
-                const prices: Array<{ id: SupermarketId; val: number | null }> = [
-                  { id: 'ins', val: item.priceIns },
-                  { id: 'md', val: item.priceMd },
-                  { id: 'conad', val: item.priceConad },
-                ];
-                const competitorSummary = (() => {
-                  if (best.isStrictWin && best.nextBestStoreId && best.nextBestPrice !== null) {
-                    return `Risparmi ${formatPriceEur(best.savingVsNextEur)} (-${best.savingVsNextPct}%) vs ${SUPERMARKET_META[best.nextBestStoreId].label} (${formatPriceEur(best.nextBestPrice)})`;
-                  }
-                  if (best.isTieWithAdvantage && best.nextBestStoreId) {
-                    const otherWinners = best.bestIds
-                      .filter((id) => id !== bestStoreFilter)
-                      .map((id) => SUPERMARKET_META[id].label)
-                      .join('/');
-                    return `Pari con ${otherWinners || 'altro'} · -${formatPriceEur(best.savingVsNextEur)} vs ${SUPERMARKET_META[best.nextBestStoreId].label}`;
-                  }
-                  if (best.isAllEqual) {
-                    return `Stesso prezzo in ${best.pricedCount} negozi`;
-                  }
-                  if (best.isSinglePrice) {
-                    return 'Unico prezzo salvato · senza confronto';
-                  }
-                  return null;
-                })();
-
-                return (
-                  <article
-                    key={item.id}
-                    className={`rounded-2xl border p-3.5 space-y-3 transition-colors ${
-                      item.inShoppingList
-                        ? 'bg-white dark:bg-slate-900/90 border-emerald-300/80 dark:border-emerald-500/40'
-                        : best.isSinglePrice && bestStoreFilter !== 'all'
-                          ? 'bg-slate-50/70 dark:bg-slate-900/50 border-slate-200/80 dark:border-slate-800/80'
-                          : 'bg-white dark:bg-slate-900/75 border-slate-200 dark:border-slate-800'
-                    }`}
-                  >
-                    {/* Top row: Large 1-tap Shopping List Toggle (Icon + Title) + Edit/Delete */}
-                    <div className="flex items-start gap-2">
-                      <button
-                        type="button"
-                        disabled={readOnly}
-                        onClick={() => toggleShoppingList(item)}
-                        aria-label={
-                          item.inShoppingList
-                            ? `Segna ${item.name} come preso / rimuovi dalla lista`
-                            : `Aggiungi ${item.name} alla lista da comprare`
-                        }
-                        className={`flex-1 min-w-0 min-h-[48px] flex items-start gap-2.5 text-left rounded-xl p-1 -m-1 transition-colors ${
-                          readOnly
-                            ? 'cursor-default'
-                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/40 active:scale-[0.99]'
-                        }`}
-                      >
-                        <span
-                          className={`w-11 h-11 inline-flex items-center justify-center rounded-xl border transition-colors shrink-0 ${
-                            item.inShoppingList
-                              ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500'
-                          }`}
-                        >
-                          <CheckCircle2 className="w-5 h-5" />
-                        </span>
-
-                        <div className="min-w-0 flex-1 pt-0.5">
-                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                            {item.name}
-                          </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
-                            {formatCustomUnit(item.unit) && (
-                              <>
-                                <span className="font-medium text-slate-700 dark:text-slate-300">
-                                  {formatCustomUnit(item.unit)}
-                                </span>
-                                <span aria-hidden="true">·</span>
-                              </>
-                            )}
-                            <span>{item.category}</span>
-                            {item.inShoppingList && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                                  In lista
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </button>
-
-                      {!readOnly && (
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => openEditForm(item)}
-                            aria-label={`Modifica ${item.name}`}
-                            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPendingDelete(item)}
-                            aria-label={`Elimina ${item.name}`}
-                            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 3-Column Supermarket Price Comparison Strip */}
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {prices.map(({ id, val }) => {
-                        const isBest = val !== null && best.bestIds.includes(id);
-                        const isActiveStore = bestStoreFilter === id;
-                        const meta = SUPERMARKET_META[id];
-                        return (
-                          <div
-                            key={id}
-                            className={`rounded-xl border px-2.5 py-2 text-center transition-colors ${
-                              isBest && isActiveStore
-                                ? 'bg-emerald-100/90 dark:bg-emerald-500/25 border-emerald-400 dark:border-emerald-400/70 ring-1 ring-emerald-500/30'
-                                : isBest
-                                  ? 'bg-emerald-50/90 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/35'
-                                  : isActiveStore
-                                    ? 'bg-sky-50/70 dark:bg-sky-950/30 border-sky-300 dark:border-sky-500/40'
-                                    : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200/80 dark:border-slate-800'
-                            }`}
-                          >
-                            <div
-                              className={`text-[10px] font-bold uppercase tracking-wider ${meta.colorClass}`}
-                            >
-                              {meta.label}
-                            </div>
-                            <div
-                              className={`text-sm font-mono tabular-nums mt-0.5 inline-flex items-center justify-center gap-0.5 ${
-                                val === null
-                                  ? 'text-slate-400 dark:text-slate-600'
-                                  : isBest
-                                    ? 'font-black text-emerald-700 dark:text-emerald-300'
-                                    : 'font-semibold text-slate-800 dark:text-slate-200'
-                              }`}
-                            >
-                              {isBest && <Check className="w-3 h-3 shrink-0" />}
-                              <span>{val !== null ? formatPriceEur(val) : '—'}</span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Savings Comparison & Notes */}
-                    {(competitorSummary || item.notes) && (
-                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs pt-0.5">
-                        {competitorSummary && (
-                          <span
-                            className={`font-mono tabular-nums ${
-                              best.isStrictWin || best.isTieWithAdvantage
-                                ? 'font-semibold text-emerald-700 dark:text-emerald-300'
-                                : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {competitorSummary}
-                          </span>
-                        )}
-                        {item.notes && (
-                          <span className="text-slate-600 dark:text-slate-400 leading-snug">
-                            {item.notes}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          ))
-        )}
-      </div>
-
       {/* ==================== DESKTOP COMPARISON TABLE (>= 768px) ==================== */}
-      <div className="hidden md:block bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+      <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 dark:bg-slate-950/70 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
@@ -2354,6 +2150,7 @@ export function GroceryView({
           </table>
         </div>
       </div>
+      </div>
 
       {/* ==================== BOTTOM SHEET / MODAL: AGGIUNGI O MODIFICA PRODOTTO ==================== */}
       {showForm && !readOnly && (
@@ -2536,21 +2333,40 @@ export function GroceryView({
               </label>
             </div>
 
-            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={closeForm}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
-              >
-                Annulla
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl disabled:opacity-60"
-              >
-                {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Salva prodotto'}
-              </button>
+            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-between gap-2 shrink-0">
+              {editingId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = products.find((p) => p.id === editingId) || null;
+                    closeForm();
+                    if (target) setPendingDelete(target);
+                  }}
+                  aria-label="Elimina prodotto"
+                  className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 rounded-xl shrink-0"
+                >
+                  <Trash2 className="w-4 h-4 shrink-0" />
+                  <span className="hidden min-[380px]:inline">Elimina</span>
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center justify-end gap-2 flex-1">
+                <button
+                  type="button"
+                  onClick={closeForm}
+                  className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl disabled:opacity-60"
+                >
+                  {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Salva prodotto'}
+                </button>
+              </div>
             </div>
           </form>
         </div>

@@ -1,0 +1,1351 @@
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Award,
+  Check,
+  ChevronDown,
+  CloudUpload,
+  Copy,
+  LayoutGrid,
+  List,
+  Pencil,
+  Plus,
+  Search,
+  ShoppingBasket,
+  Sparkles,
+  Store,
+  TrendingDown,
+  X,
+} from 'lucide-react';
+import { GroceryProduct, SupermarketId } from '../types/home';
+import {
+  GroceryShoppingListCloudState,
+  QuickGroceryItem,
+} from '../utils/carGroceryStore';
+import { runSmartGrocerySearch } from '../utils/grocerySmartSearch';
+import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { GroceryProductArt } from './GroceryProductArt';
+import { SortState } from './SortableHeader';
+
+type MobileGroceryLayoutMode = 'grid' | 'list';
+type GrocerySortKey = 'name' | 'category' | 'ins' | 'md' | 'conad' | 'saving';
+
+const MOBILE_LAYOUT_STORAGE_KEY = 'myhome_grocery_mobile_layout_v1';
+
+interface StoreMetaInfo {
+  label: string;
+  colorClass: string;
+  badgeClass: string;
+  cardBorderActiveClass: string;
+  cardTintActiveClass: string;
+  bannerAccentClass: string;
+}
+
+interface BestSupermarketInfo {
+  bestIds: SupermarketId[];
+  minPrice: number | null;
+  maxPrice: number | null;
+  pricedCount: number;
+  savingEur: number;
+  savingVsNextEur: number;
+  savingVsNextPct: number;
+  nextBestStoreId: SupermarketId | null;
+  nextBestPrice: number | null;
+  isStrictWin: boolean;
+  isTieWithAdvantage: boolean;
+  isAllEqual: boolean;
+  isSinglePrice: boolean;
+  dealTier: number;
+}
+
+interface GroceryMobileViewProps {
+  products: GroceryProduct[];
+  quickItems: QuickGroceryItem[];
+  filteredProducts: GroceryProduct[];
+  filteredQuickItems: QuickGroceryItem[];
+  totalCatalogCount: number;
+  totalShoppingListCount: number;
+  readOnly: boolean;
+  onSignIn?: () => void;
+  bestStoreFilter: 'all' | SupermarketId;
+  onSelectSupermarket: (target: 'all' | SupermarketId) => void;
+  selectedCategory: string;
+  onChangeCategory: (cat: string) => void;
+  categoriesPresent: string[];
+  onlyShoppingList: boolean;
+  onToggleOnlyShoppingList: () => void;
+  sortSelectValue: string;
+  sort: SortState<GrocerySortKey>;
+  onSortSelectChange: (raw: string) => void;
+  onSetSort: (next: SortState<GrocerySortKey>) => void;
+  hasActiveFilters: boolean;
+  onResetFilters: () => void;
+  copiedList: boolean;
+  onCopyShoppingList: () => Promise<void>;
+  hasPendingCloudSync: boolean;
+  syncingCloud: boolean;
+  cloudShoppingListState: GroceryShoppingListCloudState | null;
+  onSyncToCloud: () => Promise<void>;
+  onClearLocalList: () => void;
+  onToggleShoppingList: (item: GroceryProduct) => void;
+  onEnsureInShoppingList: (item: GroceryProduct) => void;
+  onAddQuickItem: (rawName: string) => boolean;
+  onRemoveQuickItem: (quickId: string) => void;
+  onOpenNewForm: () => void;
+  onOpenNewFormWithPrefill: (prefillName: string, quickId?: string) => void;
+  onOpenEditForm: (item: GroceryProduct) => void;
+  basketSummary: {
+    totalItems: number;
+    isShoppingList: boolean;
+    insTotal: number;
+    insCount: number;
+    mdTotal: number;
+    mdCount: number;
+    conadTotal: number;
+    conadCount: number;
+    optimalTotal: number;
+    optimalCount: number;
+  };
+  inStoreStats: {
+    storeId: SupermarketId;
+    listBuyHereCount: number;
+    listStrictWinCount: number;
+    listBuyHereTotal: number;
+    listSavingVsNextTotal: number;
+    listCheaperElsewhereCount: number;
+    catalogBuyHereCount: number;
+    catalogStrictWinCount: number;
+    catalogSavingVsNextTotal: number;
+  } | null;
+  storeMeta: Record<SupermarketId, StoreMetaInfo>;
+  getBestSupermarkets: (item: GroceryProduct) => BestSupermarketInfo;
+  formatPriceEur: (val: number) => string;
+  formatCustomUnit: (unit?: string | null) => string | null;
+  inferCategory: (rawName: string) => string | null;
+}
+
+function readStoredLayoutMode(): MobileGroceryLayoutMode {
+  if (typeof window === 'undefined') return 'grid';
+  try {
+    const raw = window.localStorage.getItem(MOBILE_LAYOUT_STORAGE_KEY);
+    return raw === 'list' ? 'list' : 'grid';
+  } catch {
+    return 'grid';
+  }
+}
+
+export function GroceryMobileView({
+  products,
+  quickItems,
+  filteredProducts,
+  filteredQuickItems,
+  totalCatalogCount,
+  totalShoppingListCount,
+  readOnly,
+  onSignIn,
+  bestStoreFilter,
+  onSelectSupermarket,
+  selectedCategory,
+  onChangeCategory,
+  categoriesPresent,
+  onlyShoppingList,
+  onToggleOnlyShoppingList,
+  sortSelectValue,
+  sort,
+  onSortSelectChange,
+  onSetSort,
+  hasActiveFilters,
+  onResetFilters,
+  copiedList,
+  onCopyShoppingList,
+  hasPendingCloudSync,
+  syncingCloud,
+  cloudShoppingListState,
+  onSyncToCloud,
+  onClearLocalList,
+  onToggleShoppingList,
+  onEnsureInShoppingList,
+  onAddQuickItem,
+  onRemoveQuickItem,
+  onOpenNewForm,
+  onOpenNewFormWithPrefill,
+  onOpenEditForm,
+  basketSummary,
+  inStoreStats,
+  storeMeta,
+  getBestSupermarkets,
+  formatPriceEur,
+  formatCustomUnit,
+  inferCategory,
+}: GroceryMobileViewProps) {
+  const [layoutMode, setLayoutMode] = useState<MobileGroceryLayoutMode>(() =>
+    readStoredLayoutMode()
+  );
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [mobileQuery, setMobileQuery] = useState('');
+  const [sheetNotice, setSheetNotice] = useState<string | null>(null);
+  const [vvMetrics, setVvMetrics] = useState<{ offsetTop: number; height: number } | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const resultsScrollRef = useRef<HTMLDivElement | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+  const touchStartTimeRef = useRef<number>(0);
+  const dragAllowedRef = useRef(false);
+  const savedScrollYRef = useRef<number>(0);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  function changeLayoutMode(next: MobileGroceryLayoutMode) {
+    setLayoutMode(next);
+    try {
+      window.localStorage.setItem(MOBILE_LAYOUT_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+  }
+
+  function showSheetNotice(text: string) {
+    setSheetNotice(text);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setSheetNotice(null);
+    }, 2000);
+  }
+
+  // Freeze background scroll synchronously when opening mobile search so the page behind NEVER shifts
+  useLayoutEffect(() => {
+    if (!searchOpen || typeof window === 'undefined') return;
+    const prevPos = document.body.style.position;
+    const prevTop = document.body.style.top;
+    const prevLeft = document.body.style.left;
+    const prevRight = document.body.style.right;
+    const prevWidth = document.body.style.width;
+    const prevOverflow = document.body.style.overflow;
+
+    const scrollY = window.scrollY;
+    savedScrollYRef.current = scrollY;
+
+    document.body.style.position = 'fixed';
+    document.body.style.top = `-${scrollY}px`;
+    document.body.style.left = '0';
+    document.body.style.right = '0';
+    document.body.style.width = '100%';
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      document.body.style.position = prevPos;
+      document.body.style.top = prevTop;
+      document.body.style.left = prevLeft;
+      document.body.style.right = prevRight;
+      document.body.style.width = prevWidth;
+      document.body.style.overflow = prevOverflow;
+      window.scrollTo(0, savedScrollYRef.current);
+    };
+  }, [searchOpen]);
+
+  // Track visualViewport height/offsetTop so the bottom search bar & results sit right above the keyboard
+  useEffect(() => {
+    if (!searchOpen || typeof window === 'undefined') {
+      setVvMetrics(null);
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const syncViewport = () => {
+      setVvMetrics({
+        offsetTop: Math.max(0, Math.round(vv.offsetTop)),
+        height: Math.max(220, Math.round(vv.height)),
+      });
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+    };
+  }, [searchOpen]);
+
+  function closeMobileSearch() {
+    searchInputRef.current?.blur();
+    setSearchOpen(false);
+    setDragOffsetY(0);
+    setIsDragging(false);
+  }
+
+  function handleMobileSearchSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    searchInputRef.current?.blur();
+    if (!mobileQuery.trim()) {
+      setSearchOpen(false);
+    }
+  }
+
+  function handleSwipeStart(e: React.TouchEvent, fromResultsContainer = false) {
+    if (e.touches.length !== 1) return;
+    if (fromResultsContainer && resultsScrollRef.current && resultsScrollRef.current.scrollTop > 4) {
+      dragAllowedRef.current = false;
+      return;
+    }
+    dragAllowedRef.current = true;
+    touchStartYRef.current = e.touches[0].clientY;
+    touchStartTimeRef.current = Date.now();
+    setIsDragging(true);
+  }
+
+  function handleSwipeMove(e: React.TouchEvent, fromResultsContainer = false) {
+    if (!dragAllowedRef.current || touchStartYRef.current === null) return;
+    if (fromResultsContainer && resultsScrollRef.current && resultsScrollRef.current.scrollTop > 4) {
+      dragAllowedRef.current = false;
+      setDragOffsetY(0);
+      return;
+    }
+    const delta = e.touches[0].clientY - touchStartYRef.current;
+    if (delta > 0) {
+      setDragOffsetY(Math.min(delta, 260));
+    } else {
+      setDragOffsetY(0);
+    }
+  }
+
+  function handleSwipeEnd() {
+    if (!dragAllowedRef.current || touchStartYRef.current === null) {
+      setIsDragging(false);
+      setDragOffsetY(0);
+      return;
+    }
+    const elapsed = Math.max(1, Date.now() - touchStartTimeRef.current);
+    const velocity = dragOffsetY / elapsed;
+    const shouldClose = dragOffsetY > 44 || (dragOffsetY > 20 && velocity > 0.35);
+
+    touchStartYRef.current = null;
+    dragAllowedRef.current = false;
+    setIsDragging(false);
+
+    if (shouldClose) {
+      closeMobileSearch();
+    } else {
+      setDragOffsetY(0);
+    }
+  }
+
+  // Split main catalog into "Da comprare" (highlighted top) and "Non da comprare" (bottom)
+  const inListProducts = useMemo(
+    () => filteredProducts.filter((p) => p.inShoppingList),
+    [filteredProducts]
+  );
+  const notInListProducts = useMemo(
+    () => filteredProducts.filter((p) => !p.inShoppingList),
+    [filteredProducts]
+  );
+
+  // Show quick items in "Da comprare" when viewing all stores (or when they aren't filtered out by store selection — keep visible when in shopping list!)
+  const visibleQuickItems = useMemo(() => {
+    if (readOnly) return [];
+    return filteredQuickItems;
+  }, [readOnly, filteredQuickItems]);
+
+  const toBuyTotalCount = inListProducts.length + visibleQuickItems.length;
+
+  // Smart search results inside the floating keyboard sheet
+  const smartSearch = useMemo(() => {
+    const trimmed = mobileQuery.trim();
+    if (!trimmed) {
+      const offListQuickPick = products
+        .filter((p) => !p.inShoppingList)
+        .sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }));
+      return {
+        hasQuery: false,
+        catalogMatches: [] as ReturnType<typeof runSmartGrocerySearch>['catalogMatches'],
+        quickMatches: [] as ReturnType<typeof runSmartGrocerySearch>['quickMatches'],
+        exactCatalogMatch: null as GroceryProduct | null,
+        exactQuickMatch: null as QuickGroceryItem | null,
+        offListQuickPick,
+        guessedCategory: 'Condimenti & Dispensa',
+      };
+    }
+
+    const res = runSmartGrocerySearch(products, quickItems, trimmed);
+    return {
+      hasQuery: true,
+      ...res,
+      offListQuickPick: [] as GroceryProduct[],
+      guessedCategory: inferCategory(trimmed) || 'Condimenti & Dispensa',
+    };
+  }, [mobileQuery, products, quickItems, inferCategory]);
+
+  const renderTileBestMeta = (item: GroceryProduct, isHighlighted: boolean) => {
+    const best = getBestSupermarkets(item);
+    const customUnit = formatCustomUnit(item.unit);
+
+    if (bestStoreFilter !== 'all') {
+      const storeVal =
+        bestStoreFilter === 'ins'
+          ? item.priceIns
+          : bestStoreFilter === 'md'
+            ? item.priceMd
+            : item.priceConad;
+      if (storeVal !== null) {
+        return (
+          <div
+            className={`text-[11px] font-mono tabular-nums truncate ${
+              isHighlighted
+                ? 'text-emerald-800 dark:text-emerald-200 font-semibold'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {formatPriceEur(storeVal)}
+            {best.savingVsNextEur > 0 ? ` (-${formatPriceEur(best.savingVsNextEur)})` : ''}
+          </div>
+        );
+      }
+    }
+
+    if (best.bestIds.length > 0 && best.minPrice !== null) {
+      const storeLabel = best.bestIds.map((id) => storeMeta[id].label).join('/');
+      return (
+        <div
+          className={`text-[11px] font-mono tabular-nums truncate ${
+            isHighlighted
+              ? 'text-emerald-800 dark:text-emerald-200 font-semibold'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          {storeLabel} · {formatPriceEur(best.minPrice)}
+          {customUnit ? ` (${customUnit})` : ''}
+        </div>
+      );
+    }
+
+    return (
+      <div className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
+        {customUnit || item.category}
+      </div>
+    );
+  };
+
+  return (
+    <div className="md:hidden space-y-3 pb-28">
+      {/* Compact Mobile Header */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Spesa
+          </h1>
+          <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 tabular-nums">
+            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+              {totalShoppingListCount} da prendere
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{totalCatalogCount} in catalogo</span>
+            <span aria-hidden="true">·</span>
+            <span>0 op DB</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {totalShoppingListCount > 0 && (
+            <button
+              type="button"
+              onClick={() => void onCopyShoppingList()}
+              aria-label="Copia lista spesa"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center gap-1 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold active:scale-[0.97]"
+            >
+              {copiedList ? (
+                <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Copy className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+              )}
+              <span className="sr-only sm:not-sr-only">{copiedList ? 'Copiata' : 'Copia'}</span>
+            </button>
+          )}
+
+          {!readOnly && hasPendingCloudSync && (
+            <button
+              type="button"
+              disabled={syncingCloud}
+              onClick={() => void onSyncToCloud()}
+              aria-label="Invia lista al cloud (1 op)"
+              className="min-h-[44px] inline-flex items-center gap-1 px-3 rounded-xl border border-sky-200 dark:border-sky-500/40 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-semibold whitespace-nowrap active:scale-[0.97] disabled:opacity-60"
+            >
+              <CloudUpload className="w-4 h-4 shrink-0" />
+              <span>{syncingCloud ? '...' : 'Cloud'}</span>
+            </button>
+          )}
+
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={onOpenNewForm}
+              aria-label="Nuovo prodotto con prezzi"
+              className="min-h-[44px] inline-flex items-center gap-1 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-400 dark:text-slate-950 text-xs font-semibold whitespace-nowrap active:scale-[0.97]"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Nuovo</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <AccessUnlockBanner
+        isSignedIn={!readOnly}
+        onSignIn={onSignIn}
+        pageName="Spesa"
+        unlockedFeatures={[
+          'Aggiungi o spunta articoli nella lista a costo zero sul DB, anche offline',
+          'Salva prodotti nel catalogo prezzi e sincronizza la lista su cloud in 1 operazione',
+        ]}
+      />
+
+      {/* 1-Tap Supermarket Selector (4 Segmented Cards in 1 Compact Row) */}
+      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Seleziona supermercato">
+        <button
+          type="button"
+          onClick={() => onSelectSupermarket('all')}
+          aria-pressed={bestStoreFilter === 'all'}
+          className={`min-h-[54px] rounded-xl border px-2 py-1.5 text-center flex flex-col items-center justify-center transition-colors active:scale-[0.97] ${
+            bestStoreFilter === 'all'
+              ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-slate-950 dark:border-emerald-400'
+              : 'bg-white dark:bg-slate-900/80 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-800'
+          }`}
+        >
+          <span className="text-[11px] font-bold uppercase tracking-wide inline-flex items-center gap-1">
+            <Award className="w-3 h-3 shrink-0" />
+            <span>Tutti</span>
+          </span>
+          <span className="text-xs font-mono tabular-nums font-bold mt-0.5">
+            {basketSummary.optimalCount > 0 ? formatPriceEur(basketSummary.optimalTotal) : '—'}
+          </span>
+        </button>
+
+        {(
+          [
+            { id: 'ins' as SupermarketId, total: basketSummary.insTotal, count: basketSummary.insCount },
+            { id: 'md' as SupermarketId, total: basketSummary.mdTotal, count: basketSummary.mdCount },
+            { id: 'conad' as SupermarketId, total: basketSummary.conadTotal, count: basketSummary.conadCount },
+          ] as const
+        ).map(({ id, total, count }) => {
+          const active = bestStoreFilter === id;
+          const meta = storeMeta[id];
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onSelectSupermarket(id)}
+              aria-pressed={active}
+              className={`min-h-[54px] rounded-xl border px-1.5 py-1.5 text-center flex flex-col items-center justify-center transition-colors active:scale-[0.97] ${
+                active
+                  ? `${meta.cardTintActiveClass} ${meta.cardBorderActiveClass}`
+                  : 'bg-white dark:bg-slate-900/80 border-slate-200 dark:border-slate-800'
+              }`}
+            >
+              <span className={`text-[11px] font-bold uppercase tracking-wide ${meta.colorClass}`}>
+                {meta.label}
+              </span>
+              <span className="text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                {count > 0 ? formatPriceEur(total) : '—'}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Compact Controls Row: Grid/List Toggle + Category + Sort */}
+      <div className="flex items-center gap-1.5">
+        <div
+          className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shrink-0"
+          role="group"
+          aria-label="Formato visualizzazione"
+        >
+          <button
+            type="button"
+            onClick={() => changeLayoutMode('grid')}
+            aria-pressed={layoutMode === 'grid'}
+            aria-label="Vista griglia"
+            className={`min-h-[38px] min-w-[44px] inline-flex items-center justify-center gap-1 px-2.5 rounded-lg text-xs font-semibold transition-colors ${
+              layoutMode === 'grid'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <LayoutGrid className="w-4 h-4 shrink-0" />
+            <span>Griglia</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => changeLayoutMode('list')}
+            aria-pressed={layoutMode === 'list'}
+            aria-label="Vista elenco"
+            className={`min-h-[38px] min-w-[44px] inline-flex items-center justify-center gap-1 px-2.5 rounded-lg text-xs font-semibold transition-colors ${
+              layoutMode === 'list'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <List className="w-4 h-4 shrink-0" />
+            <span>Elenco</span>
+          </button>
+        </div>
+
+        <select
+          aria-label="Filtra per categoria"
+          value={selectedCategory}
+          onChange={(e) => onChangeCategory(e.target.value)}
+          className="flex-1 min-w-0 min-h-[44px] px-2.5 py-2 text-base bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+        >
+          <option value="all">Categorie</option>
+          {categoriesPresent.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Ordina prodotti"
+          value={sortSelectValue}
+          onChange={(e) => onSortSelectChange(e.target.value)}
+          className="flex-1 min-w-0 min-h-[44px] px-2.5 py-2 text-base bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+        >
+          <option value="name_asc">A-Z</option>
+          <option value="name_desc">Z-A</option>
+          <option value="saving_desc">Risparmio €</option>
+          <option value="ins_asc">IN&apos;S € ↑</option>
+          <option value="md_asc">MD € ↑</option>
+          <option value="conad_asc">CONAD € ↑</option>
+          <option value="category_asc">Categoria</option>
+        </select>
+      </div>
+
+      {/* Active Store Summary Strip (only when a specific store is selected) */}
+      {inStoreStats && (
+        <div
+          className={`rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${storeMeta[inStoreStats.storeId].bannerAccentClass}`}
+        >
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+              <Store className={`w-3.5 h-3.5 shrink-0 ${storeMeta[inStoreStats.storeId].colorClass}`} />
+              <span>Sei da {storeMeta[inStoreStats.storeId].label}</span>
+              <span className="font-normal text-slate-500 dark:text-slate-400">
+                · {filteredProducts.length} convenienti qui
+              </span>
+            </div>
+            {inStoreStats.listBuyHereCount > 0 ? (
+              <div className="text-[11px] text-slate-700 dark:text-slate-300 font-mono tabular-nums">
+                {inStoreStats.listBuyHereCount} in lista · {formatPriceEur(inStoreStats.listBuyHereTotal)}
+                {inStoreStats.listSavingVsNextTotal > 0 && (
+                  <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                    {' '}· -{formatPriceEur(inStoreStats.listSavingVsNextTotal)}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                Mostra i prodotti più convenienti rispetto agli altri 2 negozi
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                onSetSort(
+                  sort.key === 'saving' && sort.dir === 'desc'
+                    ? { key: 'name', dir: 'asc' }
+                    : { key: 'saving', dir: 'desc' }
+                )
+              }
+              className="min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+            >
+              <TrendingDown className="w-3 h-3" />
+              <span>{sort.key === 'saving' ? 'Nome' : 'Risparmio'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectSupermarket('all')}
+              className="min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+            >
+              Tutti
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Optional Quick Filter Reset / Only Shopping List toggle if active */}
+      {(onlyShoppingList || hasActiveFilters) && (
+        <div className="flex items-center justify-between gap-2 text-xs px-0.5">
+          <button
+            type="button"
+            onClick={onToggleOnlyShoppingList}
+            className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-semibold ${
+              onlyShoppingList
+                ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            <ShoppingBasket className="w-3.5 h-3.5" />
+            <span>Solo da comprare ({totalShoppingListCount})</span>
+          </button>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1 rounded-xl text-sky-700 dark:text-sky-300 font-semibold"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Azzera filtri</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* ==================== SECTION 1: DA COMPRARE (TOP, HIGHLIGHTED) ==================== */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between px-0.5">
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+              Da comprare ({toBuyTotalCount})
+            </h2>
+            {!readOnly && cloudShoppingListState && !hasPendingCloudSync && (
+              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                · cloud ok
+              </span>
+            )}
+          </div>
+
+          {!readOnly && totalShoppingListCount > 0 && (
+            <button
+              type="button"
+              onClick={onClearLocalList}
+              className="min-h-[44px] px-2.5 text-xs font-semibold text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+            >
+              Svuota
+            </button>
+          )}
+        </div>
+
+        {toBuyTotalCount === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 px-4 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
+            Nessun articolo nella lista da comprare. Tocca un prodotto qui sotto o cerca in basso.
+          </div>
+        ) : layoutMode === 'grid' ? (
+          <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
+            {visibleQuickItems.map((qItem) => (
+              <div
+                key={qItem.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => onRemoveQuickItem(qItem.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onRemoveQuickItem(qItem.id);
+                  }
+                }}
+                className="relative min-h-[102px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-2 pt-2.5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform select-none cursor-pointer"
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                  }}
+                  aria-label={`Aggiungi prezzi a ${qItem.name}`}
+                  className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-white/70 dark:hover:bg-slate-900/60"
+                >
+                  +€
+                </button>
+
+                <GroceryProductArt name={qItem.name} category={qItem.category} className="w-9 h-9" />
+
+                <div className="w-full mt-1 space-y-0.5">
+                  <div className="text-[12.5px] font-bold leading-tight text-slate-900 dark:text-slate-50 line-clamp-2">
+                    {qItem.name}
+                  </div>
+                  <div className="text-[10.5px] text-emerald-800/80 dark:text-emerald-200/80 truncate">
+                    Solo in lista
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            {inListProducts.map((item) => (
+              <div
+                key={item.id}
+                role="button"
+                tabIndex={readOnly ? -1 : 0}
+                onClick={() => {
+                  if (!readOnly) onToggleShoppingList(item);
+                }}
+                onKeyDown={(e) => {
+                  if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    onToggleShoppingList(item);
+                  }
+                }}
+                className="relative min-h-[102px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-2 pt-2.5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform select-none cursor-pointer"
+              >
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenEditForm(item);
+                    }}
+                    aria-label={`Modifica ${item.name}`}
+                    className="absolute top-1 right-1 p-1.5 rounded-lg text-slate-500/80 hover:text-sky-600 dark:text-slate-300/80 dark:hover:text-sky-300"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                <GroceryProductArt name={item.name} category={item.category} className="w-9 h-9" />
+
+                <div className="w-full mt-1 space-y-0.5">
+                  <div className="text-[12.5px] font-bold leading-tight text-slate-900 dark:text-slate-50 line-clamp-2">
+                    {item.name}
+                  </div>
+                  {renderTileBestMeta(item, true)}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {visibleQuickItems.map((qItem) => (
+              <div
+                key={qItem.id}
+                className="min-h-[56px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-3 py-2 flex items-center gap-2"
+              >
+                <button
+                  type="button"
+                  onClick={() => onRemoveQuickItem(qItem.id)}
+                  className="flex-1 min-w-0 min-h-[40px] flex items-center gap-2.5 text-left active:scale-[0.99]"
+                >
+                  <GroceryProductArt name={qItem.name} category={qItem.category} className="w-8 h-8" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
+                      {qItem.name}
+                    </div>
+                    <div className="text-[11px] text-emerald-800/80 dark:text-emerald-200/80 truncate">
+                      {qItem.category} · solo in lista
+                    </div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenNewFormWithPrefill(qItem.name, qItem.id)}
+                  className="min-h-[40px] px-2.5 rounded-xl text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-white/60 dark:hover:bg-slate-900/60 shrink-0"
+                >
+                  + Prezzi
+                </button>
+              </div>
+            ))}
+
+            {inListProducts.map((item) => (
+              <div
+                key={item.id}
+                className="min-h-[56px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-3 py-2 flex items-center gap-2"
+              >
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => onToggleShoppingList(item)}
+                  className="flex-1 min-w-0 min-h-[40px] flex items-center justify-between gap-2.5 text-left active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <GroceryProductArt name={item.name} category={item.category} className="w-8 h-8" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
+                        {item.name}
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                        {formatCustomUnit(item.unit)
+                          ? `${formatCustomUnit(item.unit)} · ${item.category}`
+                          : item.category}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    {renderTileBestMeta(item, true)}
+                  </div>
+                </button>
+
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenEditForm(item)}
+                    aria-label={`Modifica ${item.name}`}
+                    className="min-w-[44px] min-h-[44px] -mr-1.5 inline-flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-300 rounded-xl shrink-0"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* ==================== DIVIDING LINE BETWEEN TO-BUY & NON-TO-BUY ==================== */}
+      {!onlyShoppingList && (
+        <div className="flex items-center gap-3 py-1" role="separator">
+          <div className="h-px flex-1 bg-slate-300 dark:bg-slate-700/80" />
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap tabular-nums">
+            Non da comprare ({notInListProducts.length})
+          </span>
+          <div className="h-px flex-1 bg-slate-300 dark:bg-slate-700/80" />
+        </div>
+      )}
+
+      {/* ==================== SECTION 2: NON DA COMPRARE (MUTED BELOW) ==================== */}
+      {!onlyShoppingList && (
+        <section className="space-y-2">
+          {notInListProducts.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+              <p>
+                {filteredProducts.length === 0 && hasActiveFilters
+                  ? 'Nessun prodotto corrisponde ai filtri attivi.'
+                  : 'Tutti i prodotti filtrati sono già in lista da comprare!'}
+              </p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={onResetFilters}
+                  className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 font-semibold"
+                >
+                  Mostra tutto il catalogo
+                </button>
+              )}
+            </div>
+          ) : layoutMode === 'grid' ? (
+            <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
+              {notInListProducts.map((item) => (
+                <div
+                  key={item.id}
+                  role="button"
+                  tabIndex={readOnly ? -1 : 0}
+                  onClick={() => {
+                    if (!readOnly) onToggleShoppingList(item);
+                  }}
+                  onKeyDown={(e) => {
+                    if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      onToggleShoppingList(item);
+                    }
+                  }}
+                  className="relative min-h-[100px] rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/75 px-2 pt-2.5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform select-none cursor-pointer"
+                >
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenEditForm(item);
+                      }}
+                      aria-label={`Modifica ${item.name}`}
+                      className="absolute top-1 right-1 p-1.5 rounded-lg text-slate-400/80 hover:text-sky-600 dark:text-slate-500 dark:hover:text-sky-300"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  <GroceryProductArt
+                    name={item.name}
+                    category={item.category}
+                    className="w-9 h-9"
+                    muted
+                  />
+
+                  <div className="w-full mt-1 space-y-0.5">
+                    <div className="text-[12.5px] font-semibold leading-tight text-slate-700 dark:text-slate-200 line-clamp-2">
+                      {item.name}
+                    </div>
+                    {renderTileBestMeta(item, false)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {notInListProducts.map((item) => (
+                <div
+                  key={item.id}
+                  className="min-h-[54px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/75 px-3 py-2 flex items-center gap-2"
+                >
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() => onToggleShoppingList(item)}
+                    className="flex-1 min-w-0 min-h-[40px] flex items-center justify-between gap-2.5 text-left active:scale-[0.99]"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <GroceryProductArt
+                        name={item.name}
+                        category={item.category}
+                        className="w-8 h-8"
+                        muted
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">
+                          {item.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {formatCustomUnit(item.unit)
+                            ? `${formatCustomUnit(item.unit)} · ${item.category}`
+                            : item.category}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      {renderTileBestMeta(item, false)}
+                    </div>
+                  </button>
+
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenEditForm(item)}
+                      aria-label={`Modifica ${item.name}`}
+                      className="min-w-[44px] min-h-[44px] -mr-1.5 inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 rounded-xl shrink-0"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ==================== FIXED BOTTOM SEARCH BAR & SMART OVERLAY (NEVER SHIFTS BACKGROUND) ==================== */}
+      <div
+        className={`md:hidden fixed left-0 right-0 flex flex-col justify-end ${
+          searchOpen ? 'z-50' : 'bottom-0 z-40 pointer-events-none'
+        }`}
+        style={
+          searchOpen && vvMetrics
+            ? { top: `${vvMetrics.offsetTop}px`, height: `${vvMetrics.height}px` }
+            : searchOpen
+              ? { top: 0, bottom: 0 }
+              : undefined
+        }
+      >
+        {searchOpen && (
+          <div
+            onClick={closeMobileSearch}
+            className="flex-1 min-h-[48px] bg-slate-950/45 backdrop-blur-[2px]"
+            aria-hidden="true"
+          />
+        )}
+
+        <div
+          className={`pointer-events-auto ${
+            searchOpen
+              ? 'max-h-[calc(100%-44px)] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl shadow-[0_-12px_40px_-8px_rgba(15,23,42,0.28)] dark:shadow-[0_-12px_40px_-8px_rgba(0,0,0,0.85)]'
+              : 'px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-slate-50 via-slate-50/95 to-transparent dark:from-slate-950 dark:via-slate-950/95 dark:to-transparent'
+          }`}
+          style={{
+            transform: searchOpen && dragOffsetY > 0 ? `translateY(${dragOffsetY}px)` : undefined,
+            transition: isDragging ? 'none' : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
+          }}
+        >
+          {/* Floating Smart Search Sheet Above Input when Open */}
+          {searchOpen && (
+            <>
+              {/* Graphic Swipe-Down Handle & Instruction */}
+              <div
+                onTouchStart={(e) => handleSwipeStart(e, false)}
+                onTouchMove={(e) => handleSwipeMove(e, false)}
+                onTouchEnd={handleSwipeEnd}
+                className="pt-2.5 pb-2 px-4 border-b border-slate-100 dark:border-slate-800/80 select-none touch-none shrink-0"
+              >
+                <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-1.5" />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                    <span>Scorri giù per chiudere la tastiera</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={closeMobileSearch}
+                    className="min-h-[40px] px-3 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg"
+                  >
+                    Chiudi
+                  </button>
+                </div>
+              </div>
+
+              {sheetNotice && (
+                <div className="px-4 py-1.5 bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-200/70 dark:border-emerald-500/30 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 shrink-0">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>{sheetNotice}</span>
+                </div>
+              )}
+
+              {/* Scrollable Smart Matches */}
+              <div
+                ref={resultsScrollRef}
+                onTouchStart={(e) => handleSwipeStart(e, true)}
+                onTouchMove={(e) => handleSwipeMove(e, true)}
+                onTouchEnd={handleSwipeEnd}
+                className="flex-1 min-h-0 max-h-[44vh] overflow-y-auto overscroll-contain px-3 py-2 space-y-1.5"
+              >
+                {smartSearch.hasQuery ? (
+                  <>
+                    {/* Quick Items matching query */}
+                    {smartSearch.quickMatches.map(({ item }) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          onRemoveQuickItem(item.id);
+                          showSheetNotice(`${item.name} tolto dalla lista (0 op DB)`);
+                        }}
+                        className="w-full min-h-[48px] px-3 py-2 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300/75 dark:border-emerald-500/40 flex items-center justify-between gap-2 text-left active:scale-[0.98]"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <GroceryProductArt name={item.name} category={item.category} className="w-7 h-7" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {item.name}
+                            </div>
+                            <div className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 truncate">
+                              {item.category} · già in lista (voce rapida)
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                          In lista
+                        </span>
+                      </button>
+                    ))}
+
+                    {/* Catalog Matches */}
+                    {smartSearch.catalogMatches.map(({ product, meta }) => {
+                      const best = getBestSupermarkets(product);
+                      const bestText =
+                        best.bestIds.length > 0 && best.minPrice !== null
+                          ? `${best.bestIds.map((id) => storeMeta[id].label).join('/')} ${formatPriceEur(best.minPrice)}`
+                          : null;
+                      return (
+                        <div
+                          key={product.id}
+                          className={`min-h-[50px] px-3 py-2 rounded-2xl border flex items-center gap-2 transition-colors ${
+                            product.inShoppingList
+                              ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/40'
+                              : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            disabled={readOnly}
+                            onClick={() => {
+                              if (product.inShoppingList) {
+                                onToggleShoppingList(product);
+                                showSheetNotice(`${product.name} tolto dalla lista`);
+                              } else {
+                                onEnsureInShoppingList(product);
+                                showSheetNotice(`${product.name} aggiunto alla lista (0 op DB)`);
+                              }
+                            }}
+                            className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left active:scale-[0.98]"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <GroceryProductArt
+                                name={product.name}
+                                category={product.category}
+                                className="w-7 h-7"
+                                muted={!product.inShoppingList}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate flex items-center gap-1.5">
+                                  <span className="truncate">{product.name}</span>
+                                  {meta.matchKind === 'smart' && (
+                                    <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
+                                  {[product.category, bestText].filter(Boolean).join(' · ')}
+                                </div>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`text-xs font-semibold shrink-0 ${
+                                product.inShoppingList
+                                  ? 'text-emerald-700 dark:text-emerald-300'
+                                  : 'text-sky-700 dark:text-sky-300'
+                              }`}
+                            >
+                              {product.inShoppingList ? 'In lista' : 'Aggiungi'}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                    {/* Add as brand new local quick item or catalog item if not an exact match */}
+                    {!readOnly &&
+                      !smartSearch.exactCatalogMatch &&
+                      !smartSearch.exactQuickMatch && (
+                        <div className="flex items-center gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const trimmed = mobileQuery.trim();
+                              if (!trimmed) return;
+                              const added = onAddQuickItem(trimmed);
+                              if (added) {
+                                showSheetNotice(`${trimmed} aggiunto alla lista (0 op DB)`);
+                                setMobileQuery('');
+                              }
+                            }}
+                            className="flex-1 min-h-[48px] px-3 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:text-slate-950 text-left flex items-center justify-between gap-2 active:scale-[0.98]"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold truncate">
+                                + Aggiungi &quot;{mobileQuery.trim()}&quot; in lista
+                              </div>
+                              <div className="text-[11px] opacity-85 truncate">
+                                {smartSearch.guessedCategory} · 0 op DB
+                              </div>
+                            </div>
+                            <Plus className="w-4 h-4 shrink-0" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const q = mobileQuery.trim();
+                              closeMobileSearch();
+                              onOpenNewFormWithPrefill(q);
+                            }}
+                            className="min-h-[48px] px-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold whitespace-nowrap shrink-0"
+                          >
+                            + Prezzi
+                          </button>
+                        </div>
+                      )}
+
+                    {smartSearch.catalogMatches.length === 0 &&
+                      smartSearch.quickMatches.length === 0 && (
+                        <div className="text-center text-xs text-slate-500 dark:text-slate-400 py-2">
+                          Nessun prodotto trovato nel catalogo per &quot;{mobileQuery.trim()}&quot;.
+                        </div>
+                      )}
+                  </>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
+                      Aggiungi al volo dal catalogo ({smartSearch.offListQuickPick.length})
+                    </div>
+                    {smartSearch.offListQuickPick.length === 0 ? (
+                      <div className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
+                        Tutti i prodotti del catalogo sono già in lista! Digita per aggiungere qualcosa di nuovo.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {smartSearch.offListQuickPick.slice(0, 24).map((item) => {
+                          const best = getBestSupermarkets(item);
+                          const bestText =
+                            best.bestIds.length > 0 && best.minPrice !== null
+                              ? `${best.bestIds.map((id) => storeMeta[id].label).join('/')} ${formatPriceEur(best.minPrice)}`
+                              : item.category;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              disabled={readOnly}
+                              onClick={() => {
+                                onEnsureInShoppingList(item);
+                                showSheetNotice(`${item.name} aggiunto (0 op DB)`);
+                              }}
+                              className="min-h-[48px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 text-left flex items-center gap-2 active:scale-[0.97]"
+                            >
+                              <GroceryProductArt
+                                name={item.name}
+                                category={item.category}
+                                className="w-7 h-7"
+                                muted
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {item.name}
+                                </div>
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
+                                  {bestText}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* Always-Mounted Search Input Bar (Bottom of Screen when idle, Docked above Keyboard when open) */}
+          <form
+            onSubmit={handleMobileSearchSubmit}
+            onTouchStart={(e) => {
+              if (searchOpen) handleSwipeStart(e, false);
+            }}
+            onTouchMove={(e) => {
+              if (searchOpen) handleSwipeMove(e, false);
+            }}
+            onTouchEnd={() => {
+              if (searchOpen) handleSwipeEnd();
+            }}
+            className={
+              searchOpen
+                ? 'px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900'
+                : 'max-w-lg mx-auto rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 shadow-[0_-4px_24px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_-6px_28px_-6px_rgba(0,0,0,0.75)] px-3 py-1'
+            }
+          >
+            <div className="flex items-center gap-2">
+              <Search className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                enterKeyHint="done"
+                maxLength={80}
+                value={mobileQuery}
+                onFocus={() => setSearchOpen(true)}
+                onChange={(e) => {
+                  if (!searchOpen) setSearchOpen(true);
+                  setMobileQuery(e.target.value);
+                }}
+                placeholder="Cerca o aggiungi prodotto (es. biscott, salti...)"
+                className="flex-1 min-w-0 min-h-[42px] bg-transparent text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
+              />
+              {mobileQuery && (
+                <button
+                  type="button"
+                  aria-label="Svuota ricerca"
+                  onClick={() => {
+                    setMobileQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                  className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
