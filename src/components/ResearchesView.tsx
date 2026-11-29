@@ -29,6 +29,7 @@ import {
   Share2,
   ShieldCheck,
   ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
   Store,
   Tag,
@@ -516,7 +517,7 @@ function ColorFieldInput({
       <div className="flex items-center gap-1.5">
         <label
           title="Scegli un colore dalla tavolozza"
-          className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 hover:border-sky-500 dark:hover:border-sky-400 cursor-pointer shrink-0 overflow-hidden"
+          className="relative inline-flex items-center justify-center w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 hover:border-sky-500 dark:hover:border-sky-400 cursor-pointer shrink-0 overflow-hidden"
         >
           <ColorSwatchDot color={value || pickerHex} size="md" />
           <input
@@ -550,18 +551,19 @@ function ColorFieldInput({
             }
           }}
           placeholder="Es. Borgogna, Argento, Glacier, Nero..."
-          className={`flex-1 min-w-0 px-2.5 ${
-            compact ? 'py-1.5 bg-white dark:bg-slate-950' : 'py-2 bg-white dark:bg-slate-900'
-          } border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500`}
+          className={`flex-1 min-w-0 min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 text-base sm:text-xs ${
+            compact ? 'py-2 sm:py-1.5 bg-white dark:bg-slate-950' : 'py-2.5 sm:py-2 bg-white dark:bg-slate-900'
+          } border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500`}
         />
         {value && (
           <button
             type="button"
             onClick={() => onChange('')}
+            aria-label="Rimuovi colore"
             title="Rimuovi colore"
-            className="p-1.5 text-slate-400 hover:text-slate-800 dark:text-slate-500 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+            className="w-11 h-11 sm:w-auto sm:h-auto inline-flex items-center justify-center sm:p-1.5 text-slate-400 hover:text-slate-800 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl sm:rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           </button>
         )}
       </div>
@@ -580,7 +582,7 @@ function ColorFieldInput({
                   focusValueRef.current = opt;
                 }}
                 title={opt}
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] rounded-md border transition-colors ${
+                className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-0.5 text-xs sm:text-[11px] rounded-lg sm:rounded-md border transition-colors ${
                   isSelected
                     ? 'bg-sky-50 border-sky-500 text-sky-900 dark:bg-sky-500/20 dark:border-sky-400 dark:text-slate-100 font-semibold'
                     : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300 dark:hover:border-slate-600'
@@ -634,18 +636,19 @@ function SizeFieldInput({
             }
           }}
           placeholder="Es. 256 GB, 512 GB, 1 TB, M, 42..."
-          className={`flex-1 min-w-0 px-2.5 ${
-            compact ? 'py-1.5 bg-white dark:bg-slate-950' : 'py-2 bg-white dark:bg-slate-900'
-          } border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500`}
+          className={`flex-1 min-w-0 min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 text-base sm:text-xs ${
+            compact ? 'py-2 sm:py-1.5 bg-white dark:bg-slate-950' : 'py-2.5 sm:py-2 bg-white dark:bg-slate-900'
+          } border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500`}
         />
         {value && (
           <button
             type="button"
             onClick={() => onChange('')}
+            aria-label="Rimuovi taglia"
             title="Rimuovi taglia"
-            className="p-1.5 text-slate-400 hover:text-slate-800 dark:text-slate-500 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+            className="w-11 h-11 sm:w-auto sm:h-auto inline-flex items-center justify-center sm:p-1.5 text-slate-400 hover:text-slate-800 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl sm:rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           </button>
         )}
       </div>
@@ -665,7 +668,7 @@ function SizeFieldInput({
                   onCommit?.(opt, prev);
                   focusValueRef.current = opt;
                 }}
-                className={`px-2 py-0.5 text-[11px] font-mono rounded-md border transition-colors ${
+                className={`min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:px-2 sm:py-0.5 text-xs sm:text-[11px] font-mono rounded-lg sm:rounded-md border transition-colors ${
                   isSelected
                     ? 'bg-sky-50 border-sky-500 text-sky-800 dark:bg-sky-500/20 dark:border-sky-400 dark:text-sky-200 font-semibold'
                     : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300 dark:hover:border-slate-600'
@@ -1314,7 +1317,7 @@ function CollapsibleColorChips({
               type="button"
               onClick={() => onSelectColor(colOpt)}
               title={colorTitle}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] leading-4 transition-colors ${
+              className={`min-h-[34px] sm:min-h-0 inline-flex items-center gap-1.5 sm:gap-1 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded-lg sm:rounded-md border text-xs sm:text-[11px] leading-4 transition-colors ${
                 isMissingOnSite ? 'border-dashed ' : ''
               }${
                 isActive
@@ -1345,16 +1348,16 @@ function CollapsibleColorChips({
         <button
           type="button"
           onClick={onToggleExpand}
-          className="inline-flex items-center gap-1 text-[11px] text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 font-medium"
+          className="min-h-[34px] sm:min-h-0 inline-flex items-center gap-1 px-2 py-1 sm:px-0 sm:py-0 rounded-lg sm:rounded-none bg-sky-50/70 sm:bg-transparent dark:bg-sky-500/10 sm:dark:bg-transparent text-xs sm:text-[11px] text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 font-medium"
         >
           {expanded ? (
             <>
-              <ChevronUp className="w-3 h-3" />
+              <ChevronUp className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
               Mostra meno
             </>
           ) : (
             <>
-              <ChevronDown className="w-3 h-3" />
+              <ChevronDown className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
               Vedi tutti i colori ({colors.length})
             </>
           )}
@@ -1489,6 +1492,7 @@ export function ResearchesView({
   const roomMenuRef = useRef<HTMLDivElement | null>(null);
   const [brandFilter, setBrandFilter] = useState<string>('all');
   const [storeFilter, setStoreFilter] = useState<string>('all');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [sortField, setSortField] = useState<ResearchSortField>('title');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [viewMode, setViewMode] = useState<ResearchViewMode>(() => {
@@ -5856,7 +5860,7 @@ export function ResearchesView({
   }
 
   return (
-    <div className="space-y-6 min-w-0">
+    <div className="space-y-4 sm:space-y-6 pb-8 sm:pb-4 min-w-0">
       {/* Hidden input for uploading attachments directly onto any card */}
       <input
         ref={cardFileInputRef}
@@ -5867,13 +5871,13 @@ export function ResearchesView({
       />
 
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-            Prodotti &amp; Link Online
+      <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 tracking-tight">
+            <ShoppingBag className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
+            <span>Prodotti &amp; Link Online</span>
           </h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
             Incolla un link da Amazon, MediaWorld, Electrolux, IKEA o qualsiasi negozio: estrae foto, prezzo, colore, modello e specifiche tecniche del sito e ti permette di allegare PDF, link, fatture o immagini su Firestore.
           </p>
         </div>
@@ -5891,7 +5895,7 @@ export function ResearchesView({
       />
 
       {/* Assicurazione Extra Family Banner & Filter */}
-      <section className="rounded-xl border border-emerald-200 bg-emerald-50/75 dark:border-emerald-500/35 dark:bg-emerald-950/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <section className="rounded-2xl sm:rounded-xl border border-emerald-200 bg-emerald-50/75 dark:border-emerald-500/35 dark:bg-emerald-950/20 px-4 py-3.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/35 flex items-center justify-center shrink-0 mt-0.5">
             <ShieldCheck className="w-4 h-4" />
@@ -5915,13 +5919,13 @@ export function ResearchesView({
           type="button"
           onClick={() => setOnlyExtraFamily((prev) => !prev)}
           aria-pressed={onlyExtraFamily}
-          className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors shrink-0 whitespace-nowrap ${
+          className={`w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-colors shrink-0 whitespace-nowrap ${
             onlyExtraFamily
               ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:border-emerald-500 dark:hover:bg-emerald-400'
               : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-100/70 dark:bg-slate-900 dark:text-emerald-200 dark:border-emerald-500/40 dark:hover:bg-emerald-500/20'
           }`}
         >
-          <ShieldCheck className="w-3.5 h-3.5" />
+          <ShieldCheck className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>
             {onlyExtraFamily
               ? `Mostra tutti (${allResearches.length})`
@@ -5954,7 +5958,7 @@ export function ResearchesView({
                 <span className="block text-sm sm:text-base font-bold text-slate-900 dark:text-slate-50 tracking-tight">
                   Aggiungi o aggiorna un prodotto da link
                 </span>
-                <span className="block text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                <span className="block text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
                   Incolla l&apos;URL di un prodotto nuovo per importare foto, prezzo, varianti e PDF, oppure un link già in lista per aggiornarlo dal sito.
                 </span>
               </span>
@@ -5978,7 +5982,8 @@ export function ResearchesView({
               </span>
               <input
                 id="research-url-input"
-                type="text"
+                type="url"
+                inputMode="url"
                 disabled={readOnly || inspecting || savingNew}
                 value={linkInput}
                 onChange={(e) => {
@@ -5990,7 +5995,7 @@ export function ResearchesView({
                     ? 'Accedi con Google per incollare nuovi link prodotto...'
                     : 'Incolla qui il link del prodotto (Amazon, Electrolux, MediaWorld, IKEA...)'
                 }
-                className={`w-full pl-11 pr-10 py-3 sm:py-3.5 text-sm sm:text-[15px] font-medium text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border-2 rounded-xl shadow-xs placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-4 transition-all disabled:opacity-60 ${
+                className={`w-full min-h-[48px] pl-11 pr-11 py-3 sm:py-3.5 text-base sm:text-[15px] font-medium text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border-2 rounded-xl shadow-xs placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-4 transition-all disabled:opacity-60 ${
                   matchedExistingForInput
                     ? 'border-amber-400 dark:border-amber-500/70 focus:border-amber-500 focus:ring-amber-500/15'
                     : 'border-sky-200 dark:border-slate-700 focus:border-sky-500 dark:focus:border-sky-400 focus:ring-sky-500/15'
@@ -6004,7 +6009,7 @@ export function ResearchesView({
                     setLinkError(null);
                   }}
                   aria-label="Svuota link"
-                  className="p-1.5 text-slate-400 hover:text-slate-800 dark:text-slate-500 dark:hover:text-slate-200 absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="w-10 h-10 inline-flex items-center justify-center text-slate-400 hover:text-slate-800 dark:text-slate-500 dark:hover:text-slate-200 absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -6012,7 +6017,7 @@ export function ResearchesView({
             </div>
 
             {!readOnly && (
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:shrink-0">
+              <div className="grid grid-cols-1 xs:grid-cols-2 sm:flex sm:flex-nowrap items-center gap-2 sm:shrink-0">
                 <button
                   type="button"
                   disabled={inspecting || savingNew}
@@ -6030,9 +6035,9 @@ export function ResearchesView({
                     }
                     void handleOpenDraftFromLink();
                   }}
-                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-xl transition-colors whitespace-nowrap disabled:opacity-50"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-xl transition-colors whitespace-nowrap disabled:opacity-50"
                 >
-                  <Pencil className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                  <Pencil className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                   <span>
                     {matchedExistingForInput
                       ? 'Modifica scheda'
@@ -6044,7 +6049,7 @@ export function ResearchesView({
                 <button
                   type="submit"
                   disabled={!linkInput.trim() || inspecting || savingNew}
-                  className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-3 text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition-colors whitespace-nowrap disabled:opacity-50 ${
+                  className={`min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition-colors whitespace-nowrap disabled:opacity-50 ${
                     matchedExistingForInput
                       ? 'text-white bg-amber-600 hover:bg-amber-700 dark:text-slate-950 dark:bg-amber-400 dark:hover:bg-amber-300 shadow-amber-600/20'
                       : 'text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 shadow-sky-600/20'
@@ -6094,24 +6099,25 @@ export function ResearchesView({
         {draftOpen && !readOnly && (
           <form
             onSubmit={handleSaveDraft}
-            className="mt-3 bg-slate-50 dark:bg-slate-950/90 border border-sky-300 dark:border-sky-500/30 rounded-xl p-4 space-y-3.5 text-xs"
+            className="mt-3 bg-slate-50 dark:bg-slate-950/90 border border-sky-300 dark:border-sky-500/30 rounded-2xl sm:rounded-xl p-4 space-y-3.5 text-xs"
           >
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
               <span className="font-semibold text-sky-700 dark:text-sky-300 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" />
-                Anteprima &amp; Dettagli prodotto prima del salvataggio
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Anteprima &amp; Dettagli prodotto prima del salvataggio</span>
               </span>
               <button
                 type="button"
+                aria-label="Chiudi anteprima"
                 onClick={() => setDraftOpen(false)}
-                className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                className="w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-xl sm:rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {draftImageUrl && /^https?:\/\/.+/.test(draftImageUrl) && (
-              <div className="flex items-center gap-3 p-2.5 bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-lg">
+              <div className="flex items-center gap-3 p-2.5 bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-lg">
                 <div className="w-16 h-16 rounded-lg bg-white border border-slate-200 dark:border-slate-700 overflow-hidden shrink-0 flex items-center justify-center p-1">
                   <img
                     src={draftImageUrl}
@@ -6120,7 +6126,7 @@ export function ResearchesView({
                   />
                 </div>
                 <div className="min-w-0">
-                  <div className="font-semibold text-slate-900 dark:text-slate-200">
+                  <div className="font-semibold text-slate-900 dark:text-slate-200 line-clamp-2">
                     {draftTitle || 'Anteprima immagine trovata dal sito'}
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-2">
@@ -6149,7 +6155,7 @@ export function ResearchesView({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div className="sm:col-span-2 lg:col-span-1 space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Titolo prodotto *</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Titolo prodotto *</label>
                 <input
                   type="text"
                   required
@@ -6157,55 +6163,58 @@ export function ResearchesView({
                   value={draftTitle}
                   onChange={(e) => setDraftTitle(e.target.value)}
                   placeholder="Es. Apple Custodia MagSafe in tessuto TechWoven..."
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Prezzo online (€ opz.)</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Prezzo online (€ opz.)</label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   min="0"
                   max="1000000"
                   value={draftPrice}
                   onChange={(e) => setDraftPrice(e.target.value)}
                   placeholder="Es. 58.00"
-                  className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
                 />
               </div>
 
               {draftStatus === 'acquistato' && (
                 <div className="space-y-1">
-                  <label className="block text-slate-600 dark:text-slate-400">Prezzo pagato all&apos;acquisto (€ opz.)</label>
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Prezzo pagato all&apos;acquisto (€ opz.)</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0"
                     max="1000000"
                     value={draftPaidPrice}
                     onChange={(e) => setDraftPaidPrice(e.target.value)}
                     placeholder="Es. 49.90"
-                    className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-emerald-700 dark:text-emerald-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-emerald-700 dark:text-emerald-200 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               )}
 
               <div className="sm:col-span-2 lg:col-span-2 space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Link URL prodotto *</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Link URL prodotto *</label>
                 <input
                   type="text"
+                  inputMode="url"
                   required
                   maxLength={1000}
                   value={draftUrl}
                   onChange={(e) => setDraftUrl(e.target.value)}
                   placeholder="https://..."
-                  className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Negozio / Sito *</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Negozio / Sito *</label>
                 <input
                   type="text"
                   required
@@ -6213,40 +6222,40 @@ export function ResearchesView({
                   value={draftStore}
                   onChange={(e) => setDraftStore(e.target.value)}
                   placeholder="Es. Amazon, MediaWorld"
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Marca</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Marca</label>
                 <input
                   type="text"
                   maxLength={60}
                   value={draftBrand}
                   onChange={(e) => setDraftBrand(e.target.value)}
                   placeholder="Es. Apple, Electrolux..."
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Modello / Codice / ASIN</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Modello / Codice / ASIN</label>
                 <input
                   type="text"
                   maxLength={80}
                   value={draftModel}
                   onChange={(e) => setDraftModel(e.target.value)}
                   placeholder="Es. B0HJB2DT3H"
-                  className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Stanza di casa</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Stanza di casa</label>
                 <select
                   value={draftRoom}
                   onChange={(e) => setDraftRoom(e.target.value)}
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                 >
                   <option value="">Nessuna stanza</option>
                   {RESEARCH_ROOMS.map((rm) => (
@@ -6258,11 +6267,11 @@ export function ResearchesView({
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Categoria</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Categoria</label>
                 <select
                   value={draftCategory}
                   onChange={(e) => setDraftCategory(e.target.value as ProductResearchCategory)}
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                 >
                   {CATEGORY_OPTIONS.map((c) => (
                     <option key={c.value} value={c.value}>
@@ -6273,7 +6282,7 @@ export function ResearchesView({
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Stato</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Stato</label>
                 <select
                   value={draftStatus}
                   onChange={(e) => {
@@ -6283,7 +6292,7 @@ export function ResearchesView({
                       setDraftPaidPrice('');
                     }
                   }}
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                 >
                   {STATUS_OPTIONS.map((s) => (
                     <option key={s.value} value={s.value}>
@@ -6294,19 +6303,20 @@ export function ResearchesView({
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">URL Immagine</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">URL Immagine</label>
                 <input
                   type="text"
+                  inputMode="url"
                   maxLength={1000}
                   value={draftImageUrl}
                   onChange={(e) => setDraftImageUrl(e.target.value)}
                   placeholder="https://..."
-                  className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                 />
               </div>
 
               <div className="sm:col-span-2 lg:col-span-3 space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Colore / Finitura</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Colore / Finitura</label>
                 <ColorFieldInput
                   value={draftColor}
                   onChange={setDraftColor}
@@ -6325,7 +6335,7 @@ export function ResearchesView({
               </div>
 
               <div className="sm:col-span-2 lg:col-span-3 space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Taglia / Capacità</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Taglia / Capacità</label>
                 <SizeFieldInput
                   value={draftSize}
                   onChange={setDraftSize}
@@ -6344,7 +6354,7 @@ export function ResearchesView({
 
               <div className="sm:col-span-2 lg:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block text-slate-600 dark:text-slate-400">
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
                     Specifiche tecniche (Etichetta: Valore, una per riga)
                   </label>
                   <textarea
@@ -6352,13 +6362,13 @@ export function ResearchesView({
                     value={draftTechSpecs}
                     onChange={(e) => setDraftTechSpecs(e.target.value)}
                     placeholder="Es. Sistema operativo: iOS&#10;Capacità della memoria: 1 TB&#10;Materiale: Polipropilene fiberglass&#10;Altezza schienale: 90 cm"
-                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 resize-y"
+                    className="w-full px-3 py-2.5 sm:py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 resize-y"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="block text-slate-600 dark:text-slate-400">
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
                       Informazioni &amp; Punti chiave (descrizioni dal sito)
                     </label>
                     <span
@@ -6376,53 +6386,53 @@ export function ResearchesView({
                     value={draftInfoText}
                     onChange={(e) => setDraftInfoText(e.target.value)}
                     placeholder="Es. • DESIGN UNIBODY — In alluminio forgiato a caldo...&#10;• CUSCINI — Sfoderabili con zip, piedini antiscivolo"
-                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 resize-y"
+                    className="w-full px-3 py-2.5 sm:py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 resize-y"
                   />
                 </div>
               </div>
 
               <div className="sm:col-span-2 lg:col-span-3 space-y-1">
-                <label className="block text-slate-600 dark:text-slate-400">Note personali (opzionale)</label>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Note personali (opzionale)</label>
                 <input
                   type="text"
                   maxLength={400}
                   value={draftNotes}
                   onChange={(e) => setDraftNotes(e.target.value)}
                   placeholder="Es. misure, confronto con altro modello, codice sconto..."
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                 />
               </div>
 
               <div className="sm:col-span-2 lg:col-span-3 pt-1">
                 <label
                   htmlFor="researchDraftFamilyWarranty"
-                  className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/35 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-200 cursor-pointer select-none"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center gap-2.5 px-3.5 py-2.5 sm:px-3 sm:py-2 rounded-xl sm:rounded-lg border border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/35 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-200 cursor-pointer select-none"
                 >
                   <input
                     id="researchDraftFamilyWarranty"
                     type="checkbox"
                     checked={draftFamilyWarranty}
                     onChange={(e) => setDraftFamilyWarranty(e.target.checked)}
-                    className="w-4 h-4 accent-emerald-600 rounded cursor-pointer"
+                    className="w-5 h-5 sm:w-4 sm:h-4 accent-emerald-600 rounded cursor-pointer"
                   />
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <ShieldCheck className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span className="font-medium">Coperto da Assicurazione Extra Family</span>
                 </label>
               </div>
             </div>
 
             {/* Draft Attachments Queue & Detected Official Documents */}
-            <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <span className="font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <Paperclip className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                  Allega file a questo prodotto (PDF, ricevute, foto)
+                  <Paperclip className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span>Allega file a questo prodotto (PDF, ricevute, foto)</span>
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                   <select
                     value={draftAttachmentType}
                     onChange={(e) => setDraftAttachmentType(e.target.value as ArticleAttachmentType)}
-                    className="px-2 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-[11px] text-slate-800 dark:text-slate-200 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                    className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-3 sm:px-2 py-2 sm:py-1 text-base sm:text-[11px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                   >
                     {ATTACHMENT_TYPE_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -6430,8 +6440,8 @@ export function ResearchesView({
                       </option>
                     ))}
                   </select>
-                  <label className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-lg cursor-pointer transition-colors">
-                    <Upload className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+                  <label className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:px-2.5 sm:py-1 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl sm:rounded-lg text-xs font-medium cursor-pointer transition-colors shrink-0">
+                    <Upload className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-sky-600 dark:text-sky-400" />
                     <span>Scegli file</span>
                     <input
                       type="file"
@@ -6472,7 +6482,7 @@ export function ResearchesView({
                                 ? 'Versione esclusa al salvataggio — clicca per includere'
                                 : 'Incluso al salvataggio — clicca per escludere'
                             }
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] border transition-colors text-left ${
+                            className={`min-h-[42px] sm:min-h-0 inline-flex items-center gap-2 sm:gap-1.5 px-3 py-2 sm:px-2.5 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] border transition-colors text-left ${
                               isExcluded
                                 ? isOlder
                                   ? 'bg-amber-50/45 border-dashed border-amber-300/80 text-amber-800/75 dark:bg-amber-950/15 dark:border-amber-500/35 dark:text-amber-200/70 opacity-80 hover:opacity-100'
@@ -6483,7 +6493,7 @@ export function ResearchesView({
                             }`}
                           >
                             <span
-                              className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded border shrink-0 ${
+                              className={`inline-flex items-center justify-center w-4 h-4 sm:w-3.5 sm:h-3.5 rounded border shrink-0 ${
                                 isExcluded
                                   ? 'border-slate-400 dark:border-slate-500 bg-white/60 dark:bg-slate-950/40'
                                   : isOlder
@@ -6491,9 +6501,9 @@ export function ResearchesView({
                                     : 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-slate-950'
                               }`}
                             >
-                              {!isExcluded && <Check className="w-2.5 h-2.5" />}
+                              {!isExcluded && <Check className="w-3 h-3 sm:w-2.5 sm:h-2.5" />}
                             </span>
-                            <span className={`truncate max-w-[200px] ${isExcluded ? 'line-through' : 'font-medium'}`}>
+                            <span className={`truncate max-w-[180px] sm:max-w-[200px] ${isExcluded ? 'line-through' : 'font-medium'}`}>
                               {docLink.title}
                             </span>
                             {isOlder && (
@@ -6507,9 +6517,9 @@ export function ResearchesView({
                               rel="noreferrer"
                               onClick={(e) => e.stopPropagation()}
                               title="Apri anteprima originale in nuova scheda"
-                              className="p-0.5 text-sky-600 hover:text-sky-800 dark:text-sky-300 dark:hover:text-sky-100"
+                              className="p-1.5 sm:p-0.5 text-sky-600 hover:text-sky-800 dark:text-sky-300 dark:hover:text-sky-100"
                             >
-                              <ExternalLink className="w-3 h-3" />
+                              <ExternalLink className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                             </a>
                           </button>
                         );
@@ -6525,9 +6535,9 @@ export function ResearchesView({
                     return (
                       <span
                         key={att.id}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-[11px] text-slate-800 dark:text-slate-200"
+                        className="inline-flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-1.5 px-3 py-2 sm:px-2.5 sm:py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-lg text-xs sm:text-[11px] text-slate-800 dark:text-slate-200 max-w-full"
                       >
-                        <FileText className="w-3 h-3 text-sky-600 dark:text-sky-400 shrink-0" />
+                        <FileText className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-sky-600 dark:text-sky-400 shrink-0" />
                         <span className="truncate max-w-[140px]">{att.file.name}</span>
                         <select
                           value={att.docType}
@@ -6540,7 +6550,7 @@ export function ResearchesView({
                               )
                             );
                           }}
-                          className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer dark:[color-scheme:dark] focus:outline-none ${attMeta.badgeClass}`}
+                          className={`min-h-[36px] sm:min-h-0 px-2 py-1 sm:px-1.5 sm:py-0.5 rounded-lg sm:rounded border text-base sm:text-[10px] font-medium cursor-pointer dark:[color-scheme:dark] focus:outline-none ${attMeta.badgeClass}`}
                         >
                           {ATTACHMENT_TYPE_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
@@ -6551,12 +6561,13 @@ export function ResearchesView({
                         <span className="text-slate-500">({formatFileSize(att.file.size)})</span>
                         <button
                           type="button"
+                          aria-label={`Rimuovi ${att.file.name}`}
                           onClick={() =>
                             setDraftAttachments((prev) => prev.filter((x) => x.id !== att.id))
                           }
-                          className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                          className="w-8 h-8 sm:w-auto sm:h-auto inline-flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg"
                         >
-                          <X className="w-3 h-3" />
+                          <X className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                         </button>
                       </span>
                     );
@@ -6565,18 +6576,18 @@ export function ResearchesView({
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800/80">
               <button
                 type="button"
                 onClick={() => setDraftOpen(false)}
-                className="px-3 py-1.5 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:px-3 sm:py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-900 dark:border-slate-700 rounded-xl sm:rounded-lg"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={savingNew}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg disabled:opacity-50"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 sm:py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl sm:rounded-lg disabled:opacity-50"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {savingNew ? 'Salvataggio...' : 'Salva prodotto'}
@@ -6669,8 +6680,14 @@ export function ResearchesView({
           });
         }
 
+        const advancedFilterCount =
+          (categoryFilter !== 'all' ? 1 : 0) +
+          (brandFilter !== 'all' ? 1 : 0) +
+          (storeFilter !== 'all' ? 1 : 0) +
+          (statusFilter !== 'all' ? 1 : 0);
+
         const selectBaseClass =
-          'w-full sm:w-auto min-w-0 max-w-full px-3 py-2 text-xs rounded-lg border dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 transition-colors';
+          'w-full sm:w-auto min-w-0 max-w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 transition-colors';
         const selectInactiveClass =
           'text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700';
         const selectActiveClass =
@@ -6690,7 +6707,7 @@ export function ResearchesView({
         return (
           <>
             <section
-              className={`bg-white dark:bg-slate-900 border rounded-xl p-4 sm:p-5 space-y-4 transition-colors shadow-xs dark:shadow-none ${
+              className={`bg-white dark:bg-slate-900 border rounded-2xl sm:rounded-xl p-4 sm:p-5 space-y-4 transition-colors shadow-xs dark:shadow-none ${
                 hasActiveFilters
                   ? 'border-sky-400 dark:border-sky-500/45 ring-1 ring-sky-500/15'
                   : 'border-slate-200 dark:border-slate-800'
@@ -6758,13 +6775,13 @@ export function ResearchesView({
                     <div
                       role="group"
                       aria-label="Modalità visualizzazione"
-                      className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl shrink-0"
+                      className="flex-1 sm:flex-initial inline-flex items-center p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl shrink-0"
                     >
                       <button
                         type="button"
                         onClick={() => handleChangeViewMode('list')}
                         aria-pressed={viewMode === 'list'}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                        className={`flex-1 sm:flex-initial min-h-[38px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 sm:px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                           viewMode === 'list'
                             ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold shadow-xs'
                             : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
@@ -6777,7 +6794,7 @@ export function ResearchesView({
                         type="button"
                         onClick={() => handleChangeViewMode('grid')}
                         aria-pressed={viewMode === 'grid'}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                        className={`flex-1 sm:flex-initial min-h-[38px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 sm:px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                           viewMode === 'grid'
                             ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold shadow-xs'
                             : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
@@ -6793,13 +6810,13 @@ export function ResearchesView({
                       onClick={handleToggleGroupByRoom}
                       aria-pressed={groupByRoom}
                       title="Dividi i risultati per stanze (compatibile sia con Griglia che con Elenco)"
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap ${
+                      className={`flex-1 sm:flex-initial min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap ${
                         groupByRoom
                           ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-500 font-semibold'
                           : 'text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
                       }`}
                     >
-                      <Home className="w-3.5 h-3.5" />
+                      <Home className="w-3.5 h-3.5 shrink-0" />
                       <span>Dividi per stanze</span>
                     </button>
 
@@ -6808,7 +6825,7 @@ export function ResearchesView({
                       disabled={filteredResearches.length === 0}
                       onClick={() => void handleCopyFilteredList()}
                       title="Copia riepilogo della lista filtrata negli appunti"
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 rounded-xl transition-colors whitespace-nowrap disabled:opacity-50"
+                      className="w-full sm:w-auto min-h-[42px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 rounded-xl transition-colors whitespace-nowrap disabled:opacity-50"
                     >
                       {listCopied ? (
                         <>
@@ -6837,7 +6854,7 @@ export function ResearchesView({
                     aria-expanded={roomMenuOpen}
                     aria-haspopup="listbox"
                     title="Seleziona una o più stanze da filtrare"
-                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg border transition-colors whitespace-nowrap ${
+                    className={`min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs rounded-xl sm:rounded-lg border transition-colors whitespace-nowrap ${
                       selectedRooms.length > 0
                         ? 'bg-sky-50 text-sky-800 border-sky-500 dark:bg-sky-500/15 dark:text-sky-100 dark:border-sky-400/80 ring-1 ring-sky-500/25 dark:ring-sky-400/25 font-semibold'
                         : 'bg-slate-50 text-slate-700 border-slate-300 hover:border-slate-400 dark:bg-slate-950 dark:text-slate-200 dark:border-slate-800 dark:hover:border-slate-700'
@@ -6865,9 +6882,9 @@ export function ResearchesView({
                       role="listbox"
                       aria-multiselectable="true"
                       aria-label="Seleziona una o più stanze"
-                      className="absolute left-0 top-full mt-1.5 z-40 w-64 max-w-[calc(100vw-2.5rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2 space-y-1"
+                      className="absolute left-0 top-full mt-1.5 z-40 w-72 sm:w-64 max-w-[calc(100vw-2.5rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2 space-y-1"
                     >
-                      <div className="flex items-center justify-between px-2 py-1 border-b border-slate-200 dark:border-slate-800/80 mb-1">
+                      <div className="flex items-center justify-between px-2 py-1.5 border-b border-slate-200 dark:border-slate-800/80 mb-1">
                         <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           Seleziona più stanze
                         </span>
@@ -6875,14 +6892,14 @@ export function ResearchesView({
                           <button
                             type="button"
                             onClick={() => setSelectedRooms([])}
-                            className="text-[11px] font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+                            className="text-xs sm:text-[11px] font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 py-1 px-1.5"
                           >
                             Mostra tutte
                           </button>
                         )}
                       </div>
 
-                      <div className="max-h-64 overflow-y-auto space-y-0.5 pr-0.5">
+                      <div className="max-h-72 overflow-y-auto space-y-0.5 pr-0.5">
                         {RESEARCH_ROOMS.map((rm) => {
                           const count = roomStats.counts[rm.id] || 0;
                           const isSelected = selectedRooms.includes(rm.id);
@@ -6893,7 +6910,7 @@ export function ResearchesView({
                               role="option"
                               aria-selected={isSelected}
                               onClick={() => toggleRoomFilter(rm.id)}
-                              className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors text-left ${
+                              className={`w-full min-h-[42px] sm:min-h-0 flex items-center justify-between gap-2 px-3 py-2 sm:px-2.5 sm:py-1.5 text-sm sm:text-xs rounded-lg transition-colors text-left ${
                                 isSelected
                                   ? 'bg-sky-50 text-sky-900 dark:bg-sky-500/20 dark:text-sky-100 font-semibold'
                                   : count > 0
@@ -6901,7 +6918,7 @@ export function ResearchesView({
                                   : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800/60 dark:hover:text-slate-300'
                               }`}
                             >
-                              <span className="inline-flex items-center gap-2 min-w-0">
+                              <span className="inline-flex items-center gap-2.5 sm:gap-2 min-w-0">
                                 <span
                                   className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
                                     isSelected
@@ -6913,7 +6930,7 @@ export function ResearchesView({
                                 </span>
                                 <span className="truncate">{rm.label}</span>
                               </span>
-                              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                              <span className="text-xs sm:text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
                                 {count}
                               </span>
                             </button>
@@ -6925,13 +6942,13 @@ export function ResearchesView({
                           role="option"
                           aria-selected={selectedRooms.includes('none')}
                           onClick={() => toggleRoomFilter('none')}
-                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors text-left ${
+                          className={`w-full min-h-[42px] sm:min-h-0 flex items-center justify-between gap-2 px-3 py-2 sm:px-2.5 sm:py-1.5 text-sm sm:text-xs rounded-lg transition-colors text-left ${
                             selectedRooms.includes('none')
                               ? 'bg-sky-50 text-sky-900 dark:bg-sky-500/20 dark:text-sky-100 font-semibold'
                               : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/80'
                           }`}
                         >
-                          <span className="inline-flex items-center gap-2 min-w-0">
+                          <span className="inline-flex items-center gap-2.5 sm:gap-2 min-w-0">
                             <span
                               className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
                                 selectedRooms.includes('none')
@@ -6945,7 +6962,7 @@ export function ResearchesView({
                             </span>
                             <span className="truncate">Non assegnata</span>
                           </span>
-                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                          <span className="text-xs sm:text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
                             {roomStats.unassigned}
                           </span>
                         </button>
@@ -6960,7 +6977,7 @@ export function ResearchesView({
                   <button
                     type="button"
                     onClick={() => setSelectedRooms([])}
-                    className={`px-2.5 sm:px-3 py-1.5 text-xs rounded-lg border transition-colors whitespace-nowrap tabular-nums shrink-0 ${
+                    className={`min-h-[40px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs rounded-xl sm:rounded-lg border transition-colors whitespace-nowrap tabular-nums shrink-0 ${
                       selectedRooms.length === 0
                         ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-500 font-semibold'
                         : 'bg-slate-50 text-slate-700 border-slate-300 hover:border-slate-400 hover:text-slate-900 dark:bg-slate-950 dark:text-slate-300 dark:border-slate-800 dark:hover:border-slate-700 dark:hover:text-slate-100'
@@ -6984,7 +7001,7 @@ export function ResearchesView({
                             ? `Rimuovi ${rm.label} dal filtro`
                             : `Aggiungi ${rm.label} al filtro (multi-selezione)`
                         }
-                        className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg border transition-colors whitespace-nowrap tabular-nums shrink-0 ${
+                        className={`min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs rounded-xl sm:rounded-lg border transition-colors whitespace-nowrap tabular-nums shrink-0 ${
                           isActive
                             ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-500 font-semibold'
                             : 'bg-slate-50 text-slate-700 border-slate-300 hover:border-slate-400 hover:text-slate-900 dark:bg-slate-950 dark:text-slate-200 dark:border-slate-800 dark:hover:border-slate-700 dark:hover:text-white'
@@ -7009,7 +7026,7 @@ export function ResearchesView({
                           ? 'Rimuovi Non assegnata dal filtro'
                           : 'Aggiungi Non assegnata al filtro (multi-selezione)'
                       }
-                      className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-lg border transition-colors whitespace-nowrap tabular-nums shrink-0 ${
+                      className={`min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs rounded-xl sm:rounded-lg border transition-colors whitespace-nowrap tabular-nums shrink-0 ${
                         selectedRooms.includes('none')
                           ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-500 font-semibold'
                           : 'bg-slate-100 text-slate-700 border-slate-300 hover:border-slate-400 hover:text-slate-900 dark:bg-slate-800/75 dark:text-slate-300 dark:border-slate-700/80 dark:hover:border-slate-600 dark:hover:text-slate-100'
@@ -7022,41 +7039,96 @@ export function ResearchesView({
                 </div>
               </div>
 
-              {/* Row 3: Search + Category + Brand + Store + Status + Sort */}
-              <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-2.5 min-w-0">
-                <div className="relative w-full lg:flex-1 lg:min-w-[220px]">
-                  <Search
-                    className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${
-                      searchText.trim() ? 'text-sky-600 dark:text-sky-300' : 'text-slate-400'
+              {/* Row 3: Search + Mobile Quick Status & Filters Toggle + Desktop Filters */}
+              <div className="space-y-2.5 lg:space-y-0 flex flex-col lg:flex-row lg:flex-wrap lg:items-center lg:gap-2.5 min-w-0">
+                <div className="flex items-center gap-2 w-full lg:flex-1 lg:min-w-[220px]">
+                  <div className="relative flex-1 min-w-0">
+                    <Search
+                      className={`w-4 h-4 sm:w-3.5 sm:h-3.5 absolute left-3.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                        searchText.trim() ? 'text-sky-600 dark:text-sky-300' : 'text-slate-400'
+                      }`}
+                    />
+                    <input
+                      type="text"
+                      value={searchText}
+                      onChange={(e) => setSearchText(e.target.value)}
+                      placeholder="Filtra nome, marca, negozio, stanza..."
+                      className={`w-full h-11 sm:h-9 pl-10 sm:pl-9 ${
+                        searchText.trim() ? 'pr-10 sm:pr-8' : 'pr-3'
+                      } text-base sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-2xl sm:rounded-lg border focus:outline-none focus:border-sky-500 transition-colors ${
+                        searchText.trim()
+                          ? 'bg-sky-50 dark:bg-sky-500/10 border-sky-500 dark:border-sky-400/80 ring-1 ring-sky-500/20'
+                          : 'bg-slate-50 dark:bg-slate-950 border-slate-300 dark:border-slate-800'
+                      }`}
+                    />
+                    {searchText.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchText('')}
+                        aria-label="Cancella ricerca"
+                        title="Cancella testo di ricerca"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 rounded-lg"
+                      >
+                        <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Mobile Filters Accordion Button */}
+                  <button
+                    type="button"
+                    onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                    aria-expanded={mobileFiltersOpen}
+                    className={`sm:hidden min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-2xl border transition-colors shrink-0 ${
+                      mobileFiltersOpen || advancedFilterCount > 0
+                        ? 'bg-sky-50 text-sky-800 border-sky-400 dark:bg-sky-500/15 dark:text-sky-100 dark:border-sky-400/70'
+                        : 'bg-slate-50 text-slate-700 border-slate-300 dark:bg-slate-950 dark:text-slate-200 dark:border-slate-800'
                     }`}
-                  />
-                  <input
-                    type="text"
-                    value={searchText}
-                    onChange={(e) => setSearchText(e.target.value)}
-                    placeholder="Filtra tra i tuoi articoli (nome, marca, negozio, stanza, modello)..."
-                    className={`w-full pl-9 ${
-                      searchText.trim() ? 'pr-8' : 'pr-3'
-                    } py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-lg border focus:outline-none focus:border-sky-500 transition-colors ${
-                      searchText.trim()
-                        ? 'bg-sky-50 dark:bg-sky-500/10 border-sky-500 dark:border-sky-400/80 ring-1 ring-sky-500/20'
-                        : 'bg-slate-50 dark:bg-slate-950 border-slate-300 dark:border-slate-800'
-                    }`}
-                  />
-                  {searchText.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchText('')}
-                      aria-label="Cancella ricerca"
-                      title="Cancella testo di ricerca"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  >
+                    <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                    <span>Filtri</span>
+                    {advancedFilterCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 text-[10px] font-bold tabular-nums">
+                        {advancedFilterCount}
+                      </span>
+                    )}
+                  </button>
                 </div>
 
-                <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 w-full lg:w-auto min-w-0">
+                {/* Mobile Thumb-Swipeable Status Filter Bar */}
+                <div className="sm:hidden flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    className={`min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                      statusFilter === 'all'
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                        : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    Tutti ({allResearches.length})
+                  </button>
+                  {STATUS_OPTIONS.map((st) => (
+                    <button
+                      key={st.value}
+                      type="button"
+                      onClick={() => setStatusFilter(st.value)}
+                      className={`min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                        statusFilter === st.value
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                          : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      {st.label} ({statusCounts[st.value]})
+                    </button>
+                  ))}
+                </div>
+
+                <div
+                  className={`${
+                    mobileFiltersOpen ? 'grid' : 'hidden sm:flex'
+                  } grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2 w-full lg:w-auto min-w-0`}
+                >
                   <select
                     value={categoryFilter}
                     onChange={(e) =>
@@ -7118,7 +7190,7 @@ export function ResearchesView({
                       setStatusFilter(e.target.value as 'all' | ProductResearchStatus)
                     }
                     aria-label="Filtra per stato"
-                    className={`${selectBaseClass} ${
+                    className={`hidden sm:block ${selectBaseClass} ${
                       statusFilter !== 'all' ? selectActiveClass : selectInactiveClass
                     }`}
                   >
@@ -7130,12 +7202,12 @@ export function ResearchesView({
                     ))}
                   </select>
 
-                  <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 w-full sm:w-auto min-w-0">
+                  <div className="flex items-center gap-1.5 w-full sm:w-auto min-w-0">
                     <select
                       value={sortField}
                       onChange={(e) => setSortField(e.target.value as ResearchSortField)}
                       aria-label="Ordina articoli per"
-                      className="flex-1 sm:flex-initial min-w-0 px-3 py-2 text-xs text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 rounded-lg dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 transition-colors"
+                      className="flex-1 sm:flex-initial min-w-0 min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 rounded-xl sm:rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 transition-colors"
                     >
                       <option value="title">Ordine: Nome</option>
                       <option value="price">Ordine: Prezzo</option>
@@ -7156,12 +7228,12 @@ export function ResearchesView({
                           : 'Ordine decrescente — clicca per invertire in crescente'
                       }
                       aria-label="Inverti ordine"
-                      className="inline-flex items-center justify-center p-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 rounded-lg transition-colors shrink-0"
+                      className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-2.5 sm:p-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 rounded-xl sm:rounded-lg transition-colors shrink-0"
                     >
                       {sortDirection === 'asc' ? (
-                        <ArrowUpNarrowWide className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                        <ArrowUpNarrowWide className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600 dark:text-sky-400" />
                       ) : (
-                        <ArrowDownWideNarrow className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                        <ArrowDownWideNarrow className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600 dark:text-sky-400" />
                       )}
                     </button>
                   </div>
@@ -7169,7 +7241,7 @@ export function ResearchesView({
               </div>
 
               {hasActiveFilters && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-200 dark:border-slate-800/80 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-200 dark:border-slate-800/80 text-xs sm:text-[11px]">
                   <span className="text-sky-700 dark:text-sky-300 font-medium mr-1 tabular-nums">
                     Filtri attivi ({filteredResearches.length}/{allResearches.length} risultati):
                   </span>
@@ -7179,18 +7251,18 @@ export function ResearchesView({
                       type="button"
                       onClick={chip.onClear}
                       title="Clicca per rimuovere questo filtro"
-                      className="inline-flex items-center gap-1 px-2 py-0.5 max-w-full rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-800 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-400/50 dark:text-sky-200 font-medium transition-colors"
+                      className="min-h-[34px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 sm:px-2 sm:py-0.5 max-w-full rounded-lg sm:rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-800 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-400/50 dark:text-sky-200 font-medium transition-colors"
                     >
                       <span className="truncate">{chip.label}</span>
-                      <X className="w-3 h-3 text-sky-600 dark:text-sky-300 shrink-0" />
+                      <X className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-sky-600 dark:text-sky-300 shrink-0" />
                     </button>
                   ))}
                   <button
                     type="button"
                     onClick={resetAllFilters}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 dark:text-indigo-200 dark:hover:text-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:border-indigo-400/40 transition-colors ml-auto whitespace-nowrap"
+                    className="min-h-[34px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1 sm:px-2.5 sm:py-0.5 rounded-lg sm:rounded-md text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 dark:text-indigo-200 dark:hover:text-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:border-indigo-400/40 transition-colors ml-auto whitespace-nowrap"
                   >
-                    <RotateCcw className="w-3 h-3" />
+                    <RotateCcw className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     <span>Azzera filtri ({activeFilterCount})</span>
                   </button>
                 </div>
@@ -7199,7 +7271,7 @@ export function ResearchesView({
 
             {/* Product Grid / List */}
             {filteredResearches.length === 0 ? (
-              <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-8 text-center space-y-3">
+              <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-800 rounded-2xl sm:rounded-xl p-8 text-center space-y-3">
                 <ShoppingBag className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
                 <div className="space-y-1">
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -7217,7 +7289,7 @@ export function ResearchesView({
                   <button
                     type="button"
                     onClick={resetAllFilters}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg transition-colors"
+                    className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-2 sm:px-3.5 sm:py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl sm:rounded-lg transition-colors"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Rimuovi tutti i filtri</span>
@@ -7569,7 +7641,7 @@ export function ResearchesView({
                     }
                     handleRequestSaveEdit(e, item);
                   }}
-                  className={`bg-white dark:bg-slate-900 border border-sky-400 dark:border-sky-500/50 rounded-xl p-4 space-y-2.5 text-xs shadow-xs dark:shadow-none ${
+                  className={`bg-white dark:bg-slate-900 border border-sky-400 dark:border-sky-500/50 rounded-xl p-3.5 sm:p-4 space-y-3 sm:space-y-2.5 text-sm sm:text-xs shadow-xs dark:shadow-none ${
                     viewMode === 'list' ? '' : 'sm:col-span-2'
                   }`}
                 >
@@ -7581,98 +7653,102 @@ export function ResearchesView({
                         setPendingEditSave(null);
                         setEditingId(null);
                       }}
-                      className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                      aria-label="Chiudi modifica"
+                      className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition-colors"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-slate-600 dark:text-slate-400">Titolo *</label>
+                    <label className="text-xs text-slate-600 dark:text-slate-400">Titolo *</label>
                     <input
                       type="text"
                       required
                       maxLength={160}
                       value={editTitle}
                       onChange={(e) => setEditTitle(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                      className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-slate-600 dark:text-slate-400">Link URL *</label>
+                    <label className="text-xs text-slate-600 dark:text-slate-400">Link URL *</label>
                     <input
-                      type="text"
+                      type="url"
+                      inputMode="url"
                       required
                       maxLength={1000}
                       value={editUrl}
                       onChange={(e) => setEditUrl(e.target.value)}
-                      className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                      className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-2">
                     <div className="space-y-1">
-                      <label className="text-slate-600 dark:text-slate-400">Negozio *</label>
+                      <label className="text-xs text-slate-600 dark:text-slate-400">Negozio *</label>
                       <input
                         type="text"
                         required
                         maxLength={60}
                         value={editStore}
                         onChange={(e) => setEditStore(e.target.value)}
-                        className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                        className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-slate-600 dark:text-slate-400">Prezzo online (€)</label>
+                      <label className="text-xs text-slate-600 dark:text-slate-400">Prezzo online (€)</label>
                       <input
                         type="number"
+                        inputMode="decimal"
                         step="0.01"
                         min="0"
                         max="1000000"
                         value={editPrice}
                         onChange={(e) => setEditPrice(e.target.value)}
-                        className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                        className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                       />
                     </div>
                     {editStatus === 'acquistato' && (
                       <div className="space-y-1">
-                        <label className="text-slate-600 dark:text-slate-400">Prezzo pagato (€)</label>
+                        <label className="text-xs text-slate-600 dark:text-slate-400">Prezzo pagato (€)</label>
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.01"
                           min="0"
                           max="1000000"
                           value={editPaidPrice}
                           onChange={(e) => setEditPaidPrice(e.target.value)}
                           placeholder="Pagato..."
-                          className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-emerald-700 dark:text-emerald-200 focus:outline-none focus:border-emerald-500"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-emerald-700 dark:text-emerald-200 focus:outline-none focus:border-emerald-500"
                         />
                       </div>
                     )}
                     <div className="space-y-1">
-                      <label className="text-slate-600 dark:text-slate-400">Marca</label>
+                      <label className="text-xs text-slate-600 dark:text-slate-400">Marca</label>
                       <input
                         type="text"
                         maxLength={60}
                         value={editBrand}
                         onChange={(e) => setEditBrand(e.target.value)}
-                        className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                        className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-slate-600 dark:text-slate-400">Modello / Codice</label>
+                      <label className="text-xs text-slate-600 dark:text-slate-400">Modello / Codice</label>
                       <input
                         type="text"
                         maxLength={80}
                         value={editModel}
                         onChange={(e) => setEditModel(e.target.value)}
-                        className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                        className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-slate-600 dark:text-slate-400">Stanza di casa</label>
+                      <label className="text-xs text-slate-600 dark:text-slate-400">Stanza di casa</label>
                       <select
                         value={editRoom}
                         onChange={(e) => setEditRoom(e.target.value)}
-                        className="w-full px-2 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                        className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2 sm:py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                       >
                         <option value="">Nessuna stanza</option>
                         {RESEARCH_ROOMS.map((rm) => (
@@ -7683,13 +7759,13 @@ export function ResearchesView({
                       </select>
                     </div>
                     <div className="space-y-1">
-                      <label className="text-slate-600 dark:text-slate-400">Categoria</label>
+                      <label className="text-xs text-slate-600 dark:text-slate-400">Categoria</label>
                       <select
                         value={editCategory}
                         onChange={(e) =>
                           setEditCategory(e.target.value as ProductResearchCategory)
                         }
-                        className="w-full px-2 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                        className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2 sm:py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                       >
                         {CATEGORY_OPTIONS.map((c) => (
                           <option key={c.value} value={c.value}>
@@ -7699,7 +7775,7 @@ export function ResearchesView({
                       </select>
                     </div>
                     <div className="space-y-1">
-                      <label className="text-slate-600 dark:text-slate-400">Stato</label>
+                      <label className="text-xs text-slate-600 dark:text-slate-400">Stato</label>
                       <select
                         value={editStatus}
                         onChange={(e) => {
@@ -7709,7 +7785,7 @@ export function ResearchesView({
                             setEditPaidPrice('');
                           }
                         }}
-                        className="w-full px-2 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                        className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2 sm:py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                       >
                         {STATUS_OPTIONS.map((s) => (
                           <option key={s.value} value={s.value}>
@@ -7718,19 +7794,20 @@ export function ResearchesView({
                         ))}
                       </select>
                     </div>
-                    <div className="col-span-2 space-y-1">
-                      <label className="text-slate-600 dark:text-slate-400">URL Immagine</label>
+                    <div className="col-span-1 sm:col-span-2 space-y-1">
+                      <label className="text-xs text-slate-600 dark:text-slate-400">URL Immagine</label>
                       <input
-                        type="text"
+                        type="url"
+                        inputMode="url"
                         maxLength={1000}
                         value={editImageUrl}
                         onChange={(e) => setEditImageUrl(e.target.value)}
-                        className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                        className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                       />
                     </div>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-slate-600 dark:text-slate-400">Colore (scegli o scrivi)</label>
+                    <label className="text-xs text-slate-600 dark:text-slate-400">Colore (scegli o scrivi)</label>
                     <ColorFieldInput
                       value={editColor}
                       onChange={setEditColor}
@@ -7749,7 +7826,7 @@ export function ResearchesView({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-slate-600 dark:text-slate-400">Taglia / Capacità</label>
+                    <label className="text-xs text-slate-600 dark:text-slate-400">Taglia / Capacità</label>
                     <SizeFieldInput
                       value={editSize}
                       onChange={setEditSize}
@@ -7771,7 +7848,7 @@ export function ResearchesView({
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     <div className="space-y-1">
-                      <label className="text-slate-600 dark:text-slate-400">
+                      <label className="text-xs text-slate-600 dark:text-slate-400">
                         Specifiche tecniche (Etichetta: Valore)
                       </label>
                       <textarea
@@ -7779,12 +7856,12 @@ export function ResearchesView({
                         value={editTechSpecs}
                         onChange={(e) => setEditTechSpecs(e.target.value)}
                         placeholder="Es. Sistema operativo: iOS&#10;Capacità della memoria: 1 TB&#10;Dimensioni schermo: 6,9 Pollici"
-                        className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 resize-y"
+                        className="w-full px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 resize-y"
                       />
                     </div>
                     <div className="space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <label className="text-slate-600 dark:text-slate-400">
+                        <label className="text-xs text-slate-600 dark:text-slate-400">
                           Informazioni &amp; Punti chiave
                         </label>
                         <span
@@ -7802,33 +7879,33 @@ export function ResearchesView({
                         value={editInfoText}
                         onChange={(e) => setEditInfoText(e.target.value)}
                         placeholder="Es. • DESIGN UNIBODY — Il design unibody in alluminio..."
-                        className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 resize-y"
+                        className="w-full px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 resize-y"
                       />
                     </div>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-slate-600 dark:text-slate-400">Note personali (opzionale)</label>
+                    <label className="text-xs text-slate-600 dark:text-slate-400">Note personali (opzionale)</label>
                     <textarea
                       rows={2}
                       maxLength={400}
                       value={editNotes}
                       onChange={(e) => setEditNotes(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 resize-y"
+                      className="w-full px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 resize-y"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor={`researchEditFamilyWarranty_${item.id}`}
-                      className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/35 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-200 cursor-pointer select-none"
+                      className="inline-flex w-full sm:w-auto min-h-[44px] sm:min-h-0 items-center gap-2.5 sm:gap-2 px-3 py-2 sm:px-2.5 sm:py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/35 dark:bg-emerald-950/20 text-xs text-emerald-900 dark:text-emerald-200 cursor-pointer select-none"
                     >
                       <input
                         id={`researchEditFamilyWarranty_${item.id}`}
                         type="checkbox"
                         checked={editFamilyWarranty}
                         onChange={(e) => setEditFamilyWarranty(e.target.checked)}
-                        className="w-3.5 h-3.5 accent-emerald-600 rounded cursor-pointer"
+                        className="w-5 h-5 sm:w-3.5 sm:h-3.5 accent-emerald-600 rounded cursor-pointer"
                       />
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <ShieldCheck className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span className="font-medium">Coperto da Assicurazione Extra Family</span>
                     </label>
                   </div>
@@ -7840,7 +7917,7 @@ export function ResearchesView({
                         setPendingEditSave(null);
                         setEditingId(null);
                       }}
-                      className="px-3 py-1.5 text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50"
+                      className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50"
                     >
                       {isEditFormDirty ? 'Annulla' : 'Chiudi'}
                     </button>
@@ -7848,7 +7925,7 @@ export function ResearchesView({
                       <button
                         type="submit"
                         disabled={savingEdit}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg disabled:opacity-50 transition-colors"
+                        className="flex-1 sm:flex-none justify-center min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-2 sm:px-3.5 sm:py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg disabled:opacity-50 transition-colors"
                       >
                         <Check className="w-3.5 h-3.5" />
                         <span>{savingEdit ? 'Salvataggio...' : 'Salva modifiche'}</span>
@@ -7889,9 +7966,9 @@ export function ResearchesView({
                   <span>{currentRoomLabel}</span>
                 </span>
               ) : (
-                <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-300 shrink-0">
+                <label className="inline-flex items-center gap-1.5 sm:gap-1 text-xs sm:text-[11px] text-slate-600 dark:text-slate-300 shrink-0">
                   <Home
-                    className={`w-3 h-3 shrink-0 ${
+                    className={`w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0 ${
                       isRoomChanged
                         ? 'text-amber-600 dark:text-amber-400'
                         : 'text-sky-600 dark:text-sky-400'
@@ -7901,7 +7978,7 @@ export function ResearchesView({
                     aria-label={`Stanza per ${effectiveItem.title}`}
                     value={currentRoomId}
                     onChange={(e) => handleQuickRoomChange(item, e.target.value)}
-                    className={`max-w-[135px] sm:max-w-none border rounded-md px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] dark:[color-scheme:dark] focus:outline-none ${
+                    className={`max-w-[165px] sm:max-w-none min-h-[38px] sm:min-h-0 border rounded-lg sm:rounded-md px-2 py-1.5 sm:px-2 sm:py-0.5 text-base sm:text-[11px] dark:[color-scheme:dark] focus:outline-none ${
                       isRoomChanged
                         ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-400 dark:border-amber-400/80 text-amber-900 dark:text-amber-200 font-semibold ring-1 ring-amber-400/50 focus:border-amber-500'
                         : isRoomStaged
@@ -7922,9 +7999,10 @@ export function ResearchesView({
             const renderPaidPriceControl = () => {
               if (effectiveItem.status !== 'acquistato') return null;
               return inlinePaidEditId === item.id && !readOnly ? (
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5 sm:gap-1">
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0"
                     max="1000000"
@@ -7940,22 +8018,22 @@ export function ResearchesView({
                       }
                     }}
                     placeholder="Pagato €"
-                    className="w-24 px-2 py-0.5 text-[11px] font-mono bg-slate-50 dark:bg-slate-950 border border-emerald-500/70 rounded text-emerald-700 dark:text-emerald-200 focus:outline-none focus:border-emerald-500"
+                    className="w-28 sm:w-24 min-h-[40px] sm:min-h-0 px-2.5 py-1.5 sm:px-2 sm:py-0.5 text-base sm:text-[11px] font-mono bg-slate-50 dark:bg-slate-950 border border-emerald-500/70 rounded-lg sm:rounded text-emerald-700 dark:text-emerald-200 focus:outline-none focus:border-emerald-500"
                   />
                   <button
                     type="button"
                     onClick={() => handleSaveInlinePaidPrice(item)}
-                    className="px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-500 dark:text-slate-950 rounded dark:hover:bg-emerald-400"
+                    className="min-h-[40px] px-3 sm:min-h-0 sm:px-1.5 sm:py-0.5 text-xs sm:text-[10px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-500 dark:text-slate-950 rounded-lg sm:rounded dark:hover:bg-emerald-400"
                   >
                     OK
                   </button>
                   <button
                     type="button"
                     onClick={() => setInlinePaidEditId(null)}
-                    className="p-0.5 text-slate-400 hover:text-slate-800 dark:text-slate-500 dark:hover:text-slate-200"
+                    className="w-10 h-10 sm:w-auto sm:h-auto sm:p-0.5 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 dark:text-slate-500 dark:hover:text-slate-200 dark:hover:bg-slate-800"
                     aria-label="Annulla prezzo pagato"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-4 h-4 sm:w-3 sm:h-3" />
                   </button>
                 </div>
               ) : typeof effectiveItem.paidPriceEur === 'number' ? (
@@ -7980,11 +8058,11 @@ export function ResearchesView({
                       setInlinePaidValue(String(effectiveItem.paidPriceEur));
                     }}
                     title="Modifica prezzo pagato all'acquisto"
-                    className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 py-1 sm:py-0 text-xs sm:text-sm font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 whitespace-nowrap ${
                       isPaidPriceChanged
-                        ? 'px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 ring-1 ring-amber-400/70'
+                        ? 'px-2 py-1 sm:px-1.5 sm:py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 ring-1 ring-amber-400/70'
                         : isFieldStaged('paidPriceEur')
-                          ? 'px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 ring-1 ring-sky-400/70'
+                          ? 'px-2 py-1 sm:px-1.5 sm:py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 ring-1 ring-sky-400/70'
                           : ''
                     }`}
                   >
@@ -8006,9 +8084,9 @@ export function ResearchesView({
                         : ''
                     );
                   }}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-300 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 py-1 sm:py-0 text-xs sm:text-[11px] font-medium text-slate-500 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-300 whitespace-nowrap"
                 >
-                  <Plus className="w-3 h-3" />
+                  <Plus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                   <span>Prezzo pagato</span>
                 </button>
               ) : null;
@@ -8059,7 +8137,7 @@ export function ResearchesView({
               readOnly ? (
                 <span
                   className={`${
-                    compact ? 'px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px]' : 'px-2 py-0.5 text-[11px]'
+                    compact ? 'px-2 py-1 sm:px-2 sm:py-0.5 text-[11px]' : 'px-2 py-1 sm:py-0.5 text-[11px]'
                   } font-semibold rounded-md border whitespace-nowrap ${statusMeta.badgeClass} ${
                     isStatusChanged ? 'ring-2 ring-amber-400/85 dark:ring-amber-400/80' : ''
                   }`}
@@ -8075,9 +8153,9 @@ export function ResearchesView({
                   }
                   className={`${
                     compact
-                      ? 'px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px]'
-                      : 'px-2 py-1 text-[11px]'
-                  } font-semibold rounded-md border dark:[color-scheme:dark] focus:outline-none ${statusMeta.badgeClass} ${
+                      ? 'min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:px-2 sm:py-0.5 text-base sm:text-[11px]'
+                      : 'min-h-[40px] sm:min-h-0 px-2.5 py-1.5 sm:px-2 sm:py-1 text-base sm:text-[11px]'
+                  } font-semibold rounded-lg sm:rounded-md border dark:[color-scheme:dark] focus:outline-none ${statusMeta.badgeClass} ${
                     isStatusChanged
                       ? 'ring-2 ring-amber-400/85 dark:ring-amber-400/80'
                       : isFieldStaged('status')
@@ -8104,7 +8182,7 @@ export function ResearchesView({
                     title="Coperto da Assicurazione Extra Family"
                     className={`inline-flex items-center gap-1 ${
                       compact
-                        ? 'px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px]'
+                        ? 'px-2 py-1 sm:px-2 sm:py-0.5 text-[11px]'
                         : 'px-2 py-0.5 text-[11px]'
                     } font-semibold rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35 whitespace-nowrap ${
                       isExtraFamilyChanged ? 'ring-2 ring-amber-400/85 dark:ring-amber-400/80' : ''
@@ -8126,9 +8204,9 @@ export function ResearchesView({
                   }
                   className={`inline-flex items-center gap-1 ${
                     compact
-                      ? 'px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px]'
-                      : 'px-2 py-1 text-[11px]'
-                  } font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                      ? 'min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:px-2 sm:py-0.5 text-xs sm:text-[11px]'
+                      : 'min-h-[40px] sm:min-h-0 px-2.5 py-1.5 sm:px-2 sm:py-1 text-xs sm:text-[11px]'
+                  } font-semibold rounded-lg sm:rounded-md border transition-colors whitespace-nowrap ${
                     effectiveFamilyWarranty
                       ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-500/45 dark:hover:bg-emerald-500/25'
                       : 'bg-slate-50 text-slate-500 border-slate-200 hover:text-emerald-700 hover:border-emerald-300 dark:bg-slate-950/70 dark:text-slate-400 dark:border-slate-800 dark:hover:text-emerald-300 dark:hover:border-emerald-500/40'
@@ -8141,7 +8219,7 @@ export function ResearchesView({
                   }`}
                 >
                   <ShieldCheck
-                    className={`w-3 h-3 shrink-0 ${
+                    className={`w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0 ${
                       effectiveFamilyWarranty
                         ? 'text-emerald-600 dark:text-emerald-400'
                         : 'text-slate-400 dark:text-slate-500'
@@ -8155,20 +8233,22 @@ export function ResearchesView({
               <div
                 className={
                   inListFooter
-                    ? 'py-1.5 px-2 sm:pt-2 sm:px-3 sm:pb-2.5 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center justify-between sm:justify-start gap-1 sm:gap-1.5 bg-slate-50/80 dark:bg-slate-950/30'
+                    ? 'py-2 px-2.5 sm:pt-2 sm:px-3 sm:pb-2.5 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center justify-between sm:justify-start gap-1.5 bg-slate-50/80 dark:bg-slate-950/30'
                     : 'pt-2.5 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2'
                 }
               >
-                <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <a
                     href={item.url}
                     target="_blank"
                     rel="noreferrer"
-                    className={`inline-flex items-center gap-1 ${
-                      inListFooter ? 'px-2 py-1 sm:px-2.5 sm:py-1.5' : 'px-2.5 py-1.5'
-                    } text-[11px] font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap`}
+                    className={`inline-flex items-center justify-center gap-1.5 ${
+                      inListFooter
+                        ? 'min-h-[40px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5'
+                        : 'min-h-[40px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5'
+                    } text-xs sm:text-[11px] font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap`}
                   >
-                    <ExternalLink className="w-3 h-3" />
+                    <ExternalLink className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     {inListFooter ? (
                       <>
                         <span className="sm:hidden">Apri</span>
@@ -8183,14 +8263,16 @@ export function ResearchesView({
                     onClick={() => void handleCopyUrl(item)}
                     title="Copia link"
                     aria-label="Copia link"
-                    className={`inline-flex items-center gap-1 ${
-                      inListFooter ? 'p-1.5 sm:px-2 sm:py-1.5' : 'px-2 py-1.5'
-                    } text-[11px] font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap`}
+                    className={`inline-flex items-center justify-center gap-1 ${
+                      inListFooter
+                        ? 'min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 sm:px-2 sm:py-1.5'
+                        : 'min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5'
+                    } text-xs sm:text-[11px] font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap`}
                   >
                     {copiedId === item.id ? (
-                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                      <Check className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-emerald-600 dark:text-emerald-400" />
                     ) : (
-                      <Copy className="w-3 h-3" />
+                      <Copy className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     )}
                     <span className={inListFooter ? 'hidden sm:inline' : ''}>
                       {copiedId === item.id ? 'Copiato' : 'Copia'}
@@ -8201,9 +8283,9 @@ export function ResearchesView({
                     onClick={() => setShareItem(buildResearchSharePayload(effectiveItem))}
                     title="Condividi prodotto"
                     aria-label="Condividi prodotto"
-                    className="p-1.5 text-slate-500 hover:text-sky-600 bg-slate-100 hover:bg-slate-200 dark:text-slate-400 dark:hover:text-sky-300 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors"
+                    className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 sm:p-1.5 inline-flex items-center justify-center text-slate-500 hover:text-sky-600 bg-slate-100 hover:bg-slate-200 dark:text-slate-400 dark:hover:text-sky-300 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors"
                   >
-                    <Share2 className="w-3.5 h-3.5" />
+                    <Share2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
 
                   {inListFooter && (
@@ -8224,7 +8306,7 @@ export function ResearchesView({
                               ? `Allegati (${totalAttachmentCount}): ${archivedDocsCount} file archiviati e ${linkOnlyDocsCount} solo link diretti`
                               : `Allegati (${totalAttachmentCount})`
                       }
-                      className={`inline-flex items-center gap-1 px-1.5 py-1 sm:px-2 sm:py-1.5 text-[11px] rounded-lg border transition-colors whitespace-nowrap ${
+                      className={`inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] rounded-lg border transition-colors whitespace-nowrap ${
                         allSavedDocsLinkOnly
                           ? isAttachOpen
                             ? 'font-semibold text-amber-950 bg-amber-100 border-amber-400 dark:text-amber-100 dark:bg-amber-500/30 dark:border-amber-400/80 shadow-sm shadow-amber-500/15'
@@ -8243,10 +8325,10 @@ export function ResearchesView({
                       }`}
                     >
                       {allSavedDocsLinkOnly ? (
-                        <Link2 className="w-3 h-3 text-amber-700 dark:text-amber-300" />
+                        <Link2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-amber-700 dark:text-amber-300" />
                       ) : (
                         <Paperclip
-                          className={`w-3 h-3 ${
+                          className={`w-3.5 h-3.5 sm:w-3 sm:h-3 ${
                             totalAttachmentCount > 0
                               ? 'text-emerald-600 dark:text-emerald-300'
                               : 'text-slate-500 dark:text-slate-400'
@@ -8280,12 +8362,12 @@ export function ResearchesView({
                       onClick={() => triggerCardFileUpload(item)}
                       title="Allega file"
                       aria-label="Allega file"
-                      className="inline-flex items-center gap-1 p-1.5 sm:px-2 sm:py-1.5 text-[11px] font-medium text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] font-medium text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
                     >
                       {isUploadingHere ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin" />
                       ) : (
-                        <Upload className="w-3 h-3" />
+                        <Upload className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                       )}
                       <span className="hidden sm:inline">
                         {isUploadingHere ? 'Carico...' : 'Allega'}
@@ -8296,7 +8378,7 @@ export function ResearchesView({
 
                 {!readOnly && (
                   <div
-                    className={`flex items-center gap-0.5 sm:gap-1 ${
+                    className={`flex items-center gap-1 ${
                       inListFooter ? 'sm:pl-1.5 sm:border-l sm:border-slate-200 dark:sm:border-slate-800' : ''
                     }`}
                   >
@@ -8306,10 +8388,10 @@ export function ResearchesView({
                       onClick={() => setPendingRefresh(item)}
                       aria-label="Aggiorna prodotto"
                       title="Aggiorna prodotto dal sito (foto, prezzo, colore e dettagli)"
-                      className="p-1.5 text-slate-500 hover:text-sky-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-sky-300 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
+                      className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 sm:p-1.5 inline-flex items-center justify-center text-slate-500 hover:text-sky-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-sky-300 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
                     >
                       <RefreshCw
-                        className={`w-3.5 h-3.5 ${
+                        className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${
                           isRefreshingHere ? 'animate-spin text-sky-600 dark:text-sky-400' : ''
                         }`}
                       />
@@ -8319,9 +8401,9 @@ export function ResearchesView({
                       onClick={() => startEditItem(item)}
                       aria-label="Modifica prodotto"
                       title="Modifica"
-                      className="p-1.5 text-slate-500 hover:text-sky-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-sky-400 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                      className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 sm:p-1.5 inline-flex items-center justify-center text-slate-500 hover:text-sky-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-sky-400 dark:hover:bg-slate-800 rounded-lg transition-colors"
                     >
-                      <Pencil className="w-3.5 h-3.5" />
+                      <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     </button>
                     <button
                       type="button"
@@ -8330,9 +8412,9 @@ export function ResearchesView({
                       }
                       aria-label={isLocalDraft ? 'Scarta bozza' : 'Elimina prodotto'}
                       title={isLocalDraft ? 'Scarta bozza' : 'Elimina'}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                      className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-2 sm:p-1.5 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg transition-colors"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     </button>
                   </div>
                 )}
@@ -8360,12 +8442,12 @@ export function ResearchesView({
                       rel="noreferrer"
                       className={
                         isList
-                          ? `group relative w-20 h-20 m-2 sm:w-36 md:w-40 sm:h-36 sm:self-start sm:my-2 sm:mx-2.5 rounded-lg bg-white border flex items-center justify-center p-1 sm:p-1.5 overflow-hidden shrink-0 ${
+                          ? `group relative w-24 h-24 m-2 sm:w-36 md:w-40 sm:h-36 sm:self-start sm:my-2 sm:mx-2.5 rounded-lg bg-white border flex items-center justify-center p-1.5 overflow-hidden shrink-0 ${
                               isImageChanged
                                 ? 'border-amber-400 dark:border-amber-400 ring-2 ring-amber-400/75'
                                 : 'border-slate-200 dark:border-slate-800/80'
                             }`
-                          : `group relative h-56 w-full bg-white border-b flex items-center justify-center p-2.5 overflow-hidden shrink-0 ${
+                          : `group relative h-52 sm:h-56 w-full bg-white border-b flex items-center justify-center p-2.5 overflow-hidden shrink-0 ${
                               isImageChanged
                                 ? 'border-amber-400 dark:border-amber-400 ring-2 ring-inset ring-amber-400/65'
                                 : 'border-slate-200 dark:border-slate-800/80'
@@ -8393,8 +8475,8 @@ export function ResearchesView({
                     <div
                       className={
                         isList
-                          ? 'relative w-20 h-20 m-2 sm:w-36 md:w-40 sm:h-36 sm:self-start sm:my-2 sm:mx-2.5 rounded-lg bg-gradient-to-b from-slate-100 to-slate-200/70 dark:from-slate-800/40 dark:to-slate-950/90 border border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center gap-1 p-1.5 sm:p-2.5 text-center shrink-0'
-                          : 'relative h-56 w-full bg-gradient-to-b from-slate-100 to-slate-200/70 dark:from-slate-800/40 dark:to-slate-950/90 border-b border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center gap-2.5 p-4 text-center shrink-0'
+                          ? 'relative w-24 h-24 m-2 sm:w-36 md:w-40 sm:h-36 sm:self-start sm:my-2 sm:mx-2.5 rounded-lg bg-gradient-to-b from-slate-100 to-slate-200/70 dark:from-slate-800/40 dark:to-slate-950/90 border border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center gap-1 p-1.5 sm:p-2.5 text-center shrink-0'
+                          : 'relative h-52 sm:h-56 w-full bg-gradient-to-b from-slate-100 to-slate-200/70 dark:from-slate-800/40 dark:to-slate-950/90 border-b border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center gap-2.5 p-4 text-center shrink-0'
                       }
                     >
                       <a
@@ -8404,9 +8486,9 @@ export function ResearchesView({
                         className="flex flex-col items-center gap-0.5 sm:gap-1 text-slate-500 hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-300 transition-colors"
                       >
                         {effectiveItem.imageUrl ? (
-                          <ImageOff className={isList ? 'w-4 h-4 sm:w-6 sm:h-6 text-slate-400 dark:text-slate-500' : 'w-8 h-8 text-slate-400 dark:text-slate-500'} />
+                          <ImageOff className={isList ? 'w-5 h-5 sm:w-6 sm:h-6 text-slate-400 dark:text-slate-500' : 'w-8 h-8 text-slate-400 dark:text-slate-500'} />
                         ) : (
-                          <ShoppingBag className={isList ? 'w-4 h-4 sm:w-6 sm:h-6 text-slate-400 dark:text-slate-500' : 'w-8 h-8 text-slate-400 dark:text-slate-500'} />
+                          <ShoppingBag className={isList ? 'w-5 h-5 sm:w-6 sm:h-6 text-slate-400 dark:text-slate-500' : 'w-8 h-8 text-slate-400 dark:text-slate-500'} />
                         )}
                         <span className={isList ? 'text-[10px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 truncate max-w-full' : 'text-xs font-semibold text-slate-700 dark:text-slate-300'}>
                           {item.store}
@@ -8424,11 +8506,11 @@ export function ResearchesView({
                           onClick={() => triggerCardFileUpload(item, 'targhetta_pnc')}
                           className={`inline-flex items-center gap-1 ${
                             isList
-                              ? 'px-1.5 py-0.5 text-[9px] sm:px-2.5 sm:py-1 sm:text-[11px]'
-                              : 'px-2.5 py-1 text-[11px]'
+                              ? 'min-h-[30px] sm:min-h-0 px-2 py-1 text-[10px] sm:px-2.5 sm:py-1 sm:text-[11px]'
+                              : 'min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs sm:text-[11px]'
                           } font-medium text-sky-700 bg-white hover:bg-slate-50 border border-slate-300 dark:text-sky-300 dark:bg-slate-900/90 dark:hover:bg-slate-800 dark:border-slate-700 rounded-md sm:rounded-lg transition-colors disabled:opacity-50`}
                         >
-                          <Upload className={isList ? 'w-2.5 h-2.5 sm:w-3 sm:h-3' : 'w-3 h-3'} />
+                          <Upload className={isList ? 'w-3 h-3' : 'w-3.5 h-3.5 sm:w-3 sm:h-3'} />
                           {isList ? (
                             <>
                               <span className="sm:hidden">{isUploadingHere ? '...' : 'Foto'}</span>
@@ -8446,15 +8528,15 @@ export function ResearchesView({
                   <div
                     className={
                       isList
-                        ? 'pt-2 pb-1.5 pr-2.5 pl-0 sm:pt-2.5 sm:pb-1.5 sm:pr-3 sm:pl-0.5 flex-1 flex flex-col gap-1.5 sm:gap-2 min-w-0'
-                        : 'p-3.5 pb-3 flex-1 flex flex-col gap-2 min-w-0'
+                        ? 'pt-2.5 pb-2 pr-2.5 pl-0 sm:pt-2.5 sm:pb-1.5 sm:pr-3 sm:pl-0.5 flex-1 flex flex-col gap-2 sm:gap-2 min-w-0'
+                        : 'p-3.5 pb-3 flex-1 flex flex-col gap-2.5 sm:gap-2 min-w-0'
                     }
                   >
                   {isList ? (
                     /* LIST MODE HEADER: Meta + Room + Status + Title on left, Price + Paid cleanly on right */
-                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-1.5 sm:gap-2 pb-1.5 sm:pb-2 border-b border-slate-200 dark:border-slate-800/80">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-x-1.5 sm:gap-x-2 gap-y-1 text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800/80">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-x-1.5 sm:gap-x-2 gap-y-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           {effectiveBrand && (
                             <span
                               className={`inline-flex items-center gap-1 font-semibold ${
@@ -8464,7 +8546,7 @@ export function ResearchesView({
                               }`}
                               title={`Marca: ${effectiveBrand}`}
                             >
-                              <Tag className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                              <Tag className="w-3 h-3 shrink-0" />
                               <span>{effectiveBrand}</span>
                             </span>
                           )}
@@ -8478,7 +8560,7 @@ export function ResearchesView({
                               }`}
                               title={`Negozio: ${item.store}`}
                             >
-                              <Store className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-400 shrink-0" />
+                              <Store className="w-3 h-3 text-slate-400 shrink-0" />
                               <span>{item.store}</span>
                             </span>
                           )}
@@ -8497,7 +8579,7 @@ export function ResearchesView({
                           <span className="text-slate-300 dark:text-slate-700 hidden sm:inline" aria-hidden="true">
                             |
                           </span>
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="w-full sm:w-auto flex flex-wrap items-center gap-1.5">
                             {renderRoomControl()}
                             {renderStatusControl(true)}
                             {renderExtraFamilyControl(true)}
@@ -8508,7 +8590,7 @@ export function ResearchesView({
                           href={item.url}
                           target="_blank"
                           rel="noreferrer"
-                          className={`block text-[13px] sm:text-sm font-semibold leading-snug break-words line-clamp-2 sm:line-clamp-none ${
+                          className={`block text-[15px] sm:text-sm font-semibold leading-snug break-words line-clamp-2 sm:line-clamp-none ${
                             isTitleChanged
                               ? 'pl-2 border-l-2 border-amber-400 text-amber-900 hover:text-amber-700 dark:text-amber-200 dark:hover:text-amber-100'
                               : 'text-slate-900 hover:text-sky-600 dark:text-slate-100 dark:hover:text-sky-300'
@@ -8575,7 +8657,7 @@ export function ResearchesView({
                         href={item.url}
                         target="_blank"
                         rel="noreferrer"
-                        className={`block text-sm font-semibold leading-snug break-words ${
+                        className={`block text-[15px] sm:text-sm font-semibold leading-snug break-words ${
                           isTitleChanged
                             ? 'pl-2 border-l-2 border-amber-400 text-amber-900 hover:text-amber-700 dark:text-amber-200 dark:hover:text-amber-100'
                             : 'text-slate-900 hover:text-sky-600 dark:text-slate-100 dark:hover:text-sky-300'
@@ -8696,7 +8778,7 @@ export function ResearchesView({
                                 type="button"
                                 onClick={() => handleQuickSizeSelect(item, sizeOpt)}
                                 title={sizeTooltip}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[11px] leading-4 transition-colors ${dashedCls}${
+                                className={`inline-flex items-center gap-1 min-h-[34px] sm:min-h-0 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded-lg sm:rounded-md border font-mono text-xs sm:text-[11px] leading-4 transition-colors ${dashedCls}${
                                   isActive
                                     ? activeSizeCls
                                     : isMissingOnSite
@@ -8971,7 +9053,7 @@ export function ResearchesView({
                           }
                           className={`${
                             hasExtraDetails ? 'inline-flex' : 'inline-flex sm:hidden'
-                          } items-center gap-1 text-[11px] text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 font-medium`}
+                          } items-center gap-1 min-h-[38px] sm:min-h-0 py-1 sm:py-0 text-xs sm:text-[11px] text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 font-medium`}
                         >
                           {isSpecsExpanded ? (
                             <>
@@ -8997,7 +9079,7 @@ export function ResearchesView({
                     (isList && isAttachOpen) ? (
                       <div className="border-t border-slate-200 dark:border-slate-800/70 pt-2 space-y-2">
                         {!isList && (
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <button
                               type="button"
                               onClick={() =>
@@ -9013,7 +9095,7 @@ export function ResearchesView({
                                     ? `Allegati (${totalAttachmentCount}): ${archivedDocsCount} file archiviati e ${linkOnlyDocsCount} solo link diretti`
                                     : `Allegati (${totalAttachmentCount})`
                               }
-                              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] transition-colors ${
+                              className={`inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1 rounded-lg border text-xs sm:text-[11px] transition-colors ${
                                 allSavedDocsLinkOnly
                                   ? isAttachOpen
                                     ? 'font-semibold text-amber-950 bg-amber-100 border-amber-400 dark:text-amber-100 dark:bg-amber-500/30 dark:border-amber-400/80'
@@ -9054,7 +9136,7 @@ export function ResearchesView({
                               ) : null}
                               {isAttachOpen ? (
                                 <ChevronUp
-                                  className={`w-3 h-3 ${
+                                  className={`w-3.5 h-3.5 sm:w-3 sm:h-3 ${
                                     allSavedDocsLinkOnly
                                       ? 'text-amber-700 dark:text-amber-300'
                                       : totalAttachmentCount > 0
@@ -9064,7 +9146,7 @@ export function ResearchesView({
                                 />
                               ) : (
                                 <ChevronDown
-                                  className={`w-3 h-3 ${
+                                  className={`w-3.5 h-3.5 sm:w-3 sm:h-3 ${
                                     allSavedDocsLinkOnly
                                       ? 'text-amber-700 dark:text-amber-300'
                                       : totalAttachmentCount > 0
@@ -9076,17 +9158,17 @@ export function ResearchesView({
                             </button>
 
                             {!readOnly && (
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
                                   disabled={isUploadingHere}
                                   onClick={() => triggerCardFileUpload(item)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-md transition-colors disabled:opacity-50"
+                                  className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1 text-xs sm:text-[11px] font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg sm:rounded-md transition-colors disabled:opacity-50"
                                 >
                                   {isUploadingHere ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                    <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin" />
                                   ) : (
-                                    <Upload className="w-3 h-3" />
+                                    <Upload className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                   )}
                                   <span>{isUploadingHere ? 'Carico...' : 'Allega file'}</span>
                                 </button>
@@ -9101,9 +9183,9 @@ export function ResearchesView({
                                         [item.id]: !prev[item.id],
                                       }));
                                     }}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium whitespace-nowrap text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 dark:text-indigo-300 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 dark:border-indigo-500/30 rounded-md transition-colors disabled:opacity-50"
+                                    className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1 text-xs sm:text-[11px] font-medium whitespace-nowrap text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 dark:text-indigo-300 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 dark:border-indigo-500/30 rounded-lg sm:rounded-md transition-colors disabled:opacity-50"
                                   >
-                                    <Link2 className="w-3 h-3" />
+                                    <Link2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                     <span>Allega link</span>
                                   </button>
                                 )}
@@ -9114,7 +9196,7 @@ export function ResearchesView({
 
                         {!readOnly && isAttachOpen && (
                           <div className="space-y-2">
-                            <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                            <div className="flex flex-wrap items-center gap-2 text-xs sm:text-[10px]">
                               <span className="text-slate-500 dark:text-slate-400 shrink-0">Tipo allegato:</span>
                               <select
                                 value={selectedAttachType}
@@ -9124,7 +9206,7 @@ export function ResearchesView({
                                     [item.id]: e.target.value as ArticleAttachmentType,
                                   }))
                                 }
-                                className="flex-1 min-w-[140px] max-w-xs px-2 py-1 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded text-slate-800 dark:text-slate-200 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                                className="flex-1 min-w-[160px] max-w-xs min-h-[42px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1 text-base sm:text-[11px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg sm:rounded text-slate-800 dark:text-slate-200 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                               >
                                 {ATTACHMENT_TYPE_OPTIONS.map((opt) => (
                                   <option key={opt.value} value={opt.value}>
@@ -9138,12 +9220,12 @@ export function ResearchesView({
                                     type="button"
                                     disabled={isUploadingHere}
                                     onClick={() => triggerCardFileUpload(item)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-md transition-colors disabled:opacity-50"
+                                    className="inline-flex items-center gap-1.5 min-h-[42px] sm:min-h-0 px-3 py-2 sm:px-2 sm:py-1 text-xs sm:text-[11px] font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg sm:rounded-md transition-colors disabled:opacity-50"
                                   >
                                     {isUploadingHere ? (
-                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                      <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin" />
                                     ) : (
-                                      <Upload className="w-3 h-3" />
+                                      <Upload className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                     )}
                                     <span>{isUploadingHere ? 'Carico...' : 'Carica file'}</span>
                                   </button>
@@ -9157,9 +9239,9 @@ export function ResearchesView({
                                           [item.id]: !prev[item.id],
                                         }))
                                       }
-                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium whitespace-nowrap text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 dark:text-indigo-300 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 dark:border-indigo-500/30 rounded-md transition-colors disabled:opacity-50"
+                                      className="inline-flex items-center gap-1.5 min-h-[42px] sm:min-h-0 px-3 py-2 sm:px-2 sm:py-1 text-xs sm:text-[11px] font-medium whitespace-nowrap text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 dark:text-indigo-300 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 dark:border-indigo-500/30 rounded-lg sm:rounded-md transition-colors disabled:opacity-50"
                                     >
-                                      <Link2 className="w-3 h-3" />
+                                      <Link2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                       <span>Allega link</span>
                                     </button>
                                   )}
@@ -9168,9 +9250,10 @@ export function ResearchesView({
                             </div>
 
                             {cardLinkDrawerOpen[item.id] && (
-                              <div className="flex flex-wrap items-center gap-1.5 bg-slate-50 dark:bg-slate-950/75 border border-indigo-200 dark:border-indigo-500/30 rounded-lg p-2">
+                              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-1.5 bg-slate-50 dark:bg-slate-950/75 border border-indigo-200 dark:border-indigo-500/30 rounded-lg p-2">
                                 <input
                                   type="url"
+                                  inputMode="url"
                                   disabled={isUploadingHere}
                                   value={cardAttachLinkUrl[item.id] || ''}
                                   onChange={(e) =>
@@ -9186,18 +9269,18 @@ export function ResearchesView({
                                     }
                                   }}
                                   placeholder="https://... (PDF scheda prodotto, manuale, Google Drive)"
-                                  className="flex-1 min-w-[180px] px-2.5 py-1.5 text-[11px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500"
+                                  className="flex-1 min-w-0 min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-[11px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg sm:rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500"
                                 />
                                 <button
                                   type="button"
                                   disabled={isUploadingHere || !(cardAttachLinkUrl[item.id] || '').trim()}
                                   onClick={() => void handleCardAttachLink(item)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap text-white bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 dark:text-slate-950 rounded transition-colors disabled:opacity-50"
+                                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:px-2.5 sm:py-1.5 text-xs sm:text-[11px] font-semibold whitespace-nowrap text-white bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 dark:text-slate-950 rounded-lg sm:rounded transition-colors disabled:opacity-50"
                                 >
                                   {isUploadingHere ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                    <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin" />
                                   ) : (
-                                    <Link2 className="w-3 h-3" />
+                                    <Link2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                   )}
                                   <span>{isUploadingHere ? 'Salvo...' : 'Salva link'}</span>
                                 </button>
@@ -9265,7 +9348,7 @@ export function ResearchesView({
                                           ? 'File escluso dal salvataggio — clicca per includerlo comunque'
                                           : 'File selezionato per il salvataggio — clicca per escluderlo'
                                       }
-                                      className={`flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] border transition-all select-none ${
+                                      className={`flex items-center justify-between gap-2 rounded-lg sm:rounded-md min-h-[44px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] border transition-all select-none ${
                                         readOnly ? '' : 'cursor-pointer'
                                       } ${
                                         isExcluded
@@ -9279,7 +9362,7 @@ export function ResearchesView({
                                     >
                                       <div className="min-w-0 flex items-center gap-2">
                                         <span
-                                          className={`inline-flex items-center justify-center w-4 h-4 rounded border shrink-0 transition-colors ${
+                                          className={`inline-flex items-center justify-center w-5 h-5 sm:w-4 sm:h-4 rounded border shrink-0 transition-colors ${
                                             isExcluded
                                               ? isOlder
                                                 ? 'border-amber-400 dark:border-amber-500/70 bg-white/70 dark:bg-slate-950/40'
@@ -9289,7 +9372,7 @@ export function ResearchesView({
                                                 : 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-slate-950'
                                           }`}
                                         >
-                                          {!isExcluded && <Check className="w-3 h-3" />}
+                                          {!isExcluded && <Check className="w-3.5 h-3.5 sm:w-3 sm:h-3" />}
                                         </span>
                                         <div className="min-w-0">
                                           <div
@@ -9338,9 +9421,10 @@ export function ResearchesView({
                                           rel="noreferrer"
                                           onClick={(e) => e.stopPropagation()}
                                           title="Apri anteprima originale in nuova scheda"
-                                          className="p-1 text-sky-600 hover:bg-sky-100/80 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors"
+                                          aria-label="Apri anteprima originale"
+                                          className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-sky-100/80 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
                                         >
-                                          <ExternalLink className="w-3.5 h-3.5" />
+                                          <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                         </a>
                                       </div>
                                     </div>
@@ -9400,13 +9484,13 @@ export function ResearchesView({
                                     return (
                                       <div
                                         key={docItem.id}
-                                        className={`flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] border ${
+                                        className={`flex items-center justify-between gap-2 rounded-lg sm:rounded-md min-h-[44px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] border ${
                                           isLinkOnlyDoc || isWasOlderDoc
                                             ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300/80 dark:border-amber-500/40'
                                             : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800'
                                         }`}
                                       >
-                                        <div className="min-w-0 flex items-center gap-1.5">
+                                        <div className="min-w-0 flex items-center gap-2 sm:gap-1.5">
                                           {!readOnly && (
                                             <button
                                               type="button"
@@ -9423,25 +9507,25 @@ export function ResearchesView({
                                                   ? 'Spuntato · clicca la casella per escludere questo allegato'
                                                   : 'Rimuovi allegato locale'
                                               }
-                                              className={`inline-flex items-center justify-center w-4 h-4 rounded border shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${
+                                              className={`inline-flex items-center justify-center w-7 h-7 sm:w-4 sm:h-4 rounded-md sm:rounded border shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${
                                                 isLinkOnlyDoc || isWasOlderDoc
                                                   ? 'border-amber-600 bg-amber-600 text-white hover:bg-amber-700 dark:border-amber-400 dark:bg-amber-400 dark:text-slate-950'
                                                   : 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 dark:border-emerald-400 dark:bg-emerald-400 dark:text-slate-950'
                                               }`}
                                             >
                                               {isTogglingHere ? (
-                                                <Loader2 className="w-3 h-3 animate-spin" />
+                                                <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin" />
                                               ) : (
-                                                <Check className="w-3 h-3" />
+                                                <Check className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                               )}
                                             </button>
                                           )}
                                           {isImg ? (
-                                            <ImageIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                                            <ImageIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
                                           ) : isLinkOnlyDoc ? (
-                                            <Link2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300 shrink-0" />
+                                            <Link2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-700 dark:text-amber-300 shrink-0" />
                                           ) : (
-                                            <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                            <FileText className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                                           )}
                                           <div className="min-w-0">
                                             {openTabHref ? (
@@ -9465,7 +9549,7 @@ export function ResearchesView({
                                                 {cardDocDisplayTitle}
                                               </button>
                                             )}
-                                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-1 sm:mt-0.5">
                                               {!readOnly && onUpdateResearchDocumentType ? (
                                                 <select
                                                   value={effectiveDocType}
@@ -9482,7 +9566,7 @@ export function ResearchesView({
                                                       e.target.value as ArticleAttachmentType
                                                     )
                                                   }
-                                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-sky-500/60 disabled:opacity-50 dark:[color-scheme:dark] ${docMeta.badgeClass}`}
+                                                  className={`min-h-[34px] sm:min-h-0 px-2 py-1 sm:px-1.5 sm:py-0.5 rounded-md sm:rounded border text-base sm:text-[10px] font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-sky-500/60 disabled:opacity-50 dark:[color-scheme:dark] ${docMeta.badgeClass}`}
                                                 >
                                                   {ATTACHMENT_TYPE_OPTIONS.map((opt) => (
                                                     <option
@@ -9518,16 +9602,17 @@ export function ResearchesView({
                                           </div>
                                         </div>
 
-                                        <div className="flex items-center gap-1 shrink-0">
+                                        <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
                                           {openTabHref ? (
                                             <a
                                               href={openTabHref}
                                               target="_blank"
                                               rel="noreferrer"
                                               title="Apri in nuova scheda"
-                                              className="p-1 text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors"
+                                              aria-label="Apri in nuova scheda"
+                                              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
                                             >
-                                              <ExternalLink className="w-3.5 h-3.5" />
+                                              <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                             </a>
                                           ) : (
                                             <button
@@ -9535,12 +9620,13 @@ export function ResearchesView({
                                               disabled={openingDocId === docItem.id}
                                               onClick={() => void handleOpenDocInNewTab(docItem)}
                                               title="Apri in nuova scheda"
-                                              className="p-1 text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                              aria-label="Apri in nuova scheda"
+                                              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
                                             >
                                               {openingDocId === docItem.id ? (
-                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
                                               ) : (
-                                                <ExternalLink className="w-3.5 h-3.5" />
+                                                <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                               )}
                                             </button>
                                           )}
@@ -9553,12 +9639,13 @@ export function ResearchesView({
                                                   void handleRetryLinkOnlyDocDownload(item, docItem)
                                                 }
                                                 title="Riprova a scaricare e archiviare il PDF dal sito (o da Wayback Machine)"
-                                                className="p-1 text-amber-700 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                                aria-label="Riprova download allegato"
+                                                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-amber-700 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
                                               >
                                                 {isRetryingHere ? (
-                                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                  <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
                                                 ) : (
-                                                  <RefreshCw className="w-3.5 h-3.5" />
+                                                  <RefreshCw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                                 )}
                                               </button>
                                               <button
@@ -9572,12 +9659,13 @@ export function ResearchesView({
                                                   )
                                                 }
                                                 title="Salva file nell'archivio (<= 6 MB) al posto del link diretto"
-                                                className="p-1 text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                                aria-label="Sostituisci con file locale"
+                                                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
                                               >
                                                 {isUploadingHere ? (
-                                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                  <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
                                                 ) : (
-                                                  <Upload className="w-3.5 h-3.5" />
+                                                  <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                                 )}
                                               </button>
                                             </>
@@ -9588,12 +9676,13 @@ export function ResearchesView({
                                               disabled={downloadingDocId === docItem.id}
                                               onClick={() => void handleDownloadDoc(docItem)}
                                               title="Scarica allegato"
-                                              className="p-1 text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                              aria-label="Scarica allegato"
+                                              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
                                             >
                                               {downloadingDocId === docItem.id ? (
-                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
                                               ) : (
-                                                <Download className="w-3.5 h-3.5" />
+                                                <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                               )}
                                             </button>
                                           )}
@@ -9622,9 +9711,10 @@ export function ResearchesView({
                                                   })
                                                 }
                                                 title="Estrai solo Italiano + copertina (riduci PDF)"
-                                                className="p-1 text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800 rounded transition-colors"
+                                                aria-label="Riduci PDF a solo Italiano"
+                                                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
                                               >
-                                                <Scissors className="w-3.5 h-3.5" />
+                                                <Scissors className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                               </button>
                                             )}
                                           {!readOnly && (
@@ -9638,9 +9728,10 @@ export function ResearchesView({
                                                 })
                                               }
                                               title="Rimuovi allegato"
-                                              className="p-1 text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                              aria-label="Rimuovi allegato"
+                                              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
                                             >
-                                              <Trash2 className="w-3.5 h-3.5" />
+                                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                             </button>
                                           )}
                                         </div>
@@ -9745,7 +9836,7 @@ export function ResearchesView({
                                               ? 'Versione precedente ignorata — clicca per includerla e scaricarla'
                                               : 'File escluso — clicca per reincluderlo e scaricarlo'
                                           }
-                                          className={`flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] border border-dashed transition-all select-none cursor-pointer ${
+                                          className={`flex items-center justify-between gap-2 rounded-lg sm:rounded-md min-h-[44px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] border border-dashed transition-all select-none cursor-pointer ${
                                             attachingOptionalDocUrl ? 'opacity-60 pointer-events-none' : 'opacity-85 hover:opacity-100'
                                           } ${
                                             isOlder
@@ -9755,14 +9846,14 @@ export function ResearchesView({
                                         >
                                           <div className="min-w-0 flex items-center gap-2">
                                             <span
-                                              className={`inline-flex items-center justify-center w-4 h-4 rounded border shrink-0 transition-colors ${
+                                              className={`inline-flex items-center justify-center w-5 h-5 sm:w-4 sm:h-4 rounded border shrink-0 transition-colors ${
                                                 isOlder
                                                   ? 'border-amber-400 dark:border-amber-500/70 bg-white/80 dark:bg-slate-950/40'
                                                   : 'border-slate-400 dark:border-slate-600 bg-white/80 dark:bg-slate-950/40'
                                               }`}
                                             >
                                               {isAttachingOlder && (
-                                                <Loader2 className="w-3 h-3 animate-spin text-amber-600 dark:text-amber-300" />
+                                                <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin text-amber-600 dark:text-amber-300" />
                                               )}
                                             </span>
                                             <div className="min-w-0">
@@ -9792,9 +9883,10 @@ export function ResearchesView({
                                               rel="noreferrer"
                                               onClick={(e) => e.stopPropagation()}
                                               title="Apri anteprima originale in nuova scheda"
-                                              className="p-1 text-sky-600 hover:bg-sky-100/80 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors"
+                                              aria-label="Apri anteprima originale"
+                                              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-sky-100/80 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
                                             >
-                                              <ExternalLink className="w-3.5 h-3.5" />
+                                              <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                             </a>
                                           </div>
                                         </div>
@@ -9818,7 +9910,7 @@ export function ResearchesView({
                 {isList && renderCardActionButtons(true)}
 
                 {(isLocalDraft || hasPendingEdits) && !readOnly && (
-                  <div className="px-3 py-2 border-t border-sky-200 dark:border-sky-500/35 bg-sky-50 dark:bg-sky-950/35 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="px-3 py-2.5 sm:py-2 border-t border-sky-200 dark:border-sky-500/35 bg-sky-50 dark:bg-sky-950/35 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-[11px]">
                     <span className="text-sky-800 dark:text-sky-200 font-medium inline-flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-sky-500 dark:bg-sky-400 animate-pulse shrink-0" />
                       {isLocalDraft
@@ -9840,7 +9932,7 @@ export function ResearchesView({
                           })()
                         : 'Modifiche non salvate'}
                     </span>
-                    <div className="flex items-center gap-1.5 ml-auto">
+                    <div className="w-full sm:w-auto flex items-center justify-end gap-2 sm:gap-1.5 sm:ml-auto">
                       <button
                         type="button"
                         disabled={isSavingPendingHere || savingEdit}
@@ -9849,7 +9941,7 @@ export function ResearchesView({
                             ? handleDiscardLocalDraft(item.id)
                             : handleDiscardPendingCardEdit(item.id)
                         }
-                        className="px-2 py-1 text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-900/90 dark:hover:bg-slate-800 dark:border-slate-700 rounded-md transition-colors disabled:opacity-50"
+                        className="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-3 py-2 sm:px-2 sm:py-1 text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-900/90 dark:hover:bg-slate-800 dark:border-slate-700 rounded-lg sm:rounded-md transition-colors disabled:opacity-50"
                       >
                         {isLocalDraft ? 'Scarta' : 'Annulla'}
                       </button>
@@ -9857,13 +9949,13 @@ export function ResearchesView({
                         type="button"
                         disabled={isSavingPendingHere || savingEdit}
                         onClick={() => requestCommitPendingCardEdit(item)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-md transition-colors disabled:opacity-50"
+                        className="flex-1 sm:flex-none justify-center min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 sm:px-2.5 sm:py-1 font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg sm:rounded-md transition-colors disabled:opacity-50"
                       >
                         {isSavingPendingHere ||
                         (savingEdit && pendingEditSave?.item.id === item.id) ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin" />
                         ) : (
-                          <Check className="w-3 h-3" />
+                          <Check className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                         )}
                         <span>
                           {isSavingPendingHere ||
@@ -9877,7 +9969,7 @@ export function ResearchesView({
                 )}
 
                 {!isLocalDraft && !hasPendingEdits && localQueueChange && (
-                  <div className="px-3 py-1.5 border-t border-amber-200 dark:border-amber-500/35 bg-amber-50/90 dark:bg-amber-950/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="px-3 py-2 sm:py-1.5 border-t border-amber-200 dark:border-amber-500/35 bg-amber-50/90 dark:bg-amber-950/30 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-[11px]">
                     <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-200 shrink-0">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400 shrink-0" />
@@ -9919,12 +10011,12 @@ export function ResearchesView({
                             ? 'Elimina questo prodotto simulato dalla coda locale'
                             : 'Elimina le modifiche simulate di questo prodotto dalla coda locale'
                         }
-                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md border border-rose-300 bg-white/95 hover:bg-rose-50 text-rose-700 dark:border-rose-500/45 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 dark:text-rose-200 transition-colors shrink-0 ml-auto"
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-0 px-3 py-1.5 sm:px-2 sm:py-1 text-xs sm:text-[11px] font-semibold rounded-lg sm:rounded-md border border-rose-300 bg-white/95 hover:bg-rose-50 text-rose-700 dark:border-rose-500/45 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 dark:text-rose-200 transition-colors shrink-0 ml-auto"
                       >
                         {localQueueChange.isNew ? (
-                          <Trash2 className="w-3 h-3 shrink-0" />
+                          <Trash2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
                         ) : (
-                          <RotateCcw className="w-3 h-3 shrink-0" />
+                          <RotateCcw className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
                         )}
                         <span>
                           {localQueueChange.isNew ? 'Elimina simulato' : 'Elimina modifiche'}
@@ -9981,7 +10073,7 @@ export function ResearchesView({
                               <button
                                 type="button"
                                 onClick={() => setSelectedRooms([group.key])}
-                                className="px-2.5 py-1 text-[11px] font-medium text-sky-700 hover:text-sky-900 bg-white hover:bg-slate-100 border border-slate-300 dark:text-sky-300 dark:hover:text-sky-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-800 rounded-lg transition-colors whitespace-nowrap"
+                                className="min-h-[38px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs sm:text-[11px] font-medium text-sky-700 hover:text-sky-900 bg-white hover:bg-slate-100 border border-slate-300 dark:text-sky-300 dark:hover:text-sky-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-800 rounded-lg transition-colors whitespace-nowrap"
                               >
                                 Filtra stanza
                               </button>
@@ -10017,14 +10109,15 @@ export function ResearchesView({
       )}
 
       {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
+            <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h3 className="text-base sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {isLocalDraftId(pendingDelete.id)
                     ? 'Scartare questa bozza?'
                     : writesDisabled
@@ -10060,12 +10153,12 @@ export function ResearchesView({
                 </p>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-3 sm:pt-2 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:px-3.5 sm:py-2 text-sm sm:text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl sm:rounded-lg transition-colors"
               >
                 Annulla
               </button>
@@ -10073,7 +10166,7 @@ export function ResearchesView({
                 type="button"
                 disabled={deleting}
                 onClick={() => void confirmDeleteResearch()}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-50 rounded-lg transition-colors"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:px-3.5 sm:py-2 text-sm sm:text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-50 rounded-xl sm:rounded-lg transition-colors"
               >
                 {deleting
                   ? 'Eliminazione...'
@@ -10087,14 +10180,15 @@ export function ResearchesView({
       )}
 
       {pendingDeleteDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
+            <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1 min-w-0">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h3 className="text-base sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {writesDisabled
                     ? 'Eliminare allegato in locale (Modalità Test)?'
                     : 'Eliminare questo allegato?'}
@@ -10114,12 +10208,12 @@ export function ResearchesView({
                 </p>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-3 sm:pt-2 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 disabled={deletingDocId === pendingDeleteDoc.doc.id}
                 onClick={() => setPendingDeleteDoc(null)}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:px-3.5 sm:py-2 text-sm sm:text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl sm:rounded-lg transition-colors disabled:opacity-50"
               >
                 Annulla
               </button>
@@ -10127,7 +10221,7 @@ export function ResearchesView({
                 type="button"
                 disabled={deletingDocId === pendingDeleteDoc.doc.id}
                 onClick={() => void confirmDeleteDoc()}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-50 rounded-lg transition-colors"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:px-3.5 sm:py-2 text-sm sm:text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-50 rounded-xl sm:rounded-lg transition-colors"
               >
                 {deletingDocId === pendingDeleteDoc.doc.id
                   ? 'Eliminazione...'
@@ -10141,8 +10235,9 @@ export function ResearchesView({
       )}
 
       {pendingRefresh && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
+            <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400 shrink-0">
                 <RefreshCw
@@ -10152,7 +10247,7 @@ export function ResearchesView({
                 />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h3 className="text-base sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {writesDisabled && !isLocalDraftId(pendingRefresh.id)
                     ? 'Aggiornare il prodotto in locale?'
                     : 'Aggiornare questo prodotto?'}
@@ -10172,12 +10267,12 @@ export function ResearchesView({
                 </p>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-3 sm:pt-2 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 disabled={refreshingId === pendingRefresh.id}
                 onClick={() => setPendingRefresh(null)}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:px-3.5 sm:py-2 text-sm sm:text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl sm:rounded-lg transition-colors disabled:opacity-50"
               >
                 Annulla
               </button>
@@ -10185,7 +10280,7 @@ export function ResearchesView({
                 type="button"
                 disabled={refreshingId === pendingRefresh.id}
                 onClick={() => void confirmRefreshResearch()}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 disabled:opacity-50 rounded-lg transition-colors"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:px-3.5 sm:py-2 text-sm sm:text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 disabled:opacity-50 rounded-xl sm:rounded-lg transition-colors"
               >
                 {refreshingId === pendingRefresh.id ? 'Aggiornamento...' : 'Aggiorna'}
               </button>
@@ -10195,14 +10290,15 @@ export function ResearchesView({
       )}
 
       {pendingEditSave && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
+            <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400 shrink-0">
                 <Pencil className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h3 className="text-base sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {writesDisabled
                     ? pendingEditSave.isNewDraft
                       ? 'Salvare il nuovo prodotto in locale?'
@@ -10272,12 +10368,12 @@ export function ResearchesView({
                   })()}
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-3 sm:pt-2 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 disabled={savingEdit}
                 onClick={() => setPendingEditSave(null)}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:px-3.5 sm:py-2 text-sm sm:text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl sm:rounded-lg transition-colors disabled:opacity-50"
               >
                 Annulla
               </button>
@@ -10285,7 +10381,7 @@ export function ResearchesView({
                 type="button"
                 disabled={savingEdit}
                 onClick={() => void confirmSaveEdit()}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 disabled:opacity-50 rounded-lg transition-colors"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:px-3.5 sm:py-2 text-sm sm:text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 disabled:opacity-50 rounded-xl sm:rounded-lg transition-colors"
               >
                 {savingEdit
                   ? 'Salvataggio...'
@@ -10356,11 +10452,11 @@ export function ResearchesView({
                   setPinnedToastTexts((prev) => ({ ...prev, feedback: null }));
                   setFeedback(null);
                 }}
-                className="text-emerald-700 hover:text-emerald-950 dark:text-emerald-300/80 dark:hover:text-emerald-100 p-0.5 shrink-0"
+                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-0.5 inline-flex items-center justify-center rounded-lg text-emerald-700 hover:text-emerald-950 dark:text-emerald-300/80 dark:hover:text-emerald-100 shrink-0"
                 aria-label="Chiudi notifica"
                 title="Chiudi"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
           )}
@@ -10418,11 +10514,11 @@ export function ResearchesView({
                   setPinnedToastTexts((prev) => ({ ...prev, linkNotice: null }));
                   setLinkNotice(null);
                 }}
-                className="text-sky-600 hover:text-sky-900 dark:text-sky-300/80 dark:hover:text-sky-100 p-0.5 shrink-0"
+                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-0.5 inline-flex items-center justify-center rounded-lg text-sky-600 hover:text-sky-900 dark:text-sky-300/80 dark:hover:text-sky-100 shrink-0"
                 aria-label="Chiudi avviso"
                 title="Chiudi"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
           )}
@@ -10480,11 +10576,11 @@ export function ResearchesView({
                   setPinnedToastTexts((prev) => ({ ...prev, linkError: null }));
                   setLinkError(null);
                 }}
-                className="text-rose-700 hover:text-rose-950 dark:text-rose-300/80 dark:hover:text-rose-100 p-0.5 shrink-0"
+                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-0.5 inline-flex items-center justify-center rounded-lg text-rose-700 hover:text-rose-950 dark:text-rose-300/80 dark:hover:text-rose-100 shrink-0"
                 aria-label="Chiudi errore"
                 title="Chiudi"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
           )}
