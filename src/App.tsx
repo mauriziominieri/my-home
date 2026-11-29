@@ -780,6 +780,7 @@ const AVAILABLE_YEARS = Array.from(
   (_, idx) => CURRENT_YEAR - idx
 );
 const PUBLIC_GROCERY_CACHE_KEY = 'myhome_spesa_cache_public';
+const PUBLIC_GROCERY_LIST_CACHE_KEY = 'myhome_spesa_list_cache_public';
 
 interface RawDocEntry {
   id: string;
@@ -2403,20 +2404,47 @@ export default function App() {
     const unsubPublicGroceries = onSnapshot(
       publicGroceryQuery,
       (snap) => {
-        const list = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            name: String(data.name || ''),
-            brand: String(data.brand || ''),
-            model: String(data.model || ''),
-            category: (data.category as HomeArticleCategory) || 'altro',
-            room: SYSTEM_ROOM_GROCERY,
-            familyWarranty: Boolean(data.familyWarranty),
-            specs: data.specs ? String(data.specs) : undefined,
-            notes: data.notes ? String(data.notes) : undefined,
-          };
-        });
+        const listStateDoc = snap.docs.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID);
+        if (listStateDoc) {
+          const parsedList = parseGroceryShoppingListDoc(listStateDoc.data());
+          setCloudShoppingListState(parsedList);
+          try {
+            if (parsedList) {
+              localStorage.setItem(PUBLIC_GROCERY_LIST_CACHE_KEY, JSON.stringify(parsedList));
+            } else {
+              localStorage.removeItem(PUBLIC_GROCERY_LIST_CACHE_KEY);
+            }
+          } catch {
+            // ignore
+          }
+        } else {
+          setCloudShoppingListState(null);
+        }
+
+        const list = snap.docs
+          .filter(
+            (d) =>
+              d.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
+              d.id !== 'grocery_seed_v1_done' &&
+              Boolean(d.data()?.name)
+          )
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              name: String(data.name || ''),
+              brand: String(data.brand || ''),
+              model: String(data.model || ''),
+              category: (data.category as HomeArticleCategory) || 'altro',
+              room: SYSTEM_ROOM_GROCERY,
+              familyWarranty: Boolean(data.familyWarranty),
+              specs: data.specs ? String(data.specs) : undefined,
+              notes: data.notes ? String(data.notes) : undefined,
+              manualExtractText: data.manualExtractText
+                ? String(data.manualExtractText)
+                : undefined,
+            };
+          });
         setHomeArticles(list);
         try {
           localStorage.setItem(PUBLIC_GROCERY_CACHE_KEY, JSON.stringify(list));
@@ -2429,6 +2457,12 @@ export default function App() {
           try {
             const cached = localStorage.getItem(PUBLIC_GROCERY_CACHE_KEY);
             if (cached) setHomeArticles(JSON.parse(cached) as HomeArticleRecord[]);
+            const cachedList = localStorage.getItem(PUBLIC_GROCERY_LIST_CACHE_KEY);
+            if (cachedList) {
+              setCloudShoppingListState(
+                JSON.parse(cachedList) as GroceryShoppingListCloudState
+              );
+            }
           } catch {
             // ignore
           }
@@ -5703,7 +5737,7 @@ export default function App() {
   const groceryProducts = useMemo(
     () =>
       homeArticles
-        .filter((a) => a.room === SYSTEM_ROOM_GROCERY)
+        .filter((a) => a.room === SYSTEM_ROOM_GROCERY && a.id !== GROCERY_SHOPPING_LIST_DOC_ID)
         .map(articleToGroceryProduct),
     [homeArticles]
   );

@@ -273,7 +273,7 @@ export async function auditFirestoreCleanup(): Promise<FirestoreCleanupAuditRepo
       }
 
       summary.documents += 1;
-    } else if (room === SYSTEM_ROOM_GROCERY) {
+    } else if (room === SYSTEM_ROOM_GROCERY && id !== GROCERY_SHOPPING_LIST_DOC_ID) {
       summary.grocery += 1;
     } else if (room === SYSTEM_ROOM_CAR) {
       summary.car += 1;

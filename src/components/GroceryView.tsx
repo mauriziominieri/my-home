@@ -30,6 +30,7 @@ import {
 } from '../utils/carGroceryStore';
 import { compressGroceryPhotoToDataUrl } from '../utils/groceryPhoto';
 import { runSmartGrocerySearch } from '../utils/grocerySmartSearch';
+import { triggerHaptic } from '../utils/haptics';
 import {
   compareSortValues,
   SortableTh,
@@ -124,6 +125,23 @@ function normalizeQuickNameKey(raw: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
+}
+
+function buildComparableShoppingListSignature(
+  ids: string[],
+  quickItems: QuickGroceryItem[],
+  existingIds?: Set<string>
+): string {
+  const filteredIds =
+    existingIds && existingIds.size > 0
+      ? ids.filter((id) => existingIds.has(id))
+      : ids;
+  const cleanIds = sanitizeShoppingListIds(filteredIds).slice().sort().join('|');
+  const cleanQuick = sanitizeQuickGroceryItems(quickItems)
+    .map((q) => `${q.id}:${q.name}:${q.category}:${q.unit || ''}`)
+    .sort()
+    .join('|');
+  return `${cleanIds}::${cleanQuick}`;
 }
 
 const GROCERY_CATEGORIES = [
@@ -459,10 +477,25 @@ export function GroceryView({
   const [showCatalogPicker, setShowCatalogPicker] = useState(false);
   const quickAddInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const notesInputRef = useRef<HTMLInputElement | null>(null);
   const quickFeedbackTimerRef = useRef<number | null>(null);
+  const pendingAutoSyncTimerRef = useRef<number | null>(null);
+  const lastUserEditAtRef = useRef<number>(0);
+  const lastAdoptedCloudUpdatedAtRef = useRef<number>(0);
+  const localListRef = useRef<LocalShoppingListStorage>(localList);
+  localListRef.current = localList;
+  const cloudShoppingListStateRef = useRef<GroceryShoppingListCloudState | null>(
+    cloudShoppingListState
+  );
+  cloudShoppingListStateRef.current = cloudShoppingListState;
+  const onSyncShoppingListRef = useRef(onSyncShoppingList);
+  onSyncShoppingListRef.current = onSyncShoppingList;
+  const syncingCloudRef = useRef(false);
+  const existingProductIdSetRef = useRef<Set<string>>(new Set());
 
   const [formDragOffsetY, setFormDragOffsetY] = useState(0);
   const [formIsDragging, setFormIsDragging] = useState(false);
+  const [formPlayEnterAnim, setFormPlayEnterAnim] = useState(false);
   const formBodyRef = useRef<HTMLDivElement | null>(null);
   const formTouchStartYRef = useRef<number | null>(null);
   const formTouchStartTimeRef = useRef<number>(0);
@@ -495,6 +528,76 @@ export function GroceryView({
     return { purchaseCounts: nextCounts, lastBoughtAt: nextLast };
   }
 
+  function clearPendingAutoSyncTimer() {
+    if (pendingAutoSyncTimerRef.current !== null) {
+      window.clearTimeout(pendingAutoSyncTimerRef.current);
+      pendingAutoSyncTimerRef.current = null;
+    }
+  }
+
+  function scheduleAutoCloudSync() {
+    if (readOnly || !onSyncShoppingListRef.current) return;
+    clearPendingAutoSyncTimer();
+    pendingAutoSyncTimerRef.current = window.setTimeout(() => {
+      pendingAutoSyncTimerRef.current = null;
+      void flushAutoCloudSync();
+    }, 900);
+  }
+
+  async function flushAutoCloudSync() {
+    clearPendingAutoSyncTimer();
+    if (readOnly || !onSyncShoppingListRef.current) return;
+    if (syncingCloudRef.current) {
+      pendingAutoSyncTimerRef.current = window.setTimeout(() => {
+        pendingAutoSyncTimerRef.current = null;
+        void flushAutoCloudSync();
+      }, 600);
+      return;
+    }
+
+    const currentLocal = localListRef.current;
+    const idSet = existingProductIdSetRef.current;
+    const localSig = buildComparableShoppingListSignature(
+      currentLocal.ids,
+      currentLocal.quickItems,
+      idSet
+    );
+    const currentCloud = cloudShoppingListStateRef.current;
+    if (currentCloud) {
+      const cloudSig = buildComparableShoppingListSignature(
+        currentCloud.ids,
+        currentCloud.quickItems,
+        idSet
+      );
+      if (localSig === cloudSig) return;
+    } else if (currentLocal.ids.length === 0 && currentLocal.quickItems.length === 0) {
+      return;
+    }
+
+    await handleSyncToCloud(true);
+  }
+
+  useEffect(() => {
+    if (readOnly || !onSyncShoppingList) return;
+    const handleFlushOnLeave = () => {
+      if (pendingAutoSyncTimerRef.current !== null) {
+        void flushAutoCloudSync();
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        handleFlushOnLeave();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handleFlushOnLeave);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handleFlushOnLeave);
+      handleFlushOnLeave();
+    };
+  }, [readOnly, onSyncShoppingList]);
+
   function updateLocalList(
     updater: (prev: LocalShoppingListStorage) => {
       ids: string[];
@@ -504,6 +607,7 @@ export function GroceryView({
     },
     overrideUpdatedAt?: number
   ) {
+    lastUserEditAtRef.current = Date.now();
     setLocalList((prev) => {
       const next = updater(prev);
       const saved: LocalShoppingListStorage = {
@@ -514,20 +618,39 @@ export function GroceryView({
         purchaseCounts: next.purchaseCounts ?? prev.purchaseCounts ?? {},
         lastBoughtAt: next.lastBoughtAt ?? prev.lastBoughtAt ?? {},
       };
+      localListRef.current = saved;
       writeLocalShoppingList(saved);
       return saved;
     });
+    scheduleAutoCloudSync();
   }
 
   // Adopt newer cross-device cloud shopping list when pushed from another device
   useEffect(() => {
     if (readOnly || !cloudShoppingListState) return;
+    if (pendingAutoSyncTimerRef.current !== null) return;
+    if (Date.now() - lastUserEditAtRef.current < 1800) return;
+
     setLocalList((prev) => {
-      if (cloudShoppingListState.updatedAt <= prev.updatedAt) return prev;
+      const idSet = existingProductIdSetRef.current;
+      const cloudSig = buildComparableShoppingListSignature(
+        cloudShoppingListState.ids,
+        cloudShoppingListState.quickItems,
+        idSet
+      );
+      const prevSig = buildComparableShoppingListSignature(prev.ids, prev.quickItems, idSet);
+      const hasNewerTimestamp = cloudShoppingListState.updatedAt > prev.updatedAt;
+      const hasFreshCloudUpdate =
+        cloudSig !== prevSig &&
+        cloudShoppingListState.updatedAt !== lastAdoptedCloudUpdatedAtRef.current;
+
+      if (!hasNewerTimestamp && !hasFreshCloudUpdate) return prev;
+
+      lastAdoptedCloudUpdatedAtRef.current = cloudShoppingListState.updatedAt;
       const adopted: LocalShoppingListStorage = {
         ids: sanitizeShoppingListIds(cloudShoppingListState.ids),
         quickItems: sanitizeQuickGroceryItems(cloudShoppingListState.quickItems),
-        updatedAt: cloudShoppingListState.updatedAt,
+        updatedAt: Math.max(cloudShoppingListState.updatedAt, prev.updatedAt),
         seededFromLegacy: true,
         purchaseCounts: mergeGroceryStatMaps(
           prev.purchaseCounts,
@@ -538,6 +661,7 @@ export function GroceryView({
           cloudShoppingListState.lastBoughtAt
         ),
       };
+      localListRef.current = adopted;
       writeLocalShoppingList(adopted);
       return adopted;
     });
@@ -559,20 +683,29 @@ export function GroceryView({
         purchaseCounts: prev.purchaseCounts ?? {},
         lastBoughtAt: prev.lastBoughtAt ?? {},
       };
+      localListRef.current = seeded;
       writeLocalShoppingList(seeded);
       return seeded;
     });
   }, [readOnly, cloudShoppingListState, localList.seededFromLegacy, catalogLoaded, products]);
 
   const localIdsSet = useMemo(() => new Set(localList.ids), [localList.ids]);
+  const cloudIdsSet = useMemo(
+    () => new Set(cloudShoppingListState?.ids ?? []),
+    [cloudShoppingListState?.ids]
+  );
 
   const effectiveProducts = useMemo<GroceryProduct[]>(
     () =>
       products.map((p) => ({
         ...p,
-        inShoppingList: readOnly ? p.inShoppingList : localIdsSet.has(p.id),
+        inShoppingList: readOnly
+          ? cloudShoppingListState
+            ? cloudIdsSet.has(p.id)
+            : p.inShoppingList
+          : localIdsSet.has(p.id),
       })),
-    [products, readOnly, localIdsSet]
+    [products, readOnly, cloudShoppingListState, cloudIdsSet, localIdsSet]
   );
 
   function resetForm() {
@@ -598,12 +731,36 @@ export function GroceryView({
 
   function closeForm() {
     setShowForm(false);
+    setFormPlayEnterAnim(false);
     setFormDragOffsetY(0);
     setFormIsDragging(false);
     formTouchStartYRef.current = null;
     formDragAllowedRef.current = false;
     resetForm();
   }
+
+  useEffect(() => {
+    if (!showForm || !editingId || readOnly) return;
+    const focusNotesAtEnd = () => {
+      const el = notesInputRef.current;
+      if (!el) return;
+      try {
+        el.focus({ preventScroll: true });
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      } catch {
+        // ignore
+      }
+    };
+    focusNotesAtEnd();
+    const rafId = window.requestAnimationFrame(focusNotesAtEnd);
+    const timerId = window.setTimeout(focusNotesAtEnd, 140);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [showForm, editingId, readOnly]);
 
   useEffect(() => {
     if (!showForm && !pendingDelete) return;
@@ -642,6 +799,7 @@ export function GroceryView({
       formDragAllowedRef.current = false;
       return;
     }
+    setFormPlayEnterAnim(false);
     formDragAllowedRef.current = true;
     formTouchStartYRef.current = e.touches[0].clientY;
     formTouchStartTimeRef.current = Date.now();
@@ -700,6 +858,7 @@ export function GroceryView({
 
   function openNewForm() {
     resetForm();
+    setFormPlayEnterAnim(true);
     setShowForm(true);
   }
 
@@ -710,6 +869,7 @@ export function GroceryView({
     if (cleaned) {
       handleNameChange(cleaned);
     }
+    setFormPlayEnterAnim(true);
     setShowForm(true);
   }
 
@@ -738,6 +898,7 @@ export function GroceryView({
     if (photoInputRef.current) {
       photoInputRef.current.value = '';
     }
+    setFormPlayEnterAnim(true);
     setShowForm(true);
   }
 
@@ -829,6 +990,7 @@ export function GroceryView({
           }));
         }
       }
+      triggerHaptic('success');
       closeForm();
     } finally {
       setSaving(false);
@@ -880,8 +1042,11 @@ export function GroceryView({
   );
 
   const activeQuickItems = useMemo(
-    () => (readOnly ? [] : localList.quickItems),
-    [readOnly, localList.quickItems]
+    () =>
+      readOnly
+        ? cloudShoppingListState?.quickItems ?? []
+        : localList.quickItems,
+    [readOnly, cloudShoppingListState?.quickItems, localList.quickItems]
   );
 
   const totalShoppingListCount = shoppingListItems.length + activeQuickItems.length;
@@ -942,7 +1107,7 @@ export function GroceryView({
       ids: [...prev.ids, item.id],
       quickItems: prev.quickItems,
     }));
-    notifyQuick(`${item.name} aggiunto alla lista (0 op DB)`);
+    notifyQuick(`${item.name} aggiunto alla lista`);
   }
 
   function removeQuickItem(quickId: string) {
@@ -983,7 +1148,7 @@ export function GroceryView({
       ids: prev.ids,
       quickItems: [newQuick, ...prev.quickItems],
     }));
-    notifyQuick(`${trimmed} aggiunto alla lista (0 op DB)`);
+    notifyQuick(`${trimmed} aggiunto alla lista`);
     return true;
   }
 
@@ -1004,88 +1169,94 @@ export function GroceryView({
         ...stats,
       };
     });
-    notifyQuick('Lista svuotata sul dispositivo (0 op DB)');
+    notifyQuick('Lista svuotata');
   }
 
-  const existingProductIdSet = useMemo(
-    () => new Set(products.map((p) => p.id)),
-    [products]
-  );
+  const existingProductIdSet = useMemo(() => {
+    const next = new Set(products.map((p) => p.id));
+    existingProductIdSetRef.current = next;
+    return next;
+  }, [products]);
 
   const hasPendingCloudSync = useMemo(() => {
     if (readOnly || !onSyncShoppingList) return false;
-    const cleanLocalIds = (
-      products.length > 0
-        ? localList.ids.filter((id) => existingProductIdSet.has(id))
-        : localList.ids
-    )
-      .slice()
-      .sort()
-      .join('|');
-    const cleanLocalQuick = localList.quickItems
-      .map((q) => `${q.id}:${q.name}:${q.category}:${q.unit || ''}`)
-      .sort()
-      .join('|');
+    const cleanLocalSig = buildComparableShoppingListSignature(
+      localList.ids,
+      localList.quickItems,
+      existingProductIdSet
+    );
 
     if (!cloudShoppingListState) {
       return localList.ids.length > 0 || localList.quickItems.length > 0;
     }
 
-    const cleanCloudIds = (
-      products.length > 0
-        ? cloudShoppingListState.ids.filter((id) => existingProductIdSet.has(id))
-        : cloudShoppingListState.ids
-    )
-      .slice()
-      .sort()
-      .join('|');
-    const cleanCloudQuick = cloudShoppingListState.quickItems
-      .map((q) => `${q.id}:${q.name}:${q.category}:${q.unit || ''}`)
-      .sort()
-      .join('|');
+    const cleanCloudSig = buildComparableShoppingListSignature(
+      cloudShoppingListState.ids,
+      cloudShoppingListState.quickItems,
+      existingProductIdSet
+    );
 
-    return cleanLocalIds !== cleanCloudIds || cleanLocalQuick !== cleanCloudQuick;
-  }, [readOnly, onSyncShoppingList, products.length, existingProductIdSet, localList, cloudShoppingListState]);
+    return cleanLocalSig !== cleanCloudSig;
+  }, [readOnly, onSyncShoppingList, existingProductIdSet, localList, cloudShoppingListState]);
 
-  async function handleSyncToCloud() {
-    if (readOnly || !onSyncShoppingList || syncingCloud) return;
+  async function handleSyncToCloud(silent = false) {
+    const syncFn = onSyncShoppingListRef.current;
+    if (readOnly || !syncFn || syncingCloudRef.current) return;
+    clearPendingAutoSyncTimer();
+    syncingCloudRef.current = true;
     setSyncingCloud(true);
     try {
+      const currentLocal = localListRef.current;
+      const idSet = existingProductIdSetRef.current;
       const nextUpdatedAt = Date.now();
       const filteredIds =
-        products.length > 0
-          ? localList.ids.filter((id) => existingProductIdSet.has(id))
-          : localList.ids;
+        idSet.size > 0
+          ? currentLocal.ids.filter((id) => idSet.has(id))
+          : currentLocal.ids;
       const payload: GroceryShoppingListCloudState = {
         ids: sanitizeShoppingListIds(filteredIds),
-        quickItems: sanitizeQuickGroceryItems(localList.quickItems),
+        quickItems: sanitizeQuickGroceryItems(currentLocal.quickItems),
         updatedAt: nextUpdatedAt,
-        purchaseCounts: localList.purchaseCounts,
-        lastBoughtAt: localList.lastBoughtAt,
+        purchaseCounts: currentLocal.purchaseCounts,
+        lastBoughtAt: currentLocal.lastBoughtAt,
       };
-      await onSyncToCloudImpl(payload, nextUpdatedAt);
+      await onSyncToCloudImpl(payload, nextUpdatedAt, silent);
+    } catch {
+      if (!silent) {
+        notifyQuick('Errore sincronizzazione cloud: riprova tra poco');
+      }
     } finally {
+      syncingCloudRef.current = false;
       setSyncingCloud(false);
     }
   }
 
-  async function onSyncToCloudImpl(payload: GroceryShoppingListCloudState, nextUpdatedAt: number) {
-    if (!onSyncShoppingList) return;
-    await onSyncShoppingList(payload);
+  async function onSyncToCloudImpl(
+    payload: GroceryShoppingListCloudState,
+    nextUpdatedAt: number,
+    silent = false
+  ) {
+    const syncFn = onSyncShoppingListRef.current;
+    if (!syncFn) return;
+    await syncFn(payload);
+    lastAdoptedCloudUpdatedAtRef.current = nextUpdatedAt;
     setLocalList((prev) => {
       const synced: LocalShoppingListStorage = {
         ...prev,
         ids: payload.ids,
         quickItems: payload.quickItems,
-        updatedAt: nextUpdatedAt,
+        updatedAt: Math.max(prev.updatedAt, nextUpdatedAt),
         seededFromLegacy: true,
         purchaseCounts: payload.purchaseCounts ?? prev.purchaseCounts,
         lastBoughtAt: payload.lastBoughtAt ?? prev.lastBoughtAt,
       };
+      localListRef.current = synced;
       writeLocalShoppingList(synced);
       return synced;
     });
-    notifyQuick('Lista sincronizzata col cloud (1 operazione DB)');
+    if (!silent) {
+      notifyQuick('Lista sincronizzata col cloud');
+    }
   }
 
   async function handleCopyShoppingList() {
@@ -1425,7 +1596,7 @@ export function GroceryView({
         hasPendingCloudSync={hasPendingCloudSync}
         syncingCloud={syncingCloud}
         cloudShoppingListState={cloudShoppingListState}
-        onSyncToCloud={handleSyncToCloud}
+        onSyncToCloud={() => handleSyncToCloud(false)}
         onClearLocalList={handleClearLocalList}
         onToggleShoppingList={toggleShoppingList}
         onEnsureInShoppingList={ensureInShoppingList}
@@ -1455,7 +1626,7 @@ export function GroceryView({
             <span>Spesa — IN&apos;S · MD · CONAD ({products.length})</span>
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-            Prezzi al kg (salvo diversa indicazione) tra i 3 supermercati · lista locale sul dispositivo (0 op DB).
+            Prezzi al kg (salvo diversa indicazione) tra i 3 supermercati · lista sincronizzata automaticamente col cloud tra i dispositivi.
           </p>
         </div>
 
@@ -2079,14 +2250,16 @@ export function GroceryView({
         </div>
       )}
 
-      {/* Temporary / Quick Shopping Items (0 DB writes) */}
-      {!readOnly && filteredQuickItems.length > 0 && (
+      {/* Temporary / Quick Shopping Items */}
+      {filteredQuickItems.length > 0 && (
         <div className="bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-3 sm:p-3.5 space-y-2">
           <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
             <span>Voci rapide da comprare ({filteredQuickItems.length}) · solo in lista</span>
-            <span className="font-normal normal-case text-emerald-700/80 dark:text-emerald-300/80">
-              Tocca per segnare preso
-            </span>
+            {!readOnly && (
+              <span className="font-normal normal-case text-emerald-700/80 dark:text-emerald-300/80">
+                Tocca per segnare preso
+              </span>
+            )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
             {filteredQuickItems.map((qItem) => (
@@ -2096,8 +2269,13 @@ export function GroceryView({
               >
                 <button
                   type="button"
-                  onClick={() => removeQuickItem(qItem.id)}
-                  className="flex-1 min-w-0 min-h-[36px] flex items-center gap-2 text-left active:scale-[0.98]"
+                  disabled={readOnly}
+                  onClick={() => {
+                    if (!readOnly) removeQuickItem(qItem.id);
+                  }}
+                  className={`flex-1 min-w-0 min-h-[36px] flex items-center gap-2 text-left ${
+                    readOnly ? 'cursor-default' : 'active:scale-[0.98]'
+                  }`}
                 >
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <div className="min-w-0 flex-1">
@@ -2109,14 +2287,16 @@ export function GroceryView({
                     </div>
                   </div>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => openNewFormWithPrefill(qItem.name, qItem.id)}
-                  title="Aggiungi i prezzi e salva nel catalogo"
-                  className="min-h-[34px] px-2 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/15 rounded-lg whitespace-nowrap shrink-0"
-                >
-                  + Prezzi
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => openNewFormWithPrefill(qItem.name, qItem.id)}
+                    title="Aggiungi i prezzi e salva nel catalogo"
+                    className="min-h-[34px] px-2 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/15 rounded-lg whitespace-nowrap shrink-0"
+                  >
+                    + Prezzi
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -2301,6 +2481,7 @@ export function GroceryView({
                             <GroceryProductArt
                               name={item.name}
                               category={item.category}
+                              notes={item.notes}
                               className="w-7 h-7"
                             />
                             {item.photoDataUrl && (
@@ -2432,18 +2613,23 @@ export function GroceryView({
               ? { opacity: Math.max(0.35, 1 - formDragOffsetY / 380) }
               : undefined
           }
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
         >
           <form
             onSubmit={handleSubmit}
+            onAnimationEnd={(e) => {
+              if (e.target === e.currentTarget) {
+                setFormPlayEnterAnim(false);
+              }
+            }}
             style={
               formDragOffsetY > 0
                 ? { transform: `translateY(${formDragOffsetY}px)` }
                 : undefined
             }
             className={`w-full sm:max-w-2xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden ${
-              formIsDragging ? '' : 'transition-transform duration-200 ease-out'
-            }`}
+              formPlayEnterAnim ? 'animate-sheet-slide-up ' : ''
+            }${formIsDragging ? '' : 'transition-transform duration-200 ease-out'}`}
           >
             <div
               onTouchStart={(e) => handleFormSwipeStart(e, false)}
@@ -2490,6 +2676,37 @@ export function GroceryView({
                     onChange={(e) => handleNameChange(e.target.value)}
                     className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                   />
+                  {/^integrale$/i.test(name.trim()) && (
+                    <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                        Nome generico · specifica al volo:
+                      </span>
+                      {(
+                        [
+                          { label: 'Pasta integrale', cat: 'Pasta, Riso & Pane' },
+                          { label: 'Riso integrale', cat: 'Pasta, Riso & Pane' },
+                          { label: 'Pane integrale', cat: 'Pasta, Riso & Pane' },
+                          { label: 'Farina integrale', cat: 'Condimenti & Dispensa' },
+                          { label: 'Biscotti integrali', cat: 'Colazione & Dolci' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setName(opt.label);
+                            setCategory(opt.cat);
+                            setCategoryManuallyPicked(true);
+                            setCategoryAutoDetected(false);
+                          }}
+                          className="min-h-[30px] px-2.5 py-1 rounded-xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-500/25 active:scale-95 transition-transform"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </label>
 
                 <label className="space-y-1">
@@ -2612,12 +2829,14 @@ export function GroceryView({
                   Note / Marca preferita
                 </span>
                 <input
+                  ref={notesInputRef}
                   type="text"
+                  autoFocus={Boolean(editingId)}
                   maxLength={240}
                   placeholder="Es. Marca Granarolo, spesso in offerta..."
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
                 />
               </label>
 
@@ -2631,6 +2850,7 @@ export function GroceryView({
                       <GroceryProductArt
                         name={name || 'Prodotto'}
                         category={category}
+                        notes={notes}
                         className="w-8 h-8"
                       />
                     </div>
@@ -2815,9 +3035,9 @@ export function GroceryView({
             }
             deleteBackdropPressRef.current = false;
           }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
         >
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up">
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">

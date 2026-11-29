@@ -730,7 +730,7 @@ export function buildGroceryShoppingListFirestorePayload(
     brand: 'spesa',
     model: 'shopping_list_v1',
     category: 'altro',
-    room: SYSTEM_ROOM_GROCERY_META,
+    room: SYSTEM_ROOM_GROCERY,
     familyWarranty: false,
     specs: JSON.stringify({
       updatedAt,

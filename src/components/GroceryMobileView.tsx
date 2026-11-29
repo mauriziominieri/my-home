@@ -24,6 +24,7 @@ import {
   QuickGroceryItem,
 } from '../utils/carGroceryStore';
 import { runSmartGrocerySearch } from '../utils/grocerySmartSearch';
+import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { GroceryProductArt } from './GroceryProductArt';
 import { SortState } from './SortableHeader';
@@ -215,20 +216,36 @@ export function GroceryMobileView({
   const savedScrollYRef = useRef<number>(0);
   const noticeTimerRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
+  const holdVisualTimerRef = useRef<number | null>(null);
+  const popResetTimerRef = useRef<number | null>(null);
   const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
   const longPressFiredRef = useRef<boolean>(false);
+  const [holdingKey, setHoldingKey] = useState<string | null>(null);
+  const [popKey, setPopKey] = useState<string | null>(null);
 
   function clearLongPress() {
     if (longPressTimerRef.current !== null) {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
+    if (holdVisualTimerRef.current !== null) {
+      window.clearTimeout(holdVisualTimerRef.current);
+      holdVisualTimerRef.current = null;
+    }
     longPressStartRef.current = null;
+    setHoldingKey(null);
   }
 
-  useEffect(() => () => clearLongPress(), []);
+  useEffect(() => {
+    return () => {
+      clearLongPress();
+      if (popResetTimerRef.current !== null) {
+        window.clearTimeout(popResetTimerRef.current);
+      }
+    };
+  }, []);
 
-  function makeLongPressHandlers(onLongPressAction: () => void) {
+  function makeLongPressHandlers(itemKey: string, onLongPressAction: () => void) {
     if (readOnly) return {};
     return {
       onPointerDown: (e: React.PointerEvent) => {
@@ -237,18 +254,28 @@ export function GroceryMobileView({
         clearLongPress();
         longPressFiredRef.current = false;
         longPressStartRef.current = { x: e.clientX, y: e.clientY };
+
+        holdVisualTimerRef.current = window.setTimeout(() => {
+          holdVisualTimerRef.current = null;
+          setHoldingKey(itemKey);
+        }, 95);
+
         longPressTimerRef.current = window.setTimeout(() => {
           longPressTimerRef.current = null;
           longPressFiredRef.current = true;
-          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-            try {
-              navigator.vibrate(14);
-            } catch {
-              // ignore
-            }
+          setHoldingKey(null);
+          setPopKey(itemKey);
+          if (popResetTimerRef.current !== null) {
+            window.clearTimeout(popResetTimerRef.current);
           }
+          popResetTimerRef.current = window.setTimeout(() => {
+            setPopKey(null);
+            popResetTimerRef.current = null;
+          }, 260);
+
+          triggerHaptic('longPress');
           onLongPressAction();
-        }, 460);
+        }, 440);
       },
       onPointerMove: (e: React.PointerEvent) => {
         if (!longPressStartRef.current || longPressTimerRef.current === null) return;
@@ -270,6 +297,28 @@ export function GroceryMobileView({
     };
   }
 
+  function getHapticCardClass(itemKey: string): string {
+    if (holdingKey === itemKey) {
+      return 'scale-[0.95] ring-2 ring-sky-400/80 dark:ring-sky-400/70 shadow-md shadow-sky-500/20';
+    }
+    if (popKey === itemKey) {
+      return 'animate-haptic-pop ring-2 ring-emerald-400/85 dark:ring-emerald-300/80 shadow-md shadow-emerald-500/20';
+    }
+    return '';
+  }
+
+  function renderHoldProgressBar(itemKey: string) {
+    if (holdingKey !== itemKey) return null;
+    return (
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-sky-500/20 dark:bg-sky-400/20 overflow-hidden"
+      >
+        <span className="block h-full w-full bg-gradient-to-r from-sky-500 to-emerald-500 dark:from-sky-400 dark:to-emerald-400 animate-haptic-hold-fill" />
+      </span>
+    );
+  }
+
   function consumeLongPressSuppressClick(): boolean {
     if (!longPressFiredRef.current) return false;
     longPressFiredRef.current = false;
@@ -277,6 +326,7 @@ export function GroceryMobileView({
   }
 
   function changeLayoutMode(next: MobileGroceryLayoutMode) {
+    triggerHaptic('light');
     setLayoutMode(next);
     try {
       window.localStorage.setItem(MOBILE_LAYOUT_STORAGE_KEY, next);
@@ -423,11 +473,10 @@ export function GroceryMobileView({
     [filteredProducts]
   );
 
-  // Show quick items in "Da comprare" when viewing all stores (or when they aren't filtered out by store selection — keep visible when in shopping list!)
+  // Show quick items in "Da comprare" (including synced quick items on read-only devices)
   const visibleQuickItems = useMemo(() => {
-    if (readOnly) return [];
     return filteredQuickItems;
-  }, [readOnly, filteredQuickItems]);
+  }, [filteredQuickItems]);
 
   const toBuyTotalCount = inListProducts.length + visibleQuickItems.length;
 
@@ -613,7 +662,10 @@ export function GroceryMobileView({
           {totalShoppingListCount > 0 && (
             <button
               type="button"
-              onClick={() => void onCopyShoppingList()}
+              onClick={() => {
+                triggerHaptic('success');
+                void onCopyShoppingList();
+              }}
               aria-label="Copia lista spesa"
               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center gap-1 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold active:scale-[0.97]"
             >
@@ -647,8 +699,8 @@ export function GroceryMobileView({
         onSignIn={onSignIn}
         pageName="Spesa"
         unlockedFeatures={[
-          'Aggiungi o spunta articoli nella lista a costo zero sul DB, anche offline',
-          'Salva prodotti nel catalogo prezzi e sincronizza la lista su cloud in 1 operazione',
+          'Aggiungi o spunta articoli nella lista con sincronizzazione automatica tra dispositivi',
+          'Salva prodotti nel catalogo prezzi e condividi la lista da comprare in tempo reale',
         ]}
       />
 
@@ -835,37 +887,48 @@ export function GroceryMobileView({
           </div>
         ) : layoutMode === 'grid' ? (
           <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
-            {visibleQuickItems.map((qItem) => (
+            {visibleQuickItems.map((qItem) => {
+              const cardKey = `quick-grid-${qItem.id}`;
+              return (
               <div
                 key={qItem.id}
                 role="button"
-                tabIndex={0}
-                {...makeLongPressHandlers(() => onOpenNewFormWithPrefill(qItem.name, qItem.id))}
+                tabIndex={readOnly ? -1 : 0}
+                {...makeLongPressHandlers(cardKey, () => onOpenNewFormWithPrefill(qItem.name, qItem.id))}
                 onClick={() => {
                   if (consumeLongPressSuppressClick()) return;
-                  onRemoveQuickItem(qItem.id);
+                  if (!readOnly) {
+                    triggerHaptic('light');
+                    onRemoveQuickItem(qItem.id);
+                  }
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
+                  if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
                     e.preventDefault();
                     onRemoveQuickItem(qItem.id);
                   }
                 }}
-                className="relative min-h-[108px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-2 pt-2.5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] cursor-pointer"
+                className={`relative overflow-hidden min-h-[108px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-2 pt-2.5 pb-2 flex flex-col items-center justify-between text-center transition-transform select-none [-webkit-touch-callout:none] ${
+                  readOnly ? 'cursor-default' : 'active:scale-[0.96] cursor-pointer'
+                } ${getHapticCardClass(cardKey)}`}
               >
-                <button
-                  type="button"
-                  data-no-longpress="true"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenNewFormWithPrefill(qItem.name, qItem.id);
-                  }}
-                  aria-label={`Aggiungi prezzi a ${qItem.name}`}
-                  className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-white/70 dark:hover:bg-slate-900/60"
-                >
-                  +€
-                </button>
+                {renderHoldProgressBar(cardKey)}
+                {!readOnly && (
+                  <button
+                    type="button"
+                    data-no-longpress="true"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerHaptic('light');
+                      onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                    }}
+                    aria-label={`Aggiungi prezzi a ${qItem.name}`}
+                    className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-white/70 dark:hover:bg-slate-900/60"
+                  >
+                    +€
+                  </button>
+                )}
 
                 <GroceryProductArt name={qItem.name} category={qItem.category} className="w-9 h-9" />
 
@@ -878,17 +941,23 @@ export function GroceryMobileView({
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
 
-            {inListProducts.map((item) => (
+            {inListProducts.map((item) => {
+              const cardKey = `grid-in-${item.id}`;
+              return (
               <div
                 key={item.id}
                 role="button"
                 tabIndex={readOnly ? -1 : 0}
-                {...makeLongPressHandlers(() => onOpenEditForm(item))}
+                {...makeLongPressHandlers(cardKey, () => onOpenEditForm(item))}
                 onClick={() => {
                   if (consumeLongPressSuppressClick()) return;
-                  if (!readOnly) onToggleShoppingList(item);
+                  if (!readOnly) {
+                    triggerHaptic('light');
+                    onToggleShoppingList(item);
+                  }
                 }}
                 onKeyDown={(e) => {
                   if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
@@ -896,8 +965,9 @@ export function GroceryMobileView({
                     onToggleShoppingList(item);
                   }
                 }}
-                className="relative min-h-[108px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-2 pt-2.5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] cursor-pointer"
+                className={`relative overflow-hidden min-h-[108px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-2 pt-2.5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] cursor-pointer ${getHapticCardClass(cardKey)}`}
               >
+                {renderHoldProgressBar(cardKey)}
                 {item.photoDataUrl && (
                   <button
                     type="button"
@@ -940,33 +1010,49 @@ export function GroceryMobileView({
                 <GroceryProductArt
                   name={item.name}
                   category={item.category}
+                  notes={item.notes}
                   className="w-9 h-9"
                 />
 
-                <div className="w-full mt-1 space-y-1">
+                <div className="w-full mt-1 space-y-0.5">
                   <div className="text-[12.5px] font-bold leading-tight text-slate-900 dark:text-slate-50 line-clamp-2">
                     {item.name}
                   </div>
+                  {item.notes && (
+                    <div className="text-[10px] leading-tight text-emerald-800/80 dark:text-emerald-200/80 truncate px-0.5">
+                      {item.notes}
+                    </div>
+                  )}
                   {renderTileBestMeta(item, true, 'grid')}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="space-y-1.5">
-            {visibleQuickItems.map((qItem) => (
+            {visibleQuickItems.map((qItem) => {
+              const rowKey = `quick-list-${qItem.id}`;
+              return (
               <div
                 key={qItem.id}
-                className="min-h-[56px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-3 py-2 flex items-center gap-2"
+                className={`relative overflow-hidden min-h-[56px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-3 py-2 flex items-center gap-2 transition-transform ${getHapticCardClass(rowKey)}`}
               >
+                {renderHoldProgressBar(rowKey)}
                 <button
                   type="button"
-                  {...makeLongPressHandlers(() => onOpenNewFormWithPrefill(qItem.name, qItem.id))}
+                  disabled={readOnly}
+                  {...makeLongPressHandlers(rowKey, () => onOpenNewFormWithPrefill(qItem.name, qItem.id))}
                   onClick={() => {
                     if (consumeLongPressSuppressClick()) return;
-                    onRemoveQuickItem(qItem.id);
+                    if (!readOnly) {
+                      triggerHaptic('light');
+                      onRemoveQuickItem(qItem.id);
+                    }
                   }}
-                  className="flex-1 min-w-0 min-h-[40px] flex items-center gap-2.5 text-left active:scale-[0.99] select-none [-webkit-touch-callout:none]"
+                  className={`flex-1 min-w-0 min-h-[40px] flex items-center gap-2.5 text-left select-none [-webkit-touch-callout:none] ${
+                    readOnly ? 'cursor-default' : 'active:scale-[0.99]'
+                  }`}
                 >
                   <GroceryProductArt name={qItem.name} category={qItem.category} className="w-8 h-8" />
                   <div className="min-w-0 flex-1">
@@ -978,27 +1064,37 @@ export function GroceryMobileView({
                     </div>
                   </div>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenNewFormWithPrefill(qItem.name, qItem.id)}
-                  className="min-h-[40px] px-2.5 rounded-xl text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-white/60 dark:hover:bg-slate-900/60 shrink-0"
-                >
-                  + Prezzi
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                    }}
+                    className="min-h-[40px] px-2.5 rounded-xl text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-white/60 dark:hover:bg-slate-900/60 shrink-0"
+                  >
+                    + Prezzi
+                  </button>
+                )}
               </div>
-            ))}
+              );
+            })}
 
-            {inListProducts.map((item) => (
+            {inListProducts.map((item) => {
+              const rowKey = `list-in-${item.id}`;
+              return (
               <div
                 key={item.id}
-                className="min-h-[56px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-3 py-2 flex items-center gap-2"
+                className={`relative overflow-hidden min-h-[56px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-3 py-2 flex items-center gap-2 transition-transform ${getHapticCardClass(rowKey)}`}
               >
+                {renderHoldProgressBar(rowKey)}
                 <button
                   type="button"
                   disabled={readOnly}
-                  {...makeLongPressHandlers(() => onOpenEditForm(item))}
+                  {...makeLongPressHandlers(rowKey, () => onOpenEditForm(item))}
                   onClick={() => {
                     if (consumeLongPressSuppressClick()) return;
+                    triggerHaptic('light');
                     onToggleShoppingList(item);
                   }}
                   className="flex-1 min-w-0 min-h-[40px] flex items-center justify-between gap-2.5 text-left active:scale-[0.99] select-none [-webkit-touch-callout:none]"
@@ -1007,6 +1103,7 @@ export function GroceryMobileView({
                     <GroceryProductArt
                       name={item.name}
                       category={item.category}
+                      notes={item.notes}
                       className="w-8 h-8"
                     />
                     <div className="min-w-0 flex-1">
@@ -1014,9 +1111,9 @@ export function GroceryMobileView({
                         {item.name}
                       </div>
                       <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
-                        {formatCustomUnit(item.unit)
-                          ? `${formatCustomUnit(item.unit)} · ${item.category}`
-                          : item.category}
+                        {[formatCustomUnit(item.unit), item.category, item.notes]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </div>
                     </div>
                   </div>
@@ -1053,7 +1150,8 @@ export function GroceryMobileView({
                   </button>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -1091,15 +1189,20 @@ export function GroceryMobileView({
             </div>
           ) : layoutMode === 'grid' ? (
             <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
-              {notInListProducts.map((item) => (
+              {notInListProducts.map((item) => {
+                const cardKey = `grid-out-${item.id}`;
+                return (
                 <div
                   key={item.id}
                   role="button"
                   tabIndex={readOnly ? -1 : 0}
-                  {...makeLongPressHandlers(() => onOpenEditForm(item))}
+                  {...makeLongPressHandlers(cardKey, () => onOpenEditForm(item))}
                   onClick={() => {
                     if (consumeLongPressSuppressClick()) return;
-                    if (!readOnly) onToggleShoppingList(item);
+                    if (!readOnly) {
+                      triggerHaptic('light');
+                      onToggleShoppingList(item);
+                    }
                   }}
                   onKeyDown={(e) => {
                     if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
@@ -1107,8 +1210,9 @@ export function GroceryMobileView({
                       onToggleShoppingList(item);
                     }
                   }}
-                  className="relative min-h-[106px] rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/75 px-2 pt-2.5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] cursor-pointer"
+                  className={`relative overflow-hidden min-h-[106px] rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/75 px-2 pt-2.5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] cursor-pointer ${getHapticCardClass(cardKey)}`}
                 >
+                  {renderHoldProgressBar(cardKey)}
                   {item.photoDataUrl && (
                     <button
                       type="button"
@@ -1151,32 +1255,43 @@ export function GroceryMobileView({
                   <GroceryProductArt
                     name={item.name}
                     category={item.category}
+                    notes={item.notes}
                     className="w-9 h-9"
                     muted
                   />
 
-                  <div className="w-full mt-1 space-y-1">
+                  <div className="w-full mt-1 space-y-0.5">
                     <div className="text-[12.5px] font-semibold leading-tight text-slate-700 dark:text-slate-200 line-clamp-2">
                       {item.name}
                     </div>
+                    {item.notes && (
+                      <div className="text-[10px] leading-tight text-slate-500 dark:text-slate-400 truncate px-0.5">
+                        {item.notes}
+                      </div>
+                    )}
                     {renderTileBestMeta(item, false, 'grid')}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="space-y-1.5">
-              {notInListProducts.map((item) => (
+              {notInListProducts.map((item) => {
+                const rowKey = `list-out-${item.id}`;
+                return (
                 <div
                   key={item.id}
-                  className="min-h-[54px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/75 px-3 py-2 flex items-center gap-2"
+                  className={`relative overflow-hidden min-h-[54px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/75 px-3 py-2 flex items-center gap-2 transition-transform ${getHapticCardClass(rowKey)}`}
                 >
+                  {renderHoldProgressBar(rowKey)}
                   <button
                     type="button"
                     disabled={readOnly}
-                    {...makeLongPressHandlers(() => onOpenEditForm(item))}
+                    {...makeLongPressHandlers(rowKey, () => onOpenEditForm(item))}
                     onClick={() => {
                       if (consumeLongPressSuppressClick()) return;
+                      triggerHaptic('light');
                       onToggleShoppingList(item);
                     }}
                     className="flex-1 min-w-0 min-h-[40px] flex items-center justify-between gap-2.5 text-left active:scale-[0.99] select-none [-webkit-touch-callout:none]"
@@ -1185,6 +1300,7 @@ export function GroceryMobileView({
                       <GroceryProductArt
                         name={item.name}
                         category={item.category}
+                        notes={item.notes}
                         className="w-8 h-8"
                         muted
                       />
@@ -1193,9 +1309,9 @@ export function GroceryMobileView({
                           {item.name}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {formatCustomUnit(item.unit)
-                            ? `${formatCustomUnit(item.unit)} · ${item.category}`
-                            : item.category}
+                          {[formatCustomUnit(item.unit), item.category, item.notes]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </div>
                       </div>
                     </div>
@@ -1232,7 +1348,8 @@ export function GroceryMobileView({
                     </button>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -1314,21 +1431,25 @@ export function GroceryMobileView({
                 {smartSearch.hasQuery ? (
                   <>
                     {/* Quick Items matching query */}
-                    {smartSearch.quickMatches.map(({ item }) => (
+                    {smartSearch.quickMatches.map(({ item }) => {
+                      const searchKey = `search-quick-${item.id}`;
+                      return (
                       <button
                         key={item.id}
                         type="button"
-                        {...makeLongPressHandlers(() => {
+                        {...makeLongPressHandlers(searchKey, () => {
                           closeMobileSearch();
                           onOpenNewFormWithPrefill(item.name, item.id);
                         })}
                         onClick={() => {
                           if (consumeLongPressSuppressClick()) return;
+                          triggerHaptic('light');
                           onRemoveQuickItem(item.id);
                           showSheetNotice(`${item.name} tolto dalla lista (0 op DB)`);
                         }}
-                        className="w-full min-h-[48px] px-3 py-2 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300/75 dark:border-emerald-500/40 flex items-center justify-between gap-2 text-left active:scale-[0.98] select-none [-webkit-touch-callout:none]"
+                        className={`relative overflow-hidden w-full min-h-[48px] px-3 py-2 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300/75 dark:border-emerald-500/40 flex items-center justify-between gap-2 text-left active:scale-[0.98] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(searchKey)}`}
                       >
+                        {renderHoldProgressBar(searchKey)}
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <GroceryProductArt name={item.name} category={item.category} className="w-7 h-7" />
                           <div className="min-w-0 flex-1">
@@ -1344,11 +1465,13 @@ export function GroceryMobileView({
                           In lista
                         </span>
                       </button>
-                    ))}
+                      );
+                    })}
 
                     {/* Catalog Matches */}
                     {smartSearch.catalogMatches.map(({ product, meta }) => {
                       const best = getBestSupermarkets(product);
+                      const searchKey = `search-cat-${product.id}`;
                       const bestText =
                         best.bestIds.length > 0 && best.minPrice !== null
                           ? `${best.bestIds.map((id) => storeMeta[id].label).join('/')} ${formatPriceEur(best.minPrice)}`
@@ -1356,21 +1479,23 @@ export function GroceryMobileView({
                       return (
                         <div
                           key={product.id}
-                          className={`min-h-[50px] px-3 py-2 rounded-2xl border flex items-center gap-2 transition-colors ${
+                          className={`relative overflow-hidden min-h-[50px] px-3 py-2 rounded-2xl border flex items-center gap-2 transition-all ${
                             product.inShoppingList
                               ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/40'
                               : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800'
-                          }`}
+                          } ${getHapticCardClass(searchKey)}`}
                         >
+                          {renderHoldProgressBar(searchKey)}
                           <button
                             type="button"
                             disabled={readOnly}
-                            {...makeLongPressHandlers(() => {
+                            {...makeLongPressHandlers(searchKey, () => {
                               closeMobileSearch();
                               onOpenEditForm(product);
                             })}
                             onClick={() => {
                               if (consumeLongPressSuppressClick()) return;
+                              triggerHaptic('light');
                               if (product.inShoppingList) {
                                 onToggleShoppingList(product);
                                 showSheetNotice(`${product.name} tolto dalla lista`);
@@ -1385,6 +1510,7 @@ export function GroceryMobileView({
                               <GroceryProductArt
                                 name={product.name}
                                 category={product.category}
+                                notes={product.notes}
                                 className="w-7 h-7"
                                 muted={!product.inShoppingList}
                               />
@@ -1437,7 +1563,7 @@ export function GroceryMobileView({
                         <div className="pt-1">
                           <button
                             type="button"
-                            {...makeLongPressHandlers(() => {
+                            {...makeLongPressHandlers('search-new-item', () => {
                               const q = mobileQuery.trim();
                               if (!q) return;
                               closeMobileSearch();
@@ -1450,12 +1576,14 @@ export function GroceryMobileView({
                               if (!trimmed) return;
                               const added = onAddQuickItem(trimmed);
                               if (added) {
+                                triggerHaptic('success');
                                 showSheetNotice(`${trimmed} aggiunto alla lista (0 op DB)`);
                                 setMobileQuery('');
                               }
                             }}
-                            className="w-full min-h-[52px] px-3.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:text-slate-950 text-left flex items-center justify-between gap-2 active:scale-[0.98] select-none [-webkit-touch-callout:none]"
+                            className={`relative overflow-hidden w-full min-h-[52px] px-3.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:text-slate-950 text-left flex items-center justify-between gap-2 active:scale-[0.98] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass('search-new-item')}`}
                           >
+                            {renderHoldProgressBar('search-new-item')}
                             <div className="min-w-0">
                               <div className="text-xs font-bold truncate">
                                 + Aggiungi &quot;{mobileQuery.trim()}&quot; in lista
@@ -1489,6 +1617,7 @@ export function GroceryMobileView({
                       <div className="grid grid-cols-2 gap-1.5">
                         {smartSearch.offListQuickPick.slice(0, 24).map((item) => {
                           const best = getBestSupermarkets(item);
+                          const searchPickKey = `search-pick-${item.id}`;
                           const boughtCount = purchaseCounts?.[item.id] ?? 0;
                           const bestText =
                             best.bestIds.length > 0 && best.minPrice !== null
@@ -1499,20 +1628,23 @@ export function GroceryMobileView({
                               key={item.id}
                               type="button"
                               disabled={readOnly}
-                              {...makeLongPressHandlers(() => {
+                              {...makeLongPressHandlers(searchPickKey, () => {
                                 closeMobileSearch();
                                 onOpenEditForm(item);
                               })}
                               onClick={() => {
                                 if (consumeLongPressSuppressClick()) return;
+                                triggerHaptic('light');
                                 onEnsureInShoppingList(item);
                                 showSheetNotice(`${item.name} aggiunto (0 op DB)`);
                               }}
-                              className="min-h-[48px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 text-left flex items-center gap-2 active:scale-[0.97] select-none [-webkit-touch-callout:none]"
+                              className={`relative overflow-hidden min-h-[48px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 text-left flex items-center gap-2 active:scale-[0.97] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(searchPickKey)}`}
                             >
+                              {renderHoldProgressBar(searchPickKey)}
                               <GroceryProductArt
                                 name={item.name}
                                 category={item.category}
+                                notes={item.notes}
                                 className="w-7 h-7"
                                 muted
                               />
@@ -1594,7 +1726,10 @@ export function GroceryMobileView({
             >
               <button
                 type="button"
-                onClick={() => onSelectSupermarket('all')}
+                onClick={() => {
+                  triggerHaptic('light');
+                  onSelectSupermarket('all');
+                }}
                 aria-pressed={bestStoreFilter === 'all'}
                 className={`min-h-[40px] rounded-xl border px-2 text-xs font-bold uppercase tracking-wide whitespace-nowrap inline-flex items-center justify-center gap-1 transition-colors active:scale-[0.97] ${
                   bestStoreFilter === 'all'
@@ -1613,7 +1748,10 @@ export function GroceryMobileView({
                   <button
                     key={id}
                     type="button"
-                    onClick={() => onSelectSupermarket(id)}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onSelectSupermarket(id);
+                    }}
                     aria-pressed={active}
                     className={`min-h-[40px] rounded-xl border px-2 text-xs font-bold uppercase tracking-wide whitespace-nowrap inline-flex items-center justify-center transition-colors active:scale-[0.97] ${
                       active
@@ -1633,7 +1771,7 @@ export function GroceryMobileView({
       {/* Bottom-Sheet Picker for Category & Sort (No Native Select Truncation) */}
       {activePicker && (
         <div
-          className="md:hidden fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[2px] flex items-end justify-center"
+          className="md:hidden fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
           onClick={() => setActivePicker(null)}
           role="dialog"
           aria-modal="true"
@@ -1641,7 +1779,7 @@ export function GroceryMobileView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[75vh] flex flex-col"
+            className="w-full max-w-lg rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[75vh] flex flex-col animate-sheet-slide-up"
           >
             <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-2" />
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
@@ -1663,6 +1801,7 @@ export function GroceryMobileView({
                   <button
                     type="button"
                     onClick={() => {
+                      triggerHaptic('light');
                       onChangeCategory('all');
                       setActivePicker(null);
                     }}
@@ -1684,6 +1823,7 @@ export function GroceryMobileView({
                         key={c}
                         type="button"
                         onClick={() => {
+                          triggerHaptic('light');
                           onChangeCategory(c);
                           setActivePicker(null);
                         }}
@@ -1709,6 +1849,7 @@ export function GroceryMobileView({
                       key={opt.value}
                       type="button"
                       onClick={() => {
+                        triggerHaptic('light');
                         onSortSelectChange(opt.value);
                         setActivePicker(null);
                       }}

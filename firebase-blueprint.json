@@ -367,7 +367,7 @@
     },
     "/users/{userId}/homeArticles/{articleId}": {
       "schema": { "$ref": "#/entities/HomeArticle" },
-      "description": "Dispositivi ed elettrodomestici di casa con stato garanzie"
+      "description": "Dispositivi di casa, catalogo spesa (__spesa__) e stato sincronizzato lista spesa (grocery_shopping_list_state)"
     },
     "/users/{userId}/productResearches/{researchId}": {
       "schema": { "$ref": "#/entities/ProductResearch" },

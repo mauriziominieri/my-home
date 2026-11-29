@@ -481,6 +481,7 @@ service cloud.firestore {
       allow get: if isValidId(articleId)
         && (isOwner(userId)
           || (articleId == 'climate_autopilot_state' && isPublicDataOwner(userId))
+          || (articleId == 'grocery_shopping_list_state' && isPublicDataOwner(userId))
           || (isPublicDataOwner(userId) && existing().room == '__spesa__'));
       allow list: if (isOwner(userId) && existing().ownerId == userId)
         || (isPublicDataOwner(userId) && existing().room == '__spesa__');

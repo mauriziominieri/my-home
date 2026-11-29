@@ -72,11 +72,13 @@ export type GroceryArtKey =
   | 'sponge'
   | 'trash_bag'
   | 'cleaning'
+  | 'whole_grain'
   | 'pantry';
 
 interface GroceryProductArtProps {
   name: string;
   category?: string;
+  notes?: string;
   className?: string;
   muted?: boolean;
 }
@@ -230,14 +232,40 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     pattern: /\b(detersiv\w*|candeggina|ammorbidente|sgrassatore|lavastoviglie|brillantante|anticalcare|disinfettante|pastiglie)\b/,
     key: 'cleaning',
   },
+  {
+    pattern: /\b(integrale|integrali|segale|kamut|senatore\s+cappelli|cereali\s+antichi)\b/,
+    key: 'whole_grain',
+  },
 ];
 
-export function resolveGroceryArtKey(name: string, category?: string): GroceryArtKey {
-  const norm = normalizeGroceryText(name);
+export function resolveGroceryArtKey(
+  name: string,
+  category?: string,
+  notes?: string
+): GroceryArtKey {
+  const normName = normalizeGroceryText(name);
   for (const rule of KEYWORD_TO_ART) {
-    if (rule.pattern.test(norm)) {
+    if (rule.pattern.test(normName)) {
+      // If name alone only matched generic "whole_grain" (e.g. saved just as "Integrale"),
+      // inspect notes to see if it specifies pasta/rice/bread/cookies/flour first.
+      if (rule.key === 'whole_grain' && notes) {
+        break;
+      }
       return rule.key;
     }
+  }
+
+  const normWithNotes = normalizeGroceryText(`${name} ${notes || ''}`);
+  if (normWithNotes && normWithNotes !== normName) {
+    for (const rule of KEYWORD_TO_ART) {
+      if (rule.pattern.test(normWithNotes)) {
+        return rule.key;
+      }
+    }
+  }
+
+  if (/\b(integrale|integrali|segale|kamut)\b/.test(normName)) {
+    return 'whole_grain';
   }
 
   switch (category) {
@@ -264,7 +292,7 @@ export function resolveGroceryArtKey(name: string, category?: string): GroceryAr
   }
 }
 
-function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
+function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.ReactNode {
   switch (artKey) {
     case 'apple':
       return (
@@ -672,9 +700,9 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
     case 'pasta':
       return (
         <>
-          <path d="M9 14 L18 19 L9 24 C10.2 21 10.2 17 9 14 Z" fill="#f59e0b" />
-          <path d="M31 14 L22 19 L31 24 C29.8 21 29.8 17 31 14 Z" fill="#f59e0b" />
-          <rect x="17" y="16" width="6" height="6" rx="2" fill="#d97706" />
+          <path d="M9 14 L18 19 L9 24 C10.2 21 10.2 17 9 14 Z" fill={isWholeGrain ? '#b45309' : '#f59e0b'} />
+          <path d="M31 14 L22 19 L31 24 C29.8 21 29.8 17 31 14 Z" fill={isWholeGrain ? '#b45309' : '#f59e0b'} />
+          <rect x="17" y="16" width="6" height="6" rx="2" fill={isWholeGrain ? '#78350f' : '#d97706'} />
           <path d="M10 29 C14 26 26 26 30 29" stroke="#ef4444" strokeWidth="2.8" strokeLinecap="round" fill="none" />
           <circle cx="20" cy="30" r="2.2" fill="#22c55e" />
         </>
@@ -683,9 +711,14 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
     case 'rice':
       return (
         <>
-          <path d="M10.5 21 C10.5 14.5 14.5 11.5 20 11.5 C25.5 11.5 29.5 14.5 29.5 21 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.2" />
-          <path d="M8 21 L32 21 C31.5 28.5 26.5 33 20 33 C13.5 33 8.5 28.5 8 21 Z" fill="#0ea5e9" />
-          <path d="M14 17.5 L16 16 M20 15.5 L22.2 16.5 M24.5 18 L26 16.5" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round" />
+          <path
+            d="M10.5 21 C10.5 14.5 14.5 11.5 20 11.5 C25.5 11.5 29.5 14.5 29.5 21 Z"
+            fill={isWholeGrain ? '#e7c288' : '#f8fafc'}
+            stroke={isWholeGrain ? '#b45309' : '#cbd5e1'}
+            strokeWidth="1.2"
+          />
+          <path d="M8 21 L32 21 C31.5 28.5 26.5 33 20 33 C13.5 33 8.5 28.5 8 21 Z" fill={isWholeGrain ? '#d97706' : '#0ea5e9'} />
+          <path d="M14 17.5 L16 16 M20 15.5 L22.2 16.5 M24.5 18 L26 16.5" stroke={isWholeGrain ? '#92400e' : '#94a3b8'} strokeWidth="1.5" strokeLinecap="round" />
         </>
       );
 
@@ -1045,6 +1078,20 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
         </>
       );
 
+    case 'whole_grain':
+      return (
+        <>
+          <path d="M20 34.5 L20 9.5" stroke="#b45309" strokeWidth="2.1" strokeLinecap="round" />
+          <ellipse cx="16.2" cy="14" rx="2.6" ry="4.1" transform="rotate(-32 16.2 14)" fill="#f59e0b" />
+          <ellipse cx="23.8" cy="14" rx="2.6" ry="4.1" transform="rotate(32 23.8 14)" fill="#d97706" />
+          <ellipse cx="15.8" cy="20" rx="2.7" ry="4.3" transform="rotate(-34 15.8 20)" fill="#d97706" />
+          <ellipse cx="24.2" cy="20" rx="2.7" ry="4.3" transform="rotate(34 24.2 20)" fill="#f59e0b" />
+          <ellipse cx="16.2" cy="26.2" rx="2.7" ry="4.2" transform="rotate(-32 16.2 26.2)" fill="#f59e0b" />
+          <ellipse cx="23.8" cy="26.2" rx="2.7" ry="4.2" transform="rotate(32 23.8 26.2)" fill="#b45309" />
+          <ellipse cx="20" cy="9.5" rx="2.2" ry="3.8" fill="#fbbf24" />
+        </>
+      );
+
     case 'pantry':
     default:
       return (
@@ -1061,10 +1108,13 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
 export function GroceryProductArt({
   name,
   category,
+  notes,
   className = 'w-9 h-9',
   muted = false,
 }: GroceryProductArtProps) {
-  const artKey = resolveGroceryArtKey(name, category);
+  const artKey = resolveGroceryArtKey(name, category, notes);
+  const combinedNorm = normalizeGroceryText(`${name} ${notes || ''}`);
+  const isWholeGrain = /\b(integrale|integrali|farro|kamut|venere)\b/.test(combinedNorm);
 
   return (
     <svg
@@ -1074,7 +1124,7 @@ export function GroceryProductArt({
         muted ? 'opacity-80' : 'opacity-100'
       }`}
     >
-      {renderArtVector(artKey)}
+      {renderArtVector(artKey, isWholeGrain)}
     </svg>
   );
 }
