@@ -1,12 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
   Clock,
   Droplets,
   Flame,
+  Minus,
   Pencil,
   Plus,
+  Search,
   ShieldCheck,
   Snowflake,
   Thermometer,
@@ -73,6 +75,9 @@ interface DomoticsViewProps {
   onDeleteClimateLog: (id: string) => Promise<void>;
 }
 
+type DomoticsTabId = 'log' | 'ariston' | 'neasmart' | 'tutte';
+type SessionFilterId = 'tutte' | 'riscaldamento' | 'raffrescamento' | 'vmc';
+
 const ARISTON_MODES: { value: AristonMode; label: string }[] = [
   { value: 'riscaldamento', label: 'Riscaldamento' },
   { value: 'raffrescamento', label: 'Raffrescamento' },
@@ -102,6 +107,119 @@ const ROOM_LABELS: Record<RoomId, string> = {
   maurizio: 'Maurizio',
 };
 
+function getInitialDomoticsTab(): DomoticsTabId {
+  if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+    return 'tutte';
+  }
+  return 'log';
+}
+
+interface TouchSliderStepperProps {
+  label: string;
+  value: number;
+  unit: string;
+  min: number;
+  max: number;
+  step?: number;
+  accentTone?: 'brand' | 'sky';
+  disabled?: boolean;
+  onCommit: (nextValue: number) => void;
+}
+
+function TouchSliderStepper({
+  label,
+  value,
+  unit,
+  min,
+  max,
+  step = 1,
+  accentTone = 'brand',
+  disabled = false,
+  onCommit,
+}: TouchSliderStepperProps) {
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  function clamp(v: number) {
+    return Math.min(max, Math.max(min, v));
+  }
+
+  function stepBy(delta: number) {
+    if (disabled) return;
+    const next = clamp(Math.round((draft + delta) * 10) / 10);
+    setDraft(next);
+    if (next !== value) {
+      onCommit(next);
+    }
+  }
+
+  function flushDraft() {
+    if (disabled) return;
+    const next = clamp(draft);
+    if (next !== value) {
+      onCommit(next);
+    }
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+          {label}
+        </span>
+        <span className="text-sm font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+          {draft} {unit}
+        </span>
+      </div>
+
+      <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          disabled={disabled || draft <= min}
+          onClick={() => stepBy(-step)}
+          aria-label={`Riduci ${label}`}
+          className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 transition-colors active:scale-95 shrink-0"
+        >
+          <Minus className="w-4 h-4" />
+        </button>
+
+        <div className="flex-1 flex items-center py-2">
+          <input
+            type="range"
+            min={min}
+            max={max}
+            step={step}
+            disabled={disabled}
+            value={draft}
+            onChange={(e) => setDraft(Number(e.target.value))}
+            onMouseUp={flushDraft}
+            onTouchEnd={flushDraft}
+            onKeyUp={flushDraft}
+            className={`w-full h-2 rounded-lg cursor-pointer ${
+              accentTone === 'sky'
+                ? 'accent-sky-600 dark:accent-sky-400'
+                : 'accent-brand-600 dark:accent-brand-400'
+            }`}
+          />
+        </div>
+
+        <button
+          type="button"
+          disabled={disabled || draft >= max}
+          onClick={() => stepBy(step)}
+          aria-label={`Aumenta ${label}`}
+          className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 transition-colors active:scale-95 shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function DomoticsView({
   config,
   readings,
@@ -117,8 +235,12 @@ export function DomoticsView({
   onUpdateClimateLog,
   onDeleteClimateLog,
 }: DomoticsViewProps) {
+  const [activeTab, setActiveTab] = useState<DomoticsTabId>(getInitialDomoticsTab);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  const [sessionFilter, setSessionFilter] = useState<SessionFilterId>('tutte');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const todayIso = getLocalTodayIso();
   const todaySessions = useMemo(
@@ -130,14 +252,16 @@ export function DomoticsView({
     [todayIso, vmcDaysMap, todaySessions]
   );
 
-  // NeaSmart session form state
+  // Unified Create / Edit Session Bottom Sheet modal
+  const [sessionModalOpen, setSessionModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [date, setDate] = useState(todayIso);
   const [mode, setMode] = useState<ClimateMode>('riscaldamento');
   const [timeSlots, setTimeSlots] = useState<ClimateTimeSlot[]>([
     { startTime: '09:00', endTime: '20:00' },
   ]);
   const [vmcMax, setVmcMax] = useState(false);
-  const [targetTemp, setTargetTemp] = useState('21');
+  const [targetTemp, setTargetTemp] = useState('21.0');
   const [selectedRooms, setSelectedRooms] = useState<RoomId[]>([
     'salone',
     'roberta',
@@ -147,18 +271,6 @@ export function DomoticsView({
   const [notes, setNotes] = useState('');
   const [submittingLog, setSubmittingLog] = useState(false);
 
-  // Stato modifica inline sulla riga della tabella + conferma eliminazione
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDate, setEditDate] = useState('');
-  const [editMode, setEditMode] = useState<ClimateMode>('riscaldamento');
-  const [editTimeSlots, setEditTimeSlots] = useState<ClimateTimeSlot[]>([
-    { startTime: '09:00', endTime: '20:00' },
-  ]);
-  const [editVmcMax, setEditVmcMax] = useState(false);
-  const [editTemp, setEditTemp] = useState('21.0');
-  const [editRooms, setEditRooms] = useState<RoomId[]>([]);
-  const [editNotes, setEditNotes] = useState('');
-  const [savingEdit, setSavingEdit] = useState(false);
   const [pendingDeleteLog, setPendingDeleteLog] = useState<ClimateSession | null>(null);
   const [deletingLog, setDeletingLog] = useState(false);
 
@@ -176,8 +288,25 @@ export function DomoticsView({
     dir: 'desc',
   });
 
-  const sortedLogs = useMemo(() => {
-    return [...climateLogs].sort((a, b) => {
+  const filteredAndSortedLogs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = climateLogs.filter((log) => {
+      const rowVmc = isVmcMaxForDate(log.date, vmcDaysMap, [log]);
+      if (sessionFilter === 'riscaldamento' && log.mode !== 'riscaldamento') return false;
+      if (sessionFilter === 'raffrescamento' && log.mode !== 'raffrescamento') return false;
+      if (sessionFilter === 'vmc' && !rowVmc) return false;
+      if (q) {
+        const roomStr = log.rooms.map((r) => ROOM_LABELS[r] || r).join(' ').toLowerCase();
+        const dateStr = formatReadingDate(log.date).toLowerCase();
+        const notesStr = (log.notes || '').toLowerCase();
+        if (!roomStr.includes(q) && !dateStr.includes(q) && !notesStr.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
       const aSlots = getSessionTimeSlots(a);
       const bSlots = getSessionTimeSlots(b);
       switch (domoticsSort.key) {
@@ -211,7 +340,13 @@ export function DomoticsView({
           );
       }
     });
-  }, [climateLogs, domoticsSort, readingsByDate]);
+  }, [climateLogs, domoticsSort, readingsByDate, searchQuery, sessionFilter, vmcDaysMap]);
+
+  const aristonModeLabel =
+    ARISTON_MODES.find((m) => m.value === config.aristonMode)?.label || config.aristonMode;
+  const fanSpeedLabel =
+    FAN_SPEEDS.find((f) => f.value === config.neasmartFanSpeed)?.label ||
+    config.neasmartFanSpeed;
 
   async function applyChange(patch: Partial<HomeSystemConfig>) {
     setSaving(true);
@@ -222,6 +357,40 @@ export function DomoticsView({
     } finally {
       setSaving(false);
     }
+  }
+
+  function openNewSessionModal() {
+    setEditingId(null);
+    setDate(todayIso);
+    const defaultMode: ClimateMode =
+      climateAutopilot?.mode ||
+      (config.aristonMode === 'raffrescamento' ? 'raffrescamento' : 'riscaldamento');
+    setMode(defaultMode);
+    setTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
+    setVmcMax(false);
+    setTargetTemp(defaultMode === 'raffrescamento' ? '25.0' : '21.0');
+    setSelectedRooms(['salone', 'roberta', 'matrimoniale', 'maurizio']);
+    setNotes('');
+    setSessionModalOpen(true);
+  }
+
+  function openEditSessionModal(log: ClimateSession) {
+    setEditingId(log.id);
+    setDate(log.date);
+    setMode(log.mode);
+    setTimeSlots(getSessionTimeSlots(log));
+    setVmcMax(isVmcMaxForDate(log.date, vmcDaysMap, [log]));
+    setTargetTemp((log.targetTemp > 0 ? log.targetTemp : 21).toFixed(1));
+    setSelectedRooms([...log.rooms]);
+    setNotes(log.notes || '');
+    setSessionModalOpen(true);
+  }
+
+  function stepModalTemp(delta: number) {
+    const current = Number.parseFloat(targetTemp.replace(',', '.'));
+    const safe = Number.isFinite(current) ? current : 21;
+    const next = Math.min(30, Math.max(14, Math.round((safe + delta) * 2) / 2));
+    setTargetTemp(next.toFixed(1));
   }
 
   function toggleRoom(roomId: RoomId) {
@@ -253,28 +422,7 @@ export function DomoticsView({
     );
   }
 
-  function updateEditSlot(idx: number, patch: Partial<ClimateTimeSlot>) {
-    setEditTimeSlots((prev) =>
-      prev.map((slot, i) => (i === idx ? { ...slot, ...patch } : slot))
-    );
-  }
-
-  function addEditExtraSlot() {
-    setEditTimeSlots((prev) => {
-      if (prev.length >= 6) return prev;
-      const last = prev[prev.length - 1];
-      const nextStart = last?.endTime && last.endTime < '22:00' ? '15:00' : '18:00';
-      return [...prev, { startTime: nextStart, endTime: '20:00' }];
-    });
-  }
-
-  function removeEditSlot(idx: number) {
-    setEditTimeSlots((prev) =>
-      prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)
-    );
-  }
-
-  async function handleSaveSession(e: React.FormEvent) {
+  async function handleSubmitSession(e: React.FormEvent) {
     e.preventDefault();
     if (submittingLog || selectedRooms.length === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
     const cleanedSlots = normalizeTimeSlots(timeSlots);
@@ -285,76 +433,33 @@ export function DomoticsView({
     const first = cleanedSlots[0];
     const last = cleanedSlots[cleanedSlots.length - 1];
 
+    const payload: Omit<ClimateSession, 'id' | 'ownerId'> = {
+      date,
+      mode,
+      startTime: first.startTime,
+      endTime: last.endTime,
+      timeSlots:
+        cleanedSlots.length > 1
+          ? cleanedSlots.map(formatTimeSlotString)
+          : undefined,
+      vmcMax,
+      targetTemp: Math.round(tempNum * 10) / 10,
+      rooms: selectedRooms,
+      notes: notes.trim().slice(0, 240) || undefined,
+    };
+
     setSubmittingLog(true);
     try {
-      await onAddClimateLog({
-        date,
-        mode,
-        startTime: first.startTime,
-        endTime: last.endTime,
-        timeSlots:
-          cleanedSlots.length > 1
-            ? cleanedSlots.map(formatTimeSlotString)
-            : undefined,
-        vmcMax,
-        targetTemp: Math.round(tempNum * 10) / 10,
-        rooms: selectedRooms,
-        notes: notes.trim().slice(0, 240) || undefined,
-      });
+      if (editingId) {
+        await onUpdateClimateLog(editingId, payload);
+      } else {
+        await onAddClimateLog(payload);
+      }
+      setSessionModalOpen(false);
+      setEditingId(null);
       setNotes('');
     } finally {
       setSubmittingLog(false);
-    }
-  }
-
-  function startEditRow(log: ClimateSession) {
-    setEditingId(log.id);
-    setEditDate(log.date);
-    setEditMode(log.mode);
-    setEditTimeSlots(getSessionTimeSlots(log));
-    setEditVmcMax(isVmcMaxForDate(log.date, vmcDaysMap, [log]));
-    setEditTemp(log.targetTemp.toFixed(1));
-    setEditRooms([...log.rooms]);
-    setEditNotes(log.notes || '');
-  }
-
-  function toggleEditRoom(roomId: RoomId) {
-    setEditRooms((prev) =>
-      prev.includes(roomId)
-        ? prev.filter((r) => r !== roomId)
-        : [...prev, roomId]
-    );
-  }
-
-  async function saveEditRow(logId: string) {
-    if (editRooms.length === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(editDate)) return;
-    const cleanedSlots = normalizeTimeSlots(editTimeSlots);
-    if (cleanedSlots.length === 0) return;
-    const tempNum = Number.parseFloat(editTemp.replace(',', '.'));
-    if (!Number.isFinite(tempNum) || tempNum < 14 || tempNum > 30) return;
-
-    const first = cleanedSlots[0];
-    const last = cleanedSlots[cleanedSlots.length - 1];
-
-    setSavingEdit(true);
-    try {
-      await onUpdateClimateLog(logId, {
-        date: editDate,
-        mode: editMode,
-        startTime: first.startTime,
-        endTime: last.endTime,
-        timeSlots:
-          cleanedSlots.length > 1
-            ? cleanedSlots.map(formatTimeSlotString)
-            : undefined,
-        vmcMax: editVmcMax,
-        targetTemp: Math.round(tempNum * 10) / 10,
-        rooms: editRooms,
-        notes: editNotes.trim().slice(0, 240) || undefined,
-      });
-      setEditingId(null);
-    } finally {
-      setSavingEdit(false);
     }
   }
 
@@ -363,7 +468,6 @@ export function DomoticsView({
     setDeletingLog(true);
     try {
       const id = pendingDeleteLog.id;
-      if (editingId === id) setEditingId(null);
       await onDeleteClimateLog(id);
       setPendingDeleteLog(null);
     } finally {
@@ -371,23 +475,43 @@ export function DomoticsView({
     }
   }
 
+  const showLogSection = activeTab === 'log' || activeTab === 'tutte';
+  const showAristonSection = activeTab === 'ariston' || activeTab === 'tutte';
+  const showNeaSmartSection = activeTab === 'neasmart' || activeTab === 'tutte';
+
+  const latestLogReading = climateLogs[0] ? readingsByDate.get(climateLogs[0].date) : undefined;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            NeaSmart & Pompa di Calore Ariston
+          <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
+            Clima &amp; Domotica
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            Registro accensioni riscaldamento/raffrescamento per le 6 stanze correlato ai consumi reali e-distribuzione.
+            NeaSmart 6 stanze, Pompa di Calore Ariston e consumi e-distribuzione.
           </p>
         </div>
-        {savedNotice && (
-          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-            <Check className="w-3.5 h-3.5" />
-            <span>Impostazioni salvate</span>
-          </div>
-        )}
+
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {savedNotice && (
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+              <Check className="w-3.5 h-3.5" />
+              <span>Impostazioni salvate</span>
+            </div>
+          )}
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={openNewSessionModal}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              Nuova accensione
+            </button>
+          )}
+        </div>
       </div>
 
       <AccessUnlockBanner
@@ -401,878 +525,1127 @@ export function DomoticsView({
         ]}
       />
 
-      {onActivateAutopilot && onTurnOffAutopilot && (
-        <ClimateAutopilotCard
-          autopilot={climateAutopilot}
-          todaySessions={todaySessions}
-          todayVmcMax={todayVmcMax}
-          readOnly={readOnly}
-          onActivateAutopilot={onActivateAutopilot}
-          onTurnOffAutopilot={onTurnOffAutopilot}
-        />
-      )}
+      {/* Quick Glance Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('log')}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 rounded-2xl p-3.5 space-y-1 transition-colors"
+        >
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Autopilot oggi
+          </div>
+          <div className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 tabular-nums truncate">
+            {climateAutopilot?.active
+              ? `Acceso · ${climateAutopilot.targetTemp.toFixed(1)} °C`
+              : 'Spento'}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+            {todaySessions.length > 0
+              ? `${todaySessions.length} sessione oggi`
+              : 'Nessuna sessione oggi'}
+          </div>
+        </button>
 
-      {/* NeaSmart 6-Room Session Logger */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5 shadow-xs dark:shadow-none">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
-          <div>
-            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Registro Accensioni NeaSmart (6 Stanze)
-            </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-              Registra quando accendi riscaldamento o raffrescamento, fascia oraria, temperatura e stanze attive.
-            </p>
+        <button
+          type="button"
+          onClick={() => setActiveTab('ariston')}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 rounded-2xl p-3.5 space-y-1 transition-colors"
+        >
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Pompa Ariston
           </div>
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg">
+          <div className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
+            {aristonModeLabel}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+            Mandata {config.floorFlowTemp}°C · ACS {config.dhwTargetTemp}°C
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('neasmart')}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 rounded-2xl p-3.5 space-y-1 transition-colors"
+        >
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Deumidificatore
+          </div>
+          <div className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 tabular-nums truncate">
+            {config.neasmartPower ? `Attivo · ${config.neasmartTargetHumidity}% UR` : 'In standby'}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            Ventola {fanSpeedLabel}
+            {config.dewPointProtection ? ' · Rugiada OK' : ''}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('log')}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 rounded-2xl p-3.5 space-y-1 transition-colors"
+        >
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Storico accensioni
+          </div>
+          <div className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+            {climateLogs.length} {climateLogs.length === 1 ? 'sessione' : 'sessioni'}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+            {latestLogReading
+              ? `Ultima: ${latestLogReading.totalKwh.toFixed(1)} kWh`
+              : 'Correlato a e-distribuzione'}
+          </div>
+        </button>
+      </div>
+
+      {/* Swipeable Single-Row Section Tabs */}
+      <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl min-w-max">
+          {(
+            [
+              { id: 'log', label: `Autopilot & Log (${climateLogs.length})` },
+              { id: 'ariston', label: 'Pompa Ariston' },
+              { id: 'neasmart', label: 'Deumidificatore' },
+              { id: 'tutte', label: 'Tutte' },
+            ] as { id: DomoticsTabId; label: string }[]
+          ).map((tab) => (
             <button
+              key={tab.id}
               type="button"
-              onClick={() => setMode('riscaldamento')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                mode === 'riscaldamento'
-                  ? 'bg-amber-500 text-slate-950 dark:bg-amber-400 dark:text-slate-950 font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[42px] md:min-h-[34px] px-3.5 py-1.5 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === tab.id
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold shadow-xs dark:shadow-none'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
               }`}
             >
-              <Flame className="w-3.5 h-3.5" />
-              Riscaldamento
+              {tab.label}
             </button>
-            <button
-              type="button"
-              onClick={() => setMode('raffrescamento')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                mode === 'raffrescamento'
-                  ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              <Snowflake className="w-3.5 h-3.5" />
-              Raffrescamento
-            </button>
-          </div>
+          ))}
         </div>
+      </div>
 
-        {!readOnly && (() => {
-          const allDayForm = isAllDaySlots(timeSlots);
-          return (
-        <form onSubmit={handleSaveSession} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1">
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Data
-              </label>
-              <input
-                type="date"
-                required
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-              />
-            </div>
+      {showLogSection && (
+        <div className="space-y-5">
+          {onActivateAutopilot && onTurnOffAutopilot && (
+            <ClimateAutopilotCard
+              autopilot={climateAutopilot}
+              todaySessions={todaySessions}
+              todayVmcMax={todayVmcMax}
+              readOnly={readOnly}
+              onActivateAutopilot={onActivateAutopilot}
+              onTurnOffAutopilot={onTurnOffAutopilot}
+            />
+          )}
 
-            <div className="space-y-1">
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Temperatura (°C)
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min="14"
-                max="30"
-                required
-                value={targetTemp}
-                onChange={(e) => setTargetTemp(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Ventilazione Meccanica (VMC)
-              </label>
-              <button
-                type="button"
-                onClick={() => setVmcMax((v) => !v)}
-                className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors ${
-                  vmcMax
-                    ? 'bg-fuchsia-100 dark:bg-fuchsia-500/20 border-fuchsia-400 text-fuchsia-800 dark:text-fuchsia-200'
-                    : 'bg-slate-50 dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                <Wind className="w-3.5 h-3.5" />
-                {vmcMax ? 'VMC al massimo: ATTIVA' : 'VMC normale (clicca per Max)'}
-              </button>
-            </div>
-          </div>
-
-          {/* Multi-slot fasce orarie */}
-          <div className="space-y-2 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                Fasce Orarie (aggiungi più fasce se hai interrotto e riacceso, es. 09:00–12:00 e 15:00–20:00)
-              </label>
-              <div className="flex items-center gap-2">
+          {/* Sessions History Section */}
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs dark:shadow-none">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Registro Accensioni NeaSmart (6 Stanze)
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                  Sessioni giornaliere correlate ai consumi reali e-distribuzione.
+                </p>
+              </div>
+              {!readOnly && (
                 <button
                   type="button"
-                  onClick={() => {
-                    if (allDayForm) {
-                      setTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
-                    } else {
-                      setTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
-                    }
-                  }}
-                  className={`text-[10px] px-2 py-1 rounded border font-medium transition-colors ${
-                    allDayForm
-                      ? 'bg-sky-100 dark:bg-sky-500/20 border-sky-400 text-sky-700 dark:text-sky-300'
-                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
+                  onClick={openNewSessionModal}
+                  className="hidden sm:inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors whitespace-nowrap shrink-0"
                 >
-                  {allDayForm ? '✓ 24h Attivo' : 'Tutto il giorno (24h)'}
+                  <Plus className="w-3.5 h-3.5" />
+                  Aggiungi accensione
                 </button>
-                {!allDayForm && timeSlots.length < 6 && (
-                  <button
-                    type="button"
-                    onClick={addExtraSlot}
-                    className="inline-flex items-center gap-1 text-[10px] px-2.5 py-1 rounded border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 font-medium"
-                  >
-                    <Plus className="w-3 h-3" />
-                    Aggiungi fascia
-                  </button>
-                )}
-              </div>
+              )}
             </div>
 
-            {allDayForm ? (
-              <div className="w-full px-3 py-2 text-xs font-medium text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/30 rounded-lg text-center">
-                Tutto il giorno (24h)
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {timeSlots.map((slot, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5"
-                  >
-                    <span className="text-[10px] font-mono text-slate-500 shrink-0">
-                      #{idx + 1}
-                    </span>
-                    <input
-                      type="time"
-                      required
-                      value={slot.startTime}
-                      onChange={(e) => updateSlot(idx, { startTime: e.target.value })}
-                      className="flex-1 min-w-0 px-1.5 py-1 text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                    />
-                    <span className="text-slate-500">→</span>
-                    <input
-                      type="time"
-                      required
-                      value={slot.endTime}
-                      onChange={(e) => updateSlot(idx, { endTime: e.target.value })}
-                      className="flex-1 min-w-0 px-1.5 py-1 text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                    />
-                    {timeSlots.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeSlot(idx)}
-                        aria-label={`Rimuovi fascia ${idx + 1}`}
-                        className="p-1 text-slate-500 hover:text-rose-500 dark:hover:text-rose-400"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+            {/* Filter & Search Bar */}
+            {climateLogs.length > 0 && (
+              <div className="flex flex-col md:flex-row md:items-center gap-3">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cerca stanza, data (es. 18/11) o nota..."
+                    className="w-full h-11 md:h-9 pl-10 pr-8 text-base md:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:border-sky-500"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Svuota ricerca"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl min-w-max">
+                      {(
+                        [
+                          { id: 'tutte', label: 'Tutte' },
+                          { id: 'riscaldamento', label: 'Risc.' },
+                          { id: 'raffrescamento', label: 'Raffr.' },
+                          { id: 'vmc', label: 'VMC Max' },
+                        ] as { id: SessionFilterId; label: string }[]
+                      ).map((flt) => (
+                        <button
+                          key={flt.id}
+                          type="button"
+                          onClick={() => setSessionFilter(flt.id)}
+                          className={`min-h-[38px] md:min-h-[30px] px-3 py-1 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                            sessionFilter === flt.id
+                              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold shadow-xs dark:shadow-none'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
+                          }`}
+                        >
+                          {flt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                ))}
+
+                  {/* Mobile Sort Selector */}
+                  <select
+                    aria-label="Ordina sessioni"
+                    value={`${domoticsSort.key}:${domoticsSort.dir}`}
+                    onChange={(e) => {
+                      const [key, dir] = e.target.value.split(':') as [
+                        DomoticsSortKey,
+                        'asc' | 'desc',
+                      ];
+                      setDomoticsSort({ key, dir });
+                    }}
+                    className="md:hidden h-10 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:border-sky-500 shrink-0"
+                  >
+                    <option value="date:desc">Data ↓</option>
+                    <option value="date:asc">Data ↑</option>
+                    <option value="totalKwh:desc">Consumo ↓</option>
+                    <option value="targetTemp:desc">Temp. ↓</option>
+                  </select>
+                </div>
               </div>
             )}
-          </div>
 
-          {/* 6 Rooms Selector */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Stanze attive ({selectedRooms.length} / 6)
-              </label>
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedRooms(
-                    selectedRooms.length === HOME_ROOMS.length
-                      ? []
-                      : HOME_ROOMS.map((r) => r.id)
-                  )
-                }
-                className="text-[11px] text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300"
-              >
-                {selectedRooms.length === HOME_ROOMS.length
-                  ? 'Deseleziona tutte'
-                  : 'Seleziona tutte'}
-              </button>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-              {HOME_ROOMS.map((room) => {
-                const active = selectedRooms.includes(room.id);
-                return (
-                  <button
-                    key={room.id}
-                    type="button"
-                    onClick={() => toggleRoom(room.id)}
-                    className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors ${
-                      active
-                        ? mode === 'riscaldamento'
-                          ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-400 text-amber-900 dark:text-amber-200'
-                          : 'bg-sky-50 dark:bg-sky-500/20 border-sky-300 dark:border-sky-500/50 text-sky-800 dark:text-sky-200'
-                        : 'bg-slate-50 dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {room.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <input
-              type="text"
-              maxLength={240}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Note opzionali (es. prima accensione invernale, deumidificatore attivo...)"
-              className="w-full sm:flex-1 min-w-0 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg focus:outline-none focus:border-sky-500"
-            />
-            <button
-              type="submit"
-              disabled={submittingLog || selectedRooms.length === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {submittingLog ? 'Salvataggio...' : 'Salva accensione'}
-            </button>
-          </div>
-        </form>
-          );
-        })()}
-
-        {/* Sessions Table correlated with real e-distribuzione kWh */}
-        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                <SortableTh
-                  sortKey="date"
-                  currentSort={domoticsSort}
-                  onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'desc'))}
-                  className="py-2 px-3"
-                >
-                  Data
-                </SortableTh>
-                <SortableTh
-                  sortKey="mode"
-                  currentSort={domoticsSort}
-                  onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'asc'))}
-                  className="py-2 px-3"
-                >
-                  Modalità
-                </SortableTh>
-                <SortableTh
-                  sortKey="time"
-                  currentSort={domoticsSort}
-                  onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'asc'))}
-                  className="py-2 px-3"
-                >
-                  Fascia Oraria
-                </SortableTh>
-                <SortableTh
-                  sortKey="targetTemp"
-                  currentSort={domoticsSort}
-                  onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'asc'))}
-                  align="right"
-                  className="py-2 px-3 text-right"
-                >
-                  Temp.
-                </SortableTh>
-                <SortableTh
-                  sortKey="rooms"
-                  currentSort={domoticsSort}
-                  onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'asc'))}
-                  className="py-2 px-3"
-                >
-                  Stanze
-                </SortableTh>
-                <SortableTh
-                  sortKey="totalKwh"
-                  currentSort={domoticsSort}
-                  onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'desc'))}
-                  align="right"
-                  className="py-2 px-3 text-right"
-                >
-                  Consumo Reale
-                </SortableTh>
-                {!readOnly && <th className="py-2 px-3 text-right">Azioni</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70 text-xs">
-              {sortedLogs.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-6 px-3 text-center text-slate-500">
-                    Nessuna accensione NeaSmart registrata. Inserisci ad esempio il 18/11 (09:00–20:00, 21°C) per confrontarla subito con i tuoi kWh reali.
-                  </td>
-                </tr>
+            {/* Mobile Cards List (< md) */}
+            <div className="md:hidden space-y-2.5">
+              {filteredAndSortedLogs.length === 0 ? (
+                <div className="py-8 px-4 text-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl">
+                  {climateLogs.length === 0
+                    ? 'Nessuna accensione NeaSmart registrata. Tocca "Nuova accensione" per iniziare e confrontarla con i tuoi kWh reali.'
+                    : 'Nessuna sessione corrisponde ai filtri selezionati.'}
+                </div>
               ) : (
-                sortedLogs.map((log) => {
+                filteredAndSortedLogs.map((log) => {
                   const dayReading = readingsByDate.get(log.date);
                   const slots = getSessionTimeSlots(log);
                   const durationStr = formatDurationCompact(
                     getTotalSlotsDurationHours(slots)
                   );
                   const rowVmcMax = isVmcMaxForDate(log.date, vmcDaysMap, [log]);
-                  if (editingId === log.id) {
-                    const allDayEdit = isAllDaySlots(editTimeSlots);
-                    return (
-                      <tr key={log.id} className="bg-slate-50 dark:bg-slate-950/90">
-                        <td colSpan={7} className="p-3">
-                          <div className="space-y-2.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <input
-                                type="date"
-                                value={editDate}
-                                onChange={(e) => setEditDate(e.target.value)}
-                                className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2 py-1 text-xs font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                              />
-                              <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditMode('riscaldamento')}
-                                  className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors ${
-                                    editMode === 'riscaldamento'
-                                      ? 'bg-amber-500 text-slate-950 dark:bg-amber-400 dark:text-slate-950 font-semibold'
-                                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                                  }`}
-                                >
-                                  <Flame className="w-3.5 h-3.5" />
-                                  Risc.
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditMode('raffrescamento')}
-                                  className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors ${
-                                    editMode === 'raffrescamento'
-                                      ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
-                                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                                  }`}
-                                >
-                                  <Snowflake className="w-3.5 h-3.5" />
-                                  Raffr.
-                                </button>
-                              </div>
-                              <div className="inline-flex items-center gap-1">
-                                <input
-                                  type="number"
-                                  step="0.5"
-                                  min="14"
-                                  max="30"
-                                  value={editTemp}
-                                  onChange={(e) => setEditTemp(e.target.value)}
-                                  className="w-16 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2 py-1 text-xs font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                                />
-                                <span className="text-slate-500 dark:text-slate-400 font-mono">°C</span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setEditVmcMax((v) => !v)}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border font-semibold transition-colors ${
-                                  editVmcMax
-                                    ? 'bg-fuchsia-100 dark:bg-fuchsia-500/20 border-fuchsia-400 text-fuchsia-800 dark:text-fuchsia-200'
-                                    : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                                }`}
-                              >
-                                <Wind className="w-3.5 h-3.5" />
-                                {editVmcMax ? 'VMC Max: SÌ' : 'VMC normale'}
-                              </button>
-                              <input
-                                type="text"
-                                value={editNotes}
-                                onChange={(e) => setEditNotes(e.target.value)}
-                                placeholder="Note..."
-                                className="flex-1 min-w-[140px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
-                              />
-                              <div className="flex items-center gap-1.5 ml-auto">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingId(null)}
-                                  className="px-2.5 py-1 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg"
-                                >
-                                  Annulla
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={savingEdit || editRooms.length === 0}
-                                  onClick={() => void saveEditRow(log.id)}
-                                  className="px-3 py-1 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 disabled:opacity-50 rounded-lg transition-colors"
-                                >
-                                  {savingEdit ? 'Salvo...' : 'Salva'}
-                                </button>
-                              </div>
-                            </div>
+                  const isHeat = log.mode === 'riscaldamento';
 
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (allDayEdit) {
-                                    setEditTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
-                                  } else {
-                                    setEditTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
-                                  }
-                                }}
-                                className={`px-2 py-1 text-xs rounded-lg border font-medium transition-colors ${
-                                  allDayEdit
-                                    ? 'bg-sky-100 dark:bg-sky-500/20 border-sky-400 text-sky-700 dark:text-sky-300'
-                                    : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                                }`}
-                              >
-                                Tutto il giorno (24h)
-                              </button>
-                              {!allDayEdit &&
-                                editTimeSlots.map((slot, idx) => (
-                                  <div
-                                    key={idx}
-                                    className="inline-flex items-center gap-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2 py-1"
-                                  >
-                                    <span className="text-[10px] font-mono text-slate-500">
-                                      #{idx + 1}
-                                    </span>
-                                    <input
-                                      type="time"
-                                      value={slot.startTime}
-                                      onChange={(e) =>
-                                        updateEditSlot(idx, { startTime: e.target.value })
-                                      }
-                                      className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded px-1.5 py-0.5 text-xs font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                                    />
-                                    <span className="text-slate-500">–</span>
-                                    <input
-                                      type="time"
-                                      value={slot.endTime}
-                                      onChange={(e) =>
-                                        updateEditSlot(idx, { endTime: e.target.value })
-                                      }
-                                      className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded px-1.5 py-0.5 text-xs font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                                    />
-                                    {editTimeSlots.length > 1 && (
-                                      <button
-                                        type="button"
-                                        onClick={() => removeEditSlot(idx)}
-                                        aria-label={`Rimuovi fascia ${idx + 1}`}
-                                        className="p-0.5 text-slate-500 hover:text-rose-500 dark:hover:text-rose-400"
-                                      >
-                                        <X className="w-3 h-3" />
-                                      </button>
-                                    )}
-                                  </div>
-                                ))}
-                              {!allDayEdit && editTimeSlots.length < 6 && (
-                                <button
-                                  type="button"
-                                  onClick={addEditExtraSlot}
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-lg border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 font-medium"
-                                >
-                                  <Plus className="w-3 h-3" />
-                                  Aggiungi fascia
-                                </button>
-                              )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[11px] text-slate-600 dark:text-slate-400 mr-1">
-                                Stanze:
-                              </span>
-                              {HOME_ROOMS.map((room) => {
-                                const active = editRooms.includes(room.id);
-                                return (
-                                  <button
-                                    key={room.id}
-                                    type="button"
-                                    onClick={() => toggleEditRoom(room.id)}
-                                    className={`px-2 py-0.5 text-xs rounded border transition-colors ${
-                                      active
-                                        ? editMode === 'riscaldamento'
-                                          ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-400 text-amber-900 dark:text-amber-200 font-medium'
-                                          : 'bg-sky-100 dark:bg-sky-500/20 border-sky-400 text-sky-800 dark:text-sky-200 font-medium'
-                                        : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                                    }`}
-                                  >
-                                    {room.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  }
                   return (
-                    <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                      <td className="py-2.5 px-3 font-mono text-slate-800 dark:text-slate-200 tabular-nums whitespace-nowrap">
-                        {formatReadingDate(log.date)}
-                      </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        {log.mode === 'riscaldamento' ? (
-                          <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
-                            <Flame className="w-3.5 h-3.5" />
-                            Riscaldamento
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-medium">
-                            <Snowflake className="w-3.5 h-3.5" />
-                            Raffrescamento
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          {isAllDaySlots(slots) ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/30 text-sky-700 dark:text-sky-300 text-[11px] font-medium">
-                              <Clock className="w-3 h-3" />
-                              Tutto il giorno · 24h
+                    <article
+                      key={log.id}
+                      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/70 p-4 space-y-2.5"
+                    >
+                      {/* Row 1: Mode + Date | Real Consumption */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {isHeat ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                              <Flame className="w-4 h-4 shrink-0" />
+                              Riscaldamento
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1.5 font-mono">
-                              <Clock className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-                              <span>{formatSlotsSummary(slots)}</span>
-                              {durationStr && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                                  {durationStr}
-                                </span>
-                              )}
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
+                              <Snowflake className="w-4 h-4 shrink-0" />
+                              Raffrescamento
                             </span>
                           )}
-                          {rowVmcMax && (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-fuchsia-100 dark:bg-fuchsia-500/20 border border-fuchsia-300 dark:border-fuchsia-400/50 text-fuchsia-800 dark:text-fuchsia-200 text-[10px] font-semibold">
-                              <Wind className="w-2.5 h-2.5" />
-                              VMC Max
+                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                            ·
+                          </span>
+                          <span className="text-xs font-mono font-medium text-slate-700 dark:text-slate-200 tabular-nums">
+                            {formatReadingDate(log.date)}
+                          </span>
+                        </div>
+
+                        <div className="text-right font-mono tabular-nums shrink-0">
+                          {dayReading ? (
+                            <div className="text-xs font-semibold text-sky-700 dark:text-sky-300">
+                              {dayReading.totalKwh.toFixed(2)} kWh
+                              <span className="text-slate-500 dark:text-slate-400 font-normal">
+                                {' '}
+                                · € {dayReading.estimatedCostEur.toFixed(2)}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-slate-400 dark:text-slate-500">
+                              — kWh
                             </span>
                           )}
                         </div>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                        {log.targetTemp > 0 ? `${log.targetTemp.toFixed(1)} °C` : '? °C'}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">
-                        {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        {dayReading ? (
-                          <span className="text-sky-600 dark:text-sky-400 font-semibold">
-                            {dayReading.totalKwh.toFixed(2)} kWh
-                            <span className="text-slate-500 font-normal">
-                              {' '}
-                              (€ {dayReading.estimatedCostEur.toFixed(2)})
+                      </div>
+
+                      {/* Row 2: Target Temp + Time Slots + VMC */}
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
+                        <span className="text-base font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                          {log.targetTemp > 0 ? `${log.targetTemp.toFixed(1)} °C` : '? °C'}
+                        </span>
+                        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                          ·
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-mono text-slate-700 dark:text-slate-300 tabular-nums">
+                          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          {isAllDaySlots(slots)
+                            ? 'Tutto il giorno (24h)'
+                            : `${formatSlotsSummary(slots)}${durationStr ? ` · ${durationStr}` : ''}`}
+                        </span>
+                        {rowVmcMax && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                              ·
                             </span>
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 dark:text-slate-500">—</span>
+                            <span className="inline-flex items-center gap-1 font-semibold text-fuchsia-700 dark:text-fuchsia-300">
+                              <Wind className="w-3.5 h-3.5 shrink-0" />
+                              VMC Max
+                            </span>
+                          </>
                         )}
-                      </td>
+                      </div>
+
+                      {/* Row 3: Rooms + Notes */}
+                      <div className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        <span className="text-slate-800 dark:text-slate-200 font-medium">
+                          {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                        </span>
+                        {log.notes && (
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            {log.notes}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Row 4: Thumb Actions */}
                       {!readOnly && (
-                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
+                        <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-200/80 dark:border-slate-800/80">
                           <button
                             type="button"
-                            onClick={() => startEditRow(log)}
-                            aria-label="Modifica sessione"
-                            title="Modifica"
-                            className="p-1 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 rounded"
+                            onClick={() => openEditSessionModal(log)}
+                            className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors active:scale-[0.98]"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Pencil className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                            Modifica
                           </button>
                           <button
                             type="button"
                             onClick={() => setPendingDeleteLog(log)}
-                            aria-label="Elimina sessione"
-                            title="Elimina"
-                            className="p-1 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 rounded"
+                            className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-rose-300 rounded-xl transition-colors active:scale-[0.98]"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
+                            Elimina
                           </button>
                         </div>
-                      </td>
                       )}
-                    </tr>
+                    </article>
                   );
                 })
               )}
-            </tbody>
-          </table>
+            </div>
+
+            {/* Desktop Table (md+) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    <SortableTh
+                      sortKey="date"
+                      currentSort={domoticsSort}
+                      onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'desc'))}
+                      className="py-2.5 px-3"
+                    >
+                      Data
+                    </SortableTh>
+                    <SortableTh
+                      sortKey="mode"
+                      currentSort={domoticsSort}
+                      onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'asc'))}
+                      className="py-2.5 px-3"
+                    >
+                      Modalità
+                    </SortableTh>
+                    <SortableTh
+                      sortKey="time"
+                      currentSort={domoticsSort}
+                      onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'asc'))}
+                      className="py-2.5 px-3"
+                    >
+                      Fascia Oraria
+                    </SortableTh>
+                    <SortableTh
+                      sortKey="targetTemp"
+                      currentSort={domoticsSort}
+                      onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'asc'))}
+                      align="right"
+                      className="py-2.5 px-3 text-right"
+                    >
+                      Temp.
+                    </SortableTh>
+                    <SortableTh
+                      sortKey="rooms"
+                      currentSort={domoticsSort}
+                      onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'asc'))}
+                      className="py-2.5 px-3"
+                    >
+                      Stanze
+                    </SortableTh>
+                    <SortableTh
+                      sortKey="totalKwh"
+                      currentSort={domoticsSort}
+                      onSort={(k) => setDomoticsSort((prev) => toggleSort(prev, k, 'desc'))}
+                      align="right"
+                      className="py-2.5 px-3 text-right"
+                    >
+                      Consumo Reale
+                    </SortableTh>
+                    {!readOnly && <th className="py-2.5 px-3 text-right">Azioni</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70 text-xs">
+                  {filteredAndSortedLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 px-3 text-center text-slate-500">
+                        {climateLogs.length === 0
+                          ? 'Nessuna accensione NeaSmart registrata. Clicca su "Nuova accensione" per confrontarla subito con i tuoi kWh reali.'
+                          : 'Nessuna sessione corrisponde ai filtri selezionati.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredAndSortedLogs.map((log) => {
+                      const dayReading = readingsByDate.get(log.date);
+                      const slots = getSessionTimeSlots(log);
+                      const durationStr = formatDurationCompact(
+                        getTotalSlotsDurationHours(slots)
+                      );
+                      const rowVmcMax = isVmcMaxForDate(log.date, vmcDaysMap, [log]);
+                      return (
+                        <tr
+                          key={log.id}
+                          className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                        >
+                          <td className="py-2.5 px-3 font-mono text-slate-800 dark:text-slate-200 tabular-nums whitespace-nowrap">
+                            {formatReadingDate(log.date)}
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            {log.mode === 'riscaldamento' ? (
+                              <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-medium">
+                                <Flame className="w-3.5 h-3.5" />
+                                Riscaldamento
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 text-sky-700 dark:text-sky-300 font-medium">
+                                <Snowflake className="w-3.5 h-3.5" />
+                                Raffrescamento
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5 tabular-nums">
+                              <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                              {isAllDaySlots(slots) ? (
+                                <span className="text-sky-700 dark:text-sky-300 font-medium">
+                                  Tutto il giorno · 24h
+                                </span>
+                              ) : (
+                                <span className="font-mono">
+                                  {formatSlotsSummary(slots)}
+                                  {durationStr && (
+                                    <span className="text-slate-500 dark:text-slate-400 font-sans ml-1">
+                                      · {durationStr}
+                                    </span>
+                                  )}
+                                </span>
+                              )}
+                              {rowVmcMax && (
+                                <>
+                                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                                    ·
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 text-fuchsia-700 dark:text-fuchsia-300 font-semibold">
+                                    <Wind className="w-3 h-3" />
+                                    VMC Max
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                            {log.targetTemp > 0 ? `${log.targetTemp.toFixed(1)} °C` : '? °C'}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">
+                            <div>{log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}</div>
+                            {log.notes && (
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-xs">
+                                {log.notes}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                            {dayReading ? (
+                              <span className="text-sky-600 dark:text-sky-400 font-semibold">
+                                {dayReading.totalKwh.toFixed(2)} kWh
+                                <span className="text-slate-500 font-normal">
+                                  {' '}
+                                  (€ {dayReading.estimatedCostEur.toFixed(2)})
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 dark:text-slate-500">—</span>
+                            )}
+                          </td>
+                          {!readOnly && (
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditSessionModal(log)}
+                                  aria-label="Modifica sessione"
+                                  title="Modifica"
+                                  className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteLog(log)}
+                                  aria-label="Elimina sessione"
+                                  title="Elimina"
+                                  className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
-      </section>
+      )}
 
-      <div className={`grid grid-cols-1 lg:grid-cols-2 gap-6 ${readOnly ? 'pointer-events-none opacity-85' : ''}`}>
-        {/* Ariston Heat Pump Panel */}
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6 shadow-xs dark:shadow-none">
-          <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-            <div>
-              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Pompa di Calore Ariston
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Impianto radiante a pavimento e Acqua Calda Sanitaria
-              </p>
-            </div>
-            <div>
-              {config.aristonMode === 'raffrescamento' ? (
-                <Snowflake className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-              ) : (
-                <Flame className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Modalità operativa
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg">
-              {ARISTON_MODES.map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  disabled={saving}
-                  onClick={() => {
-                    const nextFlow =
-                      m.value === 'raffrescamento'
-                        ? Math.min(config.floorFlowTemp, 19)
-                        : m.value === 'riscaldamento'
-                          ? Math.max(config.floorFlowTemp, 32)
-                          : config.floorFlowTemp;
-                    applyChange({ aristonMode: m.value, floorFlowTemp: nextFlow });
-                  }}
-                  className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    config.aristonMode === m.value
-                      ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Profilo energetico
-            </label>
-            <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg">
-              {ARISTON_PROFILES.map((p) => (
-                <button
-                  key={p.value}
-                  type="button"
-                  disabled={saving}
-                  onClick={() => applyChange({ aristonProfile: p.value })}
-                  className={`px-3 py-2 text-xs font-medium rounded-md transition-colors ${
-                    config.aristonProfile === p.value
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs dark:shadow-none'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-700 dark:text-slate-300">
-                Temperatura mandata pavimento
-              </span>
-              <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                {config.floorFlowTemp} °C
-              </span>
-            </div>
-            <input
-              type="range"
-              min={14}
-              max={45}
-              step={1}
-              value={config.floorFlowTemp}
-              onChange={(e) =>
-                applyChange({ floorFlowTemp: Number(e.target.value) })
-              }
-              className="w-full accent-brand-600 dark:accent-brand-400 cursor-pointer"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-700 dark:text-slate-300">
-                Acqua Calda Sanitaria (ACS)
-              </span>
-              <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                {config.dhwTargetTemp} °C
-              </span>
-            </div>
-            <input
-              type="range"
-              min={40}
-              max={60}
-              step={1}
-              value={config.dhwTargetTemp}
-              onChange={(e) =>
-                applyChange({ dhwTargetTemp: Number(e.target.value) })
-              }
-              className="w-full accent-brand-600 dark:accent-brand-400 cursor-pointer"
-            />
-          </div>
-        </section>
-
-        {/* NeaSmart Dehumidifier Panel */}
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6 shadow-xs dark:shadow-none">
-          <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-            <div>
-              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Deumidificatore NeaSmart
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Controllo igrometrico e sicurezza raffrescamento radiante
-              </p>
-            </div>
-            <Droplets className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-          </div>
-
-          <div className="flex items-center justify-between py-2">
-            <div>
-              <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                Stato unità NeaSmart
-              </div>
-              <div className="text-xs text-slate-600 dark:text-slate-400">
-                {config.neasmartPower
-                  ? 'Deumidificazione attiva secondo setpoint'
-                  : 'Unità spenta / in standby'}
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={config.neasmartPower}
-              onClick={() => applyChange({ neasmartPower: !config.neasmartPower })}
-              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                config.neasmartPower ? 'bg-sky-600 dark:bg-sky-500' : 'bg-slate-300 dark:bg-slate-700'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                  config.neasmartPower ? 'translate-x-6' : 'translate-x-1'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-700 dark:text-slate-300">
-                Umidità relativa target (UR)
-              </span>
-              <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                {config.neasmartTargetHumidity} %
-              </span>
-            </div>
-            <input
-              type="range"
-              min={40}
-              max={65}
-              step={1}
-              value={config.neasmartTargetHumidity}
-              onChange={(e) =>
-                applyChange({ neasmartTargetHumidity: Number(e.target.value) })
-              }
-              className="w-full accent-sky-600 dark:accent-sky-400 cursor-pointer"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Velocità ventilazione
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg">
-              {FAN_SPEEDS.map((f) => (
-                <button
-                  key={f.value}
-                  type="button"
-                  disabled={saving}
-                  onClick={() => applyChange({ neasmartFanSpeed: f.value })}
-                  className={`px-3 py-2 text-xs font-medium rounded-md transition-colors ${
-                    config.neasmartFanSpeed === f.value
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs dark:shadow-none'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                  Protezione Punto di Rugiada
+      {(showAristonSection || showNeaSmartSection) && (
+        <div
+          className={`grid grid-cols-1 ${
+            showAristonSection && showNeaSmartSection ? 'lg:grid-cols-2' : ''
+          } gap-5 ${readOnly ? 'pointer-events-none opacity-85' : ''}`}
+        >
+          {/* Ariston Heat Pump Panel */}
+          {showAristonSection && (
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 space-y-5 shadow-xs dark:shadow-none">
+              <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Pompa di Calore Ariston
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    Impianto radiante a pavimento e Acqua Calda Sanitaria
+                  </p>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                  Mantiene attiva la deumidificazione durante il raffrescamento a pavimento.
+                {config.aristonMode === 'raffrescamento' ? (
+                  <Snowflake className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
+                ) : (
+                  <Flame className="w-5 h-5 text-amber-500 dark:text-amber-400 shrink-0" />
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Modalità operativa
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl">
+                  {ARISTON_MODES.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      disabled={saving}
+                      onClick={() => {
+                        const nextFlow =
+                          m.value === 'raffrescamento'
+                            ? Math.min(config.floorFlowTemp, 19)
+                            : m.value === 'riscaldamento'
+                              ? Math.max(config.floorFlowTemp, 32)
+                              : config.floorFlowTemp;
+                        applyChange({ aristonMode: m.value, floorFlowTemp: nextFlow });
+                      }}
+                      className={`min-h-[44px] md:min-h-[36px] px-3 py-2 text-xs rounded-lg transition-colors whitespace-nowrap active:scale-[0.98] ${
+                        config.aristonMode === m.value
+                          ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950 font-semibold'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Profilo energetico
+                </label>
+                <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl">
+                  {ARISTON_PROFILES.map((p) => (
+                    <button
+                      key={p.value}
+                      type="button"
+                      disabled={saving}
+                      onClick={() => applyChange({ aristonProfile: p.value })}
+                      className={`min-h-[44px] md:min-h-[36px] px-3 py-2 text-xs rounded-lg transition-colors active:scale-[0.98] ${
+                        config.aristonProfile === p.value
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold shadow-xs dark:shadow-none'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <TouchSliderStepper
+                label="Temperatura mandata pavimento"
+                value={config.floorFlowTemp}
+                unit="°C"
+                min={14}
+                max={45}
+                step={1}
+                disabled={saving}
+                onCommit={(val) => applyChange({ floorFlowTemp: val })}
+              />
+
+              <TouchSliderStepper
+                label="Acqua Calda Sanitaria (ACS)"
+                value={config.dhwTargetTemp}
+                unit="°C"
+                min={40}
+                max={60}
+                step={1}
+                disabled={saving}
+                onCommit={(val) => applyChange({ dhwTargetTemp: val })}
+              />
+            </section>
+          )}
+
+          {/* NeaSmart Dehumidifier Panel */}
+          {showNeaSmartSection && (
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 space-y-5 shadow-xs dark:shadow-none">
+              <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Deumidificatore NeaSmart
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    Controllo igrometrico e sicurezza raffrescamento radiante
+                  </p>
+                </div>
+                <Droplets className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
+              </div>
+
+              {/* Power switch row */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={config.neasmartPower}
+                disabled={saving}
+                onClick={() => applyChange({ neasmartPower: !config.neasmartPower })}
+                className="w-full min-h-[58px] px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 flex items-center justify-between gap-4 text-left transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    Stato unità NeaSmart
+                  </div>
+                  <div className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    {config.neasmartPower
+                      ? 'Deumidificazione attiva secondo setpoint'
+                      : 'Unità spenta / in standby'}
+                  </div>
+                </div>
+                <span
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    config.neasmartPower ? 'bg-sky-600 dark:bg-sky-500' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      config.neasmartPower ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </span>
+              </button>
+
+              <TouchSliderStepper
+                label="Umidità relativa target (UR)"
+                value={config.neasmartTargetHumidity}
+                unit="%"
+                min={40}
+                max={65}
+                step={1}
+                accentTone="sky"
+                disabled={saving}
+                onCommit={(val) => applyChange({ neasmartTargetHumidity: val })}
+              />
+
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Velocità ventilazione
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl">
+                  {FAN_SPEEDS.map((f) => (
+                    <button
+                      key={f.value}
+                      type="button"
+                      disabled={saving}
+                      onClick={() => applyChange({ neasmartFanSpeed: f.value })}
+                      className={`min-h-[44px] md:min-h-[36px] px-3 py-2 text-xs rounded-lg transition-colors active:scale-[0.98] ${
+                        config.neasmartFanSpeed === f.value
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold shadow-xs dark:shadow-none'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Dew point switch row */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={config.dewPointProtection}
+                disabled={saving}
+                onClick={() =>
+                  applyChange({ dewPointProtection: !config.dewPointProtection })
+                }
+                className="w-full min-h-[64px] px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 flex items-center justify-between gap-4 text-left transition-colors"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                      Protezione Punto di Rugiada
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                      Mantiene attiva la deumidificazione durante il raffrescamento a pavimento.
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    config.dewPointProtection
+                      ? 'bg-emerald-600 dark:bg-emerald-500'
+                      : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      config.dewPointProtection ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </span>
+              </button>
+
+              <div className="pt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <Thermometer className="w-4 h-4 shrink-0" />
+                <span>Dati sincronizzati in tempo reale su Firestore.</span>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* Bottom Sheet / Modal for Create or Edit Climate Session */}
+      {sessionModalOpen && !readOnly && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4"
+          onClick={() => !submittingLog && setSessionModalOpen(false)}
+        >
+          <form
+            onSubmit={handleSubmitSession}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-2xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
+          >
+            {/* Mobile grab handle */}
+            <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            </div>
+
+            {/* Sticky Header */}
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  {editingId ? 'Modifica accensione NeaSmart' : 'Nuova accensione NeaSmart'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Data, fasce orarie, temperatura e stanze attive
                 </p>
               </div>
+              <button
+                type="button"
+                disabled={submittingLog}
+                onClick={() => setSessionModalOpen(false)}
+                aria-label="Chiudi finestra"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={config.dewPointProtection}
-              onClick={() =>
-                applyChange({ dewPointProtection: !config.dewPointProtection })
-              }
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                config.dewPointProtection ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                  config.dewPointProtection ? 'translate-x-6' : 'translate-x-1'
+
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-5">
+              {/* Mode selector */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Modalità
+                </label>
+                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setMode('riscaldamento')}
+                    className={`inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] px-3 py-2 text-xs rounded-lg transition-colors ${
+                      mode === 'riscaldamento'
+                        ? 'bg-amber-500 text-slate-950 dark:bg-amber-400 dark:text-slate-950 font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
+                    }`}
+                  >
+                    <Flame className="w-4 h-4 shrink-0" />
+                    Riscaldamento
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode('raffrescamento')}
+                    className={`inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] px-3 py-2 text-xs rounded-lg transition-colors ${
+                      mode === 'raffrescamento'
+                        ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
+                    }`}
+                  >
+                    <Snowflake className="w-4 h-4 shrink-0" />
+                    Raffrescamento
+                  </button>
+                </div>
+              </div>
+
+              {/* Date & Temperature Stepper */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Data
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Temperatura (°C)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => stepModalTemp(-0.5)}
+                      aria-label="Riduci temperatura di 0.5 gradi"
+                      className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors active:scale-95 shrink-0"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="14"
+                      max="30"
+                      required
+                      value={targetTemp}
+                      onChange={(e) => setTargetTemp(e.target.value)}
+                      className="flex-1 min-w-0 h-11 md:h-9 px-3 text-center text-base md:text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => stepModalTemp(0.5)}
+                      aria-label="Aumenta temperatura di 0.5 gradi"
+                      className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors active:scale-95 shrink-0"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* VMC Max switch */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={vmcMax}
+                onClick={() => setVmcMax((v) => !v)}
+                className={`w-full min-h-[54px] px-4 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors ${
+                  vmcMax
+                    ? 'bg-fuchsia-50 dark:bg-fuchsia-500/15 border-fuchsia-300 dark:border-fuchsia-400/50 text-fuchsia-900 dark:text-fuchsia-100'
+                    : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
                 }`}
-              />
-            </button>
-          </div>
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Wind
+                    className={`w-4 h-4 shrink-0 ${
+                      vmcMax ? 'text-fuchsia-600 dark:text-fuchsia-300' : 'text-slate-400'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold">Ventilazione Meccanica (VMC)</div>
+                    <div className="text-[11px] opacity-80">
+                      {vmcMax ? 'VMC al massimo attiva' : 'VMC normale'}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    vmcMax ? 'bg-fuchsia-600 dark:bg-fuchsia-500' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      vmcMax ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </span>
+              </button>
 
-          <div className="pt-2 flex items-center gap-2 text-xs text-slate-500">
-            <Thermometer className="w-4 h-4 shrink-0" />
-            <span>Dati sincronizzati in tempo reale su Firestore.</span>
-          </div>
-        </section>
-      </div>
+              {/* Time Slots */}
+              {(() => {
+                const allDayModal = isAllDaySlots(timeSlots);
+                return (
+                  <div className="space-y-2.5 bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                        Fasce orarie
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (allDayModal) {
+                              setTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
+                            } else {
+                              setTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
+                            }
+                          }}
+                          className={`min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border font-medium transition-colors ${
+                            allDayModal
+                              ? 'bg-sky-100 dark:bg-sky-500/20 border-sky-400 text-sky-700 dark:text-sky-300'
+                              : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          {allDayModal ? '✓ 24h Attivo' : 'Tutto il giorno (24h)'}
+                        </button>
+                        {!allDayModal && timeSlots.length < 6 && (
+                          <button
+                            type="button"
+                            onClick={addExtraSlot}
+                            className="inline-flex items-center gap-1 min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 font-medium"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Aggiungi fascia
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
+                    {allDayModal ? (
+                      <div className="px-3 py-3 text-xs font-medium text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/30 rounded-xl text-center">
+                        Tutto il giorno (24h)
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {timeSlots.map((slot, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2"
+                          >
+                            <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                              #{idx + 1}
+                            </span>
+                            <input
+                              type="time"
+                              required
+                              value={slot.startTime}
+                              onChange={(e) => updateSlot(idx, { startTime: e.target.value })}
+                              className="flex-1 min-w-0 h-10 md:h-8 px-2 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                            />
+                            <span className="text-slate-400 text-xs">→</span>
+                            <input
+                              type="time"
+                              required
+                              value={slot.endTime}
+                              onChange={(e) => updateSlot(idx, { endTime: e.target.value })}
+                              className="flex-1 min-w-0 h-10 md:h-8 px-2 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                            />
+                            {timeSlots.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => removeSlot(idx)}
+                                aria-label={`Rimuovi fascia ${idx + 1}`}
+                                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 dark:hover:text-rose-400"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* 6 Rooms Selector */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Stanze attive ({selectedRooms.length} / 6)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedRooms(
+                        selectedRooms.length === HOME_ROOMS.length
+                          ? []
+                          : HOME_ROOMS.map((r) => r.id)
+                      )
+                    }
+                    className="min-h-[36px] px-2 text-xs font-medium text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300"
+                  >
+                    {selectedRooms.length === HOME_ROOMS.length
+                      ? 'Deseleziona tutte'
+                      : 'Seleziona tutte'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {HOME_ROOMS.map((room) => {
+                    const active = selectedRooms.includes(room.id);
+                    return (
+                      <button
+                        key={room.id}
+                        type="button"
+                        onClick={() => toggleRoom(room.id)}
+                        className={`min-h-[44px] md:min-h-[38px] px-3 py-2 text-xs font-medium rounded-xl border flex items-center justify-between gap-2 transition-colors active:scale-[0.98] ${
+                          active
+                            ? mode === 'riscaldamento'
+                              ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-400 text-amber-900 dark:text-amber-200 font-semibold'
+                              : 'bg-sky-50 dark:bg-sky-500/20 border-sky-300 dark:border-sky-500/50 text-sky-800 dark:text-sky-200 font-semibold'
+                            : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <span className="truncate">{room.label}</span>
+                        {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Notes */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Note opzionali
+                </label>
+                <input
+                  type="text"
+                  maxLength={240}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Es. prima accensione invernale, deumidificatore attivo..."
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            {/* Sticky Footer */}
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 shrink-0">
+              <button
+                type="button"
+                disabled={submittingLog}
+                onClick={() => setSessionModalOpen(false)}
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={submittingLog || selectedRooms.length === 0}
+                className="inline-flex items-center justify-center gap-2 min-h-[46px] md:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors disabled:opacity-50"
+              >
+                <Check className="w-4 h-4 shrink-0" />
+                {submittingLog
+                  ? 'Salvataggio...'
+                  : editingId
+                    ? 'Salva modifiche'
+                    : 'Salva accensione'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Responsive Delete Confirmation Sheet */}
       {pendingDeleteLog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-5 space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4"
+          onClick={() => !deletingLog && setPendingDeleteLog(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4"
+          >
+            <div className="sm:hidden pb-1 flex justify-center">
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            </div>
+
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
+              <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Attenzione: conferma eliminazione
+                  Conferma eliminazione
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Vuoi davvero eliminare l&apos;accensione{' '}
+                  Vuoi eliminare l&apos;accensione{' '}
                   <span className="font-medium text-slate-900 dark:text-slate-100">
                     {pendingDeleteLog.mode === 'riscaldamento'
                       ? 'Riscaldamento'
                       : 'Raffrescamento'}
                   </span>{' '}
                   del{' '}
-                  <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                  <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                     {formatReadingDate(pendingDeleteLog.date)}
                   </span>{' '}
                   ({formatSlotsSummary(getSessionTimeSlots(pendingDeleteLog))} ·{' '}
@@ -1281,12 +1654,12 @@ export function DomoticsView({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 disabled={deletingLog}
                 onClick={() => setPendingDeleteLog(null)}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors"
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
               >
                 Annulla
               </button>
@@ -1294,7 +1667,7 @@ export function DomoticsView({
                 type="button"
                 disabled={deletingLog}
                 onClick={confirmDeleteRow}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-50 rounded-lg transition-colors"
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-50 rounded-xl transition-colors"
               >
                 {deletingLog ? 'Eliminazione...' : 'Elimina definitivamente'}
               </button>

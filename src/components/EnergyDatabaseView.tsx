@@ -14,6 +14,7 @@ import {
   BarChart3,
   Calendar,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ClipboardPaste,
   Clock,
@@ -21,6 +22,7 @@ import {
   Flame,
   Info,
   LayoutGrid,
+  Minus,
   Pencil,
   Plus,
   Power,
@@ -139,6 +141,15 @@ function getDefaultModeForIso(iso: string): ClimateMode {
   return month >= 5 && month <= 9 ? 'raffrescamento' : 'riscaldamento';
 }
 
+type EnergyTabId = 'principali' | 'mappa' | 'classifica' | 'accensioni' | 'dettaglio' | 'tutte';
+
+function getInitialEnergyTab(): EnergyTabId {
+  if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+    return 'tutte';
+  }
+  return 'principali';
+}
+
 export function EnergyDatabaseView({
   readings,
   climateLogs,
@@ -161,6 +172,7 @@ export function EnergyDatabaseView({
   onToggleVmcDays,
   onNavigate,
 }: EnergyDatabaseViewProps) {
+  const [activeTab, setActiveTab] = useState<EnergyTabId>(getInitialEnergyTab);
   const now = new Date();
   const defaultMonth =
     selectedYear === now.getFullYear() ? now.getMonth() : 0;
@@ -313,6 +325,7 @@ export function EnergyDatabaseView({
       if (
         target instanceof Element &&
         (target.closest('[data-day-cell="true"]') ||
+          target.closest('[data-day-sheet="true"]') ||
           target.closest('[data-combo-row="true"]'))
       ) {
         return;
@@ -1218,82 +1231,83 @@ export function EnergyDatabaseView({
     );
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Header + Live HVAC Status + Year + Zoom */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Consumi Reali e-distribuzione
-          </h2>
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg">
-            {availableYears.map((yr) => {
-              const yrCount = readings.filter((r) => r.date.startsWith(`${yr}-`)).length;
-              return (
-                <button
-                  key={yr}
-                  type="button"
-                  onClick={() => {
-                    onSelectYear(yr);
-                    setSelectedDayIso(null);
-                    setSelectedDayIsos([]);
-                    setHighlightedComboKeys([]);
-                  }}
-                  className={`px-2.5 py-1 text-xs font-mono font-medium rounded-md transition-colors ${
-                    selectedYear === yr
-                      ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  {yr}
-                  {yrCount > 0 ? ` (${yrCount})` : ''}
-                </button>
-              );
-            })}
-          </div>
+  const isAutopilotVisible = activeTab === 'principali' || activeTab === 'tutte';
+  const isMapVisible = activeTab === 'principali' || activeTab === 'mappa' || activeTab === 'tutte';
+  const isClassificaVisible =
+    activeTab === 'principali' || activeTab === 'classifica' || activeTab === 'tutte';
+  const isAccensioniVisible = activeTab === 'accensioni' || activeTab === 'tutte';
+  const isDettaglioVisible = activeTab === 'dettaglio' || activeTab === 'tutte';
 
-          {/* Indicatore stato LIVE impianto adesso */}
-          <div
-            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs ${
-              liveStatus.isOn
-                ? liveStatus.activeSession?.mode === 'riscaldamento'
-                  ? 'bg-orange-500/10 dark:bg-amber-500/15 border-orange-500/35 dark:border-amber-400/40 text-orange-800 dark:text-amber-200'
-                  : 'bg-cyan-500/10 dark:bg-cyan-500/15 border-cyan-500/35 dark:border-cyan-400/40 text-cyan-800 dark:text-cyan-200'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-            title={liveStatus.detailLabel}
-          >
-            <span className="relative flex h-2.5 w-2.5 shrink-0">
-              {liveStatus.isOn && (
-                <span
-                  className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                    liveStatus.activeSession?.mode === 'riscaldamento'
-                      ? 'bg-orange-500 dark:bg-amber-400'
-                      : 'bg-cyan-500 dark:bg-cyan-400'
-                  }`}
-                />
-              )}
+  const showMapContent = activeTab === 'mappa' ? true : openSections.mappa;
+  const showClassificaContent = activeTab === 'classifica' ? true : openSections.classifica;
+  const showAccensioniContent = activeTab === 'accensioni' ? true : openSections.accensioni;
+  const showDettaglioContent = activeTab === 'dettaglio' ? true : openSections.dettaglioMensile;
+
+  const bestCombo = combinationRanking[0];
+
+  return (
+    <div className="space-y-5">
+      {/* Header + Year Tabs + Live HVAC Status + Desktop Zoom */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div>
+            <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
+              Consumi Annuali {selectedYear}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Dati reali e-distribuzione ·{' '}
               <span
-                className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                className={`font-medium ${
                   liveStatus.isOn
                     ? liveStatus.activeSession?.mode === 'riscaldamento'
-                      ? 'bg-orange-500 dark:bg-amber-400'
-                      : 'bg-cyan-500 dark:bg-cyan-400'
-                    : 'bg-slate-400 dark:bg-slate-500'
+                      ? 'text-amber-700 dark:text-amber-300'
+                      : 'text-sky-700 dark:text-sky-300'
+                    : 'text-slate-600 dark:text-slate-300'
                 }`}
-              />
-            </span>
-            <span className="font-semibold">{liveStatus.modeLabel}</span>
-            <span className="text-[11px] opacity-80 hidden sm:inline">
-              · {liveStatus.detailLabel}
-            </span>
+                title={liveStatus.detailLabel}
+              >
+                {liveStatus.modeLabel}
+              </span>
+              <span className="hidden sm:inline text-slate-400 dark:text-slate-500">
+                {' '}· {liveStatus.detailLabel}
+              </span>
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Controlli Zoom */}
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+          {/* Swipeable Year Selector */}
+          <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl min-w-max">
+              {availableYears.map((yr) => {
+                const yrCount = readings.filter((r) => r.date.startsWith(`${yr}-`)).length;
+                return (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => {
+                      onSelectYear(yr);
+                      setSelectedDayIso(null);
+                      setSelectedDayIsos([]);
+                      setHighlightedComboKeys([]);
+                    }}
+                    className={`min-h-[38px] md:min-h-[30px] px-3 py-1 text-xs font-mono font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                      selectedYear === yr
+                        ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 font-semibold'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {yr}
+                    {yrCount > 0 ? ` (${yrCount})` : ''}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Controlli Zoom (solo desktop) */}
           <div
-            className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs"
+            className="hidden md:inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs"
             title="Zooma o riduci Mappa Annuale e Classifica per vederle insieme"
           >
             <button
@@ -1327,31 +1341,33 @@ export function EnergyDatabaseView({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() =>
-              setOpenSections(
-                allSectionsOpen
-                  ? {
-                      mappa: true,
-                      classifica: true,
-                      accensioni: false,
-                      dettaglioMensile: false,
-                      bollette: false,
-                    }
-                  : {
-                      mappa: true,
-                      classifica: true,
-                      accensioni: true,
-                      dettaglioMensile: true,
-                      bollette: true,
-                    }
-              )
-            }
-            className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg transition-colors whitespace-nowrap"
-          >
-            {allSectionsOpen ? 'Chiudi schede secondarie' : 'Espandi tutte le schede'}
-          </button>
+          {activeTab === 'tutte' && (
+            <button
+              type="button"
+              onClick={() =>
+                setOpenSections(
+                  allSectionsOpen
+                    ? {
+                        mappa: true,
+                        classifica: true,
+                        accensioni: false,
+                        dettaglioMensile: false,
+                        bollette: false,
+                      }
+                    : {
+                        mappa: true,
+                        classifica: true,
+                        accensioni: true,
+                        dettaglioMensile: true,
+                        bollette: true,
+                      }
+                )
+              }
+              className="hidden md:inline-flex px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl transition-colors whitespace-nowrap"
+            >
+              {allSectionsOpen ? 'Chiudi schede secondarie' : 'Espandi tutte le schede'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -1370,7 +1386,96 @@ export function EnergyDatabaseView({
         ]}
       />
 
-      {onActivateAutopilot && onTurnOffAutopilot && (
+      {/* Quick Glance KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-1">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Totale {selectedYear}
+          </div>
+          <div className="text-base sm:text-lg font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+            {annualTotalKwh.toFixed(0)} kWh
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+            {yearReadings.length} giorni · {yearReadings.length > 0 ? `${(annualTotalKwh / yearReadings.length).toFixed(1)} kWh/g` : '—'}
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-1">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Media realistica
+          </div>
+          <div className="text-base sm:text-lg font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+            {annualRealisticStats.avg !== null ? `${annualRealisticStats.avg.toFixed(1)} kWh/g` : '—'}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            {annualRealisticStats.count} g a regime / spento
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-1">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Base casa (OFF)
+          </div>
+          <div className="text-base sm:text-lg font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+            {offDaySummary.cleanAvgKwh !== null ? `${offDaySummary.cleanAvgKwh.toFixed(1)} kWh/g` : '—'}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            {offDaySummary.cleanCount} g puliti
+            {offDaySummary.vmcCount > 0 ? ` · +${offDaySummary.vmcCount}g VMC` : ''}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('classifica')}
+          className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 rounded-2xl p-3.5 space-y-1 transition-colors"
+        >
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Migliore combinazione
+          </div>
+          <div className="text-base sm:text-lg font-mono font-bold text-sky-600 dark:text-sky-400 tabular-nums truncate">
+            {bestCombo
+              ? `${(bestCombo.realisticAvgKwh ?? bestCombo.avgKwh).toFixed(1)} kWh/g`
+              : '—'}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            {bestCombo
+              ? `${bestCombo.mode === 'riscaldamento' ? 'Risc.' : 'Raffr.'} · ${formatTargetTemp(bestCombo.targetTemp, true)} · ${bestCombo.isAllDay ? '24h' : formatSlotsCompact(bestCombo.slots)}`
+              : 'Nessuna combinazione'}
+          </div>
+        </button>
+      </div>
+
+      {/* Swipeable Single-Row Section Tabs */}
+      <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl min-w-max">
+          {(
+            [
+              { id: 'principali', label: 'Principali' },
+              { id: 'mappa', label: 'Mappa & Grafico' },
+              { id: 'classifica', label: `Classifica (${combinationRanking.length})` },
+              { id: 'accensioni', label: `Accensioni (${sortedYearClimateLogs.length})` },
+              { id: 'dettaglio', label: `Mese (${MONTHS_SHORT_IT[selectedMonth]})` },
+              { id: 'tutte', label: 'Tutte' },
+            ] as { id: EnergyTabId; label: string }[]
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[42px] md:min-h-[34px] px-3.5 py-1.5 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === tab.id
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold shadow-xs dark:shadow-none'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {isAutopilotVisible && onActivateAutopilot && onTurnOffAutopilot && (
         <ClimateAutopilotCard
           autopilot={climateAutopilot}
           todaySessions={todaySessions}
@@ -1382,60 +1487,72 @@ export function EnergyDatabaseView({
       )}
 
       <div className={`space-y-6 ${ZOOM_CLASS_MAP[zoomStep]}`}>
-      {/* Annual 12 Months x 31 Days Matrix */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
+      {/* Annual 12 Months x 31 Days Matrix + Mobile Calendar */}
+      {isMapVisible && (
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
         <div
-          onClick={() => toggleSection('mappa')}
-          className="px-5 py-4 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
+          onClick={() => activeTab !== 'mappa' && toggleSection('mappa')}
+          className={`px-4 sm:px-5 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+            activeTab !== 'mappa' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
+          }`}
         >
           <div className="flex items-center gap-3 flex-wrap">
             <div className="flex items-center gap-2">
-              {openSections.mappa ? (
-                <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-              ) : (
-                <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+              {activeTab !== 'mappa' && (
+                showMapContent ? (
+                  <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                )
               )}
               <Calendar className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Mappa Annuale {selectedYear} — Tutti i giorni di tutti i 12 mesi
+                Mappa Annuale {selectedYear}
               </h3>
             </div>
-            {openSections.mappa && (
+            {showMapContent && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-[11px]"
+                className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs"
               >
                 <button
                   type="button"
                   onClick={() => setMapViewMode('grid')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 min-h-[36px] md:min-h-[28px] px-3 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                     mapViewMode === 'grid'
                       ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
-                  <LayoutGrid className="w-3 h-3" />
-                  Quadratini
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  Calendario
                 </button>
                 <button
                   type="button"
                   onClick={() => setMapViewMode('bars')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 min-h-[36px] md:min-h-[28px] px-3 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                     mapViewMode === 'bars'
                       ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
-                  <BarChart3 className="w-3 h-3" />
+                  <BarChart3 className="w-3.5 h-3.5" />
                   Barre
                 </button>
               </div>
             )}
           </div>
-          {openSections.mappa && (
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400">
+          {showMapContent && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-slate-600 dark:text-slate-400">
             {highlightedComboKeys.length > 0 && (
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/35 dark:border-emerald-400/40 text-emerald-700 dark:text-emerald-300 font-semibold">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setHighlightedComboKeys([]);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/35 dark:border-emerald-400/40 text-emerald-700 dark:text-emerald-300 font-semibold"
+              >
                 Evidenziati:{' '}
                 {highlightedComboKeys
                   .map((k) =>
@@ -1444,7 +1561,8 @@ export function EnergyDatabaseView({
                       : `Combo ${comboMetaByKey.get(k)?.code ?? ''}`
                   )
                   .join(', ')}
-              </span>
+                <X className="w-3 h-3" />
+              </button>
             )}
             <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-medium">
               <span className="relative w-3 h-3 rounded-xs bg-slate-100 dark:bg-slate-800 border-2 border-amber-500 dark:border-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.4)]">
@@ -1501,8 +1619,8 @@ export function EnergyDatabaseView({
           )}
         </div>
 
-        {openSections.mappa && (
-        <div className="px-5 pb-5 space-y-4">
+        {showMapContent && (
+        <div className="px-4 sm:px-5 pb-5 space-y-4">
         {mapViewMode === 'bars' ? (
           (() => {
             const activeChart =
@@ -1522,55 +1640,57 @@ export function EnergyDatabaseView({
 
             return (
               <div className="space-y-4">
-                {/* Selettore Mese + Controlli Scala Y e Info Fasce (identico a Dettaglio Mensile) */}
-                <div className="pt-1 pb-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-1">
-                    {MONTHS_SHORT_IT.map((mLabel, idx) => {
-                      const monthChart = annualMonthlyCharts[idx];
-                      const hasComboMatch =
-                        highlightedComboKeys.length > 0 &&
-                        Boolean(
-                          monthChart?.data.some((entry) => {
-                            const dayClimate = climateByDate.get(entry.iso);
-                            const hasClimate = Boolean(dayClimate && dayClimate.length > 0);
-                            return hasClimate
-                              ? highlightedComboKeys.includes(getDayComboKey(dayClimate!))
-                              : entry.hasData && highlightedComboKeys.includes('__OFF__');
-                          })
-                        );
+                {/* Selettore Mese + Controlli Scala Y e Info Fasce */}
+                <div className="pt-1 pb-3 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                  <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    <div className="inline-flex items-center gap-1 min-w-max">
+                      {MONTHS_SHORT_IT.map((mLabel, idx) => {
+                        const monthChart = annualMonthlyCharts[idx];
+                        const hasComboMatch =
+                          highlightedComboKeys.length > 0 &&
+                          Boolean(
+                            monthChart?.data.some((entry) => {
+                              const dayClimate = climateByDate.get(entry.iso);
+                              const hasClimate = Boolean(dayClimate && dayClimate.length > 0);
+                              return hasClimate
+                                ? highlightedComboKeys.includes(getDayComboKey(dayClimate!))
+                                : entry.hasData && highlightedComboKeys.includes('__OFF__');
+                            })
+                          );
 
-                      return (
-                        <button
-                          key={mLabel}
-                          type="button"
-                          onClick={() => setSelectedMonth(idx)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                            selectedMonth === idx
-                              ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
-                              : monthChart?.hasReadings
-                                ? 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                : 'text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'
-                          }`}
-                        >
-                          <span>{mLabel}</span>
-                          {hasComboMatch && (
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                selectedMonth === idx ? 'bg-white dark:bg-slate-950' : 'bg-emerald-500 dark:bg-emerald-400'
-                              }`}
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
+                        return (
+                          <button
+                            key={mLabel}
+                            type="button"
+                            onClick={() => setSelectedMonth(idx)}
+                            className={`inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                              selectedMonth === idx
+                                ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 font-semibold'
+                                : monthChart?.hasReadings
+                                  ? 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                  : 'text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                            }`}
+                          >
+                            <span>{mLabel}</span>
+                            {hasComboMatch && (
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  selectedMonth === idx ? 'bg-white dark:bg-slate-950' : 'bg-emerald-500 dark:bg-emerald-400'
+                                }`}
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-[11px]">
+                    <div className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-[11px]">
                       <button
                         type="button"
                         onClick={() => setFixedYAxisMax(false)}
-                        className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
+                        className={`min-h-[34px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                           !fixedYAxisMax
                             ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1581,13 +1701,13 @@ export function EnergyDatabaseView({
                       <button
                         type="button"
                         onClick={() => setFixedYAxisMax(true)}
-                        className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
+                        className={`min-h-[34px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                           fixedYAxisMax
                             ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                         }`}
                       >
-                        Scala Y: Fisso 30 kWh
+                        Scala Y: 30 kWh
                       </button>
                     </div>
                     {fixedYAxisMax && monthMaxDayKwh > 30 && (
@@ -1598,14 +1718,14 @@ export function EnergyDatabaseView({
                     <button
                       type="button"
                       onClick={() => setShowFasciaInfo((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[30px] px-3 py-1 text-[11px] font-medium rounded-xl border transition-colors whitespace-nowrap ${
                         showFasciaInfo
                           ? 'bg-sky-500/15 border-sky-500/40 text-sky-700 dark:text-sky-300'
                           : 'bg-slate-100 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       <Info className="w-3.5 h-3.5" />
-                      Cosa sono F1, F2, F3?
+                      F1, F2, F3
                     </button>
                   </div>
                 </div>
@@ -1854,7 +1974,242 @@ export function EnergyDatabaseView({
             );
           })()
         ) : (
-        <div className="overflow-x-auto">
+        <>
+          {/* Mobile Interactive Month Calendar (< md) */}
+          <div className="md:hidden space-y-4">
+            {/* Month Switcher + Navigation */}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-label="Mese precedente"
+                onClick={() => setSelectedMonth((m) => (m + 11) % 12)}
+                className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 active:scale-95 transition-transform shrink-0"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              <div className="text-center min-w-0">
+                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {MONTHS_IT[selectedMonth]} {selectedYear}
+                </div>
+                <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
+                  {(() => {
+                    const mt = monthlyTotals[selectedMonth];
+                    const offAvg = mt.offCount > 0 ? `${(mt.offKwh / mt.offCount).toFixed(1)}` : '—';
+                    const onAvg = mt.onRealCount > 0 ? `${(mt.onRealKwh / mt.onRealCount).toFixed(1)}` : '—';
+                    return `OFF ${offAvg} · ON Real. ${onAvg} kWh/g`;
+                  })()}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                aria-label="Mese successivo"
+                onClick={() => setSelectedMonth((m) => (m + 1) % 12)}
+                className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 active:scale-95 transition-transform shrink-0"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Swipeable Month Pills */}
+            <div className="-mx-4 px-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl min-w-max">
+                {MONTHS_SHORT_IT.map((mLabel, mIdx) => {
+                  const hasMatch =
+                    highlightedComboKeys.length > 0 &&
+                    Boolean(
+                      annualMonthlyCharts[mIdx]?.data.some((entry) => {
+                        const dayClimate = climateByDate.get(entry.iso);
+                        const hasClimate = Boolean(dayClimate && dayClimate.length > 0);
+                        return hasClimate
+                          ? highlightedComboKeys.includes(getDayComboKey(dayClimate!))
+                          : entry.hasData && highlightedComboKeys.includes('__OFF__');
+                      })
+                    );
+                  return (
+                    <button
+                      key={mLabel}
+                      type="button"
+                      onClick={() => setSelectedMonth(mIdx)}
+                      className={`inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                        selectedMonth === mIdx
+                          ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 font-semibold'
+                          : 'text-slate-600 dark:text-slate-400 font-medium'
+                      }`}
+                    >
+                      <span>{mLabel}</span>
+                      {hasMatch && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            selectedMonth === mIdx ? 'bg-white dark:bg-slate-950' : 'bg-emerald-500'
+                          }`}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 7-Column Italian Month Calendar Grid */}
+            {(() => {
+              const daysCount = getDaysInMonth(selectedYear, selectedMonth);
+              const mm = String(selectedMonth + 1).padStart(2, '0');
+              const firstWeekdayMon0 =
+                (new Date(Date.UTC(selectedYear, selectedMonth, 1)).getUTCDay() + 6) % 7;
+
+              return (
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-7 gap-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500 text-center">
+                    <div>Lun</div>
+                    <div>Mar</div>
+                    <div>Mer</div>
+                    <div>Gio</div>
+                    <div>Ven</div>
+                    <div>Sab</div>
+                    <div>Dom</div>
+                  </div>
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {Array.from({ length: firstWeekdayMon0 }, (_, i) => (
+                      <div key={`pad-${i}`} className="min-h-[54px]" />
+                    ))}
+                    {Array.from({ length: daysCount }, (_, dIdx) => {
+                      const dayNum = dIdx + 1;
+                      const iso = `${selectedYear}-${mm}-${String(dayNum).padStart(2, '0')}`;
+                      const r = readingsByDate.get(iso);
+                      const dayClimate = climateByDate.get(iso);
+                      const hasClimate = Boolean(dayClimate && dayClimate.length > 0);
+                      const climateMode = dayClimate?.[0]?.mode;
+                      const dayPhase = phaseByDate.get(iso);
+                      const dayComboKey =
+                        dayClimate && dayClimate.length > 0 ? getDayComboKey(dayClimate) : undefined;
+                      const comboMeta = dayComboKey ? comboMetaByKey.get(dayComboKey) : undefined;
+                      const dayVmcMax = isVmcMaxForDate(iso, vmcDaysMap, dayClimate);
+                      const isVmcOnlyOff = !hasClimate && dayVmcMax;
+                      const isPicked = selectedDayIso === iso || selectedDayIsos.includes(iso);
+                      const hasData = Boolean(r) || hasClimate || dayVmcMax;
+                      const matchesHighlightedCombo =
+                        highlightedComboKeys.length > 0 &&
+                        (hasClimate
+                          ? Boolean(dayComboKey && highlightedComboKeys.includes(dayComboKey))
+                          : Boolean(r) && highlightedComboKeys.includes('__OFF__'));
+                      const dimmedByComboHighlight =
+                        highlightedComboKeys.length > 0 && !matchesHighlightedCombo;
+
+                      return (
+                        <button
+                          key={iso}
+                          type="button"
+                          data-day-cell="true"
+                          onClick={() => {
+                            setHighlightedComboKeys([]);
+                            setShowInlineForm(false);
+                            setEditingLogId(null);
+                            setSelectedDayIso(iso);
+                            setSelectedDayIsos([iso]);
+                          }}
+                          className={`relative min-h-[54px] rounded-xl p-1 flex flex-col items-center justify-between text-center transition-all active:scale-95 ${
+                            getHeatColor(r?.totalKwh)
+                          } ${
+                            hasClimate
+                              ? `${
+                                  dayPhase === 'prima_accensione'
+                                    ? 'border-2 border-dashed'
+                                    : dayPhase === 'assestamento'
+                                      ? 'border-2 border-dotted'
+                                      : 'border-2 border-solid'
+                                } ${
+                                  climateMode === 'riscaldamento'
+                                    ? 'border-amber-400'
+                                    : 'border-cyan-400'
+                                }`
+                              : isVmcOnlyOff
+                                ? 'border-2 border-dashed border-fuchsia-400/80'
+                                : 'border border-slate-200/70 dark:border-slate-800/70'
+                          } ${
+                            matchesHighlightedCombo
+                              ? 'ring-2 ring-emerald-500 dark:ring-emerald-300 z-10'
+                              : isPicked
+                                ? 'ring-2 ring-sky-600 dark:ring-white z-10'
+                                : ''
+                          } ${dimmedByComboHighlight ? 'opacity-25' : hasData ? 'opacity-100' : 'opacity-55'}`}
+                        >
+                          <span className="text-[10px] font-medium opacity-75 leading-none self-start pl-0.5 tabular-nums">
+                            {dayNum}
+                          </span>
+                          <span className="text-[11px] font-mono font-bold tabular-nums leading-tight">
+                            {r ? r.totalKwh.toFixed(1) : '·'}
+                          </span>
+                          <span className="h-1 w-full rounded-full overflow-hidden flex items-center justify-center">
+                            {hasClimate && dayPhase === 'prima_accensione' && (
+                              <span className="w-full h-full bg-rose-500 dark:bg-rose-400" />
+                            )}
+                            {hasClimate && dayPhase === 'assestamento' && (
+                              <span className="w-full h-full bg-amber-500 dark:bg-amber-300" />
+                            )}
+                          </span>
+                          {hasClimate && comboMeta && (
+                            <span
+                              className={`absolute -top-1 -right-1 w-4 h-4 rounded-full ring-2 ring-white dark:ring-slate-900 text-[9px] font-sans font-extrabold flex items-center justify-center leading-none ${comboMeta.badgeClass}`}
+                            >
+                              {comboMeta.code}
+                            </span>
+                          )}
+                          {dayVmcMax && (
+                            <span className="absolute bottom-1 right-1 w-2 h-2 rounded-full bg-fuchsia-500 dark:bg-fuchsia-400" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Compact 12-Month Averages Overview (tap to switch month) */}
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-2">
+                Confronto mesi {selectedYear} (tocca un mese)
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {MONTHS_SHORT_IT.map((mLabel, mIdx) => {
+                  const mt = monthlyTotals[mIdx];
+                  const active = mIdx === selectedMonth;
+                  return (
+                    <button
+                      key={mLabel}
+                      type="button"
+                      onClick={() => setSelectedMonth(mIdx)}
+                      className={`px-2.5 py-2 rounded-xl border text-left transition-colors ${
+                        active
+                          ? 'bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/40'
+                          : 'bg-slate-50/70 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      <div className="text-[11px] font-semibold text-slate-900 dark:text-slate-100">
+                        {mLabel}
+                      </div>
+                      <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        OFF:{' '}
+                        <span className="text-slate-800 dark:text-slate-200 font-semibold">
+                          {mt.offCount > 0 ? (mt.offKwh / mt.offCount).toFixed(1) : '—'}
+                        </span>
+                        {' · '}
+                        ON:{' '}
+                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                          {mt.onRealCount > 0 ? (mt.onRealKwh / mt.onRealCount).toFixed(1) : '—'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Desktop 12x31 Matrix (md+) */}
+          <div className="hidden md:block overflow-x-auto">
           <div className="min-w-[1250px] space-y-1.5 select-none">
             <div className="grid grid-cols-[44px_repeat(31,minmax(0,1fr))_48px_60px_56px] gap-1 text-[11px] font-mono text-slate-500 text-center pb-1">
               <div className="text-left">Mese</div>
@@ -2151,12 +2506,48 @@ export function EnergyDatabaseView({
             </div>
           </div>
         </div>
+        </>
         )}
         {selectedDayIso && (
           <div
-            ref={selectedDayPanelRef}
-            className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setSelectedDayIso(null);
+                setSelectedDayIsos([]);
+                setShowInlineForm(false);
+                setEditingLogId(null);
+              }
+            }}
+            className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm md:static md:inset-auto md:z-auto md:block md:bg-transparent md:dark:bg-transparent md:backdrop-blur-none"
           >
+          <div
+            ref={selectedDayPanelRef}
+            data-day-sheet="true"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-h-[88vh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl p-4 pb-6 shadow-2xl space-y-3 text-xs md:max-h-none md:overflow-visible md:bg-transparent md:dark:bg-transparent md:border-t md:border-slate-200 md:dark:border-slate-800 md:rounded-none md:p-0 md:pt-3 md:shadow-none"
+          >
+            {/* Mobile Sheet Handle + Close Button */}
+            <div className="md:hidden space-y-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Dettaglio del {formatReadingDate(selectedDayIso)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDayIso(null);
+                    setSelectedDayIsos([]);
+                    setShowInlineForm(false);
+                    setEditingLogId(null);
+                  }}
+                  aria-label="Chiudi dettaglio giorno"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-2 text-slate-700 dark:text-slate-300">
                 {selectedDayIsos.length > 1 ? (
@@ -2311,7 +2702,7 @@ export function EnergyDatabaseView({
                       <select
                         value={inlineTargetTemp}
                         onChange={(e) => setInlineTargetTemp(e.target.value)}
-                        className="w-28 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                        className="w-32 h-11 md:h-9 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-1.5 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                       >
                         <option value="0">? °C (N/D)</option>
                         {Array.from({ length: 31 }, (_, i) => {
@@ -2352,7 +2743,7 @@ export function EnergyDatabaseView({
                         value={inlineNotes}
                         onChange={(e) => setInlineNotes(e.target.value)}
                         placeholder="Es. prima accensione, ospiti..."
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+                        className="w-full h-11 md:h-9 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-1.5 text-base md:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
                       />
                     </div>
                   </div>
@@ -2418,7 +2809,7 @@ export function EnergyDatabaseView({
                                 updateInlineSlot(idx, { startTime: e.target.value })
                               }
                               required
-                              className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded px-2 py-1 text-xs font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                              className="h-10 md:h-8 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2 py-1 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                             />
                             <span className="text-slate-500">→</span>
                             <input
@@ -2428,7 +2819,7 @@ export function EnergyDatabaseView({
                                 updateInlineSlot(idx, { endTime: e.target.value })
                               }
                               required
-                              className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded px-2 py-1 text-xs font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                              className="h-10 md:h-8 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2 py-1 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                             />
                             {inlineTimeSlots.length > 1 && (
                               <button
@@ -2675,22 +3066,29 @@ export function EnergyDatabaseView({
               );
             })()}
           </div>
+          </div>
         )}
         </div>
         )}
       </section>
+      )}
 
       {/* Classifica Combinazioni Migliori (Media Realistica a regime) */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
+      {isClassificaVisible && (
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
         <div
-          onClick={() => toggleSection('classifica')}
-          className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
+          onClick={() => activeTab !== 'classifica' && toggleSection('classifica')}
+          className={`px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+            activeTab !== 'classifica' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
+          }`}
         >
           <div className="flex items-center gap-2.5">
-            {openSections.classifica ? (
-              <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-            ) : (
-              <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+            {activeTab !== 'classifica' && (
+              showClassificaContent ? (
+                <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+              )
             )}
             <Trophy className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <div>
@@ -2698,21 +3096,22 @@ export function EnergyDatabaseView({
                 Classifica Combinazioni Migliori {selectedYear}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Clicca, trascina col mouse o usa Ctrl/Cmd+clic su una o più righe per evidenziarne i giorni sulla Mappa Annuale (e viceversa).
+                <span className="md:hidden">Tocca una scheda per evidenziarne i giorni sul calendario.</span>
+                <span className="hidden md:inline">Clicca, trascina col mouse o usa Ctrl/Cmd+clic su una o più righe per evidenziarne i giorni sulla Mappa Annuale (e viceversa).</span>
               </p>
             </div>
           </div>
 
           <div
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-0.5 text-xs"
+            className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-1 text-xs"
           >
             <button
               type="button"
               onClick={() => setRankingFilter('all')}
-              className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+              className={`min-h-[38px] md:min-h-[30px] px-3 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                 rankingFilter === 'all'
-                  ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
+                  ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 font-semibold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
@@ -2721,32 +3120,196 @@ export function EnergyDatabaseView({
             <button
               type="button"
               onClick={() => setRankingFilter('riscaldamento')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors ${
+              className={`inline-flex items-center gap-1 min-h-[38px] md:min-h-[30px] px-3 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                 rankingFilter === 'riscaldamento'
-                  ? 'bg-orange-600 text-white dark:bg-orange-500/25 dark:text-orange-200'
+                  ? 'bg-orange-600 text-white dark:bg-orange-500/25 dark:text-orange-200 font-semibold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
-              <Flame className="w-3 h-3" />
-              Riscaldamento
+              <Flame className="w-3.5 h-3.5" />
+              Risc.
             </button>
             <button
               type="button"
               onClick={() => setRankingFilter('raffrescamento')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors ${
+              className={`inline-flex items-center gap-1 min-h-[38px] md:min-h-[30px] px-3 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                 rankingFilter === 'raffrescamento'
-                  ? 'bg-cyan-600 text-white dark:bg-cyan-500/25 dark:text-cyan-200'
+                  ? 'bg-cyan-600 text-white dark:bg-cyan-500/25 dark:text-cyan-200 font-semibold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
-              <Snowflake className="w-3 h-3" />
-              Raffrescamento
+              <Snowflake className="w-3.5 h-3.5" />
+              Raffr.
             </button>
           </div>
         </div>
 
-        {openSections.classifica && (
-        <div className="overflow-x-auto">
+        {showClassificaContent && (
+        <>
+        {/* Mobile Ranking Cards (< md) */}
+        <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800">
+          {offDaySummary.allCount > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setHighlightedComboKeys((prev) =>
+                  prev.includes('__OFF__') ? prev.filter((k) => k !== '__OFF__') : ['__OFF__']
+                )
+              }
+              className={`w-full text-left p-4 space-y-1.5 transition-colors ${
+                effectiveHighlightedComboKeys.includes('__OFF__')
+                  ? 'bg-sky-50 dark:bg-sky-500/15'
+                  : 'bg-slate-50/70 dark:bg-slate-950/50'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  <Power className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span>OFF · Impianto Spento</span>
+                </div>
+                <div className="text-right font-mono tabular-nums shrink-0">
+                  <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                    {offDaySummary.cleanAvgKwh !== null
+                      ? `${offDaySummary.cleanAvgKwh.toFixed(2)} kWh/g`
+                      : '—'}
+                  </span>
+                </div>
+              </div>
+              <div className="text-xs text-slate-600 dark:text-slate-400">
+                Base casa (ACS + elettrodomestici) · {offDaySummary.cleanCount}g puliti
+                {offDaySummary.vmcCount > 0 &&
+                  ` · +${offDaySummary.vmcCount}g VMC Max (${offDaySummary.vmcAvgKwh!.toFixed(1)} kWh/g)`}
+              </div>
+            </button>
+          )}
+
+          {sortedCombinationRanking.length === 0 ? (
+            <div className="py-8 px-4 text-center text-xs text-slate-500">
+              Nessuna combinazione con consumi reali disponibili per il {selectedYear}.
+            </div>
+          ) : (
+            sortedCombinationRanking.map((combo) => {
+              const isBest = combo.rank === 1;
+              const bestMetric =
+                combinationRanking[0].realisticAvgKwh ?? combinationRanking[0].avgKwh;
+              const currentMetric = combo.realisticAvgKwh ?? combo.avgKwh;
+              const diffKwh = currentMetric - bestMetric;
+              const isRowHighlighted = effectiveHighlightedComboKeys.includes(combo.key);
+              const durationLabel = formatDurationCompact(getTotalSlotsDurationHours(combo.slots));
+              const meta = comboMetaByKey.get(combo.key);
+
+              return (
+                <button
+                  key={combo.key}
+                  type="button"
+                  onClick={() =>
+                    setHighlightedComboKeys((prev) =>
+                      prev.includes(combo.key) ? prev.filter((k) => k !== combo.key) : [combo.key]
+                    )
+                  }
+                  className={`w-full text-left p-4 space-y-2 transition-colors ${
+                    isRowHighlighted
+                      ? 'bg-sky-50 dark:bg-sky-500/15'
+                      : isBest
+                        ? 'bg-emerald-50/40 dark:bg-emerald-500/5'
+                        : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {meta && (
+                        <span
+                          className={`w-5 h-5 rounded-full text-[10px] font-extrabold flex items-center justify-center shrink-0 ${meta.badgeClass}`}
+                        >
+                          {meta.code}
+                        </span>
+                      )}
+                      <span
+                        className={`text-xs font-semibold ${
+                          isBest
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : 'text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {isBest ? '#1 Migliore' : `#${combo.rank}`}
+                      </span>
+                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                        ·
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-xs font-medium ${
+                          combo.mode === 'riscaldamento'
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-sky-700 dark:text-sky-300'
+                        }`}
+                      >
+                        {combo.mode === 'riscaldamento' ? (
+                          <Flame className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Snowflake className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        {combo.mode === 'riscaldamento' ? 'Riscaldamento' : 'Raffrescamento'}
+                      </span>
+                    </div>
+
+                    <div className="text-right font-mono tabular-nums shrink-0">
+                      {combo.realisticAvgKwh !== null ? (
+                        <div>
+                          <span
+                            className={`text-sm font-bold ${
+                              isBest
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : 'text-sky-600 dark:text-sky-400'
+                            }`}
+                          >
+                            {combo.realisticAvgKwh.toFixed(2)} kWh/g
+                          </span>
+                          {!isBest && diffKwh > 0.05 && (
+                            <div className="text-[10px] text-rose-600 dark:text-rose-400">
+                              +{diffKwh.toFixed(1)} kWh vs #1
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs font-sans text-amber-700 dark:text-amber-300">
+                          Solo avvio ({combo.avgKwh.toFixed(1)} kWh/g)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                    <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {formatTargetTemp(combo.targetTemp)}
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                      ·
+                    </span>
+                    <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
+                      {combo.isAllDay
+                        ? 'Tutto il giorno (24h)'
+                        : `${formatSlotsSummary(combo.slots)}${durationLabel ? ` (${durationLabel})` : ''}`}
+                    </span>
+                  </div>
+
+                  <div className="text-xs text-slate-600 dark:text-slate-400">
+                    <span>{combo.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}</span>
+                    <span aria-hidden="true" className="mx-1.5 text-slate-300 dark:text-slate-600">
+                      ·
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      {combo.monthsList.join(', ')} ({combo.daysCount}g
+                      {combo.realisticDaysCount > 0 ? `, ${combo.realisticDaysCount} a regime` : ''})
+                    </span>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Classifica Table (md+) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className={`w-full text-left border-collapse ${rowDragAnchorKey ? 'select-none' : ''}`}>
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -3063,21 +3626,28 @@ export function EnergyDatabaseView({
             </tbody>
           </table>
         </div>
+        </>
         )}
       </section>
+      )}
       </div>
 
       {/* Registro Accensioni NeaSmart */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
+      {isAccensioniVisible && (
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
         <div
-          onClick={() => toggleSection('accensioni')}
-          className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
+          onClick={() => activeTab !== 'accensioni' && toggleSection('accensioni')}
+          className={`px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+            activeTab !== 'accensioni' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
+          }`}
         >
           <div className="flex items-center gap-2.5">
-            {openSections.accensioni ? (
-              <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-            ) : (
-              <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+            {activeTab !== 'accensioni' && (
+              showAccensioniContent ? (
+                <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+              )
             )}
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -3095,15 +3665,133 @@ export function EnergyDatabaseView({
               e.stopPropagation();
               onNavigate('domotica');
             }}
-            className="px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap"
+            className="min-h-[40px] md:min-h-[34px] px-3.5 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap"
           >
             + Nuova accensione
           </button>
           )}
         </div>
 
-        {openSections.accensioni && (
-        <div className="overflow-x-auto">
+        {showAccensioniContent && (
+        <>
+        {/* Mobile Accensioni Cards (< md) */}
+        <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800">
+          {sortedYearClimateLogs.length === 0 ? (
+            <div className="py-8 px-4 text-center text-xs text-slate-500">
+              Nessuna accensione NeaSmart registrata nel {selectedYear}.
+            </div>
+          ) : (
+            sortedYearClimateLogs.map((log) => {
+              const dayReading = readingsByDate.get(log.date);
+              const phase = phaseByDate.get(log.date);
+              const slots = getSessionTimeSlots(log);
+              const rowVmcMax = isVmcMaxForDate(log.date, vmcDaysMap, [log]);
+              return (
+                <div
+                  key={log.id}
+                  onClick={() => setSelectedDayIso(log.date)}
+                  className="p-4 space-y-2 cursor-pointer active:bg-slate-50 dark:active:bg-slate-800/40"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                        {formatReadingDate(log.date)}
+                      </span>
+                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                        ·
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 font-medium ${
+                          log.mode === 'riscaldamento'
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-sky-700 dark:text-sky-300'
+                        }`}
+                      >
+                        {log.mode === 'riscaldamento' ? (
+                          <Flame className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Snowflake className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        {log.mode === 'riscaldamento' ? 'Risc.' : 'Raffr.'}
+                      </span>
+                    </div>
+                    <div className="text-right font-mono tabular-nums text-xs">
+                      {dayReading ? (
+                        <span className="font-semibold text-sky-600 dark:text-sky-400">
+                          {dayReading.totalKwh.toFixed(2)} kWh
+                          <span className="text-slate-500 font-normal">
+                            {' '}· € {dayReading.estimatedCostEur.toFixed(2)}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                    <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {formatTargetTemp(log.targetTemp)}
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                      ·
+                    </span>
+                    <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
+                      {isAllDaySlots(slots) ? 'Tutto il giorno (24h)' : formatSlotsSummary(slots)}
+                    </span>
+                    {rowVmcMax && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                          ·
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 text-fuchsia-700 dark:text-fuchsia-300 font-semibold">
+                          <Wind className="w-3 h-3" />
+                          VMC Max
+                        </span>
+                      </>
+                    )}
+                    {phase && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                          ·
+                        </span>
+                        <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                          {phase === 'prima_accensione'
+                            ? 'Prima accensione'
+                            : phase === 'assestamento'
+                              ? 'Assestamento'
+                              : 'A regime'}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+                    <span className="truncate">
+                      {log.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                    </span>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPendingDeleteLog(log);
+                        }}
+                        aria-label="Elimina accensione"
+                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Accensioni Table (md+) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -3272,23 +3960,30 @@ export function EnergyDatabaseView({
             </tbody>
           </table>
         </div>
+        </>
         )}
       </section>
+      )}
 
       {/* Month tabs + Daily Bar Chart + Full Month Table */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
+      {isDettaglioVisible && (
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
         <div
-          onClick={() => toggleSection('dettaglioMensile')}
-          className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
+          onClick={() => activeTab !== 'dettaglio' && toggleSection('dettaglioMensile')}
+          className={`px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+            activeTab !== 'dettaglio' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
+          }`}
         >
           <div className="flex items-center gap-2.5">
-            {openSections.dettaglioMensile ? (
-              <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-            ) : (
-              <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+            {activeTab !== 'dettaglio' && (
+              showDettaglioContent ? (
+                <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+              )
             )}
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Dettaglio Mensile e Grafico Giornaliero — {MONTHS_IT[selectedMonth]} {selectedYear}
+              Dettaglio Mensile — {MONTHS_IT[selectedMonth]} {selectedYear}
             </h3>
           </div>
           <div className="text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300">
@@ -3299,32 +3994,34 @@ export function EnergyDatabaseView({
           </div>
         </div>
 
-        {openSections.dettaglioMensile && (
+        {showDettaglioContent && (
         <>
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1">
-            {MONTHS_SHORT_IT.map((mLabel, idx) => (
-              <button
-                key={mLabel}
-                type="button"
-                onClick={() => setSelectedMonth(idx)}
-                className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                  selectedMonth === idx
-                    ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                {mLabel}
-              </button>
-            ))}
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="inline-flex items-center gap-1 min-w-max">
+              {MONTHS_SHORT_IT.map((mLabel, idx) => (
+                <button
+                  key={mLabel}
+                  type="button"
+                  onClick={() => setSelectedMonth(idx)}
+                  className={`min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                    selectedMonth === idx
+                      ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {mLabel}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-[11px]">
+            <div className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-[11px]">
               <button
                 type="button"
                 onClick={() => setFixedYAxisMax(false)}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[34px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                   !fixedYAxisMax
                     ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -3335,13 +4032,13 @@ export function EnergyDatabaseView({
               <button
                 type="button"
                 onClick={() => setFixedYAxisMax(true)}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[34px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                   fixedYAxisMax
                     ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                Scala Y: Fisso 30 kWh
+                Scala Y: 30 kWh
               </button>
             </div>
             {fixedYAxisMax && monthMaxDayKwh > 30 && (
@@ -3352,14 +4049,14 @@ export function EnergyDatabaseView({
             <button
               type="button"
               onClick={() => setShowFasciaInfo((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[30px] px-3 py-1 text-[11px] font-medium rounded-xl border transition-colors whitespace-nowrap ${
                 showFasciaInfo
                   ? 'bg-sky-500/15 border-sky-500/40 text-sky-700 dark:text-sky-300'
                   : 'bg-slate-100 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <Info className="w-3.5 h-3.5" />
-              Cosa sono F1, F2, F3?
+              F1, F2, F3
             </button>
           </div>
         </div>
@@ -3529,7 +4226,81 @@ export function EnergyDatabaseView({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Daily List (< md) */}
+        <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800">
+          {sortedMonthDays.map(({ iso, reading }) => {
+            const dayLogs = climateByDate.get(iso) || [];
+            const dayVmc = isVmcMaxForDate(iso, vmcDaysMap, dayLogs);
+            const firstLog = dayLogs[0];
+            const slots = firstLog ? getSessionTimeSlots(firstLog) : [];
+            return (
+              <button
+                key={iso}
+                type="button"
+                onClick={() => setSelectedDayIso(iso)}
+                className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
+                  selectedDayIso === iso ? 'bg-sky-50 dark:bg-sky-500/15' : 'active:bg-slate-50 dark:active:bg-slate-800/40'
+                }`}
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {formatReadingDate(iso)}
+                    </span>
+                    {firstLog ? (
+                      <span
+                        className={`inline-flex items-center gap-1 font-medium ${
+                          firstLog.mode === 'riscaldamento'
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-sky-700 dark:text-sky-300'
+                        }`}
+                      >
+                        {firstLog.mode === 'riscaldamento' ? (
+                          <Flame className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <Snowflake className="w-3 h-3 shrink-0" />
+                        )}
+                        {formatTargetTemp(firstLog.targetTemp, true)} ·{' '}
+                        {isAllDaySlots(slots) ? '24h' : formatSlotsCompact(slots)}
+                      </span>
+                    ) : dayVmc ? (
+                      <span className="inline-flex items-center gap-1 text-fuchsia-700 dark:text-fuchsia-300 font-medium">
+                        <Wind className="w-3 h-3 shrink-0" />
+                        VMC Max
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 dark:text-slate-500">Spento</span>
+                    )}
+                  </div>
+                  {reading && (
+                    <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      F1 {reading.f1Kwh.toFixed(1)} · F2 {reading.f2Kwh.toFixed(1)} · F3{' '}
+                      {reading.f3Kwh.toFixed(1)} · Picco {reading.peakKw.toFixed(1)} kW
+                    </div>
+                  )}
+                </div>
+
+                <div className="text-right font-mono tabular-nums shrink-0">
+                  {reading ? (
+                    <>
+                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {reading.totalKwh.toFixed(2)} kWh
+                      </div>
+                      <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                        € {reading.estimatedCostEur.toFixed(2)}
+                      </div>
+                    </>
+                  ) : (
+                    <span className="text-xs text-slate-400">—</span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Desktop Month Table (md+) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -3710,14 +4481,23 @@ export function EnergyDatabaseView({
         </>
         )}
       </section>
-
-
+      )}
 
       {pendingDeleteLog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-5 space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4"
+          onClick={() => !deletingLog && setPendingDeleteLog(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4"
+          >
+            <div className="sm:hidden pb-1 flex justify-center">
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            </div>
+
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
+              <div className="p-2.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
@@ -3741,12 +4521,12 @@ export function EnergyDatabaseView({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 disabled={deletingLog}
                 onClick={() => setPendingDeleteLog(null)}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors"
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
               >
                 Annulla
               </button>
@@ -3754,7 +4534,7 @@ export function EnergyDatabaseView({
                 type="button"
                 disabled={deletingLog}
                 onClick={confirmDeleteClimateLog}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-50 rounded-lg transition-colors"
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-50 rounded-xl transition-colors"
               >
                 {deletingLog ? 'Eliminazione...' : 'Elimina definitivamente'}
               </button>

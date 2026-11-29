@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
   Flame,
+  Minus,
   Pencil,
   Plus,
   Power,
@@ -73,7 +75,6 @@ export function ClimateAutopilotCard({
   const todayIso = getLocalTodayIso();
   const isActive = Boolean(autopilot?.active);
 
-  // Derive today's real active combination (so manual edits to today's log are reflected accurately in the banner)
   const effectiveTodayConfig = useMemo<ClimateAutopilotConfig | null>(() => {
     if (!autopilot) return null;
     if (!isActive || todaySessions.length === 0) return autopilot;
@@ -166,6 +167,13 @@ export function ClimateAutopilotCard({
     setNotes(base?.notes || '');
     setShowEditor(true);
     setFeedback(null);
+  }
+
+  function stepTemp(delta: number) {
+    const current = Number.parseFloat(targetTemp.replace(',', '.'));
+    const safe = Number.isFinite(current) ? current : 20;
+    const next = Math.min(30, Math.max(14, Math.round((safe + delta) * 2) / 2));
+    setTargetTemp(next.toFixed(1));
   }
 
   function toggleRoom(id: RoomId) {
@@ -294,408 +302,526 @@ export function ClimateAutopilotCard({
   const allDayActive = isAllDaySlots(timeSlots);
 
   return (
-    <section
-      className={`rounded-xl border p-4 sm:p-5 space-y-4 transition-colors ${
-        isActive
-          ? displayCfg?.mode === 'raffrescamento'
-            ? 'bg-sky-50/90 dark:bg-sky-500/10 border-sky-300 dark:border-sky-500/40'
-            : 'bg-amber-50/90 dark:bg-amber-500/10 border-amber-300 dark:border-amber-500/40'
-          : 'bg-white dark:bg-slate-900/75 border-slate-200 dark:border-slate-800 shadow-xs dark:shadow-none'
-      }`}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            {isActive && displayCfg ? (
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide rounded-md border ${
-                  displayCfg.mode === 'raffrescamento'
-                    ? 'bg-sky-100 dark:bg-sky-500/20 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-400/50'
-                    : 'bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-400/50'
-                }`}
-              >
-                {displayCfg.mode === 'raffrescamento' ? (
-                  <Snowflake className="w-3.5 h-3.5" />
-                ) : (
-                  <Flame className="w-3.5 h-3.5" />
-                )}
-                Impianto Acceso · Copia Automatica Attiva
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide rounded-md border bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700">
-                <PowerOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                Impianto Spento
-              </span>
-            )}
+    <>
+      <section
+        className={`rounded-2xl border p-4 sm:p-5 space-y-4 transition-colors ${
+          isActive
+            ? displayCfg?.mode === 'raffrescamento'
+              ? 'bg-sky-50/70 dark:bg-sky-500/10 border-sky-200 dark:border-sky-500/35'
+              : 'bg-amber-50/70 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/35'
+            : 'bg-white dark:bg-slate-900/75 border-slate-200 dark:border-slate-800 shadow-xs dark:shadow-none'
+        }`}
+      >
+        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+          <div className="space-y-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+              {isActive && displayCfg ? (
+                <span
+                  className={`inline-flex items-center gap-1.5 font-semibold ${
+                    displayCfg.mode === 'raffrescamento'
+                      ? 'text-sky-700 dark:text-sky-300'
+                      : 'text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {displayCfg.mode === 'raffrescamento' ? (
+                    <Snowflake className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Flame className="w-4 h-4 shrink-0" />
+                  )}
+                  Impianto acceso
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
+                  <PowerOff className="w-4 h-4 text-slate-400 shrink-0" />
+                  Impianto spento
+                </span>
+              )}
 
-            <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-              <Repeat className="w-3 h-3 text-sky-600 dark:text-sky-400" />
-              Ripetizione automatica giornaliera
-            </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 rounded-md">
-              Collegato automaticamente al riquadro di oggi
-            </span>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                ·
+              </span>
+
+              <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400">
+                <Repeat className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                {isActive ? 'Copia automatica giornaliera attiva' : 'Ripetizione automatica giornaliera'}
+              </span>
+            </div>
+
+            {isActive && displayCfg ? (
+              <div className="space-y-1.5">
+                <div className="text-base sm:text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                  <span className="tabular-nums">{formatAutopilotSummary(displayCfg)}</span>
+                  {displayCfg.vmcMax && (
+                    <>
+                      <span aria-hidden="true" className="mx-1.5 text-slate-300 dark:text-slate-600 font-normal">
+                        ·
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-fuchsia-700 dark:text-fuchsia-300 font-semibold">
+                        <Wind className="w-3.5 h-3.5 shrink-0" />
+                        VMC Max
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <span>
+                    Stanze:{' '}
+                    <strong className="font-medium text-slate-900 dark:text-slate-100">
+                      {displayCfg.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
+                    </strong>
+                  </span>
+                  <span aria-hidden="true" className="mx-1.5 text-slate-300 dark:text-slate-600">
+                    ·
+                  </span>
+                  <span>
+                    Attivo dal{' '}
+                    <span className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                      {formatReadingDate(displayCfg.startDate)}
+                    </span>
+                  </span>
+                  <span aria-hidden="true" className="mx-1.5 text-slate-300 dark:text-slate-600">
+                    ·
+                  </span>
+                  <span>
+                    Applicato fino al{' '}
+                    <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-medium">
+                      {formatReadingDate(displayCfg.lastAppliedDate)}
+                    </span>
+                  </span>
+                </div>
+
+                {hasTodayMismatch && !readOnly && (
+                  <div className="pt-1.5 flex flex-col sm:flex-row sm:items-center gap-2">
+                    <span className="text-xs text-amber-800 dark:text-amber-200">
+                      Oggi ({formatReadingDate(todayIso)}) modificato rispetto alla copia automatica ({autopilot?.targetTemp.toFixed(1)} °C).
+                    </span>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleSyncTodayToAutopilot()}
+                      className="inline-flex items-center justify-center min-h-[40px] sm:min-h-[32px] px-3 py-1.5 text-xs font-semibold bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 border border-emerald-300 dark:border-emerald-400/40 text-emerald-800 dark:text-emerald-200 rounded-xl transition-colors active:scale-[0.98]"
+                    >
+                      Copia quella di oggi anche da domani
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
+                Imposta qui una combinazione giornaliera (fasce orarie singole o multiple, temperatura, VMC Max e stanze): viene salvata oggi e copiata automaticamente ogni giorno finché non la spegni.
+              </p>
+            )}
           </div>
 
-          {isActive && displayCfg ? (
-            <div className="space-y-1 pt-1">
-              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
-                <span>{formatAutopilotSummary(displayCfg)}</span>
-                {displayCfg.vmcMax && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold bg-fuchsia-100 dark:bg-fuchsia-500/20 border border-fuchsia-300 dark:border-fuchsia-400/50 text-fuchsia-800 dark:text-fuchsia-200 rounded-md">
-                    <Wind className="w-3 h-3" />
-                    VMC al massimo
-                  </span>
-                )}
-              </div>
-              <div className="text-xs text-slate-600 dark:text-slate-300">
-                Stanze:{' '}
-                <span className="text-slate-900 dark:text-slate-100 font-medium">
-                  {displayCfg.rooms.map((r) => ROOM_LABELS[r] || r).join(', ')}
-                </span>{' '}
-                · Attivo dal{' '}
-                <span className="font-mono text-slate-800 dark:text-slate-200">
-                  {formatReadingDate(displayCfg.startDate)}
-                </span>{' '}
-                (applicato fino al{' '}
-                <span className="font-mono text-emerald-700 dark:text-emerald-300">
-                  {formatReadingDate(displayCfg.lastAppliedDate)}
-                </span>
-                )
-              </div>
-              {hasTodayMismatch && !readOnly && (
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <span className="text-[11px] text-amber-800 dark:text-amber-200">
-                    Oggi ({formatReadingDate(todayIso)}) modificato rispetto alla copia automatica salvata ({autopilot?.targetTemp.toFixed(1)} °C):
-                  </span>
+          {!readOnly && (
+            <div className="flex flex-col sm:flex-row sm:flex-wrap lg:justify-end gap-2 shrink-0">
+              {isActive ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={saving || turningOff}
+                    onClick={openEditorForActivateOrEdit}
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                    Modifica combinazione
+                  </button>
+                  <div className="grid grid-cols-2 sm:flex gap-2">
+                    <button
+                      type="button"
+                      disabled={saving || turningOff}
+                      onClick={() => void handleTurnOff(false)}
+                      title="Ferma la copia automatica da domani lasciando salvata la giornata di oggi"
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[38px] px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300 dark:border-amber-500/35 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap"
+                    >
+                      <PowerOff className="w-3.5 h-3.5 shrink-0" />
+                      Spegni da domani
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving || turningOff}
+                      onClick={() => void handleTurnOff(true)}
+                      title="Spegni l'impianto subito e rimuovi la sessione automatica di oggi"
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[38px] px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-200 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 border border-rose-200 dark:border-rose-500/35 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap"
+                    >
+                      <PowerOff className="w-3.5 h-3.5 shrink-0" />
+                      Spegni ora
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {autopilot && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleQuickReenable()}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[38px] px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-200 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 rounded-xl transition-colors active:scale-[0.98]"
+                    >
+                      <Power className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        Riaccendi ({formatSlotsCompact(getAutopilotSlots(autopilot))},{' '}
+                        {autopilot.targetTemp.toFixed(0)}°C)
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={saving}
-                    onClick={() => void handleSyncTodayToAutopilot()}
-                    className="px-2 py-0.5 text-[11px] font-semibold bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 border border-emerald-300 dark:border-emerald-400/40 text-emerald-800 dark:text-emerald-200 rounded-md"
+                    onClick={openEditorForActivateOrEdit}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap"
                   >
-                    Copia quella di oggi anche da domani
+                    <Power className="w-3.5 h-3.5 shrink-0" />
+                    Accendi con combinazione
                   </button>
-                </div>
+                </>
               )}
             </div>
-          ) : (
-            <p className="text-xs text-slate-600 dark:text-slate-400 pt-0.5">
-              Imposta qui se hai acceso l&apos;impianto con una combinazione (orari singoli o multipli, temperatura, VMC Max, stanze): verrà salvata oggi e copiata automaticamente ogni giorno successivo finché non la spegni o la modifichi.
-            </p>
           )}
         </div>
 
-        {!readOnly && (
-          <div className="flex flex-wrap items-center gap-2">
-            {isActive ? (
-              <>
-                <button
-                  type="button"
-                  disabled={saving || turningOff}
-                  onClick={openEditorForActivateOrEdit}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg"
-                >
-                  <Pencil className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                  Modifica combinazione
-                </button>
-                <button
-                  type="button"
-                  disabled={saving || turningOff}
-                  onClick={() => void handleTurnOff(false)}
-                  title="Ferma la copia automatica da domani lasciando salvata la giornata di oggi"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300 dark:border-amber-500/35 rounded-lg"
-                >
-                  <PowerOff className="w-3.5 h-3.5" />
-                  Spegni da domani
-                </button>
-                <button
-                  type="button"
-                  disabled={saving || turningOff}
-                  onClick={() => void handleTurnOff(true)}
-                  title="Spegni l'impianto subito e rimuovi la sessione automatica di oggi"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-200 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 border border-rose-200 dark:border-rose-500/35 rounded-lg"
-                >
-                  <PowerOff className="w-3.5 h-3.5" />
-                  Spegni ora
-                </button>
-              </>
-            ) : (
-              <>
-                {autopilot && (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => void handleQuickReenable()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-200 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 rounded-lg"
-                  >
-                    <Power className="w-3.5 h-3.5" />
-                    Riaccendi ultima ({formatSlotsCompact(getAutopilotSlots(autopilot))},{' '}
-                    {autopilot.targetTemp.toFixed(0)}°C)
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={openEditorForActivateOrEdit}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-lg transition-colors"
-                >
-                  <Power className="w-3.5 h-3.5" />
-                  Accendi con combinazione
-                </button>
-              </>
-            )}
+        {feedback && (
+          <div className="bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-xl px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>{feedback}</span>
           </div>
         )}
-      </div>
+      </section>
 
-      {feedback && (
-        <div className="bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 rounded-lg px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
+      {/* Bottom Sheet / Modal Editor for Autopilot */}
       {showEditor && !readOnly && (
-        <form
-          onSubmit={handleSubmit}
-          className="bg-slate-50 dark:bg-slate-950/85 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3.5 text-xs"
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4"
+          onClick={() => !saving && setShowEditor(false)}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
-            <div className="font-semibold text-slate-900 dark:text-slate-100">
-              {isActive
-                ? 'Modifica combinazione attiva (aggiorna dalla data scelta e copia nei giorni successivi)'
-                : 'Accendi impianto e imposta combinazione giornaliera automatica'}
+          <form
+            onSubmit={handleSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-2xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
+          >
+            {/* Mobile drag handle */}
+            <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
             </div>
-            <div className="flex items-center gap-1 p-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg">
+
+            {/* Sticky Header */}
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  {isActive ? 'Modifica combinazione Autopilot' : 'Accendi Autopilot Clima'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Copia automatica giornaliera dalla data selezionata
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  setMode('riscaldamento');
-                  if (Number.parseFloat(targetTemp) > 23) setTargetTemp('20.0');
-                }}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium ${
-                  mode === 'riscaldamento'
-                    ? 'bg-amber-500 text-slate-950 dark:bg-amber-400 dark:text-slate-950 font-semibold'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
-                }`}
+                disabled={saving}
+                onClick={() => setShowEditor(false)}
+                aria-label="Chiudi finestra"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
               >
-                <Flame className="w-3.5 h-3.5" />
-                Riscaldamento
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('raffrescamento');
-                  if (Number.parseFloat(targetTemp) < 23) setTargetTemp('25.0');
-                }}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium ${
-                  mode === 'raffrescamento'
-                    ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
-                }`}
-              >
-                <Snowflake className="w-3.5 h-3.5" />
-                Raffrescamento
+                <X className="w-5 h-5" />
               </button>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1">
-              <label className="block text-slate-600 dark:text-slate-400">Dal giorno (data inizio)</label>
-              <input
-                type="date"
-                required
-                value={startDate}
-                max={todayIso}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="w-full px-3 py-2 font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-slate-600 dark:text-slate-400">Temperatura (°C)</label>
-              <input
-                type="number"
-                step="0.5"
-                min="14"
-                max="30"
-                required
-                value={targetTemp}
-                onChange={(e) => setTargetTemp(e.target.value)}
-                className="w-full px-3 py-2 font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-slate-600 dark:text-slate-400">Ventilazione Meccanica (VMC)</label>
-              <button
-                type="button"
-                onClick={() => setVmcMax((v) => !v)}
-                className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border font-semibold transition-colors ${
-                  vmcMax
-                    ? 'bg-fuchsia-100 dark:bg-fuchsia-500/20 border-fuchsia-400 text-fuchsia-800 dark:text-fuchsia-200'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                <Wind className="w-3.5 h-3.5" />
-                {vmcMax ? 'VMC al massimo: ATTIVA' : 'VMC normale (clicca per Max)'}
-              </button>
-            </div>
-          </div>
-
-          {/* Multi-slot fasce orarie */}
-          <div className="space-y-2 bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-slate-700 dark:text-slate-300 font-medium">
-                Fasce orarie giornaliere (puoi aggiungere più accensioni interrotte, es. 09:00–12:00 e 15:00–20:00)
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (allDayActive) {
-                      setTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
-                    } else {
-                      setTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
-                    }
-                  }}
-                  className={`text-[11px] px-2 py-1 rounded border font-medium ${
-                    allDayActive
-                      ? 'bg-sky-50 dark:bg-sky-500/20 border-sky-400 text-sky-700 dark:text-sky-300'
-                      : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {allDayActive ? '✓ Tutto il giorno (24h)' : 'Tutto il giorno (24h)'}
-                </button>
-                {!allDayActive && timeSlots.length < 6 && (
+            {/* Scrollable Form Body */}
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-5">
+              {/* Mode selector */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Modalità
+                </label>
+                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl">
                   <button
                     type="button"
-                    onClick={addExtraSlot}
-                    className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 font-medium"
+                    onClick={() => {
+                      setMode('riscaldamento');
+                      if (Number.parseFloat(targetTemp) > 23) setTargetTemp('20.0');
+                    }}
+                    className={`inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] px-3 py-2 text-xs rounded-lg transition-colors ${
+                      mode === 'riscaldamento'
+                        ? 'bg-amber-500 text-slate-950 dark:bg-amber-400 dark:text-slate-950 font-semibold shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 font-medium'
+                    }`}
                   >
-                    <Plus className="w-3 h-3" />
-                    Aggiungi fascia
+                    <Flame className="w-4 h-4 shrink-0" />
+                    Riscaldamento
                   </button>
-                )}
-              </div>
-            </div>
-
-            {allDayActive ? (
-              <div className="px-3 py-2 text-center text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/30 rounded-lg font-medium">
-                Impianto acceso tutto il giorno (24h)
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {timeSlots.map((slot, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('raffrescamento');
+                      if (Number.parseFloat(targetTemp) < 23) setTargetTemp('25.0');
+                    }}
+                    className={`inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] px-3 py-2 text-xs rounded-lg transition-colors ${
+                      mode === 'raffrescamento'
+                        ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 font-semibold shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 font-medium'
+                    }`}
                   >
-                    <span className="text-[10px] font-mono text-slate-500 shrink-0">
-                      #{idx + 1}
-                    </span>
+                    <Snowflake className="w-4 h-4 shrink-0" />
+                    Raffrescamento
+                  </button>
+                </div>
+              </div>
+
+              {/* Start Date + Temperature Stepper + VMC */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Dal giorno (data inizio)
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={startDate}
+                    max={todayIso}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Temperatura target (°C)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => stepTemp(-0.5)}
+                      aria-label="Riduci temperatura di 0.5 gradi"
+                      className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors active:scale-95 shrink-0"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
                     <input
-                      type="time"
+                      type="number"
+                      step="0.5"
+                      min="14"
+                      max="30"
                       required
-                      value={slot.startTime}
-                      onChange={(e) => updateSlot(idx, { startTime: e.target.value })}
-                      className="flex-1 min-w-0 px-1.5 py-1 font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                      value={targetTemp}
+                      onChange={(e) => setTargetTemp(e.target.value)}
+                      className="flex-1 min-w-0 h-11 md:h-9 px-3 text-center text-base md:text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                     />
-                    <span className="text-slate-400 dark:text-slate-500">→</span>
-                    <input
-                      type="time"
-                      required
-                      value={slot.endTime}
-                      onChange={(e) => updateSlot(idx, { endTime: e.target.value })}
-                      className="flex-1 min-w-0 px-1.5 py-1 font-mono text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                    />
-                    {timeSlots.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => stepTemp(0.5)}
+                      aria-label="Aumenta temperatura di 0.5 gradi"
+                      className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors active:scale-95 shrink-0"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* VMC Max switch row */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={vmcMax}
+                onClick={() => setVmcMax((v) => !v)}
+                className={`w-full min-h-[54px] px-4 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors ${
+                  vmcMax
+                    ? 'bg-fuchsia-50 dark:bg-fuchsia-500/15 border-fuchsia-300 dark:border-fuchsia-400/50 text-fuchsia-900 dark:text-fuchsia-100'
+                    : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Wind
+                    className={`w-4 h-4 shrink-0 ${
+                      vmcMax ? 'text-fuchsia-600 dark:text-fuchsia-300' : 'text-slate-400'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold">Ventilazione Meccanica (VMC)</div>
+                    <div className="text-[11px] opacity-80">
+                      {vmcMax ? 'Impostata al massimo' : 'Velocità normale'}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    vmcMax ? 'bg-fuchsia-600 dark:bg-fuchsia-500' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      vmcMax ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {/* Time slots */}
+              <div className="space-y-2.5 bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Fasce orarie giornaliere
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (allDayActive) {
+                          setTimeSlots([{ startTime: '09:00', endTime: '20:00' }]);
+                        } else {
+                          setTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
+                        }
+                      }}
+                      className={`min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border font-medium transition-colors ${
+                        allDayActive
+                          ? 'bg-sky-100 dark:bg-sky-500/20 border-sky-400 text-sky-700 dark:text-sky-300'
+                          : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      {allDayActive ? '✓ Tutto il giorno (24h)' : 'Tutto il giorno (24h)'}
+                    </button>
+                    {!allDayActive && timeSlots.length < 6 && (
                       <button
                         type="button"
-                        onClick={() => removeSlot(idx)}
-                        aria-label={`Rimuovi fascia ${idx + 1}`}
-                        className="p-1 text-slate-400 hover:text-rose-500 dark:text-slate-500 dark:hover:text-rose-400"
+                        onClick={addExtraSlot}
+                        className="inline-flex items-center gap-1 min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 font-medium"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <Plus className="w-3.5 h-3.5" />
+                        Aggiungi fascia
                       </button>
                     )}
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
+                </div>
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-slate-600 dark:text-slate-400">Stanze attive ({rooms.length} / 6)</label>
+                {allDayActive ? (
+                  <div className="px-3 py-3 text-xs text-center text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/30 rounded-xl font-medium">
+                    Impianto acceso tutto il giorno (24h)
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {timeSlots.map((slot, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2"
+                      >
+                        <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                          #{idx + 1}
+                        </span>
+                        <input
+                          type="time"
+                          required
+                          value={slot.startTime}
+                          onChange={(e) => updateSlot(idx, { startTime: e.target.value })}
+                          className="flex-1 min-w-0 h-10 md:h-8 px-2 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                        />
+                        <span className="text-slate-400 dark:text-slate-500 text-xs">→</span>
+                        <input
+                          type="time"
+                          required
+                          value={slot.endTime}
+                          onChange={(e) => updateSlot(idx, { endTime: e.target.value })}
+                          className="flex-1 min-w-0 h-10 md:h-8 px-2 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                        />
+                        {timeSlots.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeSlot(idx)}
+                            aria-label={`Rimuovi fascia ${idx + 1}`}
+                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 dark:text-slate-500 dark:hover:text-rose-400"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Rooms */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Stanze attive ({rooms.length} / 6)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRooms(
+                        rooms.length === HOME_ROOMS.length ? [] : HOME_ROOMS.map((r) => r.id)
+                      )
+                    }
+                    className="min-h-[36px] px-2 text-xs font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+                  >
+                    {rooms.length === HOME_ROOMS.length ? 'Deseleziona tutte' : 'Seleziona tutte'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {HOME_ROOMS.map((r) => {
+                    const selected = rooms.includes(r.id);
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => toggleRoom(r.id)}
+                        className={`min-h-[44px] md:min-h-[38px] px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 transition-colors active:scale-[0.98] ${
+                          selected
+                            ? mode === 'raffrescamento'
+                              ? 'bg-sky-50 dark:bg-sky-500/20 border-sky-400 text-sky-800 dark:text-sky-200 font-semibold'
+                              : 'bg-amber-50 dark:bg-amber-500/20 border-amber-400 text-amber-900 dark:text-amber-200 font-semibold'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <span className="truncate">{r.label}</span>
+                        {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Notes */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Note opzionali
+                </label>
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Es. modalità invernale fissa, piano giorno..."
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            {/* Sticky Bottom Footer */}
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 shrink-0">
               <button
                 type="button"
-                onClick={() =>
-                  setRooms(
-                    rooms.length === HOME_ROOMS.length ? [] : HOME_ROOMS.map((r) => r.id)
-                  )
-                }
-                className="text-[11px] text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+                disabled={saving}
+                onClick={() => setShowEditor(false)}
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors"
               >
-                {rooms.length === HOME_ROOMS.length ? 'Deseleziona tutte' : 'Seleziona tutte'}
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={saving || rooms.length === 0}
+                className="inline-flex items-center justify-center gap-2 min-h-[46px] md:min-h-[38px] px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors disabled:opacity-50"
+              >
+                <Power className="w-4 h-4 shrink-0" />
+                {saving
+                  ? 'Salvataggio...'
+                  : isActive
+                    ? 'Aggiorna combinazione attiva'
+                    : 'Accendi e copia ogni giorno'}
               </button>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-              {HOME_ROOMS.map((r) => {
-                const selected = rooms.includes(r.id);
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => toggleRoom(r.id)}
-                    className={`px-2.5 py-1.5 rounded-lg border font-medium transition-colors ${
-                      selected
-                        ? mode === 'raffrescamento'
-                          ? 'bg-sky-50 dark:bg-sky-500/20 border-sky-400 text-sky-800 dark:text-sky-200'
-                          : 'bg-amber-50 dark:bg-amber-500/20 border-amber-400 text-amber-900 dark:text-amber-200'
-                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {r.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <input
-              type="text"
-              maxLength={200}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Note opzionali (es. modalità invernale fissa, piano giorno...)"
-              className="w-full sm:flex-1 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-            />
-            <button
-              type="button"
-              onClick={() => setShowEditor(false)}
-              className="px-3 py-2 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
-            >
-              Annulla
-            </button>
-            <button
-              type="submit"
-              disabled={saving || rooms.length === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg disabled:opacity-50"
-            >
-              <Power className="w-3.5 h-3.5" />
-              {saving
-                ? 'Salvataggio...'
-                : isActive
-                  ? 'Aggiorna combinazione attiva'
-                  : 'Accendi & Copia ogni giorno'}
-            </button>
-          </div>
-        </form>
+          </form>
+        </div>
       )}
-    </section>
+    </>
   );
 }

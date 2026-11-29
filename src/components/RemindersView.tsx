@@ -13,10 +13,12 @@ import {
   List,
   Mail,
   MessageCircle,
+  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
+  Search,
   Send,
   Settings,
   Sparkles,
@@ -121,7 +123,7 @@ function BatteryCellVisual({
   const chamberHeight = 29;
   const fillH = Math.max(meta.pct > 0 ? 3 : 0, (chamberHeight * meta.pct) / 100);
   const fillY = chamberTop + chamberHeight - fillH;
-  const dims = size === 'sm' ? 'w-8 h-6' : 'w-13 h-10';
+  const dims = size === 'sm' ? 'w-9 h-7' : 'w-13 h-10';
 
   return (
     <svg viewBox="0 0 64 48" className={`${dims} shrink-0 select-none`} aria-hidden="true">
@@ -135,11 +137,9 @@ function BatteryCellVisual({
         </clipPath>
       </defs>
 
-      {/* Top 12V battery terminals (− left, + right) */}
       <rect x="14" y="5.5" width="9" height="5" rx="1.5" className="fill-slate-400 dark:fill-slate-500" />
       <rect x="41" y="5.5" width="9" height="5" rx="1.5" className={meta.terminalClass} />
 
-      {/* Outer casing */}
       <rect
         x="6"
         y="10.5"
@@ -150,20 +150,50 @@ function BatteryCellVisual({
         strokeWidth="2"
       />
 
-      {/* Internal liquid/charge level rising vertically */}
       <g clipPath={`url(#${uid}-clip)`}>
         <rect x="8" y={fillY} width="48" height={fillH + 2} fill={`url(#${uid}-grad)`} />
         {meta.pct > 0 && meta.pct < 100 && (
           <line x1="8" y1={fillY} x2="56" y2={fillY} stroke="#ffffff" strokeOpacity="0.6" strokeWidth="1.2" />
         )}
-        {/* Subtle internal battery cell ribs */}
-        <line x1="20" y1="13" x2="20" y2="42" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1" className="text-slate-900 dark:text-white" />
-        <line x1="32" y1="13" x2="32" y2="42" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1" className="text-slate-900 dark:text-white" />
-        <line x1="44" y1="13" x2="44" y2="42" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1" className="text-slate-900 dark:text-white" />
+        <line
+          x1="20"
+          y1="13"
+          x2="20"
+          y2="42"
+          stroke="currentColor"
+          strokeOpacity="0.14"
+          strokeWidth="1"
+          className="text-slate-900 dark:text-white"
+        />
+        <line
+          x1="32"
+          y1="13"
+          x2="32"
+          y2="42"
+          stroke="currentColor"
+          strokeOpacity="0.14"
+          strokeWidth="1"
+          className="text-slate-900 dark:text-white"
+        />
+        <line
+          x1="44"
+          y1="13"
+          x2="44"
+          y2="42"
+          stroke="currentColor"
+          strokeOpacity="0.14"
+          strokeWidth="1"
+          className="text-slate-900 dark:text-white"
+        />
       </g>
     </svg>
   );
 }
+
+type EnrichedReminderEntry = {
+  reminder: HomeReminderRecord;
+  lifecycle: ReminderLifecycleInfo;
+};
 
 export function RemindersView({
   reminders,
@@ -182,7 +212,10 @@ export function RemindersView({
   onSendDailyDigestEmail,
   onMarkNotifiedToday,
 }: RemindersViewProps) {
-  const [filterCategory, setFilterCategory] = useState<'all' | ReminderCategory | 'in_scadenza' | 'completati'>('all');
+  const [filterCategory, setFilterCategory] = useState<
+    'all' | ReminderCategory | 'in_scadenza' | 'completati'
+  >('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
     try {
       const saved = window.localStorage.getItem('myhome_reminders_view_mode_v1');
@@ -199,11 +232,13 @@ export function RemindersView({
       // ignore storage issues
     }
   }, [viewMode]);
+
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<HomeReminderRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [mobileActionTarget, setMobileActionTarget] = useState<EnrichedReminderEntry | null>(null);
 
   const [showNotifySettings, setShowNotifySettings] = useState(false);
   const [showAppsScriptModal, setShowAppsScriptModal] = useState(false);
@@ -241,7 +276,7 @@ export function RemindersView({
   const [fCapacityCheckedDate, setFCapacityCheckedDate] = useState('');
   const [fNotes, setFNotes] = useState('');
 
-  const enrichedReminders = useMemo(() => {
+  const enrichedReminders = useMemo<EnrichedReminderEntry[]>(() => {
     return reminders
       .map((r) => ({
         reminder: r,
@@ -271,43 +306,74 @@ export function RemindersView({
     [enrichedReminders]
   );
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
   const filteredItems = useMemo(() => {
     return enrichedReminders.filter(({ reminder, lifecycle }) => {
-      if (filterCategory === 'in_scadenza') return lifecycle.isInWarningWindow || lifecycle.isOverdue;
-      if (filterCategory === 'completati') return reminder.completed;
-      if (filterCategory !== 'all') return reminder.category === filterCategory && !reminder.completed;
+      if (filterCategory === 'in_scadenza' && !(lifecycle.isInWarningWindow || lifecycle.isOverdue)) {
+        return false;
+      }
+      if (filterCategory === 'completati' && !reminder.completed) {
+        return false;
+      }
+      if (
+        filterCategory !== 'all' &&
+        filterCategory !== 'in_scadenza' &&
+        filterCategory !== 'completati' &&
+        (reminder.category !== filterCategory || reminder.completed)
+      ) {
+        return false;
+      }
+      if (normalizedQuery) {
+        const catLabel = REMINDER_CATEGORY_META[reminder.category]?.label || '';
+        const haystack = [
+          reminder.title,
+          reminder.notes,
+          catLabel,
+          formatIsoToItDate(lifecycle.dueDateIso),
+          lifecycle.remainingHumanLabel,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
       return true;
     });
-  }, [enrichedReminders, filterCategory]);
+  }, [enrichedReminders, filterCategory, normalizedQuery]);
 
   const digestPayload = useMemo(() => {
     const items = dueTodayItems.length > 0 ? dueTodayItems : warningItems;
     return buildDailyReminderDigestText(items, carProfile);
   }, [dueTodayItems, warningItems, carProfile]);
 
+  function applyPresetToForm(preset: ReminderTemplatePreset) {
+    const built = preset.build(todayIso, carProfile);
+    setFTitle(built.title);
+    setFCategory(built.category);
+    setFStartDate(built.startDate);
+    setFDurationYears(String(built.durationYears ?? 0));
+    setFDurationMonths(String(built.durationMonths ?? 0));
+    setFDurationDays(String(built.durationDays ?? 0));
+    setFCustomEndDate(built.customEndDate || '');
+    setFTrackKm(Boolean(built.trackKm));
+    setFStartKm(built.startKm !== undefined ? String(built.startKm) : '150000');
+    setFIntervalKm(built.intervalKm !== undefined ? String(built.intervalKm) : '15000');
+    setFNotifyEnabled(built.notifyEnabled);
+    setFLeadMonths(String(built.leadMonths));
+    setFLeadDays(String(built.leadDays));
+    setFNotifyEmail(built.notifyEmail);
+    setFNotifyWhatsapp(built.notifyWhatsapp);
+    setFRenewable(built.renewable);
+    setFCapacityPct(built.capacityPct !== undefined ? String(built.capacityPct) : '');
+    setFCapacityCheckedDate(built.capacityCheckedDate || '');
+    setFNotes(built.notes || '');
+  }
+
   function openNewForm(preset?: ReminderTemplatePreset) {
     setEditingId(null);
     if (preset) {
-      const built = preset.build(todayIso, carProfile);
-      setFTitle(built.title);
-      setFCategory(built.category);
-      setFStartDate(built.startDate);
-      setFDurationYears(String(built.durationYears ?? 0));
-      setFDurationMonths(String(built.durationMonths ?? 0));
-      setFDurationDays(String(built.durationDays ?? 0));
-      setFCustomEndDate(built.customEndDate || '');
-      setFTrackKm(Boolean(built.trackKm));
-      setFStartKm(built.startKm !== undefined ? String(built.startKm) : '150000');
-      setFIntervalKm(built.intervalKm !== undefined ? String(built.intervalKm) : '15000');
-      setFNotifyEnabled(built.notifyEnabled);
-      setFLeadMonths(String(built.leadMonths));
-      setFLeadDays(String(built.leadDays));
-      setFNotifyEmail(built.notifyEmail);
-      setFNotifyWhatsapp(built.notifyWhatsapp);
-      setFRenewable(built.renewable);
-      setFCapacityPct(built.capacityPct !== undefined ? String(built.capacityPct) : '');
-      setFCapacityCheckedDate(built.capacityCheckedDate || '');
-      setFNotes(built.notes || '');
+      applyPresetToForm(preset);
     } else {
       setFTitle('');
       setFCategory('auto_manutenzione');
@@ -889,55 +955,92 @@ function addDurationToIso_(iso, years, months, days) {
     }
   }
 
+  function buildSingleReminderWhatsappText(entry: EnrichedReminderEntry): string {
+    const { reminder, lifecycle } = entry;
+    const status = lifecycle.isOverdue ? 'SCADUTO' : lifecycle.isInWarningWindow ? 'IN SCADENZA' : 'ATTIVO';
+    const pct = Math.round(lifecycle.effectiveProgressPct);
+    const lines = [
+      `*My Home — Promemoria (${status})*`,
+      `${reminder.title}`,
+      `Scadenza: ${formatIsoToItDate(lifecycle.dueDateIso)} · ${lifecycle.remainingHumanLabel} (${pct}%)`,
+    ];
+    if (lifecycle.kmProgressPct !== undefined && reminder.intervalKm) {
+      lines.push(
+        `Km: ${lifecycle.kmElapsed?.toLocaleString('it-IT')}/${reminder.intervalKm.toLocaleString('it-IT')} km`
+      );
+    }
+    if (reminder.notes) lines.push(`Note: ${reminder.notes}`);
+    return lines.join('\n');
+  }
+
+  const activeCount = useMemo(() => reminders.filter((r) => !r.completed).length, [reminders]);
+  const lifeOnlyCount = useMemo(
+    () => reminders.filter((r) => !r.notifyEnabled && !r.completed).length,
+    [reminders]
+  );
+  const completedCount = useMemo(() => reminders.filter((r) => r.completed).length, [reminders]);
+
+  const filterTabs: { id: typeof filterCategory; label: string; count?: number }[] = [
+    { id: 'all', label: 'Tutti', count: reminders.length },
+    { id: 'in_scadenza', label: 'In scadenza', count: warningItems.length },
+    { id: 'auto_manutenzione', label: 'Manutenzione Auto' },
+    { id: 'auto_pagamento', label: 'Pagamenti Auto' },
+    { id: 'reso_garanzia', label: 'Resi / Garanzie' },
+    { id: 'casa_mutuo', label: 'Mutuo & Casa' },
+    { id: 'completati', label: 'Completati', count: completedCount },
+  ];
+
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <BellRing className="w-5 h-5 text-brand-600 dark:text-brand-400" />
-            Promemoria &amp; Barre di Vita
+    <div className="space-y-4 sm:space-y-5">
+      {/* ==================== HEADER & PRIMARY TOUCH ACTIONS ==================== */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div className="space-y-0.5">
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <BellRing className="w-5 h-5 text-brand-600 dark:text-brand-400 shrink-0" />
+            <span>Promemoria &amp; Barre di Vita</span>
           </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            Monitora scadenze auto (batteria, olio, assicurazione, bollo), resi (es. iPhone 2 anni) e piani a lungo termine (es. mutuo 30 anni senza notifiche) con avvisi quotidiani Email e WhatsApp.
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Scadenze auto, resi e piani a lungo termine con avvisi Email e WhatsApp.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => openNewForm()}
+              className="flex-1 sm:flex-initial min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Nuovo promemoria</span>
+            </button>
+          )}
+
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => {
+                setCfgEmail(notifyConfig.defaultEmail);
+                setCfgPhone(notifyConfig.whatsappPhone);
+                setCfgCallmebotKey(notifyConfig.callmebotApiKey || '');
+                setCfgAutoEmail(notifyConfig.autoEmailOnOpen);
+                setShowNotifySettings(true);
+              }}
+              className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl transition-colors whitespace-nowrap"
+            >
+              <Settings className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
+              <span>Canali Avviso</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowAppsScriptModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 rounded-lg transition-colors"
+            className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 rounded-xl transition-colors whitespace-nowrap"
           >
-            <Clock className="w-3.5 h-3.5" />
-            Automazione 24/7
+            <Clock className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
+            <span>Auto 24/7</span>
           </button>
-          {!readOnly && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setCfgEmail(notifyConfig.defaultEmail);
-                  setCfgPhone(notifyConfig.whatsappPhone);
-                  setCfgCallmebotKey(notifyConfig.callmebotApiKey || '');
-                  setCfgAutoEmail(notifyConfig.autoEmailOnOpen);
-                  setShowNotifySettings((v) => !v);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg transition-colors"
-              >
-                <Settings className="w-3.5 h-3.5" />
-                Canali Avviso
-              </button>
-              <button
-                type="button"
-                onClick={() => openNewForm()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-lg transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-                Nuovo promemoria
-              </button>
-            </>
-          )}
         </div>
       </div>
 
@@ -955,7 +1058,7 @@ function addDurationToIso_(iso, years, months, days) {
       {notice && (
         <div
           role={notice.tone === 'err' ? 'alert' : 'status'}
-          className={`rounded-xl border px-4 py-3 text-xs flex items-center justify-between gap-3 ${
+          className={`rounded-2xl border px-4 py-3 text-xs flex items-center justify-between gap-3 ${
             notice.tone === 'err'
               ? 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-200'
               : notice.tone === 'ok'
@@ -963,57 +1066,68 @@ function addDurationToIso_(iso, years, months, days) {
                 : 'bg-sky-50 dark:bg-sky-500/10 border-sky-200 dark:border-sky-500/30 text-sky-800 dark:text-sky-200'
           }`}
         >
-          <span>{notice.text}</span>
-          <button type="button" onClick={() => setNotice(null)} className="p-0.5 opacity-70 hover:opacity-100">
+          <span className="leading-relaxed">{notice.text}</span>
+          <button
+            type="button"
+            aria-label="Chiudi avviso"
+            onClick={() => setNotice(null)}
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center opacity-70 hover:opacity-100 shrink-0"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Daily Notifications Action Banner */}
+      {/* ==================== DAILY NOTIFICATIONS BANNER ==================== */}
       {warningItems.length > 0 && (
         <section
-          className={`rounded-xl border p-4 space-y-3 ${
+          className={`rounded-2xl border p-4 space-y-3 ${
             dueTodayItems.length > 0
-              ? 'bg-amber-50 dark:bg-amber-950/25 border-amber-300 dark:border-amber-500/40'
+              ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300 dark:border-amber-500/40'
               : 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-500/35'
           }`}
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+              <div className="flex items-start sm:items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
                 <BellRing
-                  className={`w-4 h-4 ${
+                  className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${
                     dueTodayItems.length > 0
                       ? 'text-amber-600 dark:text-amber-400'
                       : 'text-emerald-600 dark:text-emerald-400'
                   }`}
                 />
-                {dueTodayItems.length > 0
-                  ? `${dueTodayItems.length} ${
-                      dueTodayItems.length === 1 ? 'promemoria richiede' : 'promemoria richiedono'
-                    } la notifica giornaliera di oggi (${formatIsoToItDate(todayIso)})`
-                  : `Notifica di oggi già gestita per tutti i ${warningItems.length} promemoria in finestra di avviso`}
+                <span>
+                  {dueTodayItems.length > 0
+                    ? `${dueTodayItems.length} ${
+                        dueTodayItems.length === 1 ? 'promemoria richiede' : 'promemoria richiedono'
+                      } la notifica di oggi (${formatIsoToItDate(todayIso)})`
+                    : `Avviso di oggi gestito per ${warningItems.length} promemoria`}
+                </span>
               </div>
-              <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                {warningItems.map((w) => `${w.reminder.title} (${w.lifecycle.remainingHumanLabel})`).join(' · ')}
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {warningItems
+                  .map((w) => `${w.reminder.title} (${w.lifecycle.remainingHumanLabel})`)
+                  .join(' · ')}
               </p>
             </div>
 
             {!readOnly && (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   disabled={sendingEmail}
                   onClick={() => void handleSendEmailNow()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 rounded-lg transition-colors disabled:opacity-50"
+                  className="min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 rounded-xl transition-colors disabled:opacity-50 whitespace-nowrap"
                 >
-                  <Mail className="w-3.5 h-3.5" />
-                  {sendingEmail
-                    ? 'Invio Gmail...'
-                    : isGmailConnected
-                      ? 'Invia Email oggi (Gmail)'
-                      : 'Connetti Gmail e invia'}
+                  <Mail className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {sendingEmail
+                      ? 'Invio...'
+                      : isGmailConnected
+                        ? 'Email Gmail'
+                        : 'Connetti Gmail'}
+                  </span>
                 </button>
 
                 <a
@@ -1025,32 +1139,34 @@ function addDurationToIso_(iso, years, months, days) {
                       void onMarkNotifiedToday(dueTodayItems.map((d) => d.reminder.id));
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
+                  className="min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors whitespace-nowrap"
                 >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  Invia WhatsApp
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>WhatsApp</span>
                 </a>
 
-                {notifyConfig.callmebotApiKey && notifyConfig.whatsappPhone && dueTodayItems.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={sendingWhatsappBot}
-                    onClick={() => void handleSendCallMeBotWhatsapp()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-500/20 hover:bg-emerald-200 rounded-lg border border-emerald-300 dark:border-emerald-500/35"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    {sendingWhatsappBot ? 'Invio bot...' : 'Auto WhatsApp Bot'}
-                  </button>
-                )}
+                {notifyConfig.callmebotApiKey &&
+                  notifyConfig.whatsappPhone &&
+                  dueTodayItems.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={sendingWhatsappBot}
+                      onClick={() => void handleSendCallMeBotWhatsapp()}
+                      className="min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-500/20 hover:bg-emerald-200 rounded-xl border border-emerald-300 dark:border-emerald-500/35 whitespace-nowrap"
+                    >
+                      <Send className="w-3.5 h-3.5 shrink-0" />
+                      <span>{sendingWhatsappBot ? 'Invio...' : 'Bot WA'}</span>
+                    </button>
+                  )}
 
                 {dueTodayItems.length > 0 && (
                   <button
                     type="button"
                     onClick={() => void onMarkNotifiedToday(dueTodayItems.map((d) => d.reminder.id))}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                    className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap"
                   >
-                    <Check className="w-3 h-3" />
-                    Segna avvisati oggi
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>Segna avvisati oggi</span>
                   </button>
                 )}
               </div>
@@ -1059,152 +1175,89 @@ function addDurationToIso_(iso, years, months, days) {
         </section>
       )}
 
-      {/* Notification Channels Config Form */}
-      {showNotifySettings && !readOnly && (
-        <form
-          onSubmit={handleSaveNotifyCfg}
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 sm:p-5 space-y-3 text-xs shadow-xs"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2.5">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Impostazioni Notifiche Email &amp; WhatsApp
-            </h2>
-            <button
-              type="button"
-              onClick={() => setShowNotifySettings(false)}
-              className="text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
-            >
-              Chiudi
-            </button>
+      {/* ==================== KPI SUMMARY STRIP ==================== */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Promemoria attivi
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Email destinatario avvisi</span>
-              <input
-                type="email"
-                required
-                value={cfgEmail}
-                onChange={(e) => setCfgEmail(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Numero WhatsApp (con prefisso 39...)</span>
-              <input
-                type="text"
-                placeholder="Es. 393401234567"
-                value={cfgPhone}
-                onChange={(e) => setCfgPhone(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">
-                CallMeBot API Key (opzionale, salvata sul tuo Firestore privato)
-              </span>
-              <input
-                type="text"
-                placeholder="Es. 4355591 (solo uso privato)"
-                value={cfgCallmebotKey}
-                onChange={(e) => setCfgCallmebotKey(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100"
-              />
-            </label>
-          </div>
-          <label className="flex items-center gap-2 cursor-pointer pt-1">
-            <input
-              type="checkbox"
-              checked={cfgAutoEmail}
-              onChange={(e) => setCfgAutoEmail(e.target.checked)}
-              className="rounded border-slate-300 dark:border-slate-700 accent-brand-600"
-            />
-            <span className="text-slate-700 dark:text-slate-300">
-              Invia automaticamente una volta al giorno il riepilogo via Gmail all&apos;apertura dell&apos;app (quando Gmail è già connesso)
-            </span>
-          </label>
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="submit"
-              disabled={savingCfg}
-              className="px-4 py-2 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg"
-            >
-              {savingCfg ? 'Salvataggio...' : 'Salva preferenze'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* KPI Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">Promemoria attivi</div>
           <div className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-            {reminders.filter((r) => !r.completed).length}
+            {activeCount}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            {reminders.filter((r) => !r.notifyEnabled && !r.completed).length} solo monitoraggio vita
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+            {lifeOnlyCount} solo barra vita
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">In finestra avviso</div>
+
+        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            In finestra avviso
+          </div>
           <div className="text-xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-300 mt-0.5">
             {warningItems.length}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
             {dueTodayItems.length} da notificare oggi
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">Odometro auto collegato</div>
+
+        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Odometro collegato
+          </div>
           <div className="text-xl font-bold font-mono tabular-nums text-sky-700 dark:text-sky-300 mt-0.5">
             {(carProfile.currentKm || 150000).toLocaleString('it-IT')} km
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            {carProfile.brand} {carProfile.plate} ({carProfile.fuelType || 'GPL'})
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+            {carProfile.brand} · {carProfile.plate}
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">Completati / Restituiti</div>
-          <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
-            {reminders.filter((r) => r.completed).length}
+
+        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Completati
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Storico chiuso senza avvisi
+          <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
+            {completedCount}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+            Archivio senza avvisi
           </div>
         </div>
       </div>
 
-      {/* Modelli Rapidi (1-click presets) */}
+      {/* ==================== QUICK PRESETS STRIP ==================== */}
       {!readOnly && (
-        <section className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-              Modelli pronti (aggiungi in 1 click o personalizza)
+        <section className="space-y-2">
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
+              <span>Modelli pronti · aggiungi in 1 tocco o personalizza</span>
             </h2>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex md:flex-wrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 pb-0.5">
             {REMINDER_PRESETS.map((preset) => (
               <div
                 key={preset.key}
-                className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 overflow-hidden"
+                className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 overflow-hidden shrink-0"
               >
                 <button
                   type="button"
                   onClick={() => void handleQuickAddPreset(preset)}
                   title={preset.description}
-                  className="px-2.5 py-1.5 text-[11px] font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1.5"
+                  className="min-h-[42px] md:min-h-[34px] px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center gap-1.5 whitespace-nowrap"
                 >
-                  <Plus className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                  <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span>{preset.label}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => openNewForm(preset)}
-                  title="Personalizza date prima di salvare"
-                  className="px-2 py-1.5 text-[11px] text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 border-l border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  title="Personalizza prima di salvare"
+                  aria-label={`Personalizza ${preset.label}`}
+                  className="min-w-[40px] min-h-[42px] md:min-w-[32px] md:min-h-[34px] flex items-center justify-center text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border-l border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
-                  <Pencil className="w-3 h-3" />
+                  <Pencil className="w-3.5 h-3.5" />
                 </button>
               </div>
             ))}
@@ -1212,868 +1265,1422 @@ function addDurationToIso_(iso, years, months, days) {
         </section>
       )}
 
-      {/* Add / Edit Reminder Form */}
-      {showForm && !readOnly && (
-        <form
-          onSubmit={handleSubmitForm}
-          className="bg-white dark:bg-slate-900 border border-brand-300 dark:border-brand-500/40 rounded-xl p-4 sm:p-5 space-y-4 text-xs shadow-xs"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {editingId ? 'Modifica promemoria' : 'Nuovo promemoria con barra di vita'}
-            </h3>
+      {/* ==================== SWIPEABLE TABS + SEARCH + DESKTOP SWITCHER ==================== */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5 md:p-1 md:rounded-xl md:bg-slate-100/90 md:dark:bg-slate-900 md:border md:border-slate-200/80 md:dark:border-slate-800">
+          {filterTabs.map((tab) => {
+            const active = filterCategory === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterCategory(tab.id)}
+                className={`min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3.5 md:px-3 py-1.5 text-xs font-semibold rounded-xl md:rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                  active
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 md:bg-white md:text-slate-900 md:dark:bg-slate-800 md:dark:text-slate-100 md:shadow-xs'
+                    : 'bg-white dark:bg-slate-900 md:bg-transparent md:dark:bg-transparent text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 md:border-0 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span>
+                  {tab.label}
+                  {tab.count !== undefined ? ` · ${tab.count}` : ''}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="relative flex-1 lg:w-64">
+            <Search className="w-4 h-4 md:w-3.5 md:h-3.5 text-slate-400 dark:text-slate-500 absolute left-3.5 md:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cerca promemoria, note..."
+              className="w-full h-11 md:h-9 pl-10 md:pl-8 pr-10 md:pr-8 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl md:rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Svuota ricerca"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 md:w-7 md:h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4 md:w-3.5 md:h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="hidden md:inline-flex items-center p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900 shrink-0">
             <button
               type="button"
-              onClick={() => setShowForm(false)}
-              className="text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+              onClick={() => setViewMode('list')}
+              title="Vista a elenco compatto"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                viewMode === 'list'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
             >
-              Chiudi
+              <List className="w-3.5 h-3.5" />
+              <span>Elenco</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              title="Vista a schede / griglia"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                viewMode === 'grid'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Griglia</span>
             </button>
           </div>
+        </div>
+      </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <label className="space-y-1 sm:col-span-2">
-              <span className="text-slate-600 dark:text-slate-400">Titolo promemoria *</span>
-              <input
-                type="text"
-                required
-                maxLength={80}
-                placeholder="Es. Batteria Auto / Restituzione iPhone / Mutuo Casa"
-                value={fTitle}
-                onChange={(e) => setFTitle(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-            </label>
+      {/* ==================== REMINDERS LIST / MOBILE CARDS / GRID ==================== */}
+      {filteredItems.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-3">
+          <Bell className="w-8 h-8 text-slate-400 mx-auto" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+              {normalizedQuery ? 'Nessun risultato per la ricerca.' : 'Nessun promemoria in questa vista.'}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              {normalizedQuery
+                ? 'Prova con un termine diverso oppure azzera il filtro di ricerca.'
+                : 'Usa i Modelli pronti qui sopra oppure tocca Nuovo promemoria per monitorare una scadenza.'}
+            </p>
+          </div>
+          {!readOnly && !normalizedQuery && (
+            <button
+              type="button"
+              onClick={() => openNewForm()}
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nuovo promemoria</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* MOBILE TOUCH CARDS (< 768px) */}
+          <div className="md:hidden space-y-2.5">
+            {filteredItems.map((entry) => {
+              const { reminder, lifecycle } = entry;
+              const catMeta = REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
+              const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
+              const isBattery = /\bbatteria\b/i.test(reminder.title);
+              const capPct =
+                typeof reminder.capacityPct === 'number'
+                  ? reminder.capacityPct
+                  : isBattery && typeof carProfile.batteryCapacityPct === 'number'
+                    ? carProfile.batteryCapacityPct
+                    : undefined;
+              const capDate =
+                reminder.capacityCheckedDate ||
+                (isBattery ? normalizeReminderDateIso(carProfile.batteryCapacityDate) : '');
+              const capMeta = capPct !== undefined ? getBatteryCapacityMeta(capPct) : null;
 
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Categoria</span>
-              <select
-                value={fCategory}
-                onChange={(e) => setFCategory(e.target.value as ReminderCategory)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
-              >
-                {(Object.keys(REMINDER_CATEGORY_META) as ReminderCategory[]).map((cat) => (
-                  <option key={cat} value={cat}>
-                    {REMINDER_CATEGORY_META[cat].label}
-                  </option>
-                ))}
-              </select>
-            </label>
+              const barColor = reminder.completed
+                ? 'bg-emerald-500'
+                : !reminder.notifyEnabled
+                  ? 'bg-indigo-500'
+                  : lifecycle.isOverdue
+                    ? 'bg-rose-500'
+                    : lifecycle.isInWarningWindow
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500';
 
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Data inizio / ultimo cambio *</span>
-              <input
-                type="date"
-                required
-                value={normalizeReminderDateIso(fStartDate) || todayIso}
-                onChange={(e) => setFStartDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
-              />
-            </label>
+              const cardBorder = reminder.completed
+                ? 'border-slate-200 dark:border-slate-800 opacity-80'
+                : lifecycle.isOverdue
+                  ? 'border-rose-300 dark:border-rose-500/45'
+                  : lifecycle.isInWarningWindow
+                    ? 'border-amber-300 dark:border-amber-500/45'
+                    : 'border-slate-200 dark:border-slate-800';
 
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Durata (Anni)</span>
-              <input
-                type="number"
-                min="0"
-                max="60"
-                value={fDurationYears}
-                onChange={(e) => setFDurationYears(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100"
-              />
-            </label>
+              const remainingColor = reminder.completed
+                ? 'text-emerald-700 dark:text-emerald-300'
+                : lifecycle.isOverdue
+                  ? 'text-rose-600 dark:text-rose-300'
+                  : lifecycle.isInWarningWindow
+                    ? 'text-amber-700 dark:text-amber-300'
+                    : 'text-slate-700 dark:text-slate-300';
 
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Durata (+ Mesi, es. 6 per 4,5 anni)</span>
-              <input
-                type="number"
-                min="0"
-                max="11"
-                value={fDurationMonths}
-                onChange={(e) => setFDurationMonths(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100"
-              />
-            </label>
+              return (
+                <article
+                  key={`mob-${reminder.id}`}
+                  className={`bg-white dark:bg-slate-900/90 border ${cardBorder} rounded-2xl p-4 space-y-3`}
+                >
+                  {/* Top row: Unboxed metadata + 44px Quick Sheet button */}
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMobileActionTarget(entry)}
+                      className="min-w-0 flex-1 text-left space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">
+                          {catMeta.shortLabel}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        {reminder.notifyEnabled ? (
+                          <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
+                            <Bell className="w-3 h-3" />
+                            Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths}m` : ''}
+                            {reminder.leadMonths > 0 && reminder.leadDays > 0 ? ' ' : ''}
+                            {reminder.leadDays > 0 ? `${reminder.leadDays}g` : ''} prima
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300">
+                            <BellOff className="w-3 h-3" />
+                            Solo barra vita
+                          </span>
+                        )}
+                        {(reminder.renewalCount || 0) > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums">
+                              {reminder.renewalCount}x
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <h3 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                        {reminder.title}
+                      </h3>
+                    </button>
 
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Durata (+ Giorni)</span>
-              <input
-                type="number"
-                min="0"
-                max="365"
-                value={fDurationDays}
-                onChange={(e) => setFDurationDays(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100"
-              />
-            </label>
+                    <button
+                      type="button"
+                      onClick={() => setMobileActionTarget(entry)}
+                      aria-label={`Azioni per ${reminder.title}`}
+                      className="min-w-[44px] min-h-[44px] -mr-2 -mt-2 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl active:bg-slate-100 dark:active:bg-slate-800 shrink-0"
+                    >
+                      <MoreHorizontal className="w-5 h-5" />
+                    </button>
+                  </div>
 
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Oppure data scadenza fissa (opz.)</span>
-              <input
-                type="date"
-                value={normalizeReminderDateIso(fCustomEndDate)}
-                onChange={(e) => setFCustomEndDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
-              />
-            </label>
+                  {/* Battery Capacity Readout (if present) */}
+                  {capPct !== undefined && capMeta && (
+                    <div className="flex items-center gap-3 py-1">
+                      <BatteryCellVisual percent={capPct} size="md" />
+                      <div className="tabular-nums space-y-0.5 min-w-0">
+                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Capacità residua batteria
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <span className={`text-lg font-bold font-mono leading-none ${capMeta.textClass}`}>
+                            {capPct}%
+                          </span>
+                          <span className={`text-xs font-semibold ${capMeta.textClass}`}>
+                            {capMeta.statusLabel}
+                          </span>
+                        </div>
+                        {capDate && (
+                          <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            Misurata il {formatIsoToItDate(capDate)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Lifecycle Progress Bar */}
+                  <div className="space-y-1.5 tabular-nums">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className={`font-semibold ${remainingColor}`}>
+                        {lifecycle.remainingHumanLabel}
+                      </span>
+                      <span className="font-mono font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+                        {pctRounded.toFixed(1).replace('.', ',')}%
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-300 ${barColor}`}
+                        style={{
+                          width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      <span>{formatIsoToItDate(lifecycle.startDateIso)}</span>
+                      <span>{lifecycle.durationLabel}</span>
+                      <span>{formatIsoToItDate(lifecycle.dueDateIso)}</span>
+                    </div>
+                  </div>
+
+                  {/* KM Telemetry */}
+                  {lifecycle.kmProgressPct !== undefined && reminder.intervalKm && (
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5 tabular-nums">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
+                          <Gauge className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                          <span>Percorrenza</span>
+                        </span>
+                        <span className="font-mono text-slate-900 dark:text-slate-100">
+                          {lifecycle.kmElapsed?.toLocaleString('it-IT')} /{' '}
+                          {reminder.intervalKm.toLocaleString('it-IT')} km
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full ${lifecycle.kmProgressPct >= 90 ? 'bg-rose-500' : 'bg-sky-500'}`}
+                          style={{ width: `${Math.min(100, lifecycle.kmProgressPct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {reminder.notes && (
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                      {reminder.notes}
+                    </p>
+                  )}
+
+                  {/* Thumb-Friendly Bottom Actions */}
+                  {!readOnly && (
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                      {reminder.renewable ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleRenewCycle(reminder)}
+                          className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                          <span>Rinnovato oggi</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleCompleted(reminder)}
+                          className={`flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl transition-colors ${
+                            reminder.completed
+                              ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
+                              : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
+                          }`}
+                        >
+                          {reminder.completed ? (
+                            <>
+                              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                              <span>Riapri</span>
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Completa</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => openEditForm(reminder)}
+                        aria-label="Modifica promemoria"
+                        className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setMobileActionTarget(entry)}
+                        aria-label="Altre azioni"
+                        className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
+                      >
+                        <MoreHorizontal className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
 
-          {/* Km tracking & Notification window */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <div className="space-y-2.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
-              <label className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={fNotifyEnabled}
-                  onChange={(e) => setFNotifyEnabled(e.target.checked)}
-                  className="rounded accent-brand-600"
-                />
-                <span>Attiva notifiche prima della scadenza (disattiva per Mutuo / solo barra vita)</span>
-              </label>
+          {/* DESKTOP VIEWS (>= 768px): LIST OR GRID */}
+          <div className="hidden md:block">
+            {viewMode === 'list' ? (
+              <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden divide-y divide-slate-200 dark:divide-slate-800">
+                {filteredItems.map(({ reminder, lifecycle }) => {
+                  const catMeta =
+                    REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
+                  const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
+                  const isBattery = /\bbatteria\b/i.test(reminder.title);
+                  const capPct =
+                    typeof reminder.capacityPct === 'number'
+                      ? reminder.capacityPct
+                      : isBattery && typeof carProfile.batteryCapacityPct === 'number'
+                        ? carProfile.batteryCapacityPct
+                        : undefined;
+                  const capDate =
+                    reminder.capacityCheckedDate ||
+                    (isBattery ? normalizeReminderDateIso(carProfile.batteryCapacityDate) : '');
+                  const capMeta = capPct !== undefined ? getBatteryCapacityMeta(capPct) : null;
 
-              {fNotifyEnabled && (
-                <div className="grid grid-cols-2 gap-2.5 pt-1">
-                  <label className="space-y-1">
-                    <span className="text-slate-600 dark:text-slate-400">Avvisa quanti mesi prima</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="24"
-                      value={fLeadMonths}
-                      onChange={(e) => setFLeadMonths(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-mono text-slate-900 dark:text-slate-100"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-600 dark:text-slate-400">+ Giorni prima</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="90"
-                      value={fLeadDays}
-                      onChange={(e) => setFLeadDays(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-mono text-slate-900 dark:text-slate-100"
-                    />
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={fNotifyEmail}
-                      onChange={(e) => setFNotifyEmail(e.target.checked)}
-                      className="rounded accent-sky-600"
-                    />
-                    <span className="text-slate-700 dark:text-slate-300">Avviso quotidiano Email</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={fNotifyWhatsapp}
-                      onChange={(e) => setFNotifyWhatsapp(e.target.checked)}
-                      className="rounded accent-emerald-600"
-                    />
-                    <span className="text-slate-700 dark:text-slate-300">Avviso WhatsApp</span>
-                  </label>
+                  const barColor = reminder.completed
+                    ? 'bg-emerald-500'
+                    : !reminder.notifyEnabled
+                      ? 'bg-indigo-500'
+                      : lifecycle.isOverdue
+                        ? 'bg-rose-500'
+                        : lifecycle.isInWarningWindow
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500';
+
+                  const remainingColor = reminder.completed
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : lifecycle.isOverdue
+                      ? 'text-rose-600 dark:text-rose-300'
+                      : lifecycle.isInWarningWindow
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : 'text-slate-700 dark:text-slate-300';
+
+                  return (
+                    <div
+                      key={reminder.id}
+                      className={`px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/35 transition-colors ${
+                        reminder.completed ? 'opacity-75' : ''
+                      }`}
+                    >
+                      <div className="min-w-0 lg:flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="font-semibold text-slate-700 dark:text-slate-300">
+                            {catMeta.shortLabel}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          {reminder.notifyEnabled ? (
+                            <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
+                              <Bell className="w-3 h-3" />
+                              Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths}m` : ''}
+                              {reminder.leadMonths > 0 && reminder.leadDays > 0 ? ' ' : ''}
+                              {reminder.leadDays > 0 ? `${reminder.leadDays}g` : ''} prima
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300">
+                              <BellOff className="w-3 h-3" />
+                              Solo barra vita
+                            </span>
+                          )}
+                          {(reminder.renewalCount || 0) > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono tabular-nums">
+                                Rinnovato {reminder.renewalCount}x
+                              </span>
+                            </>
+                          )}
+                          {reminder.notifyEnabled &&
+                            (reminder.notifyEmail || reminder.notifyWhatsapp) && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="inline-flex items-center gap-1.5">
+                                  {reminder.notifyEmail && (
+                                    <span className="inline-flex items-center gap-0.5">
+                                      <Mail className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+                                      Email
+                                    </span>
+                                  )}
+                                  {reminder.notifyWhatsapp && (
+                                    <span className="inline-flex items-center gap-0.5">
+                                      <MessageCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                      WA
+                                    </span>
+                                  )}
+                                </span>
+                              </>
+                            )}
+                        </div>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {reminder.title}
+                        </h3>
+                        {reminder.notes && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {reminder.notes}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap sm:flex-nowrap items-center gap-4 lg:gap-5 shrink-0">
+                        {capPct !== undefined && capMeta && (
+                          <div className="flex items-center gap-2 shrink-0 pr-1">
+                            <BatteryCellVisual percent={capPct} size="sm" />
+                            <div className="leading-tight tabular-nums">
+                              <div className="flex items-baseline gap-1.5">
+                                <span className={`font-mono font-bold text-sm ${capMeta.textClass}`}>
+                                  {capPct}%
+                                </span>
+                                <span className={`text-[11px] font-semibold ${capMeta.textClass}`}>
+                                  {capMeta.shortLabel}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                                Capacità{capDate ? ` · ${formatIsoToItDate(capDate)}` : ''}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {lifecycle.kmProgressPct !== undefined && reminder.intervalKm && (
+                          <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                            <Gauge className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                            <span>
+                              {lifecycle.kmElapsed?.toLocaleString('it-IT')}/
+                              {reminder.intervalKm.toLocaleString('it-IT')} km
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="w-56 space-y-1 tabular-nums">
+                          <div className="flex items-center justify-between text-[11px] gap-2">
+                            <span className={`font-semibold truncate ${remainingColor}`}>
+                              {lifecycle.remainingHumanLabel}
+                            </span>
+                            <span className="font-mono text-slate-500 dark:text-slate-400 shrink-0">
+                              {pctRounded.toFixed(0)}%
+                            </span>
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full transition-all duration-300 ${barColor}`}
+                              style={{
+                                width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%`,
+                              }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                            <span>{formatIsoToItDate(lifecycle.startDateIso)}</span>
+                            <span>→ {formatIsoToItDate(lifecycle.dueDateIso)}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {!readOnly && (
+                        <div className="flex items-center justify-end gap-1.5 shrink-0">
+                          {reminder.renewable && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRenewCycle(reminder)}
+                              title="Segna effettuato oggi e avvia nuovo ciclo"
+                              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              <span>Rinnovato oggi</span>
+                            </button>
+                          )}
+                          {(!reminder.renewable || reminder.completed) && (
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleCompleted(reminder)}
+                              className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                                reminder.completed
+                                  ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                  : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
+                              }`}
+                            >
+                              {reminder.completed ? (
+                                <>
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Riapri</span>
+                                </>
+                              ) : (
+                                <>
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Completa</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(reminder)}
+                            className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                            aria-label="Modifica promemoria"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDelete(reminder)}
+                            className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                            aria-label="Elimina promemoria"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {filteredItems.map(({ reminder, lifecycle }) => {
+                  const catMeta =
+                    REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
+                  const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
+                  const isBattery = /\bbatteria\b/i.test(reminder.title);
+                  const capPct =
+                    typeof reminder.capacityPct === 'number'
+                      ? reminder.capacityPct
+                      : isBattery && typeof carProfile.batteryCapacityPct === 'number'
+                        ? carProfile.batteryCapacityPct
+                        : undefined;
+                  const capDate =
+                    reminder.capacityCheckedDate ||
+                    (isBattery ? normalizeReminderDateIso(carProfile.batteryCapacityDate) : '');
+                  const capMeta = capPct !== undefined ? getBatteryCapacityMeta(capPct) : null;
+
+                  const barColor = reminder.completed
+                    ? 'bg-emerald-500'
+                    : !reminder.notifyEnabled
+                      ? 'bg-indigo-500'
+                      : lifecycle.isOverdue
+                        ? 'bg-rose-500'
+                        : lifecycle.isInWarningWindow
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500';
+
+                  const cardBorder = reminder.completed
+                    ? 'border-slate-200 dark:border-slate-800 opacity-80'
+                    : lifecycle.isOverdue
+                      ? 'border-rose-300 dark:border-rose-500/45'
+                      : lifecycle.isInWarningWindow
+                        ? 'border-amber-300 dark:border-amber-500/45'
+                        : 'border-slate-200 dark:border-slate-800';
+
+                  return (
+                    <article
+                      key={reminder.id}
+                      className={`bg-white dark:bg-slate-900/80 border ${cardBorder} rounded-2xl p-4 space-y-3`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="font-semibold text-slate-700 dark:text-slate-300">
+                              {catMeta.shortLabel}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            {reminder.notifyEnabled ? (
+                              <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300 font-medium">
+                                <Bell className="w-3 h-3" />
+                                Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths} mesi` : ''}{' '}
+                                {reminder.leadDays > 0 ? `${reminder.leadDays} gg` : ''} prima
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300 font-medium">
+                                <BellOff className="w-3 h-3" />
+                                Solo barra vita (no notifiche)
+                              </span>
+                            )}
+                            {(reminder.renewalCount || 0) > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums">
+                                  Rinnovato {reminder.renewalCount}x
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {reminder.title}
+                          </h3>
+                        </div>
+
+                        {!readOnly && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openEditForm(reminder)}
+                              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                              aria-label="Modifica promemoria"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPendingDelete(reminder)}
+                              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                              aria-label="Elimina promemoria"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {capPct !== undefined && capMeta ? (
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-4 pt-1">
+                          <div className="flex items-center gap-3 sm:pr-4 sm:border-r sm:border-slate-200 dark:sm:border-slate-800 shrink-0">
+                            <BatteryCellVisual percent={capPct} size="md" />
+                            <div className="tabular-nums space-y-0.5">
+                              <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                Capacità residua
+                              </div>
+                              <div className="flex items-baseline gap-2">
+                                <span className={`text-xl font-bold font-mono leading-none ${capMeta.textClass}`}>
+                                  {capPct}%
+                                </span>
+                                <span className={`text-[11px] font-semibold ${capMeta.textClass}`}>
+                                  {capMeta.statusLabel}
+                                </span>
+                              </div>
+                              {capDate && (
+                                <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                                  Misurata il {formatIsoToItDate(capDate)}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between text-xs tabular-nums gap-x-2 gap-y-0.5">
+                              <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
+                                Vita: <strong className="font-mono">{pctRounded.toFixed(1).replace('.', ',')}%</strong>
+                              </span>
+                              <span
+                                className={`font-semibold text-right whitespace-nowrap ${
+                                  reminder.completed
+                                    ? 'text-emerald-700 dark:text-emerald-300'
+                                    : lifecycle.isOverdue
+                                      ? 'text-rose-600 dark:text-rose-300'
+                                      : lifecycle.isInWarningWindow
+                                        ? 'text-amber-700 dark:text-amber-300'
+                                        : 'text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {lifecycle.remainingHumanLabel}
+                              </span>
+                            </div>
+
+                            <div className="h-2.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full transition-all duration-300 ${barColor}`}
+                                style={{
+                                  width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%`,
+                                }}
+                              />
+                            </div>
+
+                            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                              <span>{formatIsoToItDate(lifecycle.startDateIso)}</span>
+                              <span>{lifecycle.durationLabel}</span>
+                              <span>{formatIsoToItDate(lifecycle.dueDateIso)}</span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between text-xs tabular-nums gap-x-2 gap-y-0.5">
+                            <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
+                              Vita trascorsa:{' '}
+                              <strong className="font-mono">{pctRounded.toFixed(1).replace('.', ',')}%</strong>
+                            </span>
+                            <span
+                              className={`font-semibold text-right whitespace-nowrap ${
+                                reminder.completed
+                                  ? 'text-emerald-700 dark:text-emerald-300'
+                                  : lifecycle.isOverdue
+                                    ? 'text-rose-600 dark:text-rose-300'
+                                    : lifecycle.isInWarningWindow
+                                      ? 'text-amber-700 dark:text-amber-300'
+                                      : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {lifecycle.remainingHumanLabel}
+                            </span>
+                          </div>
+
+                          <div className="h-3 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full transition-all duration-300 ${barColor}`}
+                              style={{
+                                width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%`,
+                              }}
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                            <span>Inizio: {formatIsoToItDate(lifecycle.startDateIso)}</span>
+                            <span>Durata: {lifecycle.durationLabel}</span>
+                            <span>Scadenza: {formatIsoToItDate(lifecycle.dueDateIso)}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {lifecycle.kmProgressPct !== undefined && reminder.intervalKm && (
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1">
+                          <div className="flex items-center justify-between text-[11px] tabular-nums">
+                            <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300">
+                              <Gauge className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                              Percorrenza olio/intervento:
+                            </span>
+                            <span className="font-mono text-slate-900 dark:text-slate-100">
+                              {lifecycle.kmElapsed?.toLocaleString('it-IT')} /{' '}
+                              {reminder.intervalKm.toLocaleString('it-IT')} km
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full ${lifecycle.kmProgressPct >= 90 ? 'bg-rose-500' : 'bg-sky-500'}`}
+                              style={{ width: `${Math.min(100, lifecycle.kmProgressPct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {reminder.notes && (
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                          {reminder.notes}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px]">
+                        <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+                          {reminder.notifyEnabled && (
+                            <>
+                              {reminder.notifyEmail && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Mail className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+                                  Email
+                                </span>
+                              )}
+                              {reminder.notifyWhatsapp && (
+                                <span className="inline-flex items-center gap-1">
+                                  <MessageCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                  WhatsApp
+                                </span>
+                              )}
+                              {reminder.lastNotifiedDate && (
+                                <span className="font-mono">
+                                  · Ultimo avviso: {formatIsoToItDate(reminder.lastNotifiedDate)}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+
+                        {!readOnly && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {reminder.renewable && (
+                              <button
+                                type="button"
+                                onClick={() => void handleRenewCycle(reminder)}
+                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                                Effettuato oggi (nuovo ciclo)
+                              </button>
+                            )}
+                            {(!reminder.renewable || reminder.completed) && (
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleCompleted(reminder)}
+                                className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                                  reminder.completed
+                                    ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200'
+                                    : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
+                                }`}
+                              >
+                                {reminder.completed ? (
+                                  <>
+                                    <RotateCcw className="w-3 h-3" />
+                                    Riapri
+                                  </>
+                                ) : (
+                                  <>
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    Segna completato
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* ==================== MOBILE QUICK ACTION BOTTOM SHEET ==================== */}
+      {mobileActionTarget && (
+        <div
+          className="md:hidden fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs"
+          onClick={() => setMobileActionTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl pb-6 max-h-[88vh] overflow-y-auto"
+          >
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto my-3" />
+
+            <div className="px-5 pb-3 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {REMINDER_CATEGORY_META[mobileActionTarget.reminder.category]?.shortLabel || 'Promemoria'}
+                  {' · '}
+                  {mobileActionTarget.lifecycle.durationLabel}
                 </div>
-              )}
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {mobileActionTarget.reminder.title}
+                </h3>
+                <div className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                  {mobileActionTarget.lifecycle.remainingHumanLabel} · Scade{' '}
+                  {formatIsoToItDate(mobileActionTarget.lifecycle.dueDateIso)}
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Chiudi menu azioni"
+                onClick={() => setMobileActionTarget(null)}
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
-            <div className="space-y-2.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
-              <div className="flex flex-wrap gap-4">
-                <label className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={fRenewable}
-                    onChange={(e) => setFRenewable(e.target.checked)}
-                    className="rounded accent-emerald-600"
-                  />
-                  <span>Ciclo rinnovabile (es. batteria/olio riparte da zero al cambio)</span>
-                </label>
-                <label className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={fTrackKm}
-                    onChange={(e) => setFTrackKm(e.target.checked)}
-                    className="rounded accent-sky-600"
-                  />
-                  <span>Controlla anche i chilometri auto (es. cambio olio)</span>
-                </label>
-              </div>
+            <div className="p-4 space-y-2">
+              {!readOnly && mobileActionTarget.reminder.renewable && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = mobileActionTarget.reminder;
+                    setMobileActionTarget(null);
+                    void handleRenewCycle(target);
+                  }}
+                  className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 text-white text-sm font-semibold"
+                >
+                  <RefreshCw className="w-4 h-4 shrink-0" />
+                  <span>Effettuato oggi (nuovo ciclo)</span>
+                </button>
+              )}
 
-              {fTrackKm && (
-                <div className="grid grid-cols-2 gap-2.5 pt-1">
-                  <label className="space-y-1">
-                    <span className="text-slate-600 dark:text-slate-400">Km all&apos;ultimo intervento</span>
-                    <input
-                      type="number"
-                      value={fStartKm}
-                      onChange={(e) => setFStartKm(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-mono text-slate-900 dark:text-slate-100"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-600 dark:text-slate-400">Ogni quanti km avvisare</span>
-                    <input
-                      type="number"
-                      value={fIntervalKm}
-                      onChange={(e) => setFIntervalKm(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-mono text-slate-900 dark:text-slate-100"
-                    />
-                  </label>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = mobileActionTarget.reminder;
+                    setMobileActionTarget(null);
+                    void handleToggleCompleted(target);
+                  }}
+                  className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
+                >
+                  {mobileActionTarget.reminder.completed ? (
+                    <>
+                      <RotateCcw className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <span>Riapri promemoria</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <span>Segna come completato</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              <a
+                href={buildWhatsAppUrl(
+                  notifyConfig.whatsappPhone,
+                  buildSingleReminderWhatsappText(mobileActionTarget)
+                )}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => setMobileActionTarget(null)}
+                className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
+              >
+                <MessageCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>Condividi su WhatsApp</span>
+              </a>
+
+              {!readOnly && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = mobileActionTarget.reminder;
+                      setMobileActionTarget(null);
+                      openEditForm(target);
+                    }}
+                    className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
+                  >
+                    <Pencil className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
+                    <span>Modifica date, notifiche o note</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = mobileActionTarget.reminder;
+                      setMobileActionTarget(null);
+                      setPendingDelete(target);
+                    }}
+                    className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-sm font-semibold"
+                  >
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <span>Elimina promemoria</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: ADD / EDIT REMINDER ==================== */}
+      {showForm && !readOnly && (
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
+          onClick={() => setShowForm(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSubmitForm}
+            className="w-full md:max-w-3xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden"
+          >
+            <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
+
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+              <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100">
+                {editingId ? 'Modifica promemoria' : 'Nuovo promemoria'}
+              </h3>
+              <button
+                type="button"
+                aria-label="Chiudi modulo"
+                onClick={() => setShowForm(false)}
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto text-xs">
+              {!editingId && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Compila rapidamente da un modello:
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
+                    {REMINDER_PRESETS.map((preset) => (
+                      <button
+                        key={`modal-${preset.key}`}
+                        type="button"
+                        onClick={() => applyPresetToForm(preset)}
+                        className="min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <label className="block space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400">
-                    Capacità (% opz., es. batteria auto 36%)
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1 sm:col-span-2 block">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                    Titolo promemoria *
                   </span>
                   <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.5"
-                    placeholder="Es. 36"
-                    value={fCapacityPct}
-                    onChange={(e) => setFCapacityPct(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-mono text-slate-900 dark:text-slate-100"
+                    type="text"
+                    required
+                    maxLength={80}
+                    placeholder="Es. Batteria Auto / Restituzione iPhone / Mutuo Casa"
+                    value={fTitle}
+                    onChange={(e) => setFTitle(e.target.value)}
+                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
                   />
                 </label>
-                <label className="block space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400">
-                    Data misura capacità (opz.)
+
+                <label className="space-y-1 block">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Categoria</span>
+                  <select
+                    value={fCategory}
+                    onChange={(e) => setFCategory(e.target.value as ReminderCategory)}
+                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                  >
+                    {(Object.keys(REMINDER_CATEGORY_META) as ReminderCategory[]).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {REMINDER_CATEGORY_META[cat].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1 block">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                    Data inizio / ultimo cambio *
                   </span>
                   <input
                     type="date"
-                    value={normalizeReminderDateIso(fCapacityCheckedDate)}
-                    onChange={(e) => setFCapacityCheckedDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                    required
+                    value={normalizeReminderDateIso(fStartDate) || todayIso}
+                    onChange={(e) => setFStartDate(e.target.value)}
+                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
                   />
                 </label>
               </div>
 
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                <label className="space-y-1 block">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Anni</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="60"
+                    value={fDurationYears}
+                    onChange={(e) => setFDurationYears(e.target.value)}
+                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </label>
+
+                <label className="space-y-1 block">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">+ Mesi</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="11"
+                    value={fDurationMonths}
+                    onChange={(e) => setFDurationMonths(e.target.value)}
+                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </label>
+
+                <label className="space-y-1 block">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">+ Giorni</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="365"
+                    value={fDurationDays}
+                    onChange={(e) => setFDurationDays(e.target.value)}
+                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </label>
+
+                <label className="space-y-1 col-span-3 sm:col-span-1 block">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                    Scadenza fissa (opz.)
+                  </span>
+                  <input
+                    type="date"
+                    value={normalizeReminderDateIso(fCustomEndDate)}
+                    onChange={(e) => setFCustomEndDate(e.target.value)}
+                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                {/* Notification Preferences */}
+                <div className="space-y-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
+                  <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={fNotifyEnabled}
+                      onChange={(e) => setFNotifyEnabled(e.target.checked)}
+                      className="w-4 h-4 rounded accent-brand-600 shrink-0"
+                    />
+                    <span>Attiva notifiche prima della scadenza</span>
+                  </label>
+
+                  {fNotifyEnabled && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="space-y-1 block">
+                        <span className="text-slate-600 dark:text-slate-400">Mesi prima</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="24"
+                          value={fLeadMonths}
+                          onChange={(e) => setFLeadMonths(e.target.value)}
+                          className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                        />
+                      </label>
+                      <label className="space-y-1 block">
+                        <span className="text-slate-600 dark:text-slate-400">+ Giorni prima</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="90"
+                          value={fLeadDays}
+                          onChange={(e) => setFLeadDays(e.target.value)}
+                          className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                        />
+                      </label>
+                      <label className="flex items-center gap-2 min-h-[40px] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={fNotifyEmail}
+                          onChange={(e) => setFNotifyEmail(e.target.checked)}
+                          className="w-4 h-4 rounded accent-sky-600"
+                        />
+                        <span className="text-slate-700 dark:text-slate-300">Avviso Email</span>
+                      </label>
+                      <label className="flex items-center gap-2 min-h-[40px] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={fNotifyWhatsapp}
+                          onChange={(e) => setFNotifyWhatsapp(e.target.checked)}
+                          className="w-4 h-4 rounded accent-emerald-600"
+                        />
+                        <span className="text-slate-700 dark:text-slate-300">Avviso WhatsApp</span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* Renewal, KM, Battery Capacity, Notes */}
+                <div className="space-y-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
+                  <div className="space-y-1.5">
+                    <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={fRenewable}
+                        onChange={(e) => setFRenewable(e.target.checked)}
+                        className="w-4 h-4 rounded accent-emerald-600 shrink-0"
+                      />
+                      <span>Ciclo rinnovabile (riparte al cambio)</span>
+                    </label>
+                    <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={fTrackKm}
+                        onChange={(e) => setFTrackKm(e.target.checked)}
+                        className="w-4 h-4 rounded accent-sky-600 shrink-0"
+                      />
+                      <span>Controlla anche i chilometri auto</span>
+                    </label>
+                  </div>
+
+                  {fTrackKm && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="space-y-1 block">
+                        <span className="text-slate-600 dark:text-slate-400">Km ultimo cambio</span>
+                        <input
+                          type="number"
+                          value={fStartKm}
+                          onChange={(e) => setFStartKm(e.target.value)}
+                          className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                        />
+                      </label>
+                      <label className="space-y-1 block">
+                        <span className="text-slate-600 dark:text-slate-400">Intervallo km</span>
+                        <input
+                          type="number"
+                          value={fIntervalKm}
+                          onChange={(e) => setFIntervalKm(e.target.value)}
+                          className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="space-y-1 block">
+                      <span className="text-slate-600 dark:text-slate-400">Capacità % (opz.)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        placeholder="Es. 36"
+                        value={fCapacityPct}
+                        onChange={(e) => setFCapacityPct(e.target.value)}
+                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                      />
+                    </label>
+                    <label className="space-y-1 block">
+                      <span className="text-slate-600 dark:text-slate-400">Data misura</span>
+                      <input
+                        type="date"
+                        value={normalizeReminderDateIso(fCapacityCheckedDate)}
+                        onChange={(e) => setFCapacityCheckedDate(e.target.value)}
+                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
               <label className="block space-y-1">
-                <span className="text-slate-600 dark:text-slate-400">Note (opz.)</span>
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Note (opz.)</span>
                 <input
                   type="text"
                   maxLength={240}
                   placeholder="Dettagli, modello ricambio, importo rata, condizioni..."
                   value={fNotes}
                   onChange={(e) => setFNotes(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
                 />
               </label>
             </div>
-          </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="px-3.5 py-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-            >
-              Annulla
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg"
-            >
-              {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Crea promemoria'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Filters + Elenco / Griglia switcher */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg w-fit">
-          {[
-            { id: 'all', label: `Tutti (${reminders.length})` },
-            { id: 'in_scadenza', label: `In scadenza (${warningItems.length})` },
-            { id: 'auto_manutenzione', label: 'Manutenzione Auto' },
-            { id: 'auto_pagamento', label: 'Pagamenti Auto' },
-            { id: 'reso_garanzia', label: 'Resi / Garanzie' },
-            { id: 'casa_mutuo', label: 'Mutuo & Casa' },
-            { id: 'completati', label: `Completati (${reminders.filter((r) => r.completed).length})` },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilterCategory(tab.id as typeof filterCategory)}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                filterCategory === tab.id
-                  ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="inline-flex self-start md:self-auto bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-0.5 gap-0.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setViewMode('list')}
-            title="Vista a elenco compatto"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-              viewMode === 'list'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <List className="w-3.5 h-3.5" />
-            <span>Elenco</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('grid')}
-            title="Vista a schede / griglia"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-              viewMode === 'grid'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>Griglia</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Reminders List or Grid */}
-      {filteredItems.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-2">
-          <Bell className="w-7 h-7 text-slate-400 mx-auto" />
-          <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-            Nessun promemoria in questa vista.
-          </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Usa i <strong className="text-slate-700 dark:text-slate-200">Modelli pronti</strong> qui sopra (es. Batteria Auto 26/11/2026, iPhone 2 anni, Mutuo 30 anni, Cambio Olio) oppure clicca <strong className="text-slate-700 dark:text-slate-200">Nuovo promemoria</strong>.
-          </p>
-        </div>
-      ) : viewMode === 'list' ? (
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden divide-y divide-slate-200 dark:divide-slate-800">
-          {filteredItems.map(({ reminder, lifecycle }) => {
-            const catMeta = REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
-            const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
-            const isBattery = /\bbatteria\b/i.test(reminder.title);
-            const capPct =
-              typeof reminder.capacityPct === 'number'
-                ? reminder.capacityPct
-                : isBattery && typeof carProfile.batteryCapacityPct === 'number'
-                  ? carProfile.batteryCapacityPct
-                  : undefined;
-            const capDate =
-              reminder.capacityCheckedDate ||
-              (isBattery ? normalizeReminderDateIso(carProfile.batteryCapacityDate) : '');
-            const capMeta = capPct !== undefined ? getBatteryCapacityMeta(capPct) : null;
-
-            const barColor = reminder.completed
-              ? 'bg-emerald-500'
-              : !reminder.notifyEnabled
-                ? 'bg-indigo-500'
-                : lifecycle.isOverdue
-                  ? 'bg-rose-500'
-                  : lifecycle.isInWarningWindow
-                    ? 'bg-amber-500'
-                    : 'bg-emerald-500';
-
-            const remainingColor = reminder.completed
-              ? 'text-emerald-700 dark:text-emerald-300'
-              : lifecycle.isOverdue
-                ? 'text-rose-600 dark:text-rose-300'
-                : lifecycle.isInWarningWindow
-                  ? 'text-amber-700 dark:text-amber-300'
-                  : 'text-slate-700 dark:text-slate-300';
-
-            return (
-              <div
-                key={reminder.id}
-                className={`px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/35 transition-colors ${
-                  reminder.completed ? 'opacity-75' : ''
-                }`}
+            <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 bg-white dark:bg-slate-900 shrink-0 pb-safe">
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
               >
-                {/* Left: Title + clean unboxed metadata */}
-                <div className="min-w-0 lg:flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    <span className="font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300">
-                      {catMeta.shortLabel}
-                    </span>
-                    <span>·</span>
-                    {reminder.notifyEnabled ? (
-                      <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
-                        <Bell className="w-3 h-3" />
-                        Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths}m` : ''}
-                        {reminder.leadMonths > 0 && reminder.leadDays > 0 ? ' ' : ''}
-                        {reminder.leadDays > 0 ? `${reminder.leadDays}g` : ''} prima
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300">
-                        <BellOff className="w-3 h-3" />
-                        Solo barra vita
-                      </span>
-                    )}
-                    {(reminder.renewalCount || 0) > 0 && (
-                      <>
-                        <span>·</span>
-                        <span className="font-mono tabular-nums">Rinnovato {reminder.renewalCount}x</span>
-                      </>
-                    )}
-                    {reminder.notifyEnabled && (reminder.notifyEmail || reminder.notifyWhatsapp) && (
-                      <>
-                        <span>·</span>
-                        <span className="inline-flex items-center gap-1.5">
-                          {reminder.notifyEmail && (
-                            <span className="inline-flex items-center gap-0.5">
-                              <Mail className="w-3 h-3 text-sky-600 dark:text-sky-400" />
-                              Email
-                            </span>
-                          )}
-                          {reminder.notifyWhatsapp && (
-                            <span className="inline-flex items-center gap-0.5">
-                              <MessageCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                              WA
-                            </span>
-                          )}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                    {reminder.title}
-                  </h3>
-                  {reminder.notes && (
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {reminder.notes}
-                    </p>
-                  )}
-                </div>
-
-                {/* Middle: Battery visual (if set) or KM + Single Lifecycle bar */}
-                <div className="flex flex-wrap sm:flex-nowrap items-center gap-4 lg:gap-5 shrink-0">
-                  {capPct !== undefined && capMeta && (
-                    <div className="flex items-center gap-2 shrink-0 pr-1">
-                      <BatteryCellVisual percent={capPct} size="sm" />
-                      <div className="leading-tight tabular-nums">
-                        <div className="flex items-baseline gap-1.5">
-                          <span className={`font-mono font-bold text-sm ${capMeta.textClass}`}>
-                            {capPct}%
-                          </span>
-                          <span className={`text-[11px] font-semibold ${capMeta.textClass}`}>
-                            {capMeta.shortLabel}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                          Capacità{capDate ? ` · ${formatIsoToItDate(capDate)}` : ''}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {lifecycle.kmProgressPct !== undefined && reminder.intervalKm && (
-                    <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
-                      <Gauge className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                      <span>
-                        {lifecycle.kmElapsed?.toLocaleString('it-IT')}/{reminder.intervalKm.toLocaleString('it-IT')} km
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="w-full sm:w-56 space-y-1 tabular-nums">
-                    <div className="flex items-center justify-between text-[11px] gap-2">
-                      <span className={`font-semibold truncate ${remainingColor}`}>
-                        {lifecycle.remainingHumanLabel}
-                      </span>
-                      <span className="font-mono text-slate-500 dark:text-slate-400 shrink-0">
-                        {pctRounded.toFixed(0)}%
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className={`h-full transition-all duration-300 ${barColor}`}
-                        style={{ width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                      <span>{formatIsoToItDate(lifecycle.startDateIso)}</span>
-                      <span>→ {formatIsoToItDate(lifecycle.dueDateIso)}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right: Actions */}
-                {!readOnly && (
-                  <div className="flex items-center justify-end gap-1.5 shrink-0">
-                    {reminder.renewable && (
-                      <button
-                        type="button"
-                        onClick={() => void handleRenewCycle(reminder)}
-                        title="Segna effettuato oggi e avvia nuovo ciclo"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>Rinnovato oggi</span>
-                      </button>
-                    )}
-                    {(!reminder.renewable || reminder.completed) && (
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleCompleted(reminder)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                          reminder.completed
-                            ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
-                            : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
-                        }`}
-                      >
-                        {reminder.completed ? (
-                          <>
-                            <RotateCcw className="w-3 h-3" />
-                            <span>Riapri</span>
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>Completa</span>
-                          </>
-                        )}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openEditForm(reminder)}
-                      className="p-1.5 text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
-                      aria-label="Modifica promemoria"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingDelete(reminder)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
-                      aria-label="Elimina promemoria"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {filteredItems.map(({ reminder, lifecycle }) => {
-            const catMeta = REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
-            const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
-            const isBattery = /\bbatteria\b/i.test(reminder.title);
-            const capPct =
-              typeof reminder.capacityPct === 'number'
-                ? reminder.capacityPct
-                : isBattery && typeof carProfile.batteryCapacityPct === 'number'
-                  ? carProfile.batteryCapacityPct
-                  : undefined;
-            const capDate =
-              reminder.capacityCheckedDate ||
-              (isBattery ? normalizeReminderDateIso(carProfile.batteryCapacityDate) : '');
-            const capMeta = capPct !== undefined ? getBatteryCapacityMeta(capPct) : null;
-
-            const barColor = reminder.completed
-              ? 'bg-emerald-500'
-              : !reminder.notifyEnabled
-                ? 'bg-indigo-500'
-                : lifecycle.isOverdue
-                  ? 'bg-rose-500'
-                  : lifecycle.isInWarningWindow
-                    ? 'bg-amber-500'
-                    : 'bg-emerald-500';
-
-            const cardBorder = reminder.completed
-              ? 'border-slate-200 dark:border-slate-800 opacity-80'
-              : lifecycle.isOverdue
-                ? 'border-rose-300 dark:border-rose-500/45'
-                : lifecycle.isInWarningWindow
-                  ? 'border-amber-300 dark:border-amber-500/45'
-                  : 'border-slate-200 dark:border-slate-800';
-
-            return (
-              <article
-                key={reminder.id}
-                className={`bg-white dark:bg-slate-900/80 border ${cardBorder} rounded-xl p-4 space-y-3 shadow-xs`}
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors disabled:opacity-50"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span className="font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300">
-                        {catMeta.shortLabel}
-                      </span>
-                      <span>·</span>
-                      {reminder.notifyEnabled ? (
-                        <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300 font-medium">
-                          <Bell className="w-3 h-3" />
-                          Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths} mesi` : ''}{' '}
-                          {reminder.leadDays > 0 ? `${reminder.leadDays} gg` : ''} prima
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300 font-medium">
-                          <BellOff className="w-3 h-3" />
-                          Solo barra vita (no notifiche)
-                        </span>
-                      )}
-                      {(reminder.renewalCount || 0) > 0 && (
-                        <>
-                          <span>·</span>
-                          <span className="font-mono tabular-nums">Rinnovato {reminder.renewalCount}x</span>
-                        </>
-                      )}
-                    </div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                      {reminder.title}
-                    </h3>
-                  </div>
-
-                  {!readOnly && (
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openEditForm(reminder)}
-                        className="p-1.5 text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
-                        aria-label="Modifica promemoria"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPendingDelete(reminder)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
-                        aria-label="Elimina promemoria"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Battery 12V Cell Health Visual + Single Life Bar side-by-side when battery capacity is tracked */}
-                {capPct !== undefined && capMeta ? (
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 pt-1">
-                    {/* Left: Bespoke 12V Battery Cell SVG + tabular SoH readout */}
-                    <div className="flex items-center gap-3 sm:pr-4 sm:border-r sm:border-slate-200 dark:sm:border-slate-800 shrink-0">
-                      <BatteryCellVisual percent={capPct} size="md" />
-                      <div className="tabular-nums space-y-0.5">
-                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                          Capacità residua
-                        </div>
-                        <div className="flex items-baseline gap-2">
-                          <span className={`text-xl font-bold font-mono leading-none ${capMeta.textClass}`}>
-                            {capPct}%
-                          </span>
-                          <span className={`text-[11px] font-semibold ${capMeta.textClass}`}>
-                            {capMeta.statusLabel}
-                          </span>
-                        </div>
-                        {capDate && (
-                          <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                            Misurata il {formatIsoToItDate(capDate)}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Right: Single Lifecycle Progress Bar */}
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between text-xs tabular-nums gap-x-2 gap-y-0.5">
-                        <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
-                          Vita: <strong className="font-mono">{pctRounded.toFixed(1).replace('.', ',')}%</strong>
-                        </span>
-                        <span
-                          className={`font-semibold text-right whitespace-nowrap ${
-                            reminder.completed
-                              ? 'text-emerald-700 dark:text-emerald-300'
-                              : lifecycle.isOverdue
-                                ? 'text-rose-600 dark:text-rose-300'
-                                : lifecycle.isInWarningWindow
-                                  ? 'text-amber-700 dark:text-amber-300'
-                                  : 'text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {lifecycle.remainingHumanLabel}
-                        </span>
-                      </div>
-
-                      <div className="h-2.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full transition-all duration-300 ${barColor}`}
-                          style={{ width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%` }}
-                        />
-                      </div>
-
-                      <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                        <span>{formatIsoToItDate(lifecycle.startDateIso)}</span>
-                        <span>{lifecycle.durationLabel}</span>
-                        <span>{formatIsoToItDate(lifecycle.dueDateIso)}</span>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between text-xs tabular-nums gap-x-2 gap-y-0.5">
-                      <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
-                        Vita trascorsa: <strong className="font-mono">{pctRounded.toFixed(1).replace('.', ',')}%</strong>
-                      </span>
-                      <span
-                        className={`font-semibold text-right whitespace-nowrap ${
-                          reminder.completed
-                            ? 'text-emerald-700 dark:text-emerald-300'
-                            : lifecycle.isOverdue
-                              ? 'text-rose-600 dark:text-rose-300'
-                              : lifecycle.isInWarningWindow
-                                ? 'text-amber-700 dark:text-amber-300'
-                                : 'text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        {lifecycle.remainingHumanLabel}
-                      </span>
-                    </div>
-
-                    <div className="h-3 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className={`h-full transition-all duration-300 ${barColor}`}
-                        style={{ width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%` }}
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                      <span>Inizio: {formatIsoToItDate(lifecycle.startDateIso)}</span>
-                      <span>Durata: {lifecycle.durationLabel}</span>
-                      <span>Scadenza: {formatIsoToItDate(lifecycle.dueDateIso)}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Optional KM Telemetry (clean borderless divider row, no nested box) */}
-                {lifecycle.kmProgressPct !== undefined && reminder.intervalKm && (
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1">
-                    <div className="flex items-center justify-between text-[11px] tabular-nums">
-                      <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300">
-                        <Gauge className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                        Percorrenza olio/intervento:
-                      </span>
-                      <span className="font-mono text-slate-900 dark:text-slate-100">
-                        {lifecycle.kmElapsed?.toLocaleString('it-IT')} / {reminder.intervalKm.toLocaleString('it-IT')} km
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className={`h-full ${lifecycle.kmProgressPct >= 90 ? 'bg-rose-500' : 'bg-sky-500'}`}
-                        style={{ width: `${Math.min(100, lifecycle.kmProgressPct)}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {reminder.notes && (
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                    {reminder.notes}
-                  </p>
-                )}
-
-                {/* Card Footer Actions */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px]">
-                  <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                    {reminder.notifyEnabled && (
-                      <>
-                        {reminder.notifyEmail && (
-                          <span className="inline-flex items-center gap-1">
-                            <Mail className="w-3 h-3 text-sky-600 dark:text-sky-400" />
-                            Email
-                          </span>
-                        )}
-                        {reminder.notifyWhatsapp && (
-                          <span className="inline-flex items-center gap-1">
-                            <MessageCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                            WhatsApp
-                          </span>
-                        )}
-                        {reminder.lastNotifiedDate && (
-                          <span className="font-mono">
-                            · Ultimo avviso: {formatIsoToItDate(reminder.lastNotifiedDate)}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </div>
-
-                  {!readOnly && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {reminder.renewable && (
-                        <button
-                          type="button"
-                          onClick={() => void handleRenewCycle(reminder)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap"
-                        >
-                          <RefreshCw className="w-3 h-3" />
-                          Effettuato oggi (nuovo ciclo)
-                        </button>
-                      )}
-                      {(!reminder.renewable || reminder.completed) && (
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleCompleted(reminder)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                            reminder.completed
-                              ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200'
-                              : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
-                          }`}
-                        >
-                          {reminder.completed ? (
-                            <>
-                              <RotateCcw className="w-3 h-3" />
-                              Riapri
-                            </>
-                          ) : (
-                            <>
-                              <CheckCircle2 className="w-3 h-3" />
-                              Segna completato
-                            </>
-                          )}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+                {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Crea promemoria'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
-      {/* Modal Automazione 24/7 Google Apps Script */}
+      {/* ==================== MODAL / BOTTOM SHEET: CANALI AVVISO ==================== */}
+      {showNotifySettings && !readOnly && (
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
+          onClick={() => setShowNotifySettings(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSaveNotifyCfg}
+            className="w-full md:max-w-xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+          >
+            <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
+
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+              <h2 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100">
+                Canali Avviso Email &amp; WhatsApp
+              </h2>
+              <button
+                type="button"
+                aria-label="Chiudi impostazioni canali"
+                onClick={() => setShowNotifySettings(false)}
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto text-xs">
+              <label className="space-y-1 block">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">
+                  Email destinatario avvisi *
+                </span>
+                <input
+                  type="email"
+                  required
+                  value={cfgEmail}
+                  onChange={(e) => setCfgEmail(e.target.value)}
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                />
+              </label>
+
+              <label className="space-y-1 block">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">
+                  Numero WhatsApp (con prefisso 39...)
+                </span>
+                <input
+                  type="text"
+                  placeholder="Es. 393401234567"
+                  value={cfgPhone}
+                  onChange={(e) => setCfgPhone(e.target.value)}
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                />
+              </label>
+
+              <label className="space-y-1 block">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">
+                  CallMeBot API Key (opzionale, salvata sul tuo Firestore privato)
+                </span>
+                <input
+                  type="text"
+                  placeholder="Es. 4355591 (solo uso privato)"
+                  value={cfgCallmebotKey}
+                  onChange={(e) => setCfgCallmebotKey(e.target.value)}
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                />
+              </label>
+
+              <label className="flex items-start gap-2.5 min-h-[44px] cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={cfgAutoEmail}
+                  onChange={(e) => setCfgAutoEmail(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 rounded border-slate-300 dark:border-slate-700 accent-brand-600 shrink-0"
+                />
+                <span className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                  Invia automaticamente una volta al giorno il riepilogo via Gmail all&apos;apertura
+                  dell&apos;app (quando Gmail è già connesso)
+                </span>
+              </label>
+            </div>
+
+            <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0 pb-safe">
+              <button
+                type="button"
+                onClick={() => setShowNotifySettings(false)}
+                className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={savingCfg}
+                className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl disabled:opacity-50"
+              >
+                {savingCfg ? 'Salvataggio...' : 'Salva preferenze'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: AUTOMAZIONE 24/7 APPS SCRIPT ==================== */}
       {showAppsScriptModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
           onClick={() => setShowAppsScriptModal(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden"
+            className="w-full md:max-w-2xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
           >
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
+
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                Notifiche Automatiche 24/7 a Browser Chiuso (Google Apps Script)
+                <Clock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>Notifiche Automatiche 24/7 (Google Apps Script)</span>
               </h3>
               <button
                 type="button"
+                aria-label="Chiudi finestra Apps Script"
                 onClick={() => setShowAppsScriptModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 space-y-3 text-xs text-slate-600 dark:text-slate-300">
+
+            <div className="p-4 sm:p-5 space-y-3 text-xs text-slate-600 dark:text-slate-300 overflow-y-auto">
               <p className="leading-relaxed">
-                Poiché il sito su GitHub Pages gira solo quando apri il browser, per ricevere Email e WhatsApp (via CallMeBot) ogni mattina anche a telefono e PC spenti incolla questa funzione nel tuo progetto{' '}
+                Poiché il sito su GitHub Pages gira solo quando apri il browser, per ricevere Email e
+                WhatsApp (via CallMeBot) ogni mattina anche a telefono e PC spenti incolla questa
+                funzione nel tuo progetto{' '}
                 <a
                   href={APPS_SCRIPT_PROJECT_URL}
                   target="_blank"
@@ -2082,60 +2689,95 @@ function addDurationToIso_(iso, years, months, days) {
                 >
                   Google Apps Script
                 </a>{' '}
-                (file repo <code className="font-mono text-sky-700 dark:text-sky-300">apps-script/notifiche_promemoria_giornaliere.js</code>) e imposta un attivatore giornaliero su <code className="font-mono text-sky-700 dark:text-sky-300">checkMyHomeRemindersDaily</code> (es. 08:00–09:00).
+                (file repo{' '}
+                <code className="font-mono text-sky-700 dark:text-sky-300">
+                  apps-script/notifiche_promemoria_giornaliere.js
+                </code>
+                ) e imposta un attivatore giornaliero su{' '}
+                <code className="font-mono text-sky-700 dark:text-sky-300">
+                  checkMyHomeRemindersDaily
+                </code>{' '}
+                (es. 08:00–09:00).
               </p>
-              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-[11px] space-y-1.5">
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-[11px] space-y-1.5">
                 <div className="font-semibold text-slate-800 dark:text-slate-200">
                   Sincronizzazione automatica con My Home (Firestore live) &amp; sicurezza CallMeBot:
                 </div>
-                <p className="text-slate-600 dark:text-slate-400">
-                  1. Lo script legge in tempo reale tutti i promemoria dal tuo Firestore: se cambi <em>&quot;Avvisa quanti mesi prima&quot;</em> (es. da 3 a 1 mese), date, canali o stato nell&apos;app, gli avvisi Email e WhatsApp si aggiornano da soli senza ritoccare Apps Script.
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  1. Lo script legge in tempo reale tutti i promemoria dal tuo Firestore: se cambi{' '}
+                  <em>&quot;Avvisa quanti mesi prima&quot;</em> (es. da 3 a 1 mese), date, canali o
+                  stato nell&apos;app, gli avvisi Email e WhatsApp si aggiornano da soli senza ritoccare
+                  Apps Script.
                 </p>
-                <p className="text-slate-600 dark:text-slate-400">
-                  2. Su Google Apps Script apri <strong>Impostazioni progetto → Proprietà script</strong> e aggiungi <code className="font-mono">CALLMEBOT_PHONE</code> e <code className="font-mono">CALLMEBOT_API_KEY</code>; abilita inoltre <strong>Mostra file manifest &quot;appsscript.json&quot;</strong> e verifica che <code className="font-mono">oauthScopes</code> includa <code className="font-mono">https://www.googleapis.com/auth/datastore</code>.
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  2. Su Google Apps Script apri{' '}
+                  <strong>Impostazioni progetto → Proprietà script</strong> e aggiungi{' '}
+                  <code className="font-mono">CALLMEBOT_PHONE</code> e{' '}
+                  <code className="font-mono">CALLMEBOT_API_KEY</code>; abilita inoltre{' '}
+                  <strong>Mostra file manifest &quot;appsscript.json&quot;</strong> e verifica che{' '}
+                  <code className="font-mono">oauthScopes</code> includa{' '}
+                  <code className="font-mono">https://www.googleapis.com/auth/datastore</code>.
                 </p>
               </div>
-              <div className="relative">
-                <pre className="p-3 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11px] overflow-x-auto max-h-72 overflow-y-auto border border-slate-800">
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Codice Google Apps Script
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyAppsScript}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-xl border border-slate-700"
+                  >
+                    {copiedScript ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedScript ? 'Copiato!' : 'Copia codice'}</span>
+                  </button>
+                </div>
+                <pre className="p-3 rounded-2xl bg-slate-950 text-slate-100 font-mono text-[11px] overflow-x-auto max-h-64 overflow-y-auto border border-slate-800">
                   {appsScriptSnippet}
                 </pre>
-                <button
-                  type="button"
-                  onClick={handleCopyAppsScript}
-                  className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-white rounded-md border border-slate-700"
-                >
-                  {copiedScript ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  {copiedScript ? 'Copiato!' : 'Copia codice'}
-                </button>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal Elimina Promemoria */}
+      {/* ==================== MODAL / BOTTOM SHEET: ELIMINA PROMEMORIA ==================== */}
       {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-5 space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
+          onClick={() => !deleting && setPendingDelete(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 pb-6 md:pb-5"
+          >
+            <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
+              <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100">
                   Eliminare &quot;{pendingDelete.title}&quot;?
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                   Il promemoria e la relativa barra di vita verranno rimossi dall&apos;archivio.
                 </p>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="px-3.5 py-2 text-xs text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg"
+                className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
               >
                 Annulla
               </button>
@@ -2143,7 +2785,7 @@ function addDurationToIso_(iso, years, months, days) {
                 type="button"
                 disabled={deleting}
                 onClick={() => void confirmDelete()}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg"
+                className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl disabled:opacity-50"
               >
                 {deleting ? 'Eliminazione...' : 'Elimina'}
               </button>

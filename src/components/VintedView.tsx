@@ -1,9 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
   Euro,
-  Loader2,
   PackageCheck,
   Pencil,
   Plus,
@@ -11,7 +9,6 @@ import {
   Tag,
   Trash2,
   TrendingUp,
-  X,
 } from 'lucide-react';
 import {
   VintedItemCategory,
@@ -31,18 +28,6 @@ interface VintedViewProps {
 }
 
 type SortKey = 'date_desc' | 'profit_desc' | 'price_desc';
-
-const STATUS_SHORT_LABELS: Record<VintedSaleStatus, string> = {
-  venduto: 'Da spedire',
-  spedito: 'In transito',
-  completato: 'Completato',
-};
-
-const STATUS_TEXT_TONES: Record<VintedSaleStatus, string> = {
-  venduto: 'text-amber-700 dark:text-amber-300',
-  spedito: 'text-sky-700 dark:text-sky-300',
-  completato: 'text-emerald-700 dark:text-emerald-300',
-};
 
 function parseItDateTs(raw: string): number {
   const m = raw.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -76,7 +61,6 @@ export function VintedView({
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [advancingId, setAdvancingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<VintedSaleRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -104,31 +88,6 @@ export function VintedView({
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [sales]);
 
-  const statusCounts = useMemo(() => {
-    const counts: Record<VintedSaleStatus, number> = {
-      venduto: 0,
-      spedito: 0,
-      completato: 0,
-    };
-    for (const s of sales) {
-      if (counts[s.status] !== undefined) counts[s.status] += 1;
-    }
-    return counts;
-  }, [sales]);
-
-  const hasActiveFilters =
-    search.trim().length > 0 ||
-    filterCat !== 'all' ||
-    filterStatus !== 'all' ||
-    filterYear !== 'all';
-
-  function resetFilters() {
-    setSearch('');
-    setFilterCat('all');
-    setFilterStatus('all');
-    setFilterYear('all');
-  }
-
   const filteredSales = useMemo(() => {
     const q = search.trim().toLowerCase();
     return sales
@@ -137,8 +96,7 @@ export function VintedView({
         if (filterStatus !== 'all' && s.status !== filterStatus) return false;
         if (filterYear !== 'all' && getSaleYear(s.saleDate) !== filterYear) return false;
         if (q) {
-          const hay =
-            `${s.title} ${s.category} ${s.brand || ''} ${s.size || ''} ${s.buyerName || ''} ${s.notes || ''}`.toLowerCase();
+          const hay = `${s.title} ${s.brand || ''} ${s.size || ''} ${s.buyerName || ''} ${s.notes || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -237,11 +195,6 @@ export function VintedView({
     setShowForm(true);
   }
 
-  function closeForm() {
-    setShowForm(false);
-    setEditingId(null);
-  }
-
   function parseMoney(raw: string): number | undefined {
     const clean = raw.trim().replace(',', '.');
     if (!clean) return undefined;
@@ -283,34 +236,10 @@ export function VintedView({
       } else {
         await onAddSale(payload);
       }
-      closeForm();
+      setShowForm(false);
+      setEditingId(null);
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleAdvanceStatus(sale: VintedSaleRecord) {
-    if (readOnly || advancingId === sale.id) return;
-    const nextStatus: VintedSaleStatus =
-      sale.status === 'venduto' ? 'spedito' : 'completato';
-    setAdvancingId(sale.id);
-    try {
-      await onUpdateSale(sale.id, {
-        title: sale.title,
-        category: sale.category,
-        brand: sale.brand,
-        size: sale.size,
-        saleDate: sale.saleDate,
-        salePriceEur: sale.salePriceEur,
-        originalCostEur: sale.originalCostEur,
-        extraCostsEur: sale.extraCostsEur,
-        netProfitEur: sale.netProfitEur,
-        status: nextStatus,
-        buyerName: sale.buyerName,
-        notes: sale.notes,
-      });
-    } finally {
-      setAdvancingId(null);
     }
   }
 
@@ -326,16 +255,16 @@ export function VintedView({
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5 pb-8 sm:pb-4">
+    <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 tracking-tight">
-            <Tag className="w-5 h-5 text-teal-600 dark:text-teal-400 shrink-0" />
-            <span>Vinted — Vendite &amp; Profitto</span>
+        <div>
+          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <Tag className="w-5 h-5 text-teal-600 dark:text-teal-400" />
+            Vinted — Articoli Venduti &amp; Profitto
           </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-            Articoli venduti, spedizioni, costi extra e guadagno netto sempre aggiornati.
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+            Registra ogni articolo venduto su Vinted, eventuali costi originali o di imballaggio e monitora il guadagno netto totale.
           </p>
         </div>
 
@@ -343,10 +272,10 @@ export function VintedView({
           <button
             type="button"
             onClick={openNewForm}
-            className="w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl transition-colors shrink-0 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-lg transition-colors self-start sm:self-auto"
           >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Aggiungi vendita Vinted</span>
+            <Plus className="w-4 h-4" />
+            Aggiungi vendita Vinted
           </button>
         )}
       </div>
@@ -361,15 +290,15 @@ export function VintedView({
         ]}
       />
 
-      {/* KPI Summary (2x2 on mobile, 4 cols on desktop) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-        <div className="bg-emerald-50/80 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl p-3.5 sm:p-4">
+      {/* KPI Summary */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-emerald-50/80 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-500/35 rounded-xl p-3.5">
           <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-            <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-            <span>Profitto Netto</span>
+            <TrendingUp className="w-3.5 h-3.5" />
+            Profitto Netto Totale
           </div>
           <div
-            className={`text-lg sm:text-xl font-black font-mono tabular-nums mt-1 ${
+            className={`text-xl font-black font-mono tabular-nums mt-0.5 ${
               stats.totalProfit >= 0
                 ? 'text-emerald-700 dark:text-emerald-300'
                 : 'text-rose-600 dark:text-rose-400'
@@ -377,44 +306,42 @@ export function VintedView({
           >
             {formatEur(stats.totalProfit)}
           </div>
-          <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-            Media {formatEur(stats.avgProfit)} / art.
+          <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
+            Media: {formatEur(stats.avgProfit)} / articolo
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
-            <Euro className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-            <span>Incasso Vendite</span>
+        <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+            <Euro className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+            Incasso Vendite Vinted
           </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
+          <div className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
             {formatEur(stats.grossRevenue)}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
             {stats.pendingBalance > 0
-              ? `In attesa: ${formatEur(stats.pendingBalance)}`
+              ? `In transito/attesa: ${formatEur(stats.pendingBalance)}`
               : 'Tutto incassato'}
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
-            <PackageCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-            <span>Articoli Venduti</span>
+        <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+            <PackageCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+            Articoli Venduti
           </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
+          <div className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
             {stats.count}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-            {statusCounts.completato} completati
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            {sales.filter((s) => s.status === 'completato').length} completati in totale
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Vendita migliore
-          </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1 truncate">
+        <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Vendita migliore</div>
+          <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5 truncate">
             {stats.bestSale ? formatEur(stats.bestSale.netProfitEur) : '—'}
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
@@ -423,248 +350,366 @@ export function VintedView({
         </div>
       </div>
 
-      {/* Category Breakdown (Swipeable horizontal strip on mobile) */}
+      {/* Category Breakdown */}
       {stats.categoryBreakdown.length > 0 && (
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Profitto per categoria
-          </div>
-          <div className="flex sm:flex-wrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-0.5 px-0.5 pb-0.5">
-            {stats.categoryBreakdown.map((c) => {
-              const isActive = filterCat === c.cat;
-              return (
-                <button
-                  key={c.cat}
-                  type="button"
-                  onClick={() =>
-                    setFilterCat((prev) =>
-                      prev === c.cat ? 'all' : (c.cat as VintedItemCategory)
-                    )
-                  }
-                  className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-xl border text-xs tabular-nums whitespace-nowrap shrink-0 transition-colors ${
-                    isActive
-                      ? 'bg-teal-600 text-white border-teal-600 dark:bg-teal-400 dark:text-slate-950 dark:border-teal-400 font-semibold'
-                      : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
-                  }`}
-                >
-                  <span>{c.cat}</span>{' '}
-                  <span className={isActive ? 'opacity-80' : 'text-slate-500 dark:text-slate-400'}>
-                    ({c.count})
-                  </span>{' '}
-                  <strong
-                    className={`font-mono ${
-                      isActive ? '' : 'text-emerald-700 dark:text-emerald-300'
-                    }`}
-                  >
-                    {formatEur(c.profit)}
-                  </strong>
-                </button>
-              );
-            })}
-          </div>
+        <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
+            Profitto per categoria:
+          </span>
+          {stats.categoryBreakdown.map((c) => (
+            <span
+              key={c.cat}
+              className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-200 tabular-nums"
+            >
+              {c.cat} ({c.count}):{' '}
+              <strong className="font-mono text-emerald-700 dark:text-emerald-300">
+                {formatEur(c.profit)}
+              </strong>
+            </span>
+          ))}
         </div>
       )}
 
-      {/* Search & Filters */}
-      <div className="space-y-2.5">
-        {/* Search Input with Clear Button */}
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+      {/* Add / Edit Form */}
+      {showForm && !readOnly && (
+        <form
+          onSubmit={handleSubmit}
+          className="bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-500/40 rounded-xl p-4 sm:p-5 space-y-4 text-xs shadow-xs"
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {editingId ? 'Modifica vendita Vinted' : 'Registra articolo venduto su Vinted'}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+            >
+              Chiudi
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <label className="space-y-1 sm:col-span-2">
+              <span className="text-slate-600 dark:text-slate-400">Articolo venduto *</span>
+              <input
+                type="text"
+                required
+                maxLength={80}
+                placeholder="Es. Giacca Zara / Scarpe Nike Air / Cuffie..."
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400">Categoria</span>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as VintedItemCategory)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+              >
+                {VINTED_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400">Data vendita *</span>
+              <input
+                type="text"
+                required
+                placeholder="GG/MM/AAAA"
+                value={saleDate}
+                onChange={(e) => setSaleDate(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400">Prezzo di vendita (€) *</span>
+              <input
+                type="text"
+                required
+                placeholder="Es. 25.00"
+                value={salePrice}
+                onChange={(e) => setSalePrice(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400">Costo acquisto originale (€ opz.)</span>
+              <input
+                type="text"
+                placeholder="Es. 0 o 10.00"
+                value={originalCost}
+                onChange={(e) => setOriginalCost(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400">Spese imballo / boost (€ opz.)</span>
+              <input
+                type="text"
+                placeholder="Es. 1.50"
+                value={extraCosts}
+                onChange={(e) => setExtraCosts(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600 dark:text-slate-400">Profitto netto (€)</span>
+                <label className="inline-flex items-center gap-1 text-[10px] text-sky-600 dark:text-sky-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={manualProfitOverride}
+                    onChange={(e) => {
+                      setManualProfitOverride(e.target.checked);
+                      if (e.target.checked && !manualProfit) {
+                        setManualProfit(String(computedPreviewProfit));
+                      }
+                    }}
+                    className="rounded accent-teal-600"
+                  />
+                  Manuale
+                </label>
+              </div>
+              {manualProfitOverride ? (
+                <input
+                  type="text"
+                  value={manualProfit}
+                  onChange={(e) => setManualProfit(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-emerald-400 dark:border-emerald-500/50 rounded-lg font-mono font-bold text-emerald-700 dark:text-emerald-300"
+                />
+              ) : (
+                <div className="w-full px-3 py-2 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 rounded-lg font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {formatEur(computedPreviewProfit)}
+                </div>
+              )}
+            </div>
+
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400">Brand / Marca</span>
+              <input
+                type="text"
+                maxLength={60}
+                placeholder="Es. Nike / Zara / Apple"
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400">Taglia / Misura</span>
+              <input
+                type="text"
+                maxLength={30}
+                placeholder="Es. M / 42 / Unica"
+                value={size}
+                onChange={(e) => setSize(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400">Stato ordine</span>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as VintedSaleStatus)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+              >
+                {(Object.keys(VINTED_STATUS_META) as VintedSaleStatus[]).map((st) => (
+                  <option key={st} value={st}>
+                    {VINTED_STATUS_META[st].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400">Acquirente Vinted (opz.)</span>
+              <input
+                type="text"
+                maxLength={60}
+                placeholder="Username acquirente"
+                value={buyerName}
+                onChange={(e) => setBuyerName(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1 sm:col-span-2 lg:col-span-4">
+              <span className="text-slate-600 dark:text-slate-400">Note (opz.)</span>
+              <input
+                type="text"
+                maxLength={240}
+                placeholder="Es. Venduto con bundle, sconto accettato, corriere InPost..."
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+              />
+            </label>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="px-3.5 py-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+            >
+              Annulla
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-lg"
+            >
+              {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Salva vendita'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Search & Filters Bar */}
+      <div className="flex flex-wrap items-center gap-2 bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Cerca articolo, brand, acquirente..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full h-11 sm:h-9 pl-10 pr-10 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-teal-500"
+            className="w-full pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
           />
-          {search && (
-            <button
-              type="button"
-              aria-label="Svuota ricerca"
-              onClick={() => setSearch('')}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
         </div>
 
-        {/* Thumb-Swipeable Status Filter Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
-          <button
-            type="button"
-            onClick={() => setFilterStatus('all')}
-            className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-              filterStatus === 'all'
-                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
-            }`}
-          >
-            Tutti ({sales.length})
-          </button>
-          {(Object.keys(VINTED_STATUS_META) as VintedSaleStatus[]).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setFilterStatus(st)}
-              className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-                filterStatus === st
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
-              }`}
-            >
-              {STATUS_SHORT_LABELS[st]} ({statusCounts[st]})
-            </button>
+        <select
+          value={filterCat}
+          onChange={(e) => setFilterCat(e.target.value as typeof filterCat)}
+          className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 dark:[color-scheme:dark]"
+        >
+          <option value="all">Tutte le categorie</option>
+          {VINTED_CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
           ))}
-        </div>
+        </select>
 
-        {/* Select Controls Grid (2x2 mobile, inline flex desktop) */}
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+        <select
+          value={filterStatus}
+          onChange={(e) => setFilterStatus(e.target.value as typeof filterStatus)}
+          className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 dark:[color-scheme:dark]"
+        >
+          <option value="all">Tutti gli stati</option>
+          {(Object.keys(VINTED_STATUS_META) as VintedSaleStatus[]).map((st) => (
+            <option key={st} value={st}>
+              {VINTED_STATUS_META[st].label}
+            </option>
+          ))}
+        </select>
+
+        {years.length > 0 && (
           <select
-            aria-label="Filtra per categoria"
-            value={filterCat}
-            onChange={(e) => setFilterCat(e.target.value as typeof filterCat)}
-            className="min-h-[44px] sm:min-h-[36px] px-3 py-2 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-teal-500"
+            value={filterYear}
+            onChange={(e) => setFilterYear(e.target.value)}
+            className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 dark:[color-scheme:dark]"
           >
-            <option value="all">Tutte le categorie</option>
-            {VINTED_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
+            <option value="all">Tutti gli anni</option>
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}
               </option>
             ))}
           </select>
+        )}
 
-          {years.length > 0 && (
-            <select
-              aria-label="Filtra per anno"
-              value={filterYear}
-              onChange={(e) => setFilterYear(e.target.value)}
-              className="min-h-[44px] sm:min-h-[36px] px-3 py-2 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-teal-500"
-            >
-              <option value="all">Tutti gli anni</option>
-              {years.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <select
-            aria-label="Ordina vendite"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortKey)}
-            className={`min-h-[44px] sm:min-h-[36px] px-3 py-2 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-teal-500 ${
-              years.length === 0 ? 'col-span-1' : 'col-span-2 sm:col-span-1'
-            }`}
-          >
-            <option value="date_desc">Più recenti</option>
-            <option value="profit_desc">Profitto più alto</option>
-            <option value="price_desc">Prezzo più alto</option>
-          </select>
-
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="col-span-2 sm:col-span-1 min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/10 hover:bg-teal-100 dark:hover:bg-teal-500/20 border border-teal-200 dark:border-teal-500/30 rounded-xl transition-colors"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>Azzera filtri</span>
-            </button>
-          )}
-        </div>
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as SortKey)}
+          className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 dark:[color-scheme:dark]"
+        >
+          <option value="date_desc">Più recenti</option>
+          <option value="profit_desc">Profitto più alto</option>
+          <option value="price_desc">Prezzo più alto</option>
+        </select>
       </div>
 
       {/* Sold Items List */}
-      <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-        <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+      <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs">
+        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Elenco Articoli Venduti ({filteredSales.length})
           </h2>
           <span className="text-xs font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-bold">
-            Netto: {formatEur(stats.totalProfit)}
+            Totale profitto: {formatEur(stats.totalProfit)}
           </span>
         </div>
 
         {filteredSales.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2.5">
+          <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400 space-y-1.5">
             <Tag className="w-7 h-7 text-slate-400 mx-auto" />
-            <p className="font-semibold text-slate-700 dark:text-slate-300">
+            <p className="font-medium text-slate-700 dark:text-slate-300">
               Nessun articolo Vinted trovato.
             </p>
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/15 rounded-xl"
-              >
-                Mostra tutte le vendite
-              </button>
-            ) : (
-              !readOnly && (
-                <div className="space-y-2">
-                  <p>Registra il primo articolo venduto su Vinted per calcolare incassi e profitto netto.</p>
-                  <button
-                    type="button"
-                    onClick={openNewForm}
-                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Aggiungi vendita Vinted</span>
-                  </button>
-                </div>
-              )
+            {!readOnly && (
+              <p>Clicca &quot;Aggiungi vendita Vinted&quot; per registrare il primo articolo venduto e il profitto.</p>
             )}
           </div>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+          <div className="divide-y divide-slate-200 dark:divide-slate-800/70">
             {filteredSales.map((sale) => {
-              const stTone = STATUS_TEXT_TONES[sale.status] || STATUS_TEXT_TONES.completato;
-              const stLabel = STATUS_SHORT_LABELS[sale.status] || 'Completato';
-              const isPendingState = sale.status !== 'completato';
+              const stMeta = VINTED_STATUS_META[sale.status] || VINTED_STATUS_META.completato;
               return (
                 <div
                   key={sale.id}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/75 dark:hover:bg-slate-800/25"
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/25 text-xs"
                 >
                   <div className="space-y-1 min-w-0">
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border rounded-md ${stMeta.badgeClass}`}
+                      >
+                        {stMeta.label}
+                      </span>
+                      <span className="px-2 py-0.5 text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded">
+                        {sale.category}
+                      </span>
+                      <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                        {sale.saleDate}
+                      </span>
+                      {sale.brand && (
+                        <span className="font-medium text-slate-700 dark:text-slate-300">
+                          · {sale.brand}
+                        </span>
+                      )}
+                      {sale.size && (
+                        <span className="text-slate-500 dark:text-slate-400">
+                          (Taglia {sale.size})
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                       {sale.title}
                     </div>
 
-                    <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
-                      <span className={`font-semibold ${stTone}`}>{stLabel}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{sale.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono">{sale.saleDate}</span>
-                      {sale.brand && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-medium text-slate-700 dark:text-slate-300">
-                            {sale.brand}
-                          </span>
-                        </>
-                      )}
-                      {sale.size && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>Taglia {sale.size}</span>
-                        </>
-                      )}
-                    </div>
-
-                    {(sale.buyerName ||
-                      sale.notes ||
-                      (sale.originalCostEur !== undefined && sale.originalCostEur > 0) ||
-                      (sale.extraCostsEur !== undefined && sale.extraCostsEur > 0)) && (
-                      <div className="text-xs text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
+                    {(sale.buyerName || sale.notes || sale.originalCostEur || sale.extraCostsEur) && (
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums">
                         {sale.originalCostEur !== undefined && sale.originalCostEur > 0 && (
                           <span>Acquisto: {formatEur(sale.originalCostEur)}</span>
                         )}
                         {sale.extraCostsEur !== undefined && sale.extraCostsEur > 0 && (
-                          <span>Spese: {formatEur(sale.extraCostsEur)}</span>
+                          <span>Spese extra: {formatEur(sale.extraCostsEur)}</span>
                         )}
                         {sale.buyerName && <span>Acquirente: @{sale.buyerName}</span>}
                         {sale.notes && <span className="italic">{sale.notes}</span>}
@@ -672,10 +717,10 @@ export function VintedView({
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800/70 shrink-0">
-                    <div className="sm:text-right tabular-nums">
+                  <div className="flex items-center gap-4 self-end sm:self-center shrink-0">
+                    <div className="text-right tabular-nums">
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                        Vendita {formatEur(sale.salePriceEur)}
+                        Vendita: {formatEur(sale.salePriceEur)}
                       </div>
                       <div
                         className={`text-sm font-black font-mono ${
@@ -684,47 +729,27 @@ export function VintedView({
                             : 'text-rose-600 dark:text-rose-400'
                         }`}
                       >
-                        {sale.netProfitEur >= 0 ? '+' : ''}
-                        {formatEur(sale.netProfitEur)} netto
+                        +{formatEur(sale.netProfitEur)} netto
                       </div>
                     </div>
 
                     {!readOnly && (
                       <div className="flex items-center gap-1">
-                        {isPendingState && (
-                          <button
-                            type="button"
-                            disabled={advancingId === sale.id}
-                            onClick={() => void handleAdvanceStatus(sale)}
-                            className="min-h-[40px] sm:min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/15 hover:bg-teal-100 dark:hover:bg-teal-500/25 border border-teal-200 dark:border-teal-500/35 rounded-xl sm:rounded-lg transition-colors whitespace-nowrap"
-                          >
-                            {advancingId === sale.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <>
-                                <span>
-                                  {sale.status === 'venduto' ? 'Spedito' : 'Incassato'}
-                                </span>
-                                <ArrowRight className="w-3 h-3" />
-                              </>
-                            )}
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={() => openEditForm(sale)}
-                          className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                          aria-label={`Modifica ${sale.title}`}
+                          className="p-1.5 text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
+                          aria-label="Modifica vendita"
                         >
-                          <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                          <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => setPendingDelete(sale)}
-                          className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                          aria-label={`Elimina ${sale.title}`}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
+                          aria-label="Elimina vendita"
                         >
-                          <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     )}
@@ -736,254 +761,16 @@ export function VintedView({
         )}
       </div>
 
-      {/* Bottom Sheet / Modal: Aggiungi o Modifica Vendita */}
-      {showForm && !readOnly && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4">
-          <form
-            onSubmit={handleSubmit}
-            className="w-full sm:max-w-2xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
-          >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingId ? 'Modifica vendita Vinted' : 'Registra articolo venduto'}
-              </h3>
-              <button
-                type="button"
-                onClick={closeForm}
-                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
-                aria-label="Chiudi modale vendita"
-              >
-                <X className="w-5 h-5 sm:w-4 sm:h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-              <label className="space-y-1 sm:col-span-2 lg:col-span-2">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">
-                  Articolo venduto *
-                </span>
-                <input
-                  type="text"
-                  required
-                  maxLength={80}
-                  placeholder="Es. Giacca Zara / Scarpe Nike Air..."
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
-                />
-              </label>
-
-              <label className="space-y-1">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">Categoria</span>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value as VintedItemCategory)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-teal-500"
-                >
-                  {VINTED_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="grid grid-cols-2 gap-3 sm:contents">
-                <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Prezzo vendita (€) *
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    placeholder="25,00"
-                    value={salePrice}
-                    onChange={(e) => setSalePrice(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
-                  />
-                </label>
-
-                <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Data vendita *
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    placeholder="GG/MM/AAAA"
-                    value={saleDate}
-                    onChange={(e) => setSaleDate(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
-                  />
-                </label>
-              </div>
-
-              <label className="space-y-1">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">Stato ordine</span>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as VintedSaleStatus)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-teal-500"
-                >
-                  {(Object.keys(VINTED_STATUS_META) as VintedSaleStatus[]).map((st) => (
-                    <option key={st} value={st}>
-                      {VINTED_STATUS_META[st].label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="grid grid-cols-2 gap-3 sm:contents">
-                <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Costo acquisto (€ opz.)
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0,00"
-                    value={originalCost}
-                    onChange={(e) => setOriginalCost(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
-                  />
-                </label>
-
-                <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Imballo / Boost (€ opz.)
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0,00"
-                    value={extraCosts}
-                    onChange={(e) => setExtraCosts(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
-                  />
-                </label>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Profitto netto (€)
-                  </span>
-                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-700 dark:text-teal-300 cursor-pointer py-0.5">
-                    <input
-                      type="checkbox"
-                      checked={manualProfitOverride}
-                      onChange={(e) => {
-                        setManualProfitOverride(e.target.checked);
-                        if (e.target.checked && !manualProfit) {
-                          setManualProfit(String(computedPreviewProfit));
-                        }
-                      }}
-                      className="w-4 h-4 rounded accent-teal-600"
-                    />
-                    <span>Manuale</span>
-                  </label>
-                </div>
-                {manualProfitOverride ? (
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={manualProfit}
-                    onChange={(e) => setManualProfit(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-emerald-400 dark:border-emerald-500/50 rounded-xl sm:rounded-lg font-mono font-bold text-emerald-700 dark:text-emerald-300 focus:outline-none focus:border-emerald-500"
-                  />
-                ) : (
-                  <div className="w-full min-h-[44px] sm:min-h-[34px] px-3 py-2 flex items-center bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 rounded-xl sm:rounded-lg font-mono text-sm sm:text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                    {formatEur(computedPreviewProfit)}
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 sm:contents">
-                <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">Brand / Marca</span>
-                  <input
-                    type="text"
-                    maxLength={60}
-                    placeholder="Es. Nike / Zara"
-                    value={brand}
-                    onChange={(e) => setBrand(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
-                  />
-                </label>
-
-                <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">Taglia / Misura</span>
-                  <input
-                    type="text"
-                    maxLength={30}
-                    placeholder="Es. M / 42"
-                    value={size}
-                    onChange={(e) => setSize(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
-                  />
-                </label>
-              </div>
-
-              <label className="space-y-1">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">
-                  Acquirente Vinted (opz.)
-                </span>
-                <input
-                  type="text"
-                  maxLength={60}
-                  placeholder="Username acquirente"
-                  value={buyerName}
-                  onChange={(e) => setBuyerName(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
-                />
-              </label>
-
-              <label className="space-y-1 sm:col-span-2 lg:col-span-3">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">Note (opz.)</span>
-                <input
-                  type="text"
-                  maxLength={240}
-                  placeholder="Es. Venduto con bundle, corriere InPost..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
-                />
-              </label>
-            </div>
-
-            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={closeForm}
-                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
-              >
-                Annulla
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl disabled:opacity-60"
-              >
-                {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Salva vendita'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Modal / Bottom Sheet Elimina */}
+      {/* Modal Elimina */}
       {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-5 space-y-4">
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
+              <div className="p-2 rounded-lg bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   Eliminare &quot;{pendingDelete.title}&quot;?
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
@@ -996,7 +783,7 @@ export function VintedView({
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+                className="px-3.5 py-2 text-xs text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg"
               >
                 Annulla
               </button>
@@ -1004,7 +791,7 @@ export function VintedView({
                 type="button"
                 disabled={deleting}
                 onClick={() => void confirmDelete()}
-                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl"
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg"
               >
                 {deleting ? 'Eliminazione...' : 'Elimina'}
               </button>

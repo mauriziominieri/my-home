@@ -12,7 +12,6 @@ import {
   ShoppingCart,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import { GroceryProduct, SupermarketId } from '../types/home';
 import {
@@ -51,20 +50,17 @@ const SUPERMARKET_META: Record<
   ins: {
     label: "IN'S",
     colorClass: 'text-amber-700 dark:text-amber-300',
-    badgeClass:
-      'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35',
+    badgeClass: 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35',
   },
   md: {
     label: 'MD',
     colorClass: 'text-sky-700 dark:text-sky-300',
-    badgeClass:
-      'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/35',
+    badgeClass: 'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/35',
   },
   conad: {
     label: 'CONAD',
     colorClass: 'text-rose-700 dark:text-rose-300',
-    badgeClass:
-      'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35',
+    badgeClass: 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35',
   },
 };
 
@@ -83,6 +79,7 @@ function inferGroceryCategory(rawName: string): string | null {
     .trim();
   if (t.length < 2) return null;
 
+  // Regole specifiche prima di quelle generiche
   if (/(farina di cocco|burro di arachidi|burro d'arachidi|gocce di cioccolato)/.test(t)) {
     return 'Colazione & Dolci';
   }
@@ -95,11 +92,7 @@ function inferGroceryCategory(rawName: string): string | null {
   if (/(orzo perlato)/.test(t)) {
     return 'Pasta, Riso & Pane';
   }
-  if (
-    /(succo|spremuta|the freddo|te freddo|acqua|birra|vino|prosecco|cola|aranciata|gassosa|tonica|limonata|bibita|aperitivo|analcolico|integratore)/.test(
-      t
-    )
-  ) {
+  if (/(succo|spremuta|the freddo|te freddo|acqua|birra|vino|prosecco|cola|aranciata|gassosa|tonica|limonata|bibita|aperitivo|analcolico|integratore)/.test(t)) {
     return 'Bevande & Acqua';
   }
   if (/(fagiolini)/.test(t)) {
@@ -182,10 +175,6 @@ function getBestSupermarkets(item: GroceryProduct): {
   return { bestIds, minPrice, maxPrice, savingEur };
 }
 
-function formatPriceEur(val: number): string {
-  return `${val.toFixed(2).replace('.', ',')} €`;
-}
-
 export function GroceryView({
   products,
   readOnly = false,
@@ -205,7 +194,6 @@ export function GroceryView({
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<GroceryProduct | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -235,11 +223,6 @@ export function GroceryView({
     setNotes('');
   }
 
-  function closeForm() {
-    setShowForm(false);
-    resetForm();
-  }
-
   function handleNameChange(nextName: string) {
     setName(nextName);
     if (!editingId && !categoryManuallyPicked) {
@@ -260,6 +243,7 @@ export function GroceryView({
   }
 
   function openEditForm(item: GroceryProduct) {
+    setShowForm(false);
     setEditingId(item.id);
     setName(item.name);
     setCategory(item.category);
@@ -271,7 +255,6 @@ export function GroceryView({
     setPriceConad(item.priceConad !== null ? item.priceConad.toFixed(2).replace('.', ',') : '');
     setInShoppingList(item.inShoppingList);
     setNotes(item.notes || '');
-    setShowForm(true);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -298,29 +281,25 @@ export function GroceryView({
       } else {
         await onAddProduct(payload);
       }
-      closeForm();
+      setShowForm(false);
+      resetForm();
     } finally {
       setSaving(false);
     }
   }
 
   async function toggleShoppingList(item: GroceryProduct) {
-    if (readOnly || togglingId === item.id) return;
-    setTogglingId(item.id);
-    try {
-      await onUpdateProduct(item.id, {
-        name: item.name,
-        category: item.category,
-        unit: item.unit,
-        priceIns: item.priceIns,
-        priceMd: item.priceMd,
-        priceConad: item.priceConad,
-        inShoppingList: !item.inShoppingList,
-        notes: item.notes,
-      });
-    } finally {
-      setTogglingId(null);
-    }
+    if (readOnly) return;
+    await onUpdateProduct(item.id, {
+      name: item.name,
+      category: item.category,
+      unit: item.unit,
+      priceIns: item.priceIns,
+      priceMd: item.priceMd,
+      priceConad: item.priceConad,
+      inShoppingList: !item.inShoppingList,
+      notes: item.notes,
+    });
   }
 
   async function confirmDelete() {
@@ -422,19 +401,6 @@ export function GroceryView({
     return Array.from(set);
   }, [products]);
 
-  const hasActiveFilters =
-    onlyShoppingList ||
-    selectedCategory !== 'all' ||
-    bestStoreFilter !== 'all' ||
-    searchQuery.trim().length > 0;
-
-  function resetFilters() {
-    setOnlyShoppingList(false);
-    setSelectedCategory('all');
-    setBestStoreFilter('all');
-    setSearchQuery('');
-  }
-
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return products
@@ -472,86 +438,52 @@ export function GroceryView({
       });
   }, [products, onlyShoppingList, selectedCategory, bestStoreFilter, searchQuery, sort]);
 
-  const mobileSortValue = `${sort.key}_${sort.dir}`;
-
-  function handleMobileSortChange(raw: string) {
-    switch (raw) {
-      case 'name_asc':
-        setSort({ key: 'name', dir: 'asc' });
-        break;
-      case 'name_desc':
-        setSort({ key: 'name', dir: 'desc' });
-        break;
-      case 'saving_desc':
-        setSort({ key: 'saving', dir: 'desc' });
-        break;
-      case 'ins_asc':
-        setSort({ key: 'ins', dir: 'asc' });
-        break;
-      case 'md_asc':
-        setSort({ key: 'md', dir: 'asc' });
-        break;
-      case 'conad_asc':
-        setSort({ key: 'conad', dir: 'asc' });
-        break;
-      case 'category_asc':
-        setSort({ key: 'category', dir: 'asc' });
-        break;
-    }
-  }
-
   return (
-    <div className="space-y-4 sm:space-y-5 pb-8 sm:pb-4">
+    <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 tracking-tight">
-            <ShoppingCart className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>Spesa — IN&apos;S · MD · CONAD ({products.length})</span>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <ShoppingCart className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+            Spesa Alimentare — IN&apos;S · MD · CONAD ({products.length})
           </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-            Confronto prezzi tra supermercati e lista della spesa sincronizzata in tempo reale.
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+            Lista prodotti alimentari con confronto prezzi su IN&apos;S, MD e CONAD salvata su Firebase Firestore.
           </p>
         </div>
 
-        {(shoppingListItems.length > 0 || !readOnly) && (
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
-            {shoppingListItems.length > 0 && (
-              <button
-                type="button"
-                onClick={() => void handleCopyShoppingList()}
-                title="Copia la lista da comprare negli appunti per incollarla in Bring!, WhatsApp o Note"
-                className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors whitespace-nowrap ${
-                  readOnly ? 'col-span-2 sm:col-span-1' : ''
-                }`}
-              >
-                {copiedList ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span className="text-emerald-700 dark:text-emerald-300">Copiata!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                    <span>Copia lista ({shoppingListItems.length})</span>
-                  </>
-                )}
-              </button>
-            )}
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={openNewForm}
-                className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap ${
-                  shoppingListItems.length === 0 ? 'col-span-2 sm:col-span-1' : ''
-                }`}
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>Aggiungi prodotto</span>
-              </button>
-            )}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {shoppingListItems.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleCopyShoppingList()}
+              title="Copia la lista da comprare negli appunti per incollarla in Bring!, WhatsApp o Note"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors"
+            >
+              {copiedList ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span className="text-emerald-700 dark:text-emerald-300">Lista copiata!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                  <span>Copia lista ({shoppingListItems.length})</span>
+                </>
+              )}
+            </button>
+          )}
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={openNewForm}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-500 dark:hover:bg-sky-400 rounded-lg transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              Aggiungi prodotto alimentare
+            </button>
+          )}
+        </div>
       </div>
 
       <AccessUnlockBanner
@@ -564,356 +496,309 @@ export function GroceryView({
         ]}
       />
 
-      {/* KPI Confronto Carrello 3 Supermercati (2x2 on mobile, 4 cols on desktop) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-        <div className="bg-white dark:bg-slate-900/80 border border-amber-200 dark:border-amber-500/30 rounded-2xl p-3.5 sm:p-4">
-          <div className="flex items-center justify-between gap-1 text-[11px] uppercase tracking-wider text-amber-700 dark:text-amber-300 font-semibold">
-            <span>IN&apos;S</span>
-            <span className="font-mono tabular-nums">
-              {basketSummary.insCount}/{basketSummary.totalItems}
+      {/* KPI Confronto Carrello 3 Supermercati */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white dark:bg-slate-900/70 border border-amber-200 dark:border-amber-500/30 rounded-xl p-3.5 shadow-xs dark:shadow-none">
+          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300 font-semibold">
+            <span>IN&apos;S Mercato</span>
+            <span>
+              {basketSummary.insCount}/{basketSummary.totalItems} prezzi
             </span>
           </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
-            {basketSummary.insCount > 0 ? formatPriceEur(basketSummary.insTotal) : '—'}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-            {basketSummary.isShoppingList ? 'Su lista da comprare' : 'Su tutti i prodotti'}
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900/80 border border-sky-200 dark:border-sky-500/30 rounded-2xl p-3.5 sm:p-4">
-          <div className="flex items-center justify-between gap-1 text-[11px] uppercase tracking-wider text-sky-700 dark:text-sky-300 font-semibold">
-            <span>MD</span>
-            <span className="font-mono tabular-nums">
-              {basketSummary.mdCount}/{basketSummary.totalItems}
-            </span>
-          </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
-            {basketSummary.mdCount > 0 ? formatPriceEur(basketSummary.mdTotal) : '—'}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-            {basketSummary.isShoppingList ? 'Su lista da comprare' : 'Su tutti i prodotti'}
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900/80 border border-rose-200 dark:border-rose-500/30 rounded-2xl p-3.5 sm:p-4">
-          <div className="flex items-center justify-between gap-1 text-[11px] uppercase tracking-wider text-rose-700 dark:text-rose-300 font-semibold">
-            <span>CONAD</span>
-            <span className="font-mono tabular-nums">
-              {basketSummary.conadCount}/{basketSummary.totalItems}
-            </span>
-          </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
-            {basketSummary.conadCount > 0 ? formatPriceEur(basketSummary.conadTotal) : '—'}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-            {basketSummary.isShoppingList ? 'Su lista da comprare' : 'Su tutti i prodotti'}
-          </div>
-        </div>
-
-        <div className="bg-emerald-50/80 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl p-3.5 sm:p-4">
-          <div className="flex items-center justify-between gap-1 text-[11px] uppercase tracking-wider text-emerald-700 dark:text-emerald-300 font-semibold">
-            <span className="inline-flex items-center gap-1 truncate">
-              <Award className="w-3.5 h-3.5 shrink-0" />
-              <span>Ottimale</span>
-            </span>
-            <span className="font-mono tabular-nums">{basketSummary.optimalCount}</span>
-          </div>
-          <div className="text-lg sm:text-xl font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-1">
-            {basketSummary.optimalCount > 0
-              ? formatPriceEur(basketSummary.optimalTotal)
+          <div className="text-lg font-bold font-mono text-slate-900 dark:text-slate-100 mt-1">
+            {basketSummary.insCount > 0
+              ? `${basketSummary.insTotal.toFixed(2).replace('.', ',')} €`
               : '—'}
           </div>
-          <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
-            Dove costa meno
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+            {basketSummary.isShoppingList ? 'Su lista da comprare' : 'Su tutti i prodotti'}
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900/70 border border-sky-200 dark:border-sky-500/30 rounded-xl p-3.5 shadow-xs dark:shadow-none">
+          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-sky-700 dark:text-sky-300 font-semibold">
+            <span>MD</span>
+            <span>
+              {basketSummary.mdCount}/{basketSummary.totalItems} prezzi
+            </span>
+          </div>
+          <div className="text-lg font-bold font-mono text-slate-900 dark:text-slate-100 mt-1">
+            {basketSummary.mdCount > 0
+              ? `${basketSummary.mdTotal.toFixed(2).replace('.', ',')} €`
+              : '—'}
+          </div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+            {basketSummary.isShoppingList ? 'Su lista da comprare' : 'Su tutti i prodotti'}
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900/70 border border-rose-200 dark:border-rose-500/30 rounded-xl p-3.5 shadow-xs dark:shadow-none">
+          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-rose-700 dark:text-rose-300 font-semibold">
+            <span>CONAD</span>
+            <span>
+              {basketSummary.conadCount}/{basketSummary.totalItems} prezzi
+            </span>
+          </div>
+          <div className="text-lg font-bold font-mono text-slate-900 dark:text-slate-100 mt-1">
+            {basketSummary.conadCount > 0
+              ? `${basketSummary.conadTotal.toFixed(2).replace('.', ',')} €`
+              : '—'}
+          </div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+            {basketSummary.isShoppingList ? 'Su lista da comprare' : 'Su tutti i prodotti'}
+          </div>
+        </div>
+
+        <div className="bg-gradient-to-br from-emerald-50 to-white dark:from-emerald-950/60 dark:to-slate-900 border border-emerald-200 dark:border-emerald-500/40 rounded-xl p-3.5 shadow-xs dark:shadow-none">
+          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-emerald-700 dark:text-emerald-300 font-semibold">
+            <span className="inline-flex items-center gap-1">
+              <Award className="w-3.5 h-3.5" />
+              Spesa Ottimale
+            </span>
+            <span>{basketSummary.optimalCount} prezzati</span>
+          </div>
+          <div className="text-lg font-bold font-mono text-emerald-700 dark:text-emerald-300 mt-1">
+            {basketSummary.optimalCount > 0
+              ? `${basketSummary.optimalTotal.toFixed(2).replace('.', ',')} €`
+              : '—'}
+          </div>
+          <div className="text-[10px] text-slate-600 dark:text-slate-400 mt-0.5">
+            Prendendo ogni prodotto dove costa meno
           </div>
         </div>
       </div>
 
-      {/* Search & Mobile-First Filter Controls */}
-      <div className="space-y-2.5">
-        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
-          {/* Quick Shopping List Toggle + Search */}
+      {/* Form Aggiunta / Modifica Prodotto */}
+      {showForm && !readOnly && (
+        <form
+          onSubmit={handleSubmit}
+          className="bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-500/40 rounded-xl p-4 sm:p-5 space-y-4 text-xs shadow-sm dark:shadow-none"
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {editingId ? 'Modifica prodotto alimentare' : 'Nuovo prodotto alimentare'}
+            </h3>
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                resetForm();
+              }}
+              className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+            >
+              Chiudi
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400">Nome prodotto *</span>
+              <input
+                type="text"
+                required
+                maxLength={80}
+                placeholder="Es. Biscotti, Latte, Zucchine, Pasta..."
+                value={name}
+                onChange={(e) => handleNameChange(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400 flex items-center justify-between gap-2">
+                <span>Categoria</span>
+                {categoryAutoDetected && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-300">
+                    <Sparkles className="w-3 h-3" />
+                    Auto
+                  </span>
+                )}
+              </span>
+              <select
+                value={category}
+                onChange={(e) => {
+                  setCategory(e.target.value);
+                  setCategoryManuallyPicked(true);
+                  setCategoryAutoDetected(false);
+                }}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+              >
+                {categoriesPresent.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-slate-600 dark:text-slate-400">Formato / Quantità (default 1 kg)</span>
+              <input
+                type="text"
+                maxLength={80}
+                placeholder="1 kg (es. 1 kg, 1 L, 1 pz)"
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-amber-700 dark:text-amber-300 font-semibold">
+                Prezzo IN&apos;S (€{unit.trim() === '1 kg' ? '/kg' : ''})
+              </span>
+              <input
+                type="text"
+                placeholder="Es. 2,79 (vuoto se assente)"
+                value={priceIns}
+                onChange={(e) => setPriceIns(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-500/30 rounded-lg font-mono text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-sky-700 dark:text-sky-300 font-semibold">
+                Prezzo MD (€{unit.trim() === '1 kg' ? '/kg' : ''})
+              </span>
+              <input
+                type="text"
+                placeholder="Es. 2,49 (vuoto se assente)"
+                value={priceMd}
+                onChange={(e) => setPriceMd(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-sky-300 dark:border-sky-500/30 rounded-lg font-mono text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-rose-700 dark:text-rose-300 font-semibold">
+                Prezzo CONAD (€{unit.trim() === '1 kg' ? '/kg' : ''})
+              </span>
+              <input
+                type="text"
+                placeholder="Es. 3,45 (vuoto se assente)"
+                value={priceConad}
+                onChange={(e) => setPriceConad(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-rose-300 dark:border-rose-500/30 rounded-lg font-mono text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1 sm:col-span-2">
+              <span className="text-slate-600 dark:text-slate-400">Note / Marca preferita</span>
+              <input
+                type="text"
+                maxLength={240}
+                placeholder="Es. Marca Granarolo, spesso in offerta il giovedì..."
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="flex items-center gap-2.5 pt-5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={inShoppingList}
+                onChange={(e) => setInShoppingList(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 accent-sky-600 dark:accent-sky-400"
+              />
+              <span className="text-slate-800 dark:text-slate-200">Includi nella lista da comprare</span>
+            </label>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                resetForm();
+              }}
+              className="px-3.5 py-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+            >
+              Annulla
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg"
+            >
+              {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Salva prodotto'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Filtri & Ricerca */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setOnlyShoppingList((v) => !v)}
-            className={`w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl border transition-colors shrink-0 ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
               onlyShoppingList
                 ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-slate-950 dark:border-emerald-400'
-                : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
             }`}
           >
-            <ShoppingBasket className="w-4 h-4 shrink-0" />
-            <span>Solo lista da comprare ({shoppingListItems.length})</span>
+            <ShoppingBasket className="w-3.5 h-3.5" />
+            Solo lista da comprare ({products.filter((p) => p.inShoppingList).length})
           </button>
 
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cerca prodotto alimentare..."
-              className="w-full h-11 sm:h-[38px] pl-10 pr-10 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                aria-label="Svuota ricerca"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        </div>
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark]"
+          >
+            <option value="all">Tutte le categorie</option>
+            {categoriesPresent.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
 
-        {/* Horizontal Thumb-Swipeable Store Filter Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
+          <div className="flex items-center gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs">
             <button
               type="button"
               onClick={() => setBestStoreFilter('all')}
-              className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2 py-1 rounded ${
                 bestStoreFilter === 'all'
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+                  ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-slate-100 font-medium'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              Tutti i negozi
+              Tutti
             </button>
-            {(['ins', 'md', 'conad'] as SupermarketId[]).map((sid) => {
-              const active = bestStoreFilter === sid;
-              return (
-                <button
-                  key={sid}
-                  type="button"
-                  onClick={() => setBestStoreFilter(sid)}
-                  className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors ${
-                    active
-                      ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
-                      : `bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 ${SUPERMARKET_META[sid].colorClass}`
-                  }`}
-                >
-                  Conviene {SUPERMARKET_META[sid].label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Category + Mobile Sort Selectors */}
-          <div className="grid grid-cols-2 md:flex items-center gap-2 shrink-0">
-            <select
-              aria-label="Filtra per categoria"
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="min-h-[44px] md:min-h-[34px] px-3 py-2 md:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-            >
-              <option value="all">Tutte le categorie</option>
-              {categoriesPresent.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Ordina prodotti"
-              value={mobileSortValue}
-              onChange={(e) => handleMobileSortChange(e.target.value)}
-              className="md:hidden min-h-[44px] px-3 py-2 text-base bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-            >
-              <option value="name_asc">Ordina: Nome (A-Z)</option>
-              <option value="name_desc">Ordina: Nome (Z-A)</option>
-              <option value="saving_desc">Risparmio più alto</option>
-              <option value="ins_asc">Prezzo IN&apos;S più basso</option>
-              <option value="md_asc">Prezzo MD più basso</option>
-              <option value="conad_asc">Prezzo CONAD più basso</option>
-              <option value="category_asc">Ordina: Categoria</option>
-            </select>
-
-            {hasActiveFilters && (
+            {(['ins', 'md', 'conad'] as SupermarketId[]).map((sid) => (
               <button
+                key={sid}
                 type="button"
-                onClick={resetFilters}
-                className="col-span-2 md:col-span-1 min-h-[40px] md:min-h-[34px] inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/30 rounded-xl whitespace-nowrap"
+                onClick={() => setBestStoreFilter(sid)}
+                className={`px-2 py-1 rounded font-semibold ${
+                  bestStoreFilter === sid
+                    ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
+                    : `${SUPERMARKET_META[sid].colorClass} hover:bg-slate-100 dark:hover:bg-slate-800`
+                }`}
               >
-                <X className="w-3.5 h-3.5" />
-                <span>Azzera filtri</span>
+                Conviene {SUPERMARKET_META[sid].label}
               </button>
-            )}
+            ))}
           </div>
+        </div>
+
+        <div className="relative w-full lg:w-64">
+          <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cerca prodotto alimentare..."
+            className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+          />
         </div>
       </div>
 
-      {/* ==================== MOBILE PRODUCT CARDS (< 768px) ==================== */}
-      <div className="md:hidden space-y-2.5">
-        {filteredProducts.length === 0 ? (
-          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2.5">
-            <ShoppingBasket className="w-7 h-7 text-slate-400 mx-auto" />
-            <p className="font-semibold text-slate-700 dark:text-slate-300">
-              Nessun prodotto trovato.
-            </p>
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15 rounded-xl"
-              >
-                Mostra tutti i prodotti
-              </button>
-            ) : (
-              !readOnly && (
-                <button
-                  type="button"
-                  onClick={openNewForm}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Aggiungi prodotto</span>
-                </button>
-              )
-            )}
-          </div>
-        ) : (
-          filteredProducts.map((item) => {
-            const best = getBestSupermarkets(item);
-            const prices: Array<{ id: SupermarketId; val: number | null }> = [
-              { id: 'ins', val: item.priceIns },
-              { id: 'md', val: item.priceMd },
-              { id: 'conad', val: item.priceConad },
-            ];
-            return (
-              <article
-                key={item.id}
-                className={`rounded-2xl border p-3.5 space-y-3 transition-colors ${
-                  item.inShoppingList
-                    ? 'bg-white dark:bg-slate-900/90 border-emerald-300/80 dark:border-emerald-500/40'
-                    : 'bg-white dark:bg-slate-900/75 border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                {/* Top row: Shopping List Check + Title + Edit/Delete */}
-                <div className="flex items-start gap-2.5">
-                  <button
-                    type="button"
-                    disabled={readOnly || togglingId === item.id}
-                    onClick={() => void toggleShoppingList(item)}
-                    aria-label={
-                      item.inShoppingList
-                        ? `Rimuovi ${item.name} dalla lista da comprare`
-                        : `Aggiungi ${item.name} alla lista da comprare`
-                    }
-                    className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border transition-colors shrink-0 ${
-                      item.inShoppingList
-                        ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500'
-                    } ${readOnly ? 'opacity-80 cursor-default' : 'active:scale-[0.96]'}`}
-                  >
-                    <CheckCircle2 className="w-5 h-5" />
-                  </button>
-
-                  <div className="min-w-0 flex-1 pt-0.5">
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                      {item.name}
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
-                        {item.unit || '1 kg'}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{item.category}</span>
-                      {item.inShoppingList && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                            In lista
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {!readOnly && (
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openEditForm(item)}
-                        aria-label={`Modifica ${item.name}`}
-                        className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPendingDelete(item)}
-                        aria-label={`Elimina ${item.name}`}
-                        className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* 3-Column Supermarket Price Comparison Strip */}
-                <div className="grid grid-cols-3 gap-1.5">
-                  {prices.map(({ id, val }) => {
-                    const isBest = val !== null && best.bestIds.includes(id);
-                    const meta = SUPERMARKET_META[id];
-                    return (
-                      <div
-                        key={id}
-                        className={`rounded-xl border px-2.5 py-2 text-center ${
-                          isBest
-                            ? 'bg-emerald-50/90 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/35'
-                            : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200/80 dark:border-slate-800'
-                        }`}
-                      >
-                        <div className={`text-[10px] font-bold uppercase tracking-wider ${meta.colorClass}`}>
-                          {meta.label}
-                        </div>
-                        <div
-                          className={`text-sm font-mono tabular-nums mt-0.5 inline-flex items-center justify-center gap-0.5 ${
-                            val === null
-                              ? 'text-slate-400 dark:text-slate-600'
-                              : isBest
-                                ? 'font-black text-emerald-700 dark:text-emerald-300'
-                                : 'font-semibold text-slate-800 dark:text-slate-200'
-                          }`}
-                        >
-                          {isBest && <Check className="w-3 h-3 shrink-0" />}
-                          <span>{val !== null ? formatPriceEur(val) : '—'}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Savings & Notes */}
-                {(best.savingEur > 0 || item.notes) && (
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs pt-0.5">
-                    {item.notes && (
-                      <span className="text-slate-600 dark:text-slate-400 leading-snug">
-                        {item.notes}
-                      </span>
-                    )}
-                    {best.savingEur > 0 && best.bestIds.length > 0 && (
-                      <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300 ml-auto tabular-nums">
-                        Migliore: {best.bestIds.map((id) => SUPERMARKET_META[id].label).join('/')} (-
-                        {best.savingEur.toFixed(2).replace('.', ',')} €)
-                      </span>
-                    )}
-                  </div>
-                )}
-              </article>
-            );
-          })
-        )}
-      </div>
-
-      {/* ==================== DESKTOP COMPARISON TABLE (>= 768px) ==================== */}
-      <div className="hidden md:block bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+      {/* Tabella Confronto Prezzi */}
+      <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 dark:bg-slate-950/70 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
@@ -976,29 +861,128 @@ export function GroceryView({
             <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/70">
               {filteredProducts.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={readOnly ? 7 : 8}
-                    className="px-4 py-8 text-center text-slate-500 dark:text-slate-400 space-y-2"
-                  >
+                  <td colSpan={readOnly ? 7 : 8} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400 space-y-2">
                     <p>Nessun prodotto alimentare ancora inserito o trovato.</p>
                     {!readOnly && products.length === 0 && (
                       <p className="text-[11px] text-slate-500">
-                        Clicca{' '}
-                        <strong className="text-sky-700 dark:text-sky-300">
-                          &quot;Aggiungi prodotto&quot;
-                        </strong>{' '}
-                        per inserire il primo alimento con i prezzi di IN&apos;S, MD e CONAD.
+                        Clicca <strong className="text-sky-700 dark:text-sky-300">&quot;Aggiungi prodotto alimentare&quot;</strong> per inserire il primo alimento con i prezzi di IN&apos;S, MD e CONAD.
                       </p>
                     )}
                   </td>
                 </tr>
               ) : (
                 filteredProducts.map((item) => {
+                  if (editingId === item.id && !readOnly) {
+                    return (
+                      <tr key={item.id} className="bg-slate-50 dark:bg-slate-950/60">
+                        <td colSpan={8} className="p-3">
+                          <form
+                            onSubmit={handleSubmit}
+                            className="rounded-lg border border-sky-300 dark:border-sky-500/30 bg-white dark:bg-slate-900 p-3 space-y-3"
+                          >
+                            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              Modifica {item.name}
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                              <input
+                                type="text"
+                                required
+                                maxLength={80}
+                                aria-label="Nome prodotto"
+                                value={name}
+                                onChange={(event) => handleNameChange(event.target.value)}
+                                className="min-w-0 px-2.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md text-xs text-slate-900 dark:text-slate-100"
+                              />
+                              <select
+                                value={category}
+                                onChange={(event) => {
+                                  setCategory(event.target.value);
+                                  setCategoryManuallyPicked(true);
+                                  setCategoryAutoDetected(false);
+                                }}
+                                className="min-w-0 px-2.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md text-xs text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                              >
+                                {categoriesPresent.map((entry) => (
+                                  <option key={entry} value={entry}>
+                                    {entry}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                aria-label="Unità"
+                                value={unit}
+                                onChange={(event) => setUnit(event.target.value)}
+                                className="min-w-0 px-2.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md text-xs text-slate-900 dark:text-slate-100"
+                              />
+                              <input
+                                type="text"
+                                aria-label="Prezzo IN'S"
+                                placeholder="IN'S (€)"
+                                value={priceIns}
+                                onChange={(event) => setPriceIns(event.target.value)}
+                                className="min-w-0 px-2.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md text-xs text-slate-900 dark:text-slate-100"
+                              />
+                              <input
+                                type="text"
+                                aria-label="Prezzo MD"
+                                placeholder="MD (€)"
+                                value={priceMd}
+                                onChange={(event) => setPriceMd(event.target.value)}
+                                className="min-w-0 px-2.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md text-xs text-slate-900 dark:text-slate-100"
+                              />
+                              <input
+                                type="text"
+                                aria-label="Prezzo CONAD"
+                                placeholder="CONAD (€)"
+                                value={priceConad}
+                                onChange={(event) => setPriceConad(event.target.value)}
+                                className="min-w-0 px-2.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md text-xs text-slate-900 dark:text-slate-100"
+                              />
+                              <input
+                                type="text"
+                                aria-label="Note"
+                                placeholder="Note"
+                                value={notes}
+                                onChange={(event) => setNotes(event.target.value)}
+                                className="min-w-0 px-2.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md text-xs text-slate-900 dark:text-slate-100"
+                              />
+                              <label className="flex items-center gap-2 px-2 text-xs text-slate-700 dark:text-slate-300">
+                                <input
+                                  type="checkbox"
+                                  checked={inShoppingList}
+                                  onChange={(event) => setInShoppingList(event.target.checked)}
+                                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 accent-sky-600 dark:accent-sky-400"
+                                />
+                                Nella lista da comprare
+                              </label>
+                            </div>
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={resetForm}
+                                className="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                              >
+                                Annulla
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={saving}
+                                className="px-3 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-500 dark:hover:bg-sky-400 rounded-md disabled:opacity-50"
+                              >
+                                {saving ? 'Salvataggio...' : 'Salva'}
+                              </button>
+                            </div>
+                          </form>
+                        </td>
+                      </tr>
+                    );
+                  }
                   const best = getBestSupermarkets(item);
                   const renderPriceCell = (sid: SupermarketId, val: number | null) => {
                     const isBest = val !== null && best.bestIds.includes(sid);
                     return (
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
                         {val !== null ? (
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${
@@ -1008,7 +992,7 @@ export function GroceryView({
                             }`}
                           >
                             {isBest && <Check className="w-3 h-3" />}
-                            {formatPriceEur(val)}
+                            {val.toFixed(2).replace('.', ',')} €
                           </span>
                         ) : (
                           <span className="text-slate-400 dark:text-slate-600">—</span>
@@ -1022,8 +1006,10 @@ export function GroceryView({
                       <td className="px-3 py-2.5 text-center">
                         <button
                           type="button"
-                          disabled={readOnly || togglingId === item.id}
-                          onClick={() => void toggleShoppingList(item)}
+                          disabled={readOnly}
+                          onClick={() => {
+                            if (!readOnly) void toggleShoppingList(item);
+                          }}
                           title={
                             readOnly
                               ? 'Accedi con Google per modificare la lista'
@@ -1031,7 +1017,7 @@ export function GroceryView({
                                 ? 'Rimuovi dalla lista da comprare'
                                 : 'Aggiungi alla lista da comprare'
                           }
-                          className={`p-1.5 rounded-lg transition-colors ${
+                          className={`p-1 rounded transition-colors ${
                             readOnly ? 'cursor-default opacity-80' : ''
                           } ${
                             item.inShoppingList
@@ -1054,14 +1040,10 @@ export function GroceryView({
                           </span>
                         </div>
                         {item.notes && (
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {item.notes}
-                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">{item.notes}</div>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 text-slate-600 dark:text-slate-400">
-                        {item.category}
-                      </td>
+                      <td className="px-3 py-2.5 text-slate-600 dark:text-slate-400">{item.category}</td>
                       {renderPriceCell('ins', item.priceIns)}
                       {renderPriceCell('md', item.priceMd)}
                       {renderPriceCell('conad', item.priceConad)}
@@ -1077,7 +1059,7 @@ export function GroceryView({
                               </span>
                             ))}
                             {best.savingEur > 0 && (
-                              <span className="text-[10px] font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
+                              <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300">
                                 (-{best.savingEur.toFixed(2).replace('.', ',')}€)
                               </span>
                             )}
@@ -1093,7 +1075,7 @@ export function GroceryView({
                               type="button"
                               onClick={() => openEditForm(item)}
                               aria-label={`Modifica ${item.name}`}
-                              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                              className="p-1 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
@@ -1101,7 +1083,7 @@ export function GroceryView({
                               type="button"
                               onClick={() => setPendingDelete(item)}
                               aria-label={`Elimina ${item.name}`}
-                              className="p-1.5 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                              className="p-1 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1117,195 +1099,15 @@ export function GroceryView({
         </div>
       </div>
 
-      {/* ==================== BOTTOM SHEET / MODAL: AGGIUNGI O MODIFICA PRODOTTO ==================== */}
-      {showForm && !readOnly && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4">
-          <form
-            onSubmit={handleSubmit}
-            className="w-full sm:max-w-2xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
-          >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingId ? 'Modifica prodotto alimentare' : 'Nuovo prodotto alimentare'}
-              </h3>
-              <button
-                type="button"
-                onClick={closeForm}
-                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
-                aria-label="Chiudi modale prodotto"
-              >
-                <X className="w-5 h-5 sm:w-4 sm:h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1 sm:col-span-2">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Nome prodotto *
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    maxLength={80}
-                    placeholder="Es. Biscotti, Latte, Zucchine, Pasta..."
-                    value={name}
-                    onChange={(e) => handleNameChange(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-                  />
-                </label>
-
-                <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center justify-between gap-2">
-                    <span>Categoria</span>
-                    {categoryAutoDetected && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-300">
-                        <Sparkles className="w-3 h-3" />
-                        Auto
-                      </span>
-                    )}
-                  </span>
-                  <select
-                    value={category}
-                    onChange={(e) => {
-                      setCategory(e.target.value);
-                      setCategoryManuallyPicked(true);
-                      setCategoryAutoDetected(false);
-                    }}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                  >
-                    {categoriesPresent.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Formato / Quantità
-                  </span>
-                  <input
-                    type="text"
-                    maxLength={80}
-                    placeholder="Es. 1 kg, 1 L, 1 pz"
-                    value={unit}
-                    onChange={(e) => setUnit(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-                  />
-                </label>
-              </div>
-
-              {/* 3-Column Supermarket Price Inputs */}
-              <div className="space-y-1.5">
-                <div className="text-slate-600 dark:text-slate-400 font-medium">
-                  Prezzi (€{unit.trim() === '1 kg' ? '/kg' : ''}) — lascia vuoto se assente
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <label className="space-y-1">
-                    <span className="block text-[11px] text-amber-700 dark:text-amber-300 font-bold">
-                      IN&apos;S (€)
-                    </span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="2,79"
-                      value={priceIns}
-                      onChange={(e) => setPriceIns(e.target.value)}
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
-                    />
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="block text-[11px] text-sky-700 dark:text-sky-300 font-bold">
-                      MD (€)
-                    </span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="2,49"
-                      value={priceMd}
-                      onChange={(e) => setPriceMd(e.target.value)}
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-sky-300 dark:border-sky-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-                    />
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="block text-[11px] text-rose-700 dark:text-rose-300 font-bold">
-                      CONAD (€)
-                    </span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="3,45"
-                      value={priceConad}
-                      onChange={(e) => setPriceConad(e.target.value)}
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-rose-300 dark:border-rose-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-rose-500"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <label className="block space-y-1">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">
-                  Note / Marca preferita
-                </span>
-                <input
-                  type="text"
-                  maxLength={240}
-                  placeholder="Es. Marca Granarolo, spesso in offerta..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-                />
-              </label>
-
-              <label className="flex items-center gap-3 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={inShoppingList}
-                  onChange={(e) => setInShoppingList(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 accent-emerald-600 dark:accent-emerald-400"
-                />
-                <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
-                  Includi nella lista da comprare
-                </span>
-              </label>
-            </div>
-
-            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={closeForm}
-                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
-              >
-                Annulla
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl disabled:opacity-60"
-              >
-                {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Salva prodotto'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* ==================== MODAL / BOTTOM SHEET: ELIMINA PRODOTTO ==================== */}
       {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-5 space-y-4">
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
+              <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   Eliminare {pendingDelete.name}?
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
@@ -1318,7 +1120,7 @@ export function GroceryView({
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl"
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg"
               >
                 Annulla
               </button>
@@ -1326,7 +1128,7 @@ export function GroceryView({
                 type="button"
                 disabled={deleting}
                 onClick={() => void confirmDelete()}
-                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl"
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg"
               >
                 {deleting ? 'Eliminazione...' : 'Elimina'}
               </button>
