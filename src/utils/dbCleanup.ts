@@ -22,6 +22,7 @@ import { resolveApiUrl } from './apiBase';
 import {
   CAR_POLICY_ID,
   CAR_PROFILE_ID,
+  GROCERY_SHOPPING_LIST_DOC_ID,
   parseArticleDocumentRef,
   parseResearchDocumentRef,
   SYSTEM_ROOM_CAR,
@@ -63,6 +64,7 @@ const ACTIVE_HOME_ARTICLES_SYSTEM_ROOMS = new Set<string>([
 
 const ACTIVE_HOME_ARTICLES_SPECIAL_IDS = new Set<string>([
   'grocery_seed_v1_done',
+  GROCERY_SHOPPING_LIST_DOC_ID,
   CAR_PROFILE_ID,
   CAR_POLICY_ID,
   REMINDERS_CONFIG_DOC_ID,

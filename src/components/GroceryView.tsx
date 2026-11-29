@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
   Check,
   CheckCircle2,
+  CloudUpload,
   Copy,
   Pencil,
   Plus,
@@ -18,6 +19,12 @@ import {
 } from 'lucide-react';
 import { GroceryProduct, SupermarketId } from '../types/home';
 import {
+  GroceryShoppingListCloudState,
+  QuickGroceryItem,
+  sanitizeQuickGroceryItems,
+  sanitizeShoppingListIds,
+} from '../utils/carGroceryStore';
+import {
   compareSortValues,
   SortableTh,
   SortState,
@@ -27,11 +34,59 @@ import { AccessUnlockBanner } from './AccessUnlockBanner';
 
 interface GroceryViewProps {
   products: GroceryProduct[];
+  catalogLoaded?: boolean;
+  cloudShoppingListState?: GroceryShoppingListCloudState | null;
   readOnly?: boolean;
   onSignIn?: () => void;
-  onAddProduct: (product: Omit<GroceryProduct, 'id'>) => Promise<void>;
+  onAddProduct: (product: Omit<GroceryProduct, 'id'>) => Promise<string | void>;
   onUpdateProduct: (id: string, product: Omit<GroceryProduct, 'id'>) => Promise<void>;
   onDeleteProduct: (id: string) => Promise<void>;
+  onSyncShoppingList?: (state: GroceryShoppingListCloudState) => Promise<void>;
+}
+
+const GROCERY_LOCAL_LIST_STORAGE_KEY = 'myhome_grocery_list_v1';
+
+interface LocalShoppingListStorage extends GroceryShoppingListCloudState {
+  seededFromLegacy?: boolean;
+}
+
+function readLocalShoppingList(): LocalShoppingListStorage {
+  if (typeof window === 'undefined') {
+    return { ids: [], quickItems: [], updatedAt: 0, seededFromLegacy: false };
+  }
+  try {
+    const raw = window.localStorage.getItem(GROCERY_LOCAL_LIST_STORAGE_KEY);
+    if (!raw) return { ids: [], quickItems: [], updatedAt: 0, seededFromLegacy: false };
+    const parsed = JSON.parse(raw) as Partial<LocalShoppingListStorage>;
+    return {
+      ids: sanitizeShoppingListIds(parsed?.ids),
+      quickItems: sanitizeQuickGroceryItems(parsed?.quickItems),
+      updatedAt:
+        typeof parsed?.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
+          ? Math.round(parsed.updatedAt)
+          : 0,
+      seededFromLegacy: Boolean(parsed?.seededFromLegacy),
+    };
+  } catch {
+    return { ids: [], quickItems: [], updatedAt: 0, seededFromLegacy: false };
+  }
+}
+
+function writeLocalShoppingList(state: LocalShoppingListStorage) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(GROCERY_LOCAL_LIST_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function normalizeQuickNameKey(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
 }
 
 const GROCERY_CATEGORIES = [
@@ -277,14 +332,59 @@ function formatPriceEur(val: number): string {
   return `${val.toFixed(2).replace('.', ',')} €`;
 }
 
+function isDefaultKgUnit(unit?: string | null): boolean {
+  if (!unit) return true;
+  const normalized = unit.trim().toLowerCase().replace(/\s+/g, ' ');
+  return (
+    !normalized ||
+    normalized === '1 kg' ||
+    normalized === '1kg' ||
+    normalized === 'kg' ||
+    normalized === 'al kg' ||
+    normalized === '/kg' ||
+    normalized === '1,0 kg' ||
+    normalized === '1.0 kg'
+  );
+}
+
+function isPieceUnit(unit?: string | null): boolean {
+  if (!unit) return false;
+  const normalized = unit.trim().toLowerCase().replace(/\s+/g, ' ');
+  return (
+    normalized === 'al pezzo' ||
+    normalized === '1 pz' ||
+    normalized === '1pz' ||
+    normalized === 'pz' ||
+    normalized === 'al pz' ||
+    normalized === '/pz' ||
+    normalized === 'pezzo' ||
+    normalized === '1 pezzo' ||
+    normalized === 'pezzi'
+  );
+}
+
+function formatCustomUnit(unit?: string | null): string | null {
+  if (isDefaultKgUnit(unit)) return null;
+  if (isPieceUnit(unit)) return 'al pezzo';
+  return unit ? unit.trim() : null;
+}
+
 export function GroceryView({
   products,
+  catalogLoaded = false,
+  cloudShoppingListState = null,
   readOnly = false,
   onSignIn,
   onAddProduct,
   onUpdateProduct,
   onDeleteProduct,
+  onSyncShoppingList,
 }: GroceryViewProps) {
+  const [localList, setLocalList] = useState<LocalShoppingListStorage>(() =>
+    readLocalShoppingList()
+  );
+  const [syncingCloud, setSyncingCloud] = useState(false);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [onlyShoppingList, setOnlyShoppingList] = useState(false);
@@ -295,8 +395,8 @@ export function GroceryView({
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [promotingQuickId, setPromotingQuickId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<GroceryProduct | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -312,8 +412,91 @@ export function GroceryView({
   const [notes, setNotes] = useState('');
   const [copiedList, setCopiedList] = useState(false);
 
+  const [quickAddText, setQuickAddText] = useState('');
+  const [quickFeedback, setQuickFeedback] = useState<string | null>(null);
+  const [showCatalogPicker, setShowCatalogPicker] = useState(false);
+  const quickAddInputRef = useRef<HTMLInputElement | null>(null);
+  const quickFeedbackTimerRef = useRef<number | null>(null);
+
+  function notifyQuick(message: string) {
+    setQuickFeedback(message);
+    if (quickFeedbackTimerRef.current !== null) {
+      window.clearTimeout(quickFeedbackTimerRef.current);
+    }
+    quickFeedbackTimerRef.current = window.setTimeout(() => {
+      setQuickFeedback(null);
+    }, 2600);
+  }
+
+  function updateLocalList(
+    updater: (prev: LocalShoppingListStorage) => {
+      ids: string[];
+      quickItems: QuickGroceryItem[];
+    },
+    overrideUpdatedAt?: number
+  ) {
+    setLocalList((prev) => {
+      const next = updater(prev);
+      const saved: LocalShoppingListStorage = {
+        ids: sanitizeShoppingListIds(next.ids),
+        quickItems: sanitizeQuickGroceryItems(next.quickItems),
+        updatedAt: overrideUpdatedAt ?? Date.now(),
+        seededFromLegacy: true,
+      };
+      writeLocalShoppingList(saved);
+      return saved;
+    });
+  }
+
+  // Adopt newer cross-device cloud shopping list when pushed from another device
+  useEffect(() => {
+    if (readOnly || !cloudShoppingListState) return;
+    setLocalList((prev) => {
+      if (cloudShoppingListState.updatedAt <= prev.updatedAt) return prev;
+      const adopted: LocalShoppingListStorage = {
+        ids: sanitizeShoppingListIds(cloudShoppingListState.ids),
+        quickItems: sanitizeQuickGroceryItems(cloudShoppingListState.quickItems),
+        updatedAt: cloudShoppingListState.updatedAt,
+        seededFromLegacy: true,
+      };
+      writeLocalShoppingList(adopted);
+      return adopted;
+    });
+  }, [readOnly, cloudShoppingListState]);
+
+  // Seed once from legacy Firestore `inShoppingList` booleans on first visit if no cloud list doc exists yet
+  useEffect(() => {
+    if (readOnly || cloudShoppingListState) return;
+    if (localList.seededFromLegacy) return;
+    if (!catalogLoaded && products.length === 0) return;
+    const legacyIds = products.filter((p) => p.inShoppingList).map((p) => p.id);
+    setLocalList((prev) => {
+      if (prev.seededFromLegacy) return prev;
+      const seeded: LocalShoppingListStorage = {
+        ids: sanitizeShoppingListIds([...prev.ids, ...legacyIds]),
+        quickItems: prev.quickItems,
+        updatedAt: legacyIds.length > 0 && prev.updatedAt === 0 ? 1 : prev.updatedAt,
+        seededFromLegacy: true,
+      };
+      writeLocalShoppingList(seeded);
+      return seeded;
+    });
+  }, [readOnly, cloudShoppingListState, localList.seededFromLegacy, catalogLoaded, products]);
+
+  const localIdsSet = useMemo(() => new Set(localList.ids), [localList.ids]);
+
+  const effectiveProducts = useMemo<GroceryProduct[]>(
+    () =>
+      products.map((p) => ({
+        ...p,
+        inShoppingList: readOnly ? p.inShoppingList : localIdsSet.has(p.id),
+      })),
+    [products, readOnly, localIdsSet]
+  );
+
   function resetForm() {
     setEditingId(null);
+    setPromotingQuickId(null);
     setName('');
     setCategory('Condimenti & Dispensa');
     setCategoryManuallyPicked(false);
@@ -350,13 +533,30 @@ export function GroceryView({
     setShowForm(true);
   }
 
+  function openNewFormWithPrefill(prefillName: string, quickId?: string) {
+    resetForm();
+    if (quickId) setPromotingQuickId(quickId);
+    const cleaned = prefillName.trim().slice(0, 80);
+    if (cleaned) {
+      handleNameChange(cleaned);
+    }
+    setShowForm(true);
+  }
+
   function openEditForm(item: GroceryProduct) {
     setEditingId(item.id);
+    setPromotingQuickId(null);
     setName(item.name);
     setCategory(item.category);
     setCategoryManuallyPicked(true);
     setCategoryAutoDetected(false);
-    setUnit(item.unit || '1 kg');
+    setUnit(
+      isDefaultKgUnit(item.unit)
+        ? '1 kg'
+        : isPieceUnit(item.unit)
+          ? 'al pezzo'
+          : item.unit.trim()
+    );
     setPriceIns(item.priceIns !== null ? item.priceIns.toFixed(2).replace('.', ',') : '');
     setPriceMd(item.priceMd !== null ? item.priceMd.toFixed(2).replace('.', ',') : '');
     setPriceConad(item.priceConad !== null ? item.priceConad.toFixed(2).replace('.', ',') : '');
@@ -374,20 +574,60 @@ export function GroceryView({
       const finalCategory = categoryManuallyPicked
         ? category.trim() || inferred || 'Condimenti & Dispensa'
         : inferred || category.trim() || 'Condimenti & Dispensa';
-      const payload: Omit<GroceryProduct, 'id'> = {
+      const nextCatalogPayload: Omit<GroceryProduct, 'id'> = {
         name: name.trim().slice(0, 80),
         category: finalCategory,
         unit: unit.trim() || '1 kg',
         priceIns: parseOptionalPrice(priceIns),
         priceMd: parseOptionalPrice(priceMd),
         priceConad: parseOptionalPrice(priceConad),
-        inShoppingList,
+        // Preserve existing Firestore boolean so catalog edits don't write shopping-list toggles
+        inShoppingList: editingId
+          ? (products.find((p) => p.id === editingId)?.inShoppingList ?? false)
+          : false,
         notes: notes.trim().slice(0, 240) || undefined,
       };
+
       if (editingId) {
-        await onUpdateProduct(editingId, payload);
+        const prevRaw = products.find((p) => p.id === editingId);
+        const catalogChanged =
+          !prevRaw ||
+          prevRaw.name !== nextCatalogPayload.name ||
+          prevRaw.category !== nextCatalogPayload.category ||
+          prevRaw.unit !== nextCatalogPayload.unit ||
+          prevRaw.priceIns !== nextCatalogPayload.priceIns ||
+          prevRaw.priceMd !== nextCatalogPayload.priceMd ||
+          prevRaw.priceConad !== nextCatalogPayload.priceConad ||
+          (prevRaw.notes || '') !== (nextCatalogPayload.notes || '');
+
+        if (catalogChanged) {
+          await onUpdateProduct(editingId, nextCatalogPayload);
+        }
+
+        const wasLocallyInList = localIdsSet.has(editingId);
+        if (inShoppingList !== wasLocallyInList) {
+          updateLocalList((prev) => ({
+            ids: inShoppingList
+              ? [...prev.ids, editingId]
+              : prev.ids.filter((id) => id !== editingId),
+            quickItems: prev.quickItems,
+          }));
+        }
       } else {
-        await onAddProduct(payload);
+        const newId = await onAddProduct(nextCatalogPayload);
+        if (typeof newId === 'string' && newId) {
+          updateLocalList((prev) => ({
+            ids: inShoppingList ? [...prev.ids, newId] : prev.ids,
+            quickItems: promotingQuickId
+              ? prev.quickItems.filter((q) => q.id !== promotingQuickId)
+              : prev.quickItems,
+          }));
+        } else if (promotingQuickId) {
+          updateLocalList((prev) => ({
+            ids: prev.ids,
+            quickItems: prev.quickItems.filter((q) => q.id !== promotingQuickId),
+          }));
+        }
       }
       closeForm();
     } finally {
@@ -395,30 +635,27 @@ export function GroceryView({
     }
   }
 
-  async function toggleShoppingList(item: GroceryProduct) {
-    if (readOnly || togglingId === item.id) return;
-    setTogglingId(item.id);
-    try {
-      await onUpdateProduct(item.id, {
-        name: item.name,
-        category: item.category,
-        unit: item.unit,
-        priceIns: item.priceIns,
-        priceMd: item.priceMd,
-        priceConad: item.priceConad,
-        inShoppingList: !item.inShoppingList,
-        notes: item.notes,
-      });
-    } finally {
-      setTogglingId(null);
-    }
+  function toggleShoppingList(item: GroceryProduct) {
+    if (readOnly) return;
+    const nextInList = !localIdsSet.has(item.id);
+    updateLocalList((prev) => ({
+      ids: nextInList
+        ? [...prev.ids, item.id]
+        : prev.ids.filter((id) => id !== item.id),
+      quickItems: prev.quickItems,
+    }));
   }
 
   async function confirmDelete() {
     if (!pendingDelete) return;
+    const deletedId = pendingDelete.id;
     setDeleting(true);
     try {
-      await onDeleteProduct(pendingDelete.id);
+      await onDeleteProduct(deletedId);
+      updateLocalList((prev) => ({
+        ids: prev.ids.filter((id) => id !== deletedId),
+        quickItems: prev.quickItems,
+      }));
       setPendingDelete(null);
     } finally {
       setDeleting(false);
@@ -426,21 +663,222 @@ export function GroceryView({
   }
 
   const shoppingListItems = useMemo(
-    () => products.filter((p) => p.inShoppingList),
+    () => effectiveProducts.filter((p) => p.inShoppingList),
+    [effectiveProducts]
+  );
+
+  const activeQuickItems = useMemo(
+    () => (readOnly ? [] : localList.quickItems),
+    [readOnly, localList.quickItems]
+  );
+
+  const totalShoppingListCount = shoppingListItems.length + activeQuickItems.length;
+
+  const filteredQuickItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return activeQuickItems.filter((item) => {
+      if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
+      );
+    });
+  }, [activeQuickItems, searchQuery, selectedCategory]);
+
+  const offListCatalogItems = useMemo(() => {
+    const q = normalizeQuickNameKey(quickAddText);
+    return effectiveProducts
+      .filter((p) => !p.inShoppingList && (!q || normalizeQuickNameKey(p.name).includes(q)))
+      .sort((a, b) => compareSortValues(a.name, b.name, 'asc'));
+  }, [effectiveProducts, quickAddText]);
+
+  const quickMatches = useMemo(() => {
+    const raw = quickAddText.trim();
+    if (!raw) {
+      return {
+        matches: [] as GroceryProduct[],
+        exactMatch: null as GroceryProduct | null,
+        guessedCategory: 'Condimenti & Dispensa',
+      };
+    }
+    const q = normalizeQuickNameKey(raw);
+
+    let exactMatch: GroceryProduct | null = null;
+    const matched = effectiveProducts.filter((p) => {
+      const np = normalizeQuickNameKey(p.name);
+      if (np === q) exactMatch = p;
+      return np.includes(q);
+    });
+
+    matched.sort((a, b) => {
+      if (a.inShoppingList !== b.inShoppingList) return a.inShoppingList ? 1 : -1;
+      const aStarts = normalizeQuickNameKey(a.name).startsWith(q);
+      const bStarts = normalizeQuickNameKey(b.name).startsWith(q);
+      if (aStarts !== bStarts) return aStarts ? -1 : 1;
+      return compareSortValues(a.name, b.name, 'asc');
+    });
+
+    return {
+      matches: matched.slice(0, 6),
+      exactMatch,
+      guessedCategory: inferGroceryCategory(raw) || 'Condimenti & Dispensa',
+    };
+  }, [effectiveProducts, quickAddText]);
+
+  function ensureInShoppingList(item: GroceryProduct) {
+    if (readOnly) return;
+    if (localIdsSet.has(item.id)) {
+      notifyQuick(`${item.name} è già in lista`);
+      return;
+    }
+    updateLocalList((prev) => ({
+      ids: [...prev.ids, item.id],
+      quickItems: prev.quickItems,
+    }));
+    notifyQuick(`${item.name} aggiunto alla lista (0 op DB)`);
+  }
+
+  function removeQuickItem(quickId: string) {
+    if (readOnly) return;
+    updateLocalList((prev) => ({
+      ids: prev.ids,
+      quickItems: prev.quickItems.filter((q) => q.id !== quickId),
+    }));
+  }
+
+  function handleQuickAddSubmit(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    const trimmed = quickAddText.trim().slice(0, 80);
+    if (!trimmed || readOnly) return;
+
+    if (quickMatches.exactMatch) {
+      ensureInShoppingList(quickMatches.exactMatch);
+      setQuickAddText('');
+      quickAddInputRef.current?.focus();
+      return;
+    }
+
+    const qNorm = normalizeQuickNameKey(trimmed);
+    const existingQuick = localList.quickItems.find(
+      (item) => normalizeQuickNameKey(item.name) === qNorm
+    );
+    if (existingQuick) {
+      notifyQuick(`${existingQuick.name} è già nella lista`);
+      setQuickAddText('');
+      quickAddInputRef.current?.focus();
+      return;
+    }
+
+    const newQuick: QuickGroceryItem = {
+      id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: trimmed,
+      category: inferGroceryCategory(trimmed) || 'Condimenti & Dispensa',
+    };
+    updateLocalList((prev) => ({
+      ids: prev.ids,
+      quickItems: [newQuick, ...prev.quickItems],
+    }));
+    setQuickAddText('');
+    notifyQuick(`${trimmed} aggiunto alla lista (0 op DB)`);
+    quickAddInputRef.current?.focus();
+  }
+
+  function handleClearLocalList() {
+    if (readOnly || totalShoppingListCount === 0) return;
+    updateLocalList(() => ({
+      ids: [],
+      quickItems: [],
+    }));
+    notifyQuick('Lista svuotata sul dispositivo (0 op DB)');
+  }
+
+  const existingProductIdSet = useMemo(
+    () => new Set(products.map((p) => p.id)),
     [products]
   );
 
+  const hasPendingCloudSync = useMemo(() => {
+    if (readOnly || !onSyncShoppingList) return false;
+    const cleanLocalIds = (
+      products.length > 0
+        ? localList.ids.filter((id) => existingProductIdSet.has(id))
+        : localList.ids
+    )
+      .slice()
+      .sort()
+      .join('|');
+    const cleanLocalQuick = localList.quickItems
+      .map((q) => `${q.id}:${q.name}:${q.category}:${q.unit || ''}`)
+      .sort()
+      .join('|');
+
+    if (!cloudShoppingListState) {
+      return localList.ids.length > 0 || localList.quickItems.length > 0;
+    }
+
+    const cleanCloudIds = (
+      products.length > 0
+        ? cloudShoppingListState.ids.filter((id) => existingProductIdSet.has(id))
+        : cloudShoppingListState.ids
+    )
+      .slice()
+      .sort()
+      .join('|');
+    const cleanCloudQuick = cloudShoppingListState.quickItems
+      .map((q) => `${q.id}:${q.name}:${q.category}:${q.unit || ''}`)
+      .sort()
+      .join('|');
+
+    return cleanLocalIds !== cleanCloudIds || cleanLocalQuick !== cleanCloudQuick;
+  }, [readOnly, onSyncShoppingList, products.length, existingProductIdSet, localList, cloudShoppingListState]);
+
+  async function handleSyncToCloud() {
+    if (readOnly || !onSyncShoppingList || syncingCloud) return;
+    setSyncingCloud(true);
+    try {
+      const nextUpdatedAt = Date.now();
+      const filteredIds =
+        products.length > 0
+          ? localList.ids.filter((id) => existingProductIdSet.has(id))
+          : localList.ids;
+      const payload: GroceryShoppingListCloudState = {
+        ids: sanitizeShoppingListIds(filteredIds),
+        quickItems: sanitizeQuickGroceryItems(localList.quickItems),
+        updatedAt: nextUpdatedAt,
+      };
+      await onSyncShoppingList(payload);
+      setLocalList((prev) => {
+        const synced: LocalShoppingListStorage = {
+          ...prev,
+          ids: payload.ids,
+          quickItems: payload.quickItems,
+          updatedAt: nextUpdatedAt,
+          seededFromLegacy: true,
+        };
+        writeLocalShoppingList(synced);
+        return synced;
+      });
+      notifyQuick('Lista sincronizzata col cloud (1 operazione DB)');
+    } finally {
+      setSyncingCloud(false);
+    }
+  }
+
   async function handleCopyShoppingList() {
-    if (shoppingListItems.length === 0) return;
-    const lines = shoppingListItems.map((item) => {
+    if (totalShoppingListCount === 0) return;
+    const catalogLines = shoppingListItems.map((item) => {
       const best = getBestSupermarkets(item);
+      const customUnit = formatCustomUnit(item.unit);
+      const unitSuffix = customUnit ? ` (${customUnit})` : '';
       const bestText =
         best.bestIds.length > 0 && best.minPrice !== null
-          ? ` (${best.bestIds.map((id) => SUPERMARKET_META[id].label).join('/')} ${best.minPrice.toFixed(2).replace('.', ',')} €)`
+          ? ` — ${best.bestIds.map((id) => SUPERMARKET_META[id].label).join('/')} ${best.minPrice.toFixed(2).replace('.', ',')} €`
           : '';
-      return `- ${item.name}${bestText}`;
+      return `- ${item.name}${unitSuffix}${bestText}`;
     });
-    const text = `Lista spesa (${shoppingListItems.length}):\n${lines.join('\n')}`;
+    const quickLines = activeQuickItems.map((q) => `- ${q.name}`);
+    const text = `Lista spesa (${totalShoppingListCount}):\n${[...catalogLines, ...quickLines].join('\n')}`;
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -458,8 +896,8 @@ export function GroceryView({
   }
 
   const basketSource = useMemo(() => {
-    return shoppingListItems.length > 0 ? shoppingListItems : products;
-  }, [shoppingListItems, products]);
+    return shoppingListItems.length > 0 ? shoppingListItems : effectiveProducts;
+  }, [shoppingListItems, effectiveProducts]);
 
   const basketSummary = useMemo(() => {
     let insTotal = 0;
@@ -493,7 +931,7 @@ export function GroceryView({
 
     return {
       totalItems: basketSource.length,
-      isShoppingList: products.some((p) => p.inShoppingList),
+      isShoppingList: shoppingListItems.length > 0,
       insTotal,
       insCount,
       mdTotal,
@@ -503,15 +941,15 @@ export function GroceryView({
       optimalTotal,
       optimalCount,
     };
-  }, [basketSource, products]);
+  }, [basketSource, shoppingListItems.length]);
 
   const categoriesPresent = useMemo(() => {
     const set = new Set<string>(GROCERY_CATEGORIES);
-    for (const p of products) {
+    for (const p of effectiveProducts) {
       if (p.category) set.add(p.category);
     }
     return Array.from(set);
-  }, [products]);
+  }, [effectiveProducts]);
 
   const hasActiveFilters =
     onlyShoppingList ||
@@ -545,7 +983,7 @@ export function GroceryView({
     let catalogStrictWinCount = 0;
     let catalogSavingVsNextTotal = 0;
 
-    for (const p of products) {
+    for (const p of effectiveProducts) {
       const best = getBestSupermarkets(p);
       const isWinnerHere = best.bestIds.includes(bestStoreFilter);
 
@@ -582,11 +1020,11 @@ export function GroceryView({
       catalogStrictWinCount,
       catalogSavingVsNextTotal: Math.round(catalogSavingVsNextTotal * 100) / 100,
     };
-  }, [products, bestStoreFilter]);
+  }, [effectiveProducts, bestStoreFilter]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return products
+    return effectiveProducts
       .filter((p) => {
         if (onlyShoppingList && !p.inShoppingList) return false;
         if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
@@ -637,7 +1075,7 @@ export function GroceryView({
             return compareSortValues(a.priceConad, b.priceConad, sort.dir);
         }
       });
-  }, [products, onlyShoppingList, selectedCategory, bestStoreFilter, searchQuery, sort]);
+  }, [effectiveProducts, onlyShoppingList, selectedCategory, bestStoreFilter, searchQuery, sort]);
 
   const groupedInStoreProducts = useMemo(() => {
     if (bestStoreFilter === 'all' || onlyShoppingList) {
@@ -740,17 +1178,17 @@ export function GroceryView({
             <span>Spesa — IN&apos;S · MD · CONAD ({products.length})</span>
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-            Confronto prezzi tra supermercati e lista della spesa sincronizzata in tempo reale.
+            Prezzi al kg (salvo diversa indicazione) tra i 3 supermercati · lista locale sul dispositivo (0 op DB).
           </p>
         </div>
 
-        {(shoppingListItems.length > 0 || !readOnly) && (
+        {(totalShoppingListCount > 0 || !readOnly) && (
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
-            {shoppingListItems.length > 0 && (
+            {totalShoppingListCount > 0 && (
               <button
                 type="button"
                 onClick={() => void handleCopyShoppingList()}
-                title="Copia la lista da comprare negli appunti per incollarla in Bring!, WhatsApp o Note"
+                title="Copia la lista da comprare negli appunti per incollarla in WhatsApp o Note"
                 className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors whitespace-nowrap ${
                   readOnly ? 'col-span-2 sm:col-span-1' : ''
                 }`}
@@ -763,7 +1201,7 @@ export function GroceryView({
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                    <span>Copia lista ({shoppingListItems.length})</span>
+                    <span>Copia lista ({totalShoppingListCount})</span>
                   </>
                 )}
               </button>
@@ -773,7 +1211,7 @@ export function GroceryView({
                 type="button"
                 onClick={openNewForm}
                 className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap ${
-                  shoppingListItems.length === 0 ? 'col-span-2 sm:col-span-1' : ''
+                  totalShoppingListCount === 0 ? 'col-span-2 sm:col-span-1' : ''
                 }`}
               >
                 <Plus className="w-4 h-4 shrink-0" />
@@ -789,8 +1227,8 @@ export function GroceryView({
         onSignIn={onSignIn}
         pageName="Spesa"
         unlockedFeatures={[
-          'Aggiungi nuovi prodotti alimentari e salva i prezzi di IN’S, MD e CONAD su Firestore',
-          'Spunta prodotti dentro/fuori lista spesa e aggiorna i prezzi in tempo reale',
+          'Aggiungi o spunta articoli nella lista a costo zero sul DB, anche offline',
+          'Salva prodotti nel catalogo prezzi e sincronizza l’intera lista su cloud in 1 sola operazione',
         ]}
       />
 
@@ -889,6 +1327,249 @@ export function GroceryView({
         </button>
       </div>
 
+      {/* Bring-Style Instant Quick Add Bar (!readOnly) — 0 DB writes */}
+      {!readOnly && (
+        <div className="bg-white dark:bg-slate-900/90 border border-emerald-200/90 dark:border-emerald-500/30 rounded-2xl p-3 sm:p-3.5 space-y-2.5">
+          <form onSubmit={handleQuickAddSubmit} className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Plus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={quickAddInputRef}
+                type="text"
+                maxLength={80}
+                value={quickAddText}
+                onChange={(e) => setQuickAddText(e.target.value)}
+                placeholder="Aggiungi alla lista (es. Latte, Uova, Pane...)"
+                className="w-full min-h-[44px] sm:min-h-[38px] pl-10 pr-10 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+              {quickAddText && (
+                <button
+                  type="button"
+                  aria-label="Svuota inserimento rapido"
+                  onClick={() => {
+                    setQuickAddText('');
+                    quickAddInputRef.current?.focus();
+                  }}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                disabled={!quickAddText.trim()}
+                className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 disabled:opacity-45 rounded-xl transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Metti in lista</span>
+              </button>
+
+              {offListCatalogItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowCatalogPicker((v) => !v)}
+                  aria-expanded={showCatalogPicker}
+                  className={`min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                    showCatalogPicker
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
+                      : 'bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
+                >
+                  <ShoppingBasket className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {showCatalogPicker
+                      ? 'Chiudi catalogo'
+                      : `Dal catalogo (${offListCatalogItems.length})`}
+                  </span>
+                </button>
+              )}
+            </div>
+          </form>
+
+          {quickFeedback && (
+            <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 px-1">
+              <Check className="w-3.5 h-3.5 shrink-0" />
+              <span>{quickFeedback}</span>
+            </div>
+          )}
+
+          {/* Live Matching Suggestions while typing */}
+          {quickAddText.trim().length > 0 && (
+            <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2 space-y-1">
+              {quickMatches.matches.map((match) => {
+                const best = getBestSupermarkets(match);
+                const customUnit = formatCustomUnit(match.unit);
+                const bestLabel =
+                  best.bestIds.length > 0 && best.minPrice !== null
+                    ? `${best.bestIds.map((id) => SUPERMARKET_META[id].label).join('/')} · ${formatPriceEur(best.minPrice)}`
+                    : null;
+                return (
+                  <button
+                    key={match.id}
+                    type="button"
+                    onClick={() => {
+                      if (match.inShoppingList) {
+                        toggleShoppingList(match);
+                      } else {
+                        ensureInShoppingList(match);
+                        setQuickAddText('');
+                        quickAddInputRef.current?.focus();
+                      }
+                    }}
+                    className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left bg-slate-50 hover:bg-slate-100 dark:bg-slate-950/70 dark:hover:bg-slate-800/70 transition-colors"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {match.name}
+                      </span>
+                      {(customUnit || bestLabel) && (
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-2">
+                          {[customUnit, bestLabel].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`text-xs font-semibold shrink-0 inline-flex items-center gap-1 ${
+                        match.inShoppingList
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-sky-700 dark:text-sky-300'
+                      }`}
+                    >
+                      {match.inShoppingList ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Già in lista</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Aggiungi</span>
+                        </>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {!quickMatches.exactMatch && (
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleQuickAddSubmit()}
+                    className="flex-1 min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left bg-emerald-50 hover:bg-emerald-100/80 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-500/30 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                        Aggiungi &quot;{quickAddText.trim()}&quot; solo in lista
+                      </span>
+                      <span className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 ml-2">
+                        · {quickMatches.guessedCategory} · 0 op DB
+                      </span>
+                    </div>
+                    <Plus className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openNewFormWithPrefill(quickAddText.trim())}
+                    className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+                  >
+                    + Nel catalogo
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Bring!-style 1-Tap Grid of Catalog Items Not Yet in Shopping List */}
+          {showCatalogPicker && !quickAddText.trim() && (
+            <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-0.5">
+                <span>Tocca un prodotto per aggiungerlo alla lista (0 op DB)</span>
+                <span className="font-mono tabular-nums">{offListCatalogItems.length}</span>
+              </div>
+              {offListCatalogItems.length === 0 ? (
+                <div className="text-xs text-slate-500 dark:text-slate-400 py-2 text-center">
+                  Tutti i prodotti del catalogo sono già nella lista da comprare!
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 max-h-64 overflow-y-auto pr-0.5">
+                  {offListCatalogItems.map((item) => {
+                    const best = getBestSupermarkets(item);
+                    const bestText =
+                      best.bestIds.length > 0 && best.minPrice !== null
+                        ? `${best.bestIds.map((id) => SUPERMARKET_META[id].label).join('/')} ${formatPriceEur(best.minPrice)}`
+                        : item.category;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => ensureInShoppingList(item)}
+                        className="min-h-[48px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/90 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-slate-950/70 dark:hover:bg-emerald-950/35 dark:hover:border-emerald-500/40 text-left flex items-center justify-between gap-1.5 transition-colors active:scale-[0.98]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {item.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
+                            {bestText}
+                          </div>
+                        </div>
+                        <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Local-First Status + Optional 1-Write Cloud Sync Row */}
+          <div className="border-t border-slate-200/70 dark:border-slate-800/80 pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+            <span>
+              Lista salvata sul dispositivo (0 op DB) ·{' '}
+              <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                {totalShoppingListCount}
+              </strong>{' '}
+              {totalShoppingListCount === 1 ? 'articolo' : 'articoli'}
+            </span>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {totalShoppingListCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearLocalList}
+                  className="min-h-[34px] sm:min-h-[28px] px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-rose-600 dark:text-slate-300 dark:hover:text-rose-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  Svuota lista
+                </button>
+              )}
+
+              {onSyncShoppingList && (
+                hasPendingCloudSync ? (
+                  <button
+                    type="button"
+                    disabled={syncingCloud}
+                    onClick={() => void handleSyncToCloud()}
+                    className="min-h-[36px] sm:min-h-[28px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 rounded-xl transition-colors disabled:opacity-60"
+                  >
+                    <CloudUpload className="w-3.5 h-3.5 shrink-0" />
+                    <span>{syncingCloud ? 'Invio...' : 'Invia al cloud (1 op)'}</span>
+                  </button>
+                ) : cloudShoppingListState ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-medium">
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>Allineata col cloud</span>
+                  </span>
+                ) : null
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Search & Mobile-First Filter Controls */}
       <div className="space-y-2.5">
         <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
@@ -903,7 +1584,7 @@ export function GroceryView({
             }`}
           >
             <ShoppingBasket className="w-4 h-4 shrink-0" />
-            <span>Solo lista da comprare ({shoppingListItems.length})</span>
+            <span>Solo lista da comprare ({totalShoppingListCount})</span>
           </button>
 
           <div className="relative flex-1 min-w-0">
@@ -1121,6 +1802,50 @@ export function GroceryView({
         </div>
       )}
 
+      {/* Temporary / Quick Shopping Items (0 DB writes) */}
+      {!readOnly && filteredQuickItems.length > 0 && (
+        <div className="bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-3 sm:p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+            <span>Voci rapide da comprare ({filteredQuickItems.length}) · solo in lista</span>
+            <span className="font-normal normal-case text-emerald-700/80 dark:text-emerald-300/80">
+              Tocca per segnare preso
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+            {filteredQuickItems.map((qItem) => (
+              <div
+                key={qItem.id}
+                className="min-h-[44px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900/90 border border-emerald-200/80 dark:border-emerald-500/30 flex items-center justify-between gap-2"
+              >
+                <button
+                  type="button"
+                  onClick={() => removeQuickItem(qItem.id)}
+                  className="flex-1 min-w-0 min-h-[36px] flex items-center gap-2 text-left active:scale-[0.98]"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {qItem.name}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {qItem.category}
+                    </div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openNewFormWithPrefill(qItem.name, qItem.id)}
+                  title="Aggiungi i prezzi e salva nel catalogo"
+                  className="min-h-[34px] px-2 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/15 rounded-lg whitespace-nowrap shrink-0"
+                >
+                  + Prezzi
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ==================== MOBILE PRODUCT CARDS (< 768px) ==================== */}
       <div className="md:hidden space-y-2.5">
         {filteredProducts.length === 0 ? (
@@ -1222,46 +1947,58 @@ export function GroceryView({
                           : 'bg-white dark:bg-slate-900/75 border-slate-200 dark:border-slate-800'
                     }`}
                   >
-                    {/* Top row: Shopping List Check + Title + Edit/Delete */}
-                    <div className="flex items-start gap-2.5">
+                    {/* Top row: Large 1-tap Shopping List Toggle (Icon + Title) + Edit/Delete */}
+                    <div className="flex items-start gap-2">
                       <button
                         type="button"
-                        disabled={readOnly || togglingId === item.id}
-                        onClick={() => void toggleShoppingList(item)}
+                        disabled={readOnly}
+                        onClick={() => toggleShoppingList(item)}
                         aria-label={
                           item.inShoppingList
                             ? `Segna ${item.name} come preso / rimuovi dalla lista`
                             : `Aggiungi ${item.name} alla lista da comprare`
                         }
-                        className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border transition-colors shrink-0 ${
-                          item.inShoppingList
-                            ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-                            : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500'
-                        } ${readOnly ? 'opacity-80 cursor-default' : 'active:scale-[0.96]'}`}
+                        className={`flex-1 min-w-0 min-h-[48px] flex items-start gap-2.5 text-left rounded-xl p-1 -m-1 transition-colors ${
+                          readOnly
+                            ? 'cursor-default'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/40 active:scale-[0.99]'
+                        }`}
                       >
-                        <CheckCircle2 className="w-5 h-5" />
-                      </button>
+                        <span
+                          className={`w-11 h-11 inline-flex items-center justify-center rounded-xl border transition-colors shrink-0 ${
+                            item.inShoppingList
+                              ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-5 h-5" />
+                        </span>
 
-                      <div className="min-w-0 flex-1 pt-0.5">
-                        <div className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                          {item.name}
+                        <div className="min-w-0 flex-1 pt-0.5">
+                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                            {item.name}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
+                            {formatCustomUnit(item.unit) && (
+                              <>
+                                <span className="font-medium text-slate-700 dark:text-slate-300">
+                                  {formatCustomUnit(item.unit)}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                              </>
+                            )}
+                            <span>{item.category}</span>
+                            {item.inShoppingList && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                  In lista
+                                </span>
+                              </>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
-                          <span className="font-medium text-slate-700 dark:text-slate-300">
-                            {item.unit || '1 kg'}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>{item.category}</span>
-                          {item.inShoppingList && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                                In lista
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
+                      </button>
 
                       {!readOnly && (
                         <div className="flex items-center gap-0.5 shrink-0">
@@ -1504,8 +2241,8 @@ export function GroceryView({
                         <td className="px-3 py-2.5 text-center">
                           <button
                             type="button"
-                            disabled={readOnly || togglingId === item.id}
-                            onClick={() => void toggleShoppingList(item)}
+                            disabled={readOnly}
+                            onClick={() => toggleShoppingList(item)}
                             title={
                               readOnly
                                 ? 'Accedi con Google per modificare la lista'
@@ -1530,10 +2267,13 @@ export function GroceryView({
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="font-semibold text-slate-900 dark:text-slate-100">
-                            {item.name}{' '}
-                            <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
-                              ({item.unit})
-                            </span>
+                            {item.name}
+                            {formatCustomUnit(item.unit) && (
+                              <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                                {' '}
+                                ({formatCustomUnit(item.unit)})
+                              </span>
+                            )}
                           </div>
                           {item.notes && (
                             <div className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -1681,25 +2421,48 @@ export function GroceryView({
                   </select>
                 </label>
 
-                <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Formato / Quantità
+                <div className="space-y-1">
+                  <span className="block text-slate-600 dark:text-slate-400 font-medium">
+                    Prezzo riferito a
                   </span>
-                  <input
-                    type="text"
-                    maxLength={80}
-                    placeholder="Es. 1 kg, 1 L, 1 pz"
-                    value={unit}
-                    onChange={(e) => setUnit(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-                  />
-                </label>
+                  <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Prezzo riferito a">
+                    <button
+                      type="button"
+                      onClick={() => setUnit('1 kg')}
+                      aria-pressed={isDefaultKgUnit(unit)}
+                      className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-colors ${
+                        isDefaultKgUnit(unit)
+                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                          : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      Al kg
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUnit('al pezzo')}
+                      aria-pressed={isPieceUnit(unit)}
+                      className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-colors ${
+                        isPieceUnit(unit)
+                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                          : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      Al pezzo
+                    </button>
+                  </div>
+                  {!isDefaultKgUnit(unit) && !isPieceUnit(unit) && (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Valore precedente: {unit} (seleziona Al kg o Al pezzo per aggiornare)
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* 3-Column Supermarket Price Inputs */}
               <div className="space-y-1.5">
                 <div className="text-slate-600 dark:text-slate-400 font-medium">
-                  Prezzi (€{unit.trim() === '1 kg' ? '/kg' : ''}) — lascia vuoto se assente
+                  Prezzi (€/{isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — lascia vuoto se assente
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <label className="space-y-1">
@@ -1709,10 +2472,10 @@ export function GroceryView({
                     <input
                       type="text"
                       inputMode="decimal"
-                      placeholder="2,79"
+                      placeholder="—"
                       value={priceIns}
                       onChange={(e) => setPriceIns(e.target.value)}
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-amber-500"
                     />
                   </label>
 
@@ -1723,10 +2486,10 @@ export function GroceryView({
                     <input
                       type="text"
                       inputMode="decimal"
-                      placeholder="2,49"
+                      placeholder="—"
                       value={priceMd}
                       onChange={(e) => setPriceMd(e.target.value)}
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-sky-300 dark:border-sky-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-sky-300 dark:border-sky-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
                     />
                   </label>
 
@@ -1737,10 +2500,10 @@ export function GroceryView({
                     <input
                       type="text"
                       inputMode="decimal"
-                      placeholder="3,45"
+                      placeholder="—"
                       value={priceConad}
                       onChange={(e) => setPriceConad(e.target.value)}
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-rose-300 dark:border-rose-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-rose-500"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-rose-300 dark:border-rose-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-rose-500"
                     />
                   </label>
                 </div>

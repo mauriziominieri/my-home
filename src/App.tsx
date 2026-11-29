@@ -510,6 +510,7 @@ import {
   articleToCarLog,
   articleToCarProfile,
   articleToGroceryProduct,
+  buildGroceryShoppingListFirestorePayload,
   buildResearchDocumentRef,
   CAR_POLICY_ID,
   CAR_PROFILE_ID,
@@ -518,9 +519,12 @@ import {
   carProfileToArticlePayload,
   DEFAULT_CONTE_POLICY_OWNER,
   getDocumentsForResearch,
+  GROCERY_SHOPPING_LIST_DOC_ID,
+  GroceryShoppingListCloudState,
   groceryProductToArticlePayload,
   isCarLinkedDocument,
   parseArticleDocumentRef,
+  parseGroceryShoppingListDoc,
   parseResearchDocumentRef,
   SYSTEM_ROOM_CAR,
   SYSTEM_ROOM_GROCERY,
@@ -938,6 +942,7 @@ function mapRawHomeArticles(docs: RawDocEntry[]): HomeArticleRecord[] {
       (d) =>
         d.id !== 'grocery_seed_v1_done' &&
         d.id !== APP_SETTINGS_DOC_ID &&
+        d.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
         Boolean(d.data?.name)
     )
     .map((d) => {
@@ -1147,6 +1152,8 @@ export default function App() {
   const [tariBills, setTariBills] = useState<TariBillRecord[]>([]);
   const [gsePayments, setGsePayments] = useState<GsePaymentRecord[]>([]);
   const [homeArticles, setHomeArticles] = useState<HomeArticleRecord[]>([]);
+  const [cloudShoppingListState, setCloudShoppingListState] =
+    useState<GroceryShoppingListCloudState | null>(null);
   const [homeArticlesLoaded, setHomeArticlesLoaded] = useState(false);
   const [readingsLoading, setReadingsLoading] = useState(true);
   const [firestoreFallbackNotice, setFirestoreFallbackNotice] = useState<string | null>(null);
@@ -1674,6 +1681,7 @@ export default function App() {
       setProductResearches([]);
       setPublicClimateAutopilot(null);
       setHomeConfig({ ownerId: '', ...DEFAULT_HOME_CONFIG });
+      setCloudShoppingListState(null);
       setHomeArticlesLoaded(false);
       carPolicySeededRef.current = false;
       // homeArticles NON viene svuotato: la spesa è pubblica,
@@ -2041,6 +2049,11 @@ export default function App() {
         const baseList = mapRawHomeArticles(rawDocs);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(articlesPath, rawDocs);
         setHomeArticles(mapRawHomeArticles(mergedDocs));
+        setCloudShoppingListState(
+          parseGroceryShoppingListDoc(
+            mergedDocs.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID)?.data
+          )
+        );
         if (!snap.empty || !snap.metadata.fromCache) {
           setHomeArticlesLoaded(true);
         }
@@ -2077,6 +2090,11 @@ export default function App() {
           rawSnapshotsRef.current.homeArticles = rawFallback;
           const mergedDocs = mergeSimulatedOpsIntoRawDocs(articlesPath, rawFallback);
           setHomeArticles(mapRawHomeArticles(mergedDocs));
+          setCloudShoppingListState(
+            parseGroceryShoppingListDoc(
+              mergedDocs.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID)?.data
+            )
+          );
           setHomeArticlesLoaded(true);
           return;
         }
@@ -2234,9 +2252,14 @@ export default function App() {
       );
     }
     if (raw.homeArticles) {
-      setHomeArticles(
-        mapRawHomeArticles(
-          mergeSimulatedOpsIntoRawDocs(`users/${activeUid}/homeArticles`, raw.homeArticles)
+      const mergedHomeDocs = mergeSimulatedOpsIntoRawDocs(
+        `users/${activeUid}/homeArticles`,
+        raw.homeArticles
+      );
+      setHomeArticles(mapRawHomeArticles(mergedHomeDocs));
+      setCloudShoppingListState(
+        parseGroceryShoppingListDoc(
+          mergedHomeDocs.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID)?.data
         )
       );
     }
@@ -5139,12 +5162,41 @@ export default function App() {
     await handleUpdateArticle(id, carLogToArticlePayload(entry));
   }
 
-  async function handleAddGroceryProduct(product: Omit<GroceryProduct, 'id'>) {
-    await handleAddArticle(groceryProductToArticlePayload(product), 'spesa');
+  async function handleAddGroceryProduct(
+    product: Omit<GroceryProduct, 'id'>
+  ): Promise<string | undefined> {
+    return handleAddArticle(groceryProductToArticlePayload(product), 'spesa');
   }
 
   async function handleUpdateGroceryProduct(id: string, product: Omit<GroceryProduct, 'id'>) {
     await handleUpdateArticle(id, groceryProductToArticlePayload(product));
+  }
+
+  async function handleSyncGroceryShoppingList(state: GroceryShoppingListCloudState) {
+    if (!user) return;
+    const path = `users/${user.uid}/homeArticles/${GROCERY_SHOPPING_LIST_DOC_ID}`;
+    const payload = buildGroceryShoppingListFirestorePayload(
+      user.uid,
+      state,
+      serverTimestamp()
+    );
+    try {
+      setSimulatedOpDetailHint(path, {
+        title: 'Lista spesa attiva',
+        actionLabel: 'Sincronizzazione lista (1 op)',
+        changedFields: ['manualExtractText'],
+        changedDetails: [
+          `${state.ids.length} da catalogo · ${state.quickItems.length} voci rapide`,
+        ],
+      });
+      await setDoc(doc(db, path), payload);
+      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+        setCloudShoppingListState(state);
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+      throw error;
+    }
   }
 
   async function handleAddDocument(
@@ -7227,11 +7279,14 @@ export default function App() {
           {activeNav === 'spesa' && (
             <GroceryView
               products={groceryProducts}
+              catalogLoaded={homeArticlesLoaded}
+              cloudShoppingListState={cloudShoppingListState}
               readOnly={!canEdit}
               onSignIn={handleSignIn}
               onAddProduct={handleAddGroceryProduct}
               onUpdateProduct={handleUpdateGroceryProduct}
               onDeleteProduct={handleDeleteArticle}
+              onSyncShoppingList={handleSyncGroceryShoppingList}
             />
           )}
 

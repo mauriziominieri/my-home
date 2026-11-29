@@ -13,6 +13,7 @@ import {
 export const SYSTEM_ROOM_CAR = '__macchina__';
 export const SYSTEM_ROOM_GROCERY = '__spesa__';
 export const SYSTEM_ROOM_GROCERY_META = '__spesa_meta__';
+export const GROCERY_SHOPPING_LIST_DOC_ID = 'grocery_shopping_list_state';
 export const CAR_PROFILE_ID = 'car_profile_ea218es';
 export const CAR_POLICY_ID = 'car_policy_ea218es';
 
@@ -549,5 +550,119 @@ export function groceryProductToArticlePayload(
     familyWarranty: Boolean(item.inShoppingList),
     specs: `INS:${ins}|MD:${md}|CONAD:${conad}`.slice(0, 240),
     notes: item.notes ? item.notes.trim().slice(0, 240) : undefined,
+  };
+}
+
+export interface QuickGroceryItem {
+  id: string;
+  name: string;
+  category: string;
+  unit?: string;
+}
+
+export interface GroceryShoppingListCloudState {
+  ids: string[];
+  quickItems: QuickGroceryItem[];
+  updatedAt: number;
+}
+
+export function sanitizeShoppingListIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const clean = entry.trim().slice(0, 80);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function sanitizeQuickGroceryItems(raw: unknown): QuickGroceryItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: QuickGroceryItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Partial<QuickGroceryItem>;
+    const id = typeof obj.id === 'string' ? obj.id.trim().slice(0, 60) : '';
+    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 80) : '';
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    const category =
+      typeof obj.category === 'string' && obj.category.trim()
+        ? obj.category.trim().slice(0, 60)
+        : 'Condimenti & Dispensa';
+    const unit =
+      typeof obj.unit === 'string' && obj.unit.trim() ? obj.unit.trim().slice(0, 40) : undefined;
+    out.push(unit ? { id, name, category, unit } : { id, name, category });
+  }
+  return out;
+}
+
+export function parseGroceryShoppingListDoc(
+  data?: Record<string, unknown> | null
+): GroceryShoppingListCloudState | null {
+  if (!data || typeof data.manualExtractText !== 'string') return null;
+  try {
+    const parsed = JSON.parse(data.manualExtractText) as Partial<GroceryShoppingListCloudState>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const updatedAt =
+      typeof parsed.updatedAt === 'number' &&
+      Number.isFinite(parsed.updatedAt) &&
+      parsed.updatedAt > 0
+        ? Math.round(parsed.updatedAt)
+        : 0;
+    return {
+      ids: sanitizeShoppingListIds(parsed.ids),
+      quickItems: sanitizeQuickGroceryItems(parsed.quickItems),
+      updatedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function buildGroceryShoppingListFirestorePayload(
+  ownerId: string,
+  state: GroceryShoppingListCloudState,
+  createdAt: unknown
+): Record<string, unknown> {
+  const cleanIds = sanitizeShoppingListIds(state.ids);
+  const cleanQuick = sanitizeQuickGroceryItems(state.quickItems);
+  const updatedAt =
+    typeof state.updatedAt === 'number' && Number.isFinite(state.updatedAt) && state.updatedAt > 0
+      ? Math.round(state.updatedAt)
+      : Date.now();
+
+  const idsToSave = [...cleanIds];
+  const quickToSave = [...cleanQuick];
+  let serialized = JSON.stringify({ ids: idsToSave, quickItems: quickToSave, updatedAt });
+  while (serialized.length > 12_000 && quickToSave.length > 0) {
+    quickToSave.pop();
+    serialized = JSON.stringify({ ids: idsToSave, quickItems: quickToSave, updatedAt });
+  }
+  while (serialized.length > 12_000 && idsToSave.length > 0) {
+    idsToSave.pop();
+    serialized = JSON.stringify({ ids: idsToSave, quickItems: quickToSave, updatedAt });
+  }
+
+  return {
+    ownerId: ownerId.slice(0, 128),
+    name: 'Lista spesa attiva',
+    brand: 'spesa',
+    model: 'shopping_list_v1',
+    category: 'altro',
+    room: SYSTEM_ROOM_GROCERY_META,
+    familyWarranty: false,
+    specs: JSON.stringify({
+      updatedAt,
+      ids: idsToSave.length,
+      quick: quickToSave.length,
+    }).slice(0, 240),
+    manualExtractText: serialized.slice(0, 12_000),
+    createdAt,
   };
 }
