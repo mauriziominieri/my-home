@@ -61,11 +61,12 @@ export function parseItalianDateParts(raw?: string): ParsedItalianDate | null {
   const s = (raw || '').trim();
   if (!s) return null;
 
-  const dmy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  const dmy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
   if (dmy) {
     const day = Number(dmy[1]);
     const month = Number(dmy[2]);
-    const year = Number(dmy[3]);
+    const rawYear = Number(dmy[3]);
+    const year = dmy[3].length === 2 ? 2000 + rawYear : rawYear;
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 2010 && year <= 2099) {
       return {
         day,
@@ -111,6 +112,30 @@ export function parseItalianDateParts(raw?: string): ParsedItalianDate | null {
     }
   }
 
+  return null;
+}
+
+export function parseItalianDateMs(
+  rawDate?: string,
+  fallbackYear?: number,
+  fallbackSortKey?: string
+): number | null {
+  const parsed = parseItalianDateParts(rawDate);
+  if (parsed) {
+    return new Date(parsed.year, parsed.month - 1, parsed.day).getTime();
+  }
+  const sk = (fallbackSortKey || '').trim();
+  const ym = sk.match(/^(20\d{2})[-/](\d{1,2})$/);
+  if (ym) {
+    const y = Number(ym[1]);
+    const m = Number(ym[2]);
+    if (m >= 1 && m <= 12) {
+      return new Date(y, m, 0).getTime();
+    }
+  }
+  if (fallbackYear && fallbackYear >= 2010 && fallbackYear <= 2099) {
+    return new Date(fallbackYear, 0, 1).getTime();
+  }
   return null;
 }
 
@@ -193,12 +218,12 @@ export function inferBillDateHintFromFileName(fileName?: string): {
 export function isGenericOrFallbackBillPeriod(rawPeriod?: string): boolean {
   const s = (rawPeriod || '').trim();
   if (!s) return true;
-  if (/^(?:periodo|periodo\s+importato|bolletta|fattura|gse|bonifico\s+gse|tari)$/i.test(s)) {
+  if (/^(?:periodo|periodo\s+importato|periodo\s+da\s+verificare|bolletta|fattura|gse|bonifico\s+gse|tari)$/i.test(s)) {
     return true;
   }
-  if (/^(?:fattura|bolletta)\s+\d{1,2}[./-]\d{1,2}[./-]\d{4}$/i.test(s)) return true;
+  if (/^(?:fattura|bolletta)\s+\d{1,2}[./-]\d{1,2}[./-](?:20)?\d{2}$/i.test(s)) return true;
   if (/^(?:fattura|bolletta)\s+20\d{2}$/i.test(s)) return true;
-  if (/^\d{1,2}[./-]\d{1,2}[./-]\d{4}$/.test(s)) return true;
+  if (/^\d{1,2}[./-]\d{1,2}[./-](?:20)?\d{2}$/.test(s)) return true;
   return false;
 }
 
@@ -233,9 +258,9 @@ export function normalizeCleanPeriodLabel(
   if (raw && !isGenericOrFallbackBillPeriod(raw)) {
     const cleaned = raw.replace(/\s+/g, ' ').replace(/\s*[-–—]\s*/g, ' – ').trim();
 
-    // e.g. "Gen 2026 – Feb 2026" or "Gennaio 2026 - Febbraio 2026"
+    // e.g. "01 Gennaio 2025 – 30 Aprile 2025" or "Gen 2026 – Feb 2026"
     const twoYearRange = cleaned.match(
-      /^([A-Za-zà]+)\s+(20\d{2})\s*–\s*([A-Za-zà]+)\s+(20\d{2})$/i
+      /^(?:dal?\s+)?(?:\d{1,2}\s+)?([A-Za-zà]+)\s+(20\d{2})\s*(?:–|al?)\s*(?:\d{1,2}\s+)?([A-Za-zà]+)\s+(20\d{2})$/i
     );
     if (twoYearRange) {
       const m1 = IT_MONTH_NAME_TO_INDEX[twoYearRange[1].toLowerCase()];
@@ -247,17 +272,33 @@ export function normalizeCleanPeriodLabel(
       }
     }
 
-    // e.g. "Gen – Feb 2026" or "Luglio – Settembre 2025"
+    // e.g. "Gen – Feb 2026" or "da Luglio a Settembre 2025"
     const singleYearRange = cleaned.match(
-      /^([A-Za-zà]+)\s*[–/]\s*([A-Za-zà]+)\s+(20\d{2})$/i
+      /^(?:dal?\s+)?(?:\d{1,2}\s+)?([A-Za-zà]+)\s*(?:–|\/|ad?|al)\s*(?:\d{1,2}\s+)?([A-Za-zà]+)\s+(20\d{2})$/i
     );
     if (singleYearRange) {
       const m1 = IT_MONTH_NAME_TO_INDEX[singleYearRange[1].toLowerCase()];
       const m2 = IT_MONTH_NAME_TO_INDEX[singleYearRange[2].toLowerCase()];
       const y = Number(singleYearRange[3]);
       if (m1 && m2) {
-        return formatMonthRangeLabel(m1, y, m2, y);
+        const startY = m1 > m2 ? y - 1 : y;
+        return formatMonthRangeLabel(m1, startY, m2, y);
       }
+    }
+
+    // e.g. "1° Quadrimestre 2025" / "2 Trimestre 2025"
+    const quarterMatch = cleaned.match(
+      /^([1-4])[°ºª]?\s*(quadrimestre|trimestre|bimestre|semestre)\s*(?:anno\s*)?(20\d{2})$/i
+    );
+    if (quarterMatch) {
+      const n = Number(quarterMatch[1]);
+      const unit = quarterMatch[2].toLowerCase();
+      const qYear = Number(quarterMatch[3]);
+      const span =
+        unit === 'bimestre' ? 2 : unit === 'trimestre' ? 3 : unit === 'quadrimestre' ? 4 : 6;
+      const startMm = Math.min(12, Math.max(1, (n - 1) * span + 1));
+      const endMm = Math.min(12, Math.max(1, n * span));
+      return formatMonthRangeLabel(startMm, qYear, endMm, qYear);
     }
 
     // e.g. "Gennaio 2026"
@@ -267,9 +308,9 @@ export function normalizeCleanPeriodLabel(
       if (mShort) return `${mShort} ${singleMonth[2]}`;
     }
 
-    // e.g. "01/07/2025 – 30/09/2025"
+    // e.g. "01/07/2025 – 30/09/2025" or "01.07.25 - 30.09.25"
     const dateRange = cleaned.match(
-      /^(\d{1,2}[./-]\d{1,2}[./-]\d{4})\s*–\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})$/
+      /^(?:dal?\s+)?(\d{1,2}[./-]\d{1,2}[./-](?:20)?\d{2})\s*(?:–|al?)\s*(\d{1,2}[./-]\d{1,2}[./-](?:20)?\d{2})$/i
     );
     if (dateRange) {
       const d1 = parseItalianDateParts(dateRange[1]);
@@ -284,10 +325,14 @@ export function normalizeCleanPeriodLabel(
 
   // Fallback for generic/broken periods (e.g., "Fattura 24/11/2026"):
   const fileHint = inferBillDateHintFromFileName(fileName);
+  if (fileHint.monthYear) return fileHint.monthYear;
+  const parsedIssue = parseItalianDateParts(issueDate);
+  if (parsedIssue && (!year || year <= 2000 || parsedIssue.year === year)) {
+    return `${IT_MONTHS_SHORT_LABELS[parsedIssue.month - 1]} ${parsedIssue.year}`;
+  }
+  if (year && year > 2000) return String(year);
   const fromIssueDate = formatMonthYearFromDate(issueDate, year);
   if (fromIssueDate) return fromIssueDate;
-  if (fileHint.monthYear) return fileHint.monthYear;
-  if (year && year > 2000) return String(year);
   return 'Periodo da verificare';
 }
 
@@ -327,11 +372,21 @@ export function formatCleanGsePeriod(
   includeDay = false
 ): string {
   const raw = (payment.period || '').trim();
+  const strippedRaw = raw
+    .replace(/^(?:Acconto|Conguaglio|Bonifico|Accredito)\s+(?:GSE\s*)?/i, '')
+    .trim();
+
+  if (includeDay) {
+    const dated = formatMonthYearFromDate(payment.paymentDate, payment.year, true);
+    if (dated) return dated;
+  }
+
   if (
-    raw &&
-    !/^(?:bonifico\s+gse|gse|accredito\s+gse|periodo)$/i.test(raw)
+    strippedRaw &&
+    !isGenericOrFallbackBillPeriod(strippedRaw) &&
+    !/^(?:bonifico\s+gse|acconto\s+gse|conguaglio\s+gse|gse|accredito\s+gse|periodo)$/i.test(raw)
   ) {
-    return normalizeCleanPeriodLabel(raw, payment.paymentDate, payment.year);
+    return normalizeCleanPeriodLabel(strippedRaw, payment.paymentDate, payment.year);
   }
   return (
     formatMonthYearFromDate(payment.paymentDate, payment.year, includeDay) ||
@@ -395,7 +450,7 @@ export function formatElectricityBillDisplay(
     cleanPeriod = `${cleanPeriod} (#${bill.invoiceNumber})`;
   }
   return {
-    title: `Bolletta Luce · ${cleanPeriod}`,
+    title: `Luce · ${cleanPeriod}`,
     cleanPeriod,
     subtitleParts: [
       bill.supplier || 'Fornitore Luce',
@@ -422,7 +477,7 @@ export function formatWaterBillDisplay(
     cleanPeriod = `${cleanPeriod} (#${bill.invoiceNumber})`;
   }
   return {
-    title: `Bolletta Acqua · ${cleanPeriod}`,
+    title: `Acqua · ${cleanPeriod}`,
     cleanPeriod,
     subtitleParts: [
       'AcegasApsAmga',
@@ -452,7 +507,7 @@ export function formatTariBillDisplay(
     .replace(/\s*\/\s*TARI\s*/i, '')
     .trim();
   return {
-    title: `Bolletta TARI · ${cleanPeriod}`,
+    title: `TARI · ${cleanPeriod}`,
     cleanPeriod,
     subtitleParts: [
       cleanSupplier || 'AcegasApsAmga',
@@ -470,13 +525,15 @@ export function formatGsePaymentDisplay(
   const prefix = formatGsePaymentTypeLabel(payment.paymentType);
   const rawClean = formatCleanGsePeriod(payment, duplicateMonthCount > 1);
   // Avoid repeating "Acconto Acconto ..." or "Bonifico Bonifico ..."
-  const cleanPeriod = rawClean
-    .replace(/^(?:Acconto|Conguaglio|Bonifico)\s+/i, '')
-    .trim() || rawClean;
+  let cleanPeriod =
+    rawClean.replace(/^(?:Acconto|Conguaglio|Bonifico)\s+/i, '').trim() || rawClean;
+  if (duplicateMonthCount > 1 && payment.reference) {
+    cleanPeriod = `${cleanPeriod} (#${payment.reference})`;
+  }
 
   return {
-    title: `${prefix} · ${cleanPeriod}`,
-    cleanPeriod,
+    title: cleanPeriod ? `${prefix} · ${cleanPeriod}` : prefix,
+    cleanPeriod: cleanPeriod || prefix,
     subtitleParts: [
       'GSE Scambio sul Posto',
       payment.reference ? `#${payment.reference}` : '',

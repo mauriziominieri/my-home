@@ -118,6 +118,10 @@ import {
   resolveDefaultCategoryForResearchDoc,
 } from './utils/documentVault';
 import { autoTrimMultilingualManualPdf } from './utils/pdfItalianExtractor';
+import {
+  needsWaterBillPeriodRepair,
+  repairWaterBillsFromVault,
+} from './utils/waterBillRepair';
 
 function normalizeResearchStatus(raw: unknown): ProductResearchStatus {
   if (raw === 'da_acquistare' || raw === 'acquistato' || raw === 'da_valutare') {
@@ -1266,6 +1270,32 @@ export default function App() {
     window.addEventListener(VAULT_UPDATED_EVENT, onVaultUpdated);
     return () => window.removeEventListener(VAULT_UPDATED_EVENT, onVaultUpdated);
   }, []);
+
+  const waterBillRepairInFlightRef = useRef(false);
+  useEffect(() => {
+    if (
+      !authReady ||
+      !user ||
+      !canEdit ||
+      waterBills.length === 0 ||
+      appSettings.firestoreWritesDisabled ||
+      isFirestoreWritesDisabled() ||
+      isFirestoreQuotaExceededActive()
+    ) {
+      return;
+    }
+    if (!waterBills.some(needsWaterBillPeriodRepair) || waterBillRepairInFlightRef.current) {
+      return;
+    }
+    waterBillRepairInFlightRef.current = true;
+    void repairWaterBillsFromVault({
+      bills: waterBills,
+      onUpdateWaterBill: handleUpdateWaterBill,
+      ownerUid: user.uid,
+    }).finally(() => {
+      waterBillRepairInFlightRef.current = false;
+    });
+  }, [authReady, user, canEdit, waterBills, vaultRevision, appSettings.firestoreWritesDisabled]);
 
   useEffect(() => {
     if (!activeUid) {
@@ -7000,14 +7030,12 @@ export default function App() {
               onSignIn={handleSignIn}
               onConnectGmail={handleManualGmailSync}
               onAddElectricityBill={handleAddElectricityBill}
-              onUpdateElectricityBill={handleUpdateElectricityBill}
               onDeleteElectricityBill={handleDeleteElectricityBill}
               onClearAllBills={handleClearAllBills}
               onAddWaterBill={handleAddWaterBill}
               onUpdateWaterBill={handleUpdateWaterBill}
               onDeleteWaterBill={handleDeleteWaterBill}
               onAddTariBill={handleAddTariBill}
-              onUpdateTariBill={handleUpdateTariBill}
               onToggleTariPaid={handleToggleTariPaid}
               onDeleteTariBill={handleDeleteTariBill}
               onAddGsePayment={handleAddGsePayment}
@@ -7051,12 +7079,9 @@ export default function App() {
               onDeleteDocument={handleDeleteLinkedDocument}
               onUploadLinkedDocument={handleUploadLinkedDocument}
               onAddElectricityBill={handleAddElectricityBill}
-              onUpdateElectricityBill={handleUpdateElectricityBill}
               onAddWaterBill={handleAddWaterBill}
               onUpdateWaterBill={handleUpdateWaterBill}
               onAddTariBill={handleAddTariBill}
-              onUpdateTariBill={handleUpdateTariBill}
-              onUpdateGsePayment={handleUpdateGsePayment}
               onDeleteElectricityBill={handleDeleteElectricityBill}
               onDeleteWaterBill={handleDeleteWaterBill}
               onDeleteTariBill={handleDeleteTariBill}

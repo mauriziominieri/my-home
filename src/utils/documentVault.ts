@@ -2417,9 +2417,9 @@ export function buildElectricityBillSharePayload(bill: BillRecord): ShareableIte
   const cleanPeriod = normalizeCleanPeriodLabel(bill.period, bill.issueDate, bill.year);
   const title = isContract
     ? `Contratto Luce · ${bill.supplier} ${bill.year}`
-    : `Bolletta Luce · ${cleanPeriod}`;
+    : `Luce · ${cleanPeriod}`;
   const lines = [
-    `⚡ *${isContract ? 'Contratto Luce' : 'Bolletta Luce'} — ${bill.supplier}*`,
+    `⚡ *${isContract ? 'Contratto Luce' : 'Luce'} — ${bill.supplier}*`,
     `Periodo: ${cleanPeriod} (Anno ${bill.year})`,
     `N° Fattura: ${bill.invoiceNumber} · Data emissione: ${bill.issueDate}`,
     `Offerta: ${bill.offerName}`,
@@ -2436,7 +2436,7 @@ export function buildElectricityBillSharePayload(bill: BillRecord): ShareableIte
     shareText: lines.join('\n'),
     htmlDocument: renderPrintableHtml(
       `${title} — ${bill.supplier}`,
-      isContract ? 'Contratto Elettrico' : 'Bolletta Elettrica',
+      isContract ? 'Contratto Elettrico' : 'Utenza Elettrica',
       [
         { label: 'Fornitore', value: bill.supplier },
         { label: 'Offerta', value: bill.offerName },
@@ -2468,7 +2468,7 @@ export function buildWaterBillSharePayload(bill: WaterBillRecord): ShareableItem
   const key = bill.pdfFileKey || getWaterBillFileKey(bill.invoiceNumber);
   const cleanPeriod = normalizeCleanPeriodLabel(bill.period, bill.issueDate, bill.year);
   const lines = [
-    `💧 *Bolletta Acqua — AcegasApsAmga*`,
+    `💧 *Acqua — AcegasApsAmga*`,
     `Periodo: ${cleanPeriod} (Anno ${bill.year})`,
     `N° Fattura: ${bill.invoiceNumber} · Data: ${bill.issueDate}`,
     `Consumo: ${bill.cubicMeters.toFixed(1).replace('.', ',')} m³`,
@@ -2479,12 +2479,12 @@ export function buildWaterBillSharePayload(bill: WaterBillRecord): ShareableItem
 
   const slug = bill.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
   return {
-    title: `Bolletta Acqua · ${cleanPeriod}`,
+    title: `Acqua · ${cleanPeriod}`,
     subtitle: `Fattura #${bill.invoiceNumber} · ${bill.totalPaid.toFixed(2).replace('.', ',')} €`,
     shareText: lines.join('\n'),
     htmlDocument: renderPrintableHtml(
-      `Bolletta Acqua · ${cleanPeriod}`,
-      'Bolletta Idrica',
+      `Acqua · ${cleanPeriod}`,
+      'Servizio Idrico',
       [
         { label: 'Gestore', value: 'AcegasApsAmga' },
         { label: 'N° Fattura', value: bill.invoiceNumber },
@@ -2510,7 +2510,7 @@ export function buildTariBillSharePayload(bill: TariBillRecord): ShareableItemPa
     bill.year
   );
   const lines = [
-    `🗑️ *Bolletta TARI — ${bill.supplier}*`,
+    `🗑️ *TARI — ${bill.supplier}*`,
     `Periodo: ${cleanPeriod} (Anno ${bill.year})`,
     `N° Avviso: ${bill.noticeNumber}`,
     `Emissione: ${bill.issueDate} · Scadenza: ${bill.dueDate}`,
@@ -2521,11 +2521,11 @@ export function buildTariBillSharePayload(bill: TariBillRecord): ShareableItemPa
 
   const slug = bill.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '');
   return {
-    title: `Bolletta TARI · ${cleanPeriod}`,
+    title: `TARI · ${cleanPeriod}`,
     subtitle: `Avviso #${bill.noticeNumber} · ${bill.totalPaid.toFixed(2).replace('.', ',')} €`,
     shareText: lines.join('\n'),
     htmlDocument: renderPrintableHtml(
-      `Bolletta TARI · ${cleanPeriod}`,
+      `TARI · ${cleanPeriod}`,
       'Tassa Rifiuti TARI',
       [
         { label: 'Ente / Fornitore', value: bill.supplier },

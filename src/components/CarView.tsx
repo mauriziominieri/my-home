@@ -5,6 +5,9 @@ import {
   Calendar,
   Car,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
   Download,
   ExternalLink,
   FileCheck2,
@@ -28,7 +31,6 @@ import {
 import {
   CarDocumentSlotType,
   CarEntryType,
-  CarInsuranceCoverage,
   CarInsurancePolicy,
   CarLogEntry,
   CarProfile,
@@ -75,33 +77,41 @@ interface CarViewProps {
   onDeleteLog: (id: string) => Promise<void>;
 }
 
+type CarTabId = 'panoramica' | 'interventi' | 'documenti' | 'polizza' | 'tecnica' | 'tutto';
+type TechGroupId = 'gpl' | 'manutenzione' | 'gomme';
+
 const ENTRY_TYPE_META: Record<
   CarEntryType,
-  { label: string; badgeClass: string; icon: typeof Wrench }
+  { label: string; shortLabel: string; accentClass: string; icon: typeof Wrench }
 > = {
   manutenzione: {
     label: 'Tagliando / Manutenzione',
-    badgeClass: 'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30',
+    shortLabel: 'Tagliandi',
+    accentClass: 'text-sky-700 dark:text-sky-300',
     icon: Wrench,
   },
   scadenza: {
     label: 'Bollo / Assicurazione / Revisione',
-    badgeClass: 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30',
+    shortLabel: 'Scadenze',
+    accentClass: 'text-amber-700 dark:text-amber-300',
     icon: Calendar,
   },
   gomme: {
     label: 'Pneumatici',
-    badgeClass: 'bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-500/30',
+    shortLabel: 'Pneumatici',
+    accentClass: 'text-violet-700 dark:text-violet-300',
     icon: Gauge,
   },
   rifornimento: {
     label: 'Rifornimento',
-    badgeClass: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30',
+    shortLabel: 'Rifornimenti',
+    accentClass: 'text-emerald-700 dark:text-emerald-300',
     icon: Fuel,
   },
   spesa_auto: {
     label: 'Altra spesa / Accessori',
-    badgeClass: 'bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600/50',
+    shortLabel: 'Altro',
+    accentClass: 'text-slate-700 dark:text-slate-300',
     icon: Car,
   },
 };
@@ -124,6 +134,13 @@ function formatEur(val: number): string {
   return `${val.toFixed(2).replace('.', ',')} €`;
 }
 
+function getInitialCarTab(): CarTabId {
+  if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+    return 'tutto';
+  }
+  return 'panoramica';
+}
+
 export function CarView({
   profile,
   insurancePolicy,
@@ -141,6 +158,13 @@ export function CarView({
   onUpdateLog,
   onDeleteLog,
 }: CarViewProps) {
+  const [activeTab, setActiveTab] = useState<CarTabId>(getInitialCarTab);
+  const [openTechGroups, setOpenTechGroups] = useState<Record<TechGroupId, boolean>>({
+    gpl: true,
+    manutenzione: false,
+    gomme: false,
+  });
+
   const [editingProfile, setEditingProfile] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
@@ -219,6 +243,9 @@ export function CarView({
     () => new Set(['rca', 'infortuni_conducente'])
   );
   const [showGlossary, setShowGlossary] = useState(false);
+  const [policyDetailTab, setPolicyDetailTab] = useState<'veicolo' | 'assicurazione' | 'soggetti'>(
+    'veicolo'
+  );
 
   // Document upload & auto-fill
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -418,7 +445,7 @@ export function CarView({
       setEditingPolicy(false);
       setDocNotice({
         tone: 'ok',
-        title: `Polizza ${nextPolicy.company} aggiornata e salvata su Firestore.`,
+        title: `Polizza ${nextPolicy.company} aggiornata e salvata.`,
       });
     } finally {
       setSavingPolicy(false);
@@ -438,7 +465,7 @@ export function CarView({
     if (file.size > MAX_CLOUD_FILE_BYTES) {
       setDocNotice({
         tone: 'err',
-        title: `Il file "${file.name}" supera il limite di ${Math.floor(MAX_CLOUD_FILE_BYTES / 1_000_000)} MB su Firebase.`,
+        title: `Il file "${file.name}" supera il limite di ${Math.floor(MAX_CLOUD_FILE_BYTES / 1_000_000)} MB.`,
       });
       return;
     }
@@ -459,8 +486,6 @@ export function CarView({
       }
 
       const parsed = parseCarDocumentText(extractedText, file.name, pendingSlotUpload);
-
-      // Build merged policy & profile updates if fields were extracted
       const hasPolicyUpdates = Object.keys(parsed.policyPatch).length > 0;
       const hasProfileUpdates = Object.keys(parsed.profilePatch).length > 0;
 
@@ -518,13 +543,13 @@ export function CarView({
         tone: 'ok',
         title:
           parsed.extractedSummary.length > 0
-            ? `"${file.name}" archiviato su Firebase e schede aggiornate automaticamente!`
-            : `"${file.name}" archiviato nello spazio documenti della Panda (${profile.plate}).`,
+            ? `"${file.name}" archiviato e schede aggiornate automaticamente.`
+            : `"${file.name}" archiviato nello spazio documenti (${profile.plate}).`,
         details:
           parsed.extractedSummary.length > 0
             ? parsed.extractedSummary
             : [
-                'File salvato nel vault sicuro Firebase (accessibile da tutti i dispositivi e anche nella pagina Documenti).',
+                'File salvato nel vault sicuro (accessibile anche nella sezione Documenti).',
               ],
       });
     } catch (err) {
@@ -642,6 +667,14 @@ export function CarView({
       });
   }, [logs, filterType]);
 
+  const allLogsNewestFirst = useMemo(() => {
+    return [...logs].sort((a, b) => {
+      const da = parseItDate(a.date)?.getTime() || 0;
+      const db = parseItDate(b.date)?.getTime() || 0;
+      return db - da;
+    });
+  }, [logs]);
+
   const totals = useMemo(() => {
     const totalCost = logs.reduce((s, l) => s + (l.costEur || 0), 0);
     const maxLogKm = logs.reduce((max, l) => Math.max(max, l.km || 0), 0);
@@ -656,31 +689,179 @@ export function CarView({
       : clean;
   }, [profile.plate]);
 
+  const docSlotStats = useMemo(() => {
+    const covered = CAR_DOCUMENT_SLOTS.filter((slot) =>
+      carDocuments.some((d) => parseCarDocumentRef(d.referenceCode)?.slotType === slot.slotType)
+    ).length;
+    return { covered, total: CAR_DOCUMENT_SLOTS.length };
+  }, [carDocuments]);
+
   const effectiveInsuranceExpiry = profile.insuranceExpiry || insurancePolicy.endDate;
   const effectiveCompany = profile.insuranceCompany || insurancePolicy.company;
 
   const deadlines = [
     {
-      label: 'Assicurazione RCA',
+      label: 'Assicurazione',
       value: effectiveInsuranceExpiry,
-      sub: `${effectiveCompany || 'ConTe.it'} · Decorrenza ${insurancePolicy.startDate}`,
+      sub: effectiveCompany || 'ConTe.it',
     },
     {
       label: 'Bollo Auto',
       value: profile.bolloExpiry,
-      sub: 'Tassa automobilistica annuale',
+      sub: 'Tassa annuale',
     },
     {
-      label: 'Revisione Ministeriale',
+      label: 'Revisione',
       value: profile.revisioneExpiry,
-      sub: 'Controllo periodico biennale',
+      sub: 'Controllo biennale',
     },
   ];
 
   const activeCoverages = insurancePolicy.coverages.filter((c) => c.active);
+  const effectiveBatteryPct = profile.batteryCapacityPct ?? batteryReminderCapacity?.pct;
+  const effectiveBatteryDate = profile.batteryCapacityDate || batteryReminderCapacity?.date;
+
+  const showTechSection = activeTab === 'tecnica' || activeTab === 'tutto';
+  const showPolicySection = activeTab === 'polizza' || activeTab === 'tutto';
+  const showDocsSection = activeTab === 'documenti' || activeTab === 'tutto';
+  const showLogsSection = activeTab === 'interventi' || activeTab === 'tutto';
+
+  const renderKeyValRows = (rows: Array<[string, string]>) => (
+    <dl className="divide-y divide-slate-200/70 dark:divide-slate-800/70 text-[13px] sm:text-xs">
+      {rows.map(([label, val]) => {
+        const isPlaceholder = val.startsWith('Da ');
+        return (
+          <div
+            key={label}
+            className="py-2 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3"
+          >
+            <dt className="text-slate-500 dark:text-slate-400 text-[11px] sm:text-xs sm:shrink-0">
+              {label}
+            </dt>
+            <dd
+              className={`sm:text-right tabular-nums break-words ${
+                isPlaceholder
+                  ? 'text-slate-400 dark:text-slate-500 italic text-xs'
+                  : 'text-slate-900 dark:text-slate-100 font-medium'
+              }`}
+            >
+              {val}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+
+  const gplRows: Array<[string, string]> = [
+    ['Alimentazione', profile.fuelType || 'Ibrido (Benzina / GPL)'],
+    [
+      'Chilometraggio attuale',
+      totals.displayKm > 0 ? `~${totals.displayKm.toLocaleString('it-IT')} km` : '150.000 km',
+    ],
+    [
+      'Serbatoio GPL',
+      profile.lpgTankLiters !== undefined
+        ? `${profile.lpgTankLiters.toFixed(2).replace('.', ',')} L`
+        : '31,84 L',
+    ],
+    [
+      'Serbatoio Benzina',
+      profile.petrolTankLiters !== undefined
+        ? `${profile.petrolTankLiters} L`
+        : 'Da verificare (es. 35 L)',
+    ],
+    ['Impianto GPL', profile.lpgSystemBrand || 'Da controllare su libretto'],
+    ['Scadenza bombola GPL', profile.lpgTankExpiry || 'Da verificare (10 anni)'],
+    ['Classe ambientale', profile.euroClass || 'Da verificare (punto V.9)'],
+    ['Motorizzazione', profile.engine || '1.2'],
+  ];
+
+  const maintenanceRows: Array<[string, string]> = [
+    [
+      'Olio motore',
+      profile.oilSpec
+        ? `${profile.oilSpec}${profile.oilCapacityLiters ? ` (${profile.oilCapacityLiters} L)` : ''}`
+        : 'Da verificare (es. 5W-40)',
+    ],
+    [
+      'Ultimo cambio olio',
+      profile.lastOilChangeDate || profile.lastOilChangeKm
+        ? `${profile.lastOilChangeDate || 'Data n/d'}${
+            profile.lastOilChangeKm
+              ? ` · ${profile.lastOilChangeKm.toLocaleString('it-IT')} km`
+              : ''
+          }`
+        : 'Da annotare (data e km)',
+    ],
+    [
+      'Intervallo cambio olio',
+      `${(profile.oilIntervalKm || 15000).toLocaleString('it-IT')} km o ${
+        profile.oilIntervalMonths || 12
+      } mesi`,
+    ],
+    [
+      'Batteria (Ah / Spunto)',
+      profile.batterySpec || 'Da verificare nel cofano (es. 12V 50Ah)',
+    ],
+    [
+      'Data cambio batteria',
+      profile.batteryInstalledDate
+        ? `${profile.batteryInstalledDate} (durata ~${profile.batteryIntervalMonths || 54} mesi)`
+        : 'Da annotare',
+    ],
+    [
+      'Capacità batteria (%)',
+      effectiveBatteryPct !== undefined
+        ? `${effectiveBatteryPct}%${effectiveBatteryDate ? ` (${effectiveBatteryDate})` : ''}`
+        : 'Da annotare dopo test',
+    ],
+    [
+      'Cinghia distribuzione',
+      profile.timingBeltDate || profile.timingBeltKm
+        ? `${profile.timingBeltDate || 'Data n/d'}${
+            profile.timingBeltKm ? ` · ${profile.timingBeltKm.toLocaleString('it-IT')} km` : ''
+          }`
+        : 'Da verificare (~100-120k km)',
+    ],
+    [
+      'Candele (GPL)',
+      profile.sparkPlugsDate || profile.sparkPlugsKm
+        ? `${profile.sparkPlugsDate || 'Data n/d'}${
+            profile.sparkPlugsKm ? ` · ${profile.sparkPlugsKm.toLocaleString('it-IT')} km` : ''
+          }`
+        : 'Da annotare (ogni ~30k km)',
+    ],
+    [
+      'Liquidi freni / radiatore',
+      profile.brakeFluidDate || profile.coolantDate
+        ? `Freni: ${profile.brakeFluidDate || '—'} · Rad.: ${profile.coolantDate || '—'}`
+        : 'Da annotare',
+    ],
+  ];
+
+  const codesRows: Array<[string, string]> = [
+    ['Misura pneumatici', profile.tireSize || 'Da leggere su spalla / libretto'],
+    ['Pressione (bar)', profile.tirePressure || 'Da leggere su montante portiera'],
+    ['Numero telaio (VIN)', profile.vin || 'Da copiare da libretto'],
+    ['Codice vernice', profile.paintCode || 'Da leggere su targhetta cofano'],
+    ['Codice autoradio', profile.radioCode || 'Da annotare'],
+    ['Seconda chiave / Card', profile.spareKeyNote || 'Da annotare'],
+    ['Scadenza Bollo', profile.bolloExpiry || 'Da inserire'],
+    ['Scadenza Revisione', profile.revisioneExpiry || 'Da inserire'],
+  ];
+
+  const tabs: Array<{ id: CarTabId; label: string }> = [
+    { id: 'panoramica', label: 'Panoramica' },
+    { id: 'interventi', label: `Interventi (${logs.length})` },
+    { id: 'documenti', label: `Documenti (${carDocuments.length})` },
+    { id: 'polizza', label: 'Polizza' },
+    { id: 'tecnica', label: 'Tecnica & GPL' },
+    { id: 'tutto', label: 'Vedi tutto' },
+  ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Hidden shared upload input for car documents */}
       <input
         ref={uploadInputRef}
@@ -690,46 +871,48 @@ export function CarView({
         className="hidden"
       />
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Car className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-            Macchina — {insurancePolicy.vehicleFullName || `${profile.brand} ${profile.model}`}
+      {/* Header + Primary Actions */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 tracking-tight">
+            <Car className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
+            <span className="truncate">
+              {insurancePolicy.vehicleFullName || `${profile.brand} ${profile.model}`}
+            </span>
           </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            Polizza ConTe.it, garanzie spiegate in modo semplice, archivio documenti auto con compilazione automatica delle schede e storico manutenzioni.
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+            Scadenze, polizza {effectiveCompany}, documenti di bordo e storico tagliandi.
           </p>
         </div>
 
         {!readOnly && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={openEditPolicy}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-300 dark:border-emerald-500/35 rounded-lg transition-colors"
-            >
-              <Shield className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              Modifica polizza
-            </button>
-            <button
-              type="button"
-              onClick={openEditProfile}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg transition-colors"
-            >
-              <Pencil className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-              Dati veicolo
-            </button>
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
                 resetLogForm();
                 setShowLogForm(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg transition-colors"
+              className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
-              Registra intervento
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Registra intervento</span>
+            </button>
+            <button
+              type="button"
+              onClick={openEditProfile}
+              className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors whitespace-nowrap"
+            >
+              <Pencil className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+              <span>Dati veicolo</span>
+            </button>
+            <button
+              type="button"
+              onClick={openEditPolicy}
+              className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 rounded-xl transition-colors whitespace-nowrap"
+            >
+              <Shield className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>Modifica polizza</span>
             </button>
           </div>
         )}
@@ -740,16 +923,16 @@ export function CarView({
         onSignIn={onSignIn}
         pageName="Macchina & Assicurazione"
         unlockedFeatures={[
-          'Visualizza i dati completi del contraente/proprietario e modifica la polizza ConTe.it',
-          'Carica Certificato di Assicurazione, Attestato di Rischio e Libretto per aggiornare automaticamente le schede',
-          'Registra o modifica tagliandi, pneumatici, rifornimenti e scadenze su Firestore',
+          'Dati completi del contraente/proprietario e modifica polizza',
+          'Caricamento PDF con lettura automatica di polizza, attestato e libretto',
+          'Registrazione tagliandi, gomme, rifornimenti e scadenze',
         ]}
       />
 
       {docNotice && (
         <div
           role={docNotice.tone === 'err' ? 'alert' : 'status'}
-          className={`rounded-xl border px-4 py-3 text-xs flex items-start justify-between gap-3 ${
+          className={`rounded-2xl border px-4 py-3 text-xs flex items-start justify-between gap-3 ${
             docNotice.tone === 'err'
               ? 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-200'
               : docNotice.tone === 'ok'
@@ -757,7 +940,7 @@ export function CarView({
                 : 'bg-sky-50 dark:bg-sky-500/10 border-sky-200 dark:border-sky-500/30 text-sky-800 dark:text-sky-200'
           }`}
         >
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 min-w-0">
             <div className="font-semibold flex items-center gap-2">
               {docNotice.tone === 'ok' ? (
                 <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -767,14 +950,9 @@ export function CarView({
               <span>{docNotice.title}</span>
             </div>
             {docNotice.details && docNotice.details.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-0.5">
+              <div className="text-[11px] opacity-90 space-y-0.5">
                 {docNotice.details.map((item, i) => (
-                  <span
-                    key={i}
-                    className="px-2 py-0.5 rounded bg-white dark:bg-slate-950/60 border border-emerald-200 dark:border-emerald-500/25 text-[11px] font-mono text-emerald-700 dark:text-emerald-200"
-                  >
-                    {item}
-                  </span>
+                  <div key={i}>· {item}</div>
                 ))}
               </div>
             )}
@@ -782,108 +960,91 @@ export function CarView({
           <button
             type="button"
             onClick={() => setDocNotice(null)}
-            className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white p-0.5 shrink-0"
-            aria-label="Chiudi avviso documento"
+            className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white shrink-0"
+            aria-label="Chiudi avviso"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Hero Scheda Veicolo + Targa Italiana + Scadenze */}
-      <section className="bg-gradient-to-br from-white via-white to-sky-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/40 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-4 shadow-xs dark:shadow-none">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="inline-flex items-stretch rounded-md overflow-hidden border-2 border-slate-300 bg-white shadow-md select-all shrink-0">
-              <div className="w-5 bg-blue-700 flex flex-col items-center justify-end pb-1 text-[9px] font-bold text-white leading-none">
+      {/* Hero Scheda Veicolo + Targa + Griglia 2x2 Scadenze */}
+      <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="inline-flex items-stretch rounded-lg overflow-hidden border-2 border-slate-300 bg-white shadow-xs select-all shrink-0">
+              <div className="w-4 bg-blue-700 flex flex-col items-center justify-end pb-1 text-[8px] font-bold text-white leading-none">
                 I
               </div>
-              <div className="px-3 py-1.5 font-mono text-lg font-black tracking-wider text-slate-950">
+              <div className="px-2.5 py-1 font-mono text-base sm:text-lg font-black tracking-wider text-slate-950 whitespace-nowrap">
                 {formattedPlate}
               </div>
-              <div className="w-4 bg-blue-700" />
+              <div className="w-3 bg-blue-700" />
             </div>
 
-            <div>
-              <div className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                {insurancePolicy.vehicleFullName || `${profile.brand} ${profile.model}`}
+            <div className="min-w-0">
+              <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                {profile.brand} {profile.model}
               </div>
-              <div className="text-xs text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5 tabular-nums">
-                <span>
-                  Immatricolazione:{' '}
-                  <strong className="text-slate-800 dark:text-slate-200">
-                    {insurancePolicy.registrationDate || profile.year || '15/02/2010'}
-                  </strong>
+              <div className="text-xs text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 tabular-nums">
+                <span>{profile.fuelType || 'Ibrido Benzina / GPL'}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                  {totals.displayKm > 0
+                    ? `${totals.displayKm.toLocaleString('it-IT')} km`
+                    : '150.000 km'}
                 </span>
-                <span>
-                  Alimentazione:{' '}
-                  <strong className="text-slate-800 dark:text-slate-200">
-                    {profile.fuelType || 'Ibrido (Benzina / GPL)'}
-                  </strong>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-emerald-700 dark:text-emerald-300">
+                  GPL{' '}
+                  {profile.lpgTankLiters !== undefined
+                    ? `${profile.lpgTankLiters.toFixed(2).replace('.', ',')} L`
+                    : '31,84 L'}
                 </span>
-                <span>
-                  Odometro:{' '}
-                  <strong className="text-slate-800 dark:text-slate-200 font-mono">
-                    {totals.displayKm > 0
-                      ? `${totals.displayKm.toLocaleString('it-IT')} km`
-                      : '150.000 km'}
-                  </strong>
-                </span>
-                <span>
-                  Serbatoio GPL:{' '}
-                  <strong className="text-emerald-700 dark:text-emerald-300 font-mono">
-                    {profile.lpgTankLiters !== undefined
-                      ? `${profile.lpgTankLiters.toFixed(2).replace('.', ',')} L`
-                      : '31,84 L'}
-                  </strong>
-                </span>
-                <span>
-                  Valore stimato:{' '}
-                  <strong className="text-slate-800 dark:text-slate-200 font-mono">
-                    {formatEur(insurancePolicy.vehicleValueEur)}
-                  </strong>
-                </span>
-                <span>
-                  Ricovero: <strong className="text-slate-800 dark:text-slate-200">{insurancePolicy.overnightParking}</strong>
-                </span>
+                {insurancePolicy.registrationDate && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>Imm. {insurancePolicy.registrationDate}</span>
+                  </>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 pb-0.5 shrink-0">
             {onOpenReminders && (
               <button
                 type="button"
                 onClick={onOpenReminders}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-200 dark:border-amber-500/35 rounded-lg"
+                className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-200 dark:border-amber-500/35 rounded-xl whitespace-nowrap shrink-0"
               >
                 <Calendar className="w-3.5 h-3.5" />
-                Promemoria &amp; Scadenze
+                <span>Promemoria</span>
               </button>
             )}
             <a
               href="https://www.ilportaledellautomobilista.it/web/portale-automobilista/verifica-ultima-revisione"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 rounded-lg"
+              className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 rounded-xl whitespace-nowrap shrink-0"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              Verifica Revisione ({profile.plate})
+              <span>Verifica Revisione</span>
             </a>
             <a
               href="https://online.aci.it/acinet/calcolobollo/"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg"
+              className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl whitespace-nowrap shrink-0"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              Calcolo Bollo ACI
+              <span>Calcolo Bollo ACI</span>
             </a>
           </div>
         </div>
 
-        {/* Scadenze principali + Dati tecnici */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+        {/* Griglia 2x2 su mobile, 4 colonne su desktop */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
           {deadlines.map((d) => {
             const days = getDaysRemaining(d.value);
             const urgent = days !== null && days <= 30;
@@ -891,29 +1052,35 @@ export function CarView({
             return (
               <div
                 key={d.label}
-                className={`rounded-xl p-3.5 border ${
+                className={`rounded-xl p-3 sm:p-3.5 border ${
                   expired
-                    ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-500/40'
+                    ? 'bg-rose-50/90 dark:bg-rose-950/30 border-rose-200 dark:border-rose-500/40'
                     : urgent
-                      ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/40'
-                      : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800'
+                      ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/40'
+                      : 'bg-slate-50 dark:bg-slate-950/65 border-slate-200/80 dark:border-slate-800'
                 }`}
               >
-                <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                   {d.label}
                 </div>
-                <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5 truncate">
                   {d.value || 'Da inserire'}
                 </div>
                 <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
                   {days !== null ? (
                     expired ? (
-                      <span className="text-rose-700 dark:text-rose-300 font-medium">
-                        Scaduta da {Math.abs(days)} gg · {d.sub}
+                      <span className="text-rose-700 dark:text-rose-300 font-semibold">
+                        Scaduta da {Math.abs(days)} gg
                       </span>
                     ) : (
-                      <span className={urgent ? 'text-amber-700 dark:text-amber-300 font-medium' : 'text-emerald-700 dark:text-emerald-300'}>
-                        Tra {days} giorni · {d.sub}
+                      <span
+                        className={
+                          urgent
+                            ? 'text-amber-700 dark:text-amber-300 font-semibold'
+                            : 'text-emerald-700 dark:text-emerald-300 font-medium'
+                        }
+                      >
+                        Tra {days} giorni
                       </span>
                     )
                   ) : (
@@ -924,412 +1091,543 @@ export function CarView({
             );
           })}
 
-          <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Premio Polizza / Odometro
+          <div className="bg-slate-50 dark:bg-slate-950/65 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 sm:p-3.5">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Premio Polizza
             </div>
-            <div className="text-base font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
-              {formatEur(insurancePolicy.totalPremiumEur)}{' '}
-              <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-                / {insurancePolicy.paymentFrequency}
-              </span>
+            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5 truncate">
+              {formatEur(insurancePolicy.totalPremiumEur)}
             </div>
-            <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
-              Dichiarati {insurancePolicy.annualKm.toLocaleString('it-IT')} km/anno
-              {totals.displayKm > 0
-                ? ` · Attuali ~${totals.displayKm.toLocaleString('it-IT')} km`
-                : ''}
+            <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate tabular-nums">
+              {insurancePolicy.paymentFrequency} · {insurancePolicy.annualKm.toLocaleString('it-IT')} km/anno
             </div>
-          </div>
-        </div>
-
-        {(profile.vin || profile.notes || profile.tireSize) && (
-          <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center gap-x-6 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
-            {profile.tireSize && (
-              <span>
-                Pneumatici: <span className="font-mono text-slate-800 dark:text-slate-200">{profile.tireSize}</span>
-              </span>
-            )}
-            {profile.vin && (
-              <span>
-                Telaio / VIN: <span className="font-mono text-slate-800 dark:text-slate-200">{profile.vin}</span>
-              </span>
-            )}
-            {profile.notes && <span className="italic">{profile.notes}</span>}
-          </div>
-        )}
-      </section>
-
-      {/* Scheda Tecnica, Impianto GPL & Voci Utili da Appuntare */}
-      <section className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-              Scheda Tecnica, Impianto GPL &amp; Dati Manutenzione
-            </h2>
-            <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-              Dati tecnici del veicolo, impianto GPL ({profile.lpgTankLiters !== undefined ? `${profile.lpgTankLiters.toFixed(2).replace('.', ',')} L` : '31,84 L'}) e voci utili da verificare in auto e compilare manualmente.
-            </p>
-          </div>
-          {!readOnly && (
-            <button
-              type="button"
-              onClick={openEditProfile}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 rounded-lg transition-colors"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              Compila / Modifica voci auto
-            </button>
-          )}
-        </div>
-
-        <div className="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Colonna 1: Alimentazione Ibrida & Impianto GPL */}
-          <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 border-b border-slate-200 dark:border-slate-800 pb-2">
-              <Fuel className="w-4 h-4" />
-              Motorizzazione, Serbatoi &amp; GPL
-            </div>
-            <dl className="space-y-1.5 text-xs">
-              {[
-                ['Sistema alimentazione', profile.fuelType || 'Ibrido (Benzina / GPL)'],
-                [
-                  'Chilometraggio attuale',
-                  totals.displayKm > 0
-                    ? `~${totals.displayKm.toLocaleString('it-IT')} km`
-                    : '150.000 km',
-                ],
-                [
-                  'Capacità serbatoio GPL',
-                  profile.lpgTankLiters !== undefined
-                    ? `${profile.lpgTankLiters.toFixed(2).replace('.', ',')} L`
-                    : '31,84 L',
-                ],
-                [
-                  'Capacità serbatoio Benzina',
-                  profile.petrolTankLiters !== undefined
-                    ? `${profile.petrolTankLiters} L`
-                    : 'Da verificare (es. 35 L)',
-                ],
-                ['Marca / modello impianto GPL', profile.lpgSystemBrand || 'Da controllare sul libretto / vano motore'],
-                ['Scadenza bombola GPL (10 anni)', profile.lpgTankExpiry || 'Da verificare (stampigliata su serbatoio)'],
-                ['Classe ambientale Euro', profile.euroClass || 'Da verificare sul libretto (punto V.9)'],
-                ['Motorizzazione / CV', profile.engine || '1.2'],
-              ].map(([label, val]) => {
-                const isPlaceholder = val.startsWith('Da ');
-                return (
-                  <div key={label} className="flex items-start justify-between gap-2">
-                    <dt className="text-slate-500 dark:text-slate-400 shrink-0">{label}</dt>
-                    <dd
-                      className={`text-right tabular-nums ${
-                        isPlaceholder
-                          ? 'text-slate-400 dark:text-slate-500 italic text-[11px]'
-                          : 'text-slate-900 dark:text-slate-100 font-medium'
-                      }`}
-                    >
-                      {val}
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
-          </div>
-
-          {/* Colonna 2: Olio, Batteria & Tagliandi */}
-          <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-sky-700 dark:text-sky-300 border-b border-slate-200 dark:border-slate-800 pb-2">
-              <Wrench className="w-4 h-4" />
-              Olio, Batteria &amp; Manutenzioni Periodiche
-            </div>
-            <dl className="space-y-1.5 text-xs">
-              {[
-                [
-                  'Olio motore (specifica)',
-                  profile.oilSpec
-                    ? `${profile.oilSpec}${profile.oilCapacityLiters ? ` (${profile.oilCapacityLiters} L)` : ''}`
-                    : 'Da verificare (es. 5W-40 / 10W-40)',
-                ],
-                [
-                  'Ultimo cambio olio',
-                  profile.lastOilChangeDate || profile.lastOilChangeKm
-                    ? `${profile.lastOilChangeDate || 'Data n/d'}${
-                        profile.lastOilChangeKm
-                          ? ` · ${profile.lastOilChangeKm.toLocaleString('it-IT')} km`
-                          : ''
-                      }`
-                    : 'Da annotare (data & km)',
-                ],
-                [
-                  'Intervallo cambio olio',
-                  `${(profile.oilIntervalKm || 15000).toLocaleString('it-IT')} km o ${
-                    profile.oilIntervalMonths || 12
-                  } mesi`,
-                ],
-                [
-                  'Batteria (specifica / Ah)',
-                  profile.batterySpec || 'Da verificare nel cofano (es. 12V 44Ah/50Ah)',
-                ],
-                [
-                  'Data cambio batteria',
-                  profile.batteryInstalledDate
-                    ? `${profile.batteryInstalledDate} (durata ~${profile.batteryIntervalMonths || 54} mesi)`
-                    : 'Da annotare (es. 26/11/2026)',
-                ],
-                [
-                  'Capacità batteria (%)',
-                  (() => {
-                    const pct = profile.batteryCapacityPct ?? batteryReminderCapacity?.pct;
-                    const dt = profile.batteryCapacityDate || batteryReminderCapacity?.date;
-                    return pct !== undefined
-                      ? `${pct}%${dt ? ` (misurata il ${dt})` : ''}`
-                      : 'Da annotare (es. 36% al 26/11/2026)';
-                  })(),
-                ],
-                [
-                  'Cinghia distribuzione',
-                  profile.timingBeltDate || profile.timingBeltKm
-                    ? `${profile.timingBeltDate || 'Data n/d'}${
-                        profile.timingBeltKm ? ` · ${profile.timingBeltKm.toLocaleString('it-IT')} km` : ''
-                      }`
-                    : 'Da verificare (ogni ~100-120k km / 5 anni)',
-                ],
-                [
-                  'Candele (importanti su GPL)',
-                  profile.sparkPlugsDate || profile.sparkPlugsKm
-                    ? `${profile.sparkPlugsDate || 'Data n/d'}${
-                        profile.sparkPlugsKm ? ` · ${profile.sparkPlugsKm.toLocaleString('it-IT')} km` : ''
-                      }`
-                    : 'Da annotare (su GPL ogni ~30k km)',
-                ],
-                [
-                  'Liquido freni / Radiatore',
-                  profile.brakeFluidDate || profile.coolantDate
-                    ? `Freni: ${profile.brakeFluidDate || '—'} · Rad.: ${profile.coolantDate || '—'}`
-                    : 'Da annotare',
-                ],
-              ].map(([label, val]) => {
-                const isPlaceholder = val.startsWith('Da ');
-                return (
-                  <div key={label} className="flex items-start justify-between gap-2">
-                    <dt className="text-slate-500 dark:text-slate-400 shrink-0">{label}</dt>
-                    <dd
-                      className={`text-right tabular-nums ${
-                        isPlaceholder
-                          ? 'text-slate-400 dark:text-slate-500 italic text-[11px]'
-                          : 'text-slate-900 dark:text-slate-100 font-medium'
-                      }`}
-                    >
-                      {val}
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
-          </div>
-
-          {/* Colonna 3: Gomme, Codici Segreti & Dotazioni */}
-          <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-amber-700 dark:text-amber-300 border-b border-slate-200 dark:border-slate-800 pb-2">
-              <Gauge className="w-4 h-4" />
-              Gomme, Codici Utili &amp; Libretto
-            </div>
-            <dl className="space-y-1.5 text-xs">
-              {[
-                ['Misura pneumatici (libretto)', profile.tireSize || 'Da leggere su spalla gomma / libretto'],
-                ['Pressione gonfiaggio (bar)', profile.tirePressure || 'Da controllare su montante portiera'],
-                ['Numero telaio (VIN)', profile.vin || 'Da copiare da libretto / parabrezza'],
-                ['Codice vernice carrozzeria', profile.paintCode || 'Da leggere su targhetta cofano/portellone'],
-                ['Codice sblocco autoradio', profile.radioCode || 'Da annotare (utile se si stacca la batteria)'],
-                ['Seconda chiave / Code Card', profile.spareKeyNote || 'Da annotare dove si trova'],
-                ['Scadenza Bollo', profile.bolloExpiry || 'Da inserire'],
-                ['Scadenza Revisione', profile.revisioneExpiry || 'Da inserire'],
-              ].map(([label, val]) => {
-                const isPlaceholder = val.startsWith('Da ');
-                return (
-                  <div key={label} className="flex items-start justify-between gap-2">
-                    <dt className="text-slate-500 dark:text-slate-400 shrink-0">{label}</dt>
-                    <dd
-                      className={`text-right tabular-nums ${
-                        isPlaceholder
-                          ? 'text-slate-400 dark:text-slate-500 italic text-[11px]'
-                          : 'text-slate-900 dark:text-slate-100 font-medium'
-                      }`}
-                    >
-                      {val}
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
           </div>
         </div>
       </section>
 
-      {/* Polizza Assicurativa ConTe.it & Garanzie con spiegazioni */}
-      <section className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
-        <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Polizza Assicurativa {insurancePolicy.company}
-              </h2>
-              <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 rounded">
-                Classe CU {insurancePolicy.classCu} · Classe Admiral {insurancePolicy.classInternal}
-              </span>
-              {insurancePolicy.policyNumber && (
-                <span className="px-2 py-0.5 text-[10px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded">
-                  Polizza #{insurancePolicy.policyNumber}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 tabular-nums">
-              Decorrenza <strong className="text-slate-800 dark:text-slate-200">{insurancePolicy.startDate}</strong> → Scadenza{' '}
-              <strong className="text-slate-800 dark:text-slate-200">{insurancePolicy.endDate}</strong> · Frazionamento{' '}
-              <strong className="text-slate-800 dark:text-slate-200">{insurancePolicy.paymentFrequency}</strong> · Premio totale{' '}
-              <strong className="text-emerald-700 dark:text-emerald-300 font-mono">
-                {formatEur(insurancePolicy.totalPremiumEur)}
-              </strong>
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+      {/* Navigation Tabs: Single-line, Thumb-swipeable */}
+      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
+        {tabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
             <button
+              key={tab.id}
               type="button"
-              onClick={() => setShowGlossary((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
-                showGlossary
-                  ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
-                  : 'bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30 hover:bg-sky-100 dark:hover:bg-sky-500/20'
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[42px] md:min-h-[36px] px-3.5 py-2 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                active
+                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              {showGlossary ? 'Nascondi guida termini' : 'Guida semplice: cosa significano le voci?'}
+              {tab.label}
             </button>
+          );
+        })}
+      </div>
+
+      {/* ==================== PANORAMICA (MOBILE-FIRST OVERVIEW) ==================== */}
+      {activeTab === 'panoramica' && (
+        <div className="space-y-4">
+          {/* Quick Tap Cards to Jump to Key Areas */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveTab('documenti')}
+              className="w-full min-h-[72px] text-left bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                  <FileCheck2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Documenti di Bordo
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                    {docSlotStats.covered} su {docSlotStats.total} completi · {carDocuments.length} file
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('polizza')}
+              className="w-full min-h-[72px] text-left bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-500/40 rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Polizza {effectiveCompany}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+                    {activeCoverages.length} garanzie · Classe CU {insurancePolicy.classCu}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('tecnica')}
+              className="w-full min-h-[72px] text-left bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-500/40 rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Wrench className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Tecnica, Olio &amp; GPL
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+                    {effectiveBatteryPct !== undefined
+                      ? `Batteria ${effectiveBatteryPct}%`
+                      : profile.tireSize || 'Specifiche, oli e codici'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+          </div>
+
+          {/* Quick Upload CTA */}
+          {!readOnly && (
+            <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Carica un documento auto (PDF o foto)
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Polizza, certificato assicurazione o libretto: estrae e aggiorna i dati in automatico.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={uploadingDoc}
+                onClick={() => triggerUploadForSlot('polizza_contratto')}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 disabled:opacity-60 rounded-xl shrink-0"
+              >
+                <Upload className="w-4 h-4" />
+                <span>{uploadingDoc ? 'Caricamento...' : 'Carica PDF / Foto'}</span>
+              </button>
+            </div>
+          )}
+
+          {/* Latest Interventions Preview */}
+          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                Ultimi interventi ({logs.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setActiveTab('interventi')}
+                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/10 rounded-lg"
+              >
+                <span>Vedi tutti</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {allLogsNewestFirst.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                <p>Nessun intervento o spesa registrata.</p>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetLogForm();
+                      setShowLogForm(true);
+                    }}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 rounded-xl"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Aggiungi il primo intervento
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {allLogsNewestFirst.slice(0, 4).map((log) => {
+                  const meta = ENTRY_TYPE_META[log.entryType] || ENTRY_TYPE_META.manutenzione;
+                  const Icon = meta.icon;
+                  return (
+                    <div
+                      key={log.id}
+                      className="px-4 py-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 mt-0.5">
+                          <Icon className={`w-4 h-4 ${meta.accentClass}`} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {log.title}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 mt-0.5 tabular-nums">
+                            <span>{meta.shortLabel}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono">{log.date}</span>
+                            {log.km !== undefined && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono text-sky-700 dark:text-sky-300">
+                                  {log.km.toLocaleString('it-IT')} km
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {log.costEur !== undefined && (
+                          <span className="font-mono tabular-nums text-sm font-bold text-slate-900 dark:text-slate-100">
+                            {formatEur(log.costEur)}
+                          </span>
+                        )}
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => openEditLog(log)}
+                            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 rounded-xl"
+                            aria-label={`Modifica ${log.title}`}
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== SCHEDA TECNICA, IMPIANTO GPL & MANUTENZIONE ==================== */}
+      {showTechSection && (
+        <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                Scheda Tecnica, GPL &amp; Manutenzione
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Specifiche del veicolo, impianto GPL, liquidi, batteria e codici utili.
+              </p>
+            </div>
             {!readOnly && (
               <button
                 type="button"
-                onClick={openEditPolicy}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg"
+                onClick={openEditProfile}
+                className="min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 border border-sky-200 dark:border-sky-500/30 rounded-xl transition-colors shrink-0"
               >
                 <Pencil className="w-3.5 h-3.5" />
-                Modifica voci
+                <span>Compila / Modifica voci</span>
               </button>
             )}
           </div>
-        </div>
 
-        {/* Garanzie & Costi */}
-        <div className="p-4 sm:p-5 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {activeCoverages.map((cov) => {
-              const isExpanded = expandedCoverageIds.has(cov.id);
-              const pct =
-                insurancePolicy.totalPremiumEur > 0
-                  ? Math.round((cov.premiumEur / insurancePolicy.totalPremiumEur) * 100)
-                  : 0;
-              return (
-                <div
-                  key={cov.id}
-                  className="bg-slate-50 dark:bg-slate-950/75 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 flex flex-col justify-between gap-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{cov.name}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                        Incidenza sul premio: {pct}%
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-sm font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
-                        {formatEur(cov.premiumEur)}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleCoverageInfo(cov.id)}
-                        className="inline-flex items-center gap-1 text-[10px] text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 mt-0.5"
-                      >
-                        <HelpCircle className="w-3 h-3" />
-                        {isExpanded ? 'Nascondi info' : 'Cos’è?'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {cov.note && isExpanded && (
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed pt-2 border-t border-slate-200 dark:border-slate-800/80">
-                      {cov.note}
-                    </p>
+          <div className="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-3 gap-3.5 sm:gap-4">
+            {/* Group 1: GPL */}
+            <div className="bg-slate-50 dark:bg-slate-950/65 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenTechGroups((prev) => ({ ...prev, gpl: !prev.gpl }))
+                }
+                className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-2 text-left border-b border-slate-200/80 dark:border-slate-800 lg:pointer-events-none"
+              >
+                <span className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  <Fuel className="w-4 h-4 shrink-0" />
+                  Motorizzazione &amp; GPL
+                </span>
+                <span className="lg:hidden text-slate-400">
+                  {openTechGroups.gpl ? (
+                    <ChevronUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
                   )}
-                </div>
-              );
-            })}
-
-            {/* Totale riepilogo */}
-            <div className="bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-500/30 rounded-xl p-3.5 flex flex-col justify-between gap-2">
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-emerald-700 dark:text-emerald-300 font-semibold">
-                  Totale Polizza ({insurancePolicy.paymentFrequency})
-                </div>
-                <div className="text-xl font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
-                  {formatEur(insurancePolicy.totalPremiumEur)}
-                </div>
+                </span>
+              </button>
+              <div className={`p-4 ${openTechGroups.gpl ? 'block' : 'hidden lg:block'}`}>
+                {renderKeyValRows(gplRows)}
               </div>
-              <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                Comprende tutte le {activeCoverages.length} garanzie attive. Scadenza il{' '}
-                <strong className="text-slate-900 dark:text-slate-100">{insurancePolicy.endDate}</strong> (+15 gg di comporto solo RCA in Italia).
+            </div>
+
+            {/* Group 2: Olio, Batteria & Tagliandi */}
+            <div className="bg-slate-50 dark:bg-slate-950/65 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenTechGroups((prev) => ({ ...prev, manutenzione: !prev.manutenzione }))
+                }
+                className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-2 text-left border-b border-slate-200/80 dark:border-slate-800 lg:pointer-events-none"
+              >
+                <span className="flex items-center gap-2 text-xs font-bold text-sky-700 dark:text-sky-300">
+                  <Wrench className="w-4 h-4 shrink-0" />
+                  Olio, Batteria &amp; Tagliandi
+                </span>
+                <span className="lg:hidden text-slate-400">
+                  {openTechGroups.manutenzione ? (
+                    <ChevronUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </span>
+              </button>
+              <div className={`p-4 ${openTechGroups.manutenzione ? 'block' : 'hidden lg:block'}`}>
+                {renderKeyValRows(maintenanceRows)}
+              </div>
+            </div>
+
+            {/* Group 3: Gomme & Codici */}
+            <div className="bg-slate-50 dark:bg-slate-950/65 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenTechGroups((prev) => ({ ...prev, gomme: !prev.gomme }))
+                }
+                className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-2 text-left border-b border-slate-200/80 dark:border-slate-800 lg:pointer-events-none"
+              >
+                <span className="flex items-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-300">
+                  <Gauge className="w-4 h-4 shrink-0" />
+                  Gomme, Codici &amp; Libretto
+                </span>
+                <span className="lg:hidden text-slate-400">
+                  {openTechGroups.gomme ? (
+                    <ChevronUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </span>
+              </button>
+              <div className={`p-4 ${openTechGroups.gomme ? 'block' : 'hidden lg:block'}`}>
+                {renderKeyValRows(codesRows)}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ==================== POLIZZA ASSICURATIVA & GARANZIE ==================== */}
+      {showPolicySection && (
+        <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Polizza Assicurativa {insurancePolicy.company}
+                </h2>
+              </div>
+              <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                <span>Classe CU {insurancePolicy.classCu}</span>
+                <span aria-hidden="true">·</span>
+                <span>Admiral {insurancePolicy.classInternal}</span>
+                {insurancePolicy.policyNumber && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono">Polizza #{insurancePolicy.policyNumber}</span>
+                  </>
+                )}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 tabular-nums">
+                {insurancePolicy.startDate} →{' '}
+                <strong className="text-slate-900 dark:text-slate-100">
+                  {insurancePolicy.endDate}
+                </strong>{' '}
+                · {insurancePolicy.paymentFrequency} ·{' '}
+                <strong className="text-emerald-700 dark:text-emerald-300 font-mono">
+                  {formatEur(insurancePolicy.totalPremiumEur)}
+                </strong>
               </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowGlossary((v) => !v)}
+                className={`min-h-[44px] md:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors ${
+                  showGlossary
+                    ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                    : 'bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30 hover:bg-sky-100 dark:hover:bg-sky-500/20'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>{showGlossary ? 'Nascondi guida' : 'Guida semplice termini'}</span>
+              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={openEditPolicy}
+                  className="min-h-[44px] md:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Modifica voci</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Glossario completo per non esperti */}
-          {showGlossary && (
-            <div className="bg-slate-50 dark:bg-slate-950/80 border border-sky-200 dark:border-sky-500/30 rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-sky-700 dark:text-sky-300">
-                  <BookOpen className="w-4 h-4" />
-                  Guida semplice all&apos;assicurazione auto (spiegata senza gergo tecnico)
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowGlossary(false)}
-                  className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-                >
-                  Chiudi
-                </button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {INSURANCE_GLOSSARY.map((item) => (
+          <div className="p-4 sm:p-5 space-y-4">
+            {/* Garanzie attive */}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-3">
+              {activeCoverages.map((cov) => {
+                const isExpanded = expandedCoverageIds.has(cov.id);
+                const pct =
+                  insurancePolicy.totalPremiumEur > 0
+                    ? Math.round((cov.premiumEur / insurancePolicy.totalPremiumEur) * 100)
+                    : 0;
+                return (
                   <div
-                    key={item.id}
-                    className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-lg p-3 space-y-1.5"
+                    key={cov.id}
+                    className="bg-slate-50 dark:bg-slate-950/65 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3.5 flex flex-col justify-between gap-2"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">{item.term}</h3>
-                      <span className="px-1.5 py-0.5 text-[10px] font-medium bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 rounded">
-                        {item.shortTag}
-                      </span>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-sm sm:text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {cov.name}
+                        </div>
+                        <div className="text-xs sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                          {pct}% del premio
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
+                          {formatEur(cov.premiumEur)}
+                        </div>
+                        {cov.note && (
+                          <button
+                            type="button"
+                            onClick={() => toggleCoverageInfo(cov.id)}
+                            className="min-h-[32px] inline-flex items-center gap-1 text-xs sm:text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 mt-0.5"
+                          >
+                            <HelpCircle className="w-3.5 h-3.5" />
+                            <span>{isExpanded ? 'Nascondi' : 'Cos’è?'}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">{item.summary}</p>
-                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300/90 leading-relaxed">
-                      <strong>Perché conta:</strong> {item.whyItMatters}
-                    </p>
+
+                    {cov.note && isExpanded && (
+                      <p className="text-xs sm:text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed pt-2 border-t border-slate-200 dark:border-slate-800/80">
+                        {cov.note}
+                      </p>
+                    )}
                   </div>
-                ))}
+                );
+              })}
+
+              {/* Totale polizza */}
+              <div className="bg-emerald-50/80 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-500/30 rounded-xl p-3.5 flex flex-col justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    Totale Polizza ({insurancePolicy.paymentFrequency})
+                  </div>
+                  <div className="text-xl font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
+                    {formatEur(insurancePolicy.totalPremiumEur)}
+                  </div>
+                </div>
+                <p className="text-xs sm:text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {activeCoverages.length} garanzie attive · Scade il{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">
+                    {insurancePolicy.endDate}
+                  </strong>
+                  .
+                </p>
               </div>
             </div>
-          )}
 
-          {/* 3 Schede Dati Polizza: Dati Veicolo | Dati Assicurativi | Soggetti */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-1">
-            {/* Dati Veicolo */}
-            <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-semibold text-sky-700 dark:text-sky-300 border-b border-slate-200 dark:border-slate-800 pb-2">
-                <Car className="w-4 h-4" />
-                Dati Veicolo Dichiarati
+            {/* Glossario */}
+            {showGlossary && (
+              <div className="bg-slate-50 dark:bg-slate-950/75 border border-sky-200 dark:border-sky-500/30 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-sky-700 dark:text-sky-300">
+                    <BookOpen className="w-4 h-4" />
+                    Guida semplice all&apos;assicurazione
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowGlossary(false)}
+                    className="min-h-[36px] px-2.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                  >
+                    Chiudi
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {INSURANCE_GLOSSARY.map((item) => (
+                    <div
+                      key={item.id}
+                      className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-1.5"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {item.term}
+                        </h3>
+                        <span className="text-[11px] font-medium text-sky-700 dark:text-sky-300 shrink-0">
+                          {item.shortTag}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {item.summary}
+                      </p>
+                      <p className="text-xs text-emerald-700 dark:text-emerald-300/90 leading-relaxed">
+                        <strong>Perché conta:</strong> {item.whyItMatters}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <dl className="space-y-1.5 text-xs">
-                {[
+            )}
+
+            {/* Mobile Segmented Selector for the 3 Policy Sub-Panels */}
+            <div className="flex lg:hidden items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+              {(
+                [
+                  { id: 'veicolo', label: 'Veicolo' },
+                  { id: 'assicurazione', label: 'Bonus Malus' },
+                  { id: 'soggetti', label: 'Contraente' },
+                ] as const
+              ).map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => setPolicyDetailTab(sub.id)}
+                  className={`flex-1 min-h-[40px] px-2 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                    policyDetailTab === sub.id
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
+
+            {/* 3 Schede Dati Polizza (Tabbed on mobile, 3-col on lg:) */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {/* Dati Veicolo */}
+              <div
+                className={`bg-slate-50 dark:bg-slate-950/65 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 space-y-3 ${
+                  policyDetailTab === 'veicolo' ? 'block' : 'hidden lg:block'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-xs font-bold text-sky-700 dark:text-sky-300 border-b border-slate-200 dark:border-slate-800 pb-2">
+                  <Car className="w-4 h-4" />
+                  Dati Veicolo Dichiarati
+                </div>
+                {renderKeyValRows([
                   ['Veicolo', insurancePolicy.vehicleFullName],
                   ['Targa', profile.plate],
                   ['Immatricolazione', insurancePolicy.registrationDate],
@@ -1340,23 +1638,20 @@ export function CarView({
                   ['Modifiche veicolo', insurancePolicy.vehicleModified],
                   ['Alimentazione', profile.fuelType || 'Benzina'],
                   ['Antifurto', insurancePolicy.antiTheft],
-                ].map(([label, val]) => (
-                  <div key={label} className="flex items-start justify-between gap-2">
-                    <dt className="text-slate-500 dark:text-slate-400 shrink-0">{label}</dt>
-                    <dd className="text-slate-900 dark:text-slate-100 font-medium text-right tabular-nums">{val}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-
-            {/* Dati Assicurativi */}
-            <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 border-b border-slate-200 dark:border-slate-800 pb-2">
-                <ShieldCheck className="w-4 h-4" />
-                Dati Assicurativi &amp; Bonus Malus
+                ])}
               </div>
-              <dl className="space-y-1.5 text-xs">
-                {[
+
+              {/* Dati Assicurativi */}
+              <div
+                className={`bg-slate-50 dark:bg-slate-950/65 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 space-y-3 ${
+                  policyDetailTab === 'assicurazione' ? 'block' : 'hidden lg:block'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 border-b border-slate-200 dark:border-slate-800 pb-2">
+                  <ShieldCheck className="w-4 h-4" />
+                  Dati Assicurativi &amp; Bonus Malus
+                </div>
+                {renderKeyValRows([
                   ['Compagnia', insurancePolicy.company],
                   ['Decorrenza', insurancePolicy.startDate],
                   ['Scadenza', insurancePolicy.endDate],
@@ -1369,35 +1664,32 @@ export function CarView({
                   ['Multe guida in stato ebrezza', String(insurancePolicy.duiFines)],
                   ['Sinistri con colpa (5 anni)', String(insurancePolicy.atFaultClaims5y)],
                   ['Sinistri senza colpa (5 anni)', String(insurancePolicy.noFaultClaims5y)],
-                ].map(([label, val]) => (
-                  <div key={label} className="flex items-start justify-between gap-2">
-                    <dt className="text-slate-500 dark:text-slate-400 shrink-0">{label}</dt>
-                    <dd className="text-slate-900 dark:text-slate-100 font-medium text-right tabular-nums">{val}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-
-            {/* Soggetti (solo proprietario autenticato) */}
-            <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-violet-700 dark:text-violet-300">
-                  <UserCheck className="w-4 h-4" />
-                  Soggetti Polizza
-                </div>
-                <span className="inline-flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
-                  <Lock className="w-3 h-3" />
-                  Privato
-                </span>
+                ])}
               </div>
 
-              {!readOnly && insurancePolicy.subject ? (
-                <div className="space-y-2">
-                  <div className="text-[11px] font-semibold text-violet-800 dark:text-violet-200 bg-violet-100 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/25 rounded-lg px-2.5 py-1.5">
-                    {insurancePolicy.subject.role}
+              {/* Soggetti */}
+              <div
+                className={`bg-slate-50 dark:bg-slate-950/65 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 space-y-3 ${
+                  policyDetailTab === 'soggetti' ? 'block' : 'hidden lg:block'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-violet-700 dark:text-violet-300">
+                    <UserCheck className="w-4 h-4" />
+                    Soggetti Polizza
                   </div>
-                  <dl className="space-y-1.5 text-xs">
-                    {[
+                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    <Lock className="w-3 h-3" />
+                    Privato
+                  </span>
+                </div>
+
+                {!readOnly && insurancePolicy.subject ? (
+                  <div className="space-y-3">
+                    <div className="text-xs font-semibold text-violet-800 dark:text-violet-200">
+                      {insurancePolicy.subject.role}
+                    </div>
+                    {renderKeyValRows([
                       ['Nome e Cognome', insurancePolicy.subject.fullName],
                       ['Sesso', insurancePolicy.subject.gender],
                       ['Data di nascita', insurancePolicy.subject.birthDate],
@@ -1411,1159 +1703,1200 @@ export function CarView({
                       ['Stato civile', insurancePolicy.subject.maritalStatus],
                       ['Numero figli', String(insurancePolicy.subject.childrenCount)],
                       ['Titolo di studi', insurancePolicy.subject.education],
-                    ].map(([label, val]) => (
-                      <div key={label} className="flex items-start justify-between gap-2">
-                        <dt className="text-slate-500 dark:text-slate-400 shrink-0">{label}</dt>
-                        <dd className="text-slate-900 dark:text-slate-100 font-medium text-right break-words">
-                          {val}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              ) : (
-                <div className="py-6 text-center space-y-2.5">
-                  <Lock className="w-6 h-6 text-slate-400 dark:text-slate-600 mx-auto" />
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                    I dati anagrafici completi (Codice Fiscale, residenza, data di nascita) di Proprietario, Conducente e Contraente sono protetti e visibili solo dopo l&apos;accesso.
-                  </p>
-                  {onSignIn && (
-                    <button
-                      type="button"
-                      onClick={onSignIn}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-400 dark:hover:bg-sky-300 dark:text-slate-950 rounded-lg"
-                    >
-                      Accedi per visualizzare
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Archivio Documenti Assicurazione & Veicolo (con auto-compilazione schede) */}
-      <section className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
-        <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <FileCheck2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-              Documenti Assicurazione &amp; Veicolo ({carDocuments.length})
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-              Carica Certificato di Assicurazione, Attestato di Rischio, Polizza, Carta Verde o Libretto: i PDF vengono letti in automatico per aggiornare le schede sopra e salvati nel vault Firebase (anche in Documenti).
-            </p>
-          </div>
-          {!readOnly && (
-            <button
-              type="button"
-              disabled={uploadingDoc}
-              onClick={() => triggerUploadForSlot('polizza_contratto')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 disabled:opacity-60 rounded-lg shrink-0"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              {uploadingDoc ? 'Lettura e salvataggio...' : 'Carica documento (PDF/Foto)'}
-            </button>
-          )}
-        </div>
-
-        {/* Checklist documenti consigliati */}
-        <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-          {CAR_DOCUMENT_SLOTS.map((slot) => {
-            const matchedDocs = carDocuments.filter(
-              (d) => parseCarDocumentRef(d.referenceCode)?.slotType === slot.slotType
-            );
-            const hasDoc = matchedDocs.length > 0;
-            return (
-              <div
-                key={slot.slotType}
-                className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 ${
-                  hasDoc
-                    ? 'bg-emerald-50/70 dark:bg-emerald-950/15 border-emerald-200 dark:border-emerald-500/35'
-                    : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      {hasDoc ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      ) : (
-                        <FileText className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
-                      )}
-                      <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">{slot.title}</h3>
-                    </div>
-                    {slot.requiredInCar && (
-                      <span className="px-1.5 py-0.5 text-[10px] font-medium bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 rounded shrink-0">
-                        In auto
-                      </span>
+                    ])}
+                  </div>
+                ) : (
+                  <div className="py-6 text-center space-y-3">
+                    <Lock className="w-6 h-6 text-slate-400 dark:text-slate-600 mx-auto" />
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                      I dati anagrafici completi sono visibili solo dopo l&apos;accesso.
+                    </p>
+                    {onSignIn && (
+                      <button
+                        type="button"
+                        onClick={onSignIn}
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-400 dark:hover:bg-sky-300 dark:text-slate-950 rounded-xl"
+                      >
+                        Accedi per visualizzare
+                      </button>
                     )}
                   </div>
-                  <div className="text-[11px] font-medium text-sky-700 dark:text-sky-300">{slot.categoryHint}</div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">{slot.description}</p>
-                </div>
-
-                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800/70">
-                  {matchedDocs.map((docItem) => (
-                    <div
-                      key={docItem.id}
-                      className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px]"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                          {docItem.fileName || docItem.title}
-                        </div>
-                        <div className="text-[10px] text-slate-500 tabular-nums">
-                          {docItem.fileSize ? formatFileSize(docItem.fileSize) : 'Salvato'}
-                          {docItem.expiryDate ? ` · Scad. ${docItem.expiryDate}` : ''}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          disabled={downloadingDocId === docItem.id}
-                          onClick={() => void handleDownloadDoc(docItem)}
-                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-md transition-colors"
-                          title="Scarica documento"
-                          aria-label={`Scarica ${docItem.fileName || docItem.title}`}
-                        >
-                          <Download className="w-3 h-3 text-sky-600 dark:text-sky-400" />
-                          Scarica
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShareDocItem(buildDocumentSharePayload(docItem))}
-                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 rounded-md transition-colors"
-                          title="Condividi documento"
-                          aria-label={`Condividi ${docItem.fileName || docItem.title}`}
-                        >
-                          <Share2 className="w-3 h-3" />
-                          Condividi
-                        </button>
-                        {!readOnly && (
-                          <button
-                            type="button"
-                            onClick={() => setPendingDeleteDoc(docItem)}
-                            className="p-1 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
-                            title="Elimina documento"
-                            aria-label={`Elimina ${docItem.fileName || docItem.title}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-
-                  {!readOnly && (
-                    <button
-                      type="button"
-                      disabled={uploadingDoc}
-                      onClick={() => triggerUploadForSlot(slot.slotType)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg transition-colors disabled:opacity-60"
-                    >
-                      <Upload className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                      {hasDoc ? 'Carica nuova versione' : `Carica ${slot.title.split(' ')[0]}`}
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
-            );
-          })}
-        </div>
-
-        {/* Eventuali altri documenti auto caricati senza slot specifico */}
-        {carDocuments.some((d) => parseCarDocumentRef(d.referenceCode)?.slotType === 'altro') && (
-          <div className="px-4 sm:px-5 pb-4 space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Altri documenti auto allegati
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {carDocuments
-                .filter((d) => parseCarDocumentRef(d.referenceCode)?.slotType === 'altro')
-                .map((docItem) => (
-                  <div
-                    key={docItem.id}
-                    className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">{docItem.title}</div>
-                      <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                        {docItem.fileName} {docItem.fileSize ? `(${formatFileSize(docItem.fileSize)})` : ''}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        disabled={downloadingDocId === docItem.id}
-                        onClick={() => void handleDownloadDoc(docItem)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-lg transition-colors"
-                      >
-                        <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                        Scarica
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShareDocItem(buildDocumentSharePayload(docItem))}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 rounded-lg transition-colors"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                        Condividi
-                      </button>
-                      {!readOnly && (
-                        <button
-                          type="button"
-                          onClick={() => setPendingDeleteDoc(docItem)}
-                          className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
-                          aria-label="Elimina documento"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
             </div>
           </div>
-        )}
-      </section>
-
-      {/* Form Modifica Polizza ConTe.it */}
-      {editingPolicy && !readOnly && (
-        <form
-          onSubmit={handleSubmitPolicy}
-          className="bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-500/40 rounded-xl p-4 sm:p-5 space-y-4 text-xs shadow-xs dark:shadow-none"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Modifica Polizza Assicurativa ({policyDraft.company})
-            </h3>
-            <button
-              type="button"
-              onClick={() => setEditingPolicy(false)}
-              className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-            >
-              Chiudi
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Compagnia</span>
-              <input
-                type="text"
-                value={policyDraft.company}
-                onChange={(e) => setPolicyDraft({ ...policyDraft, company: e.target.value })}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Numero Polizza (opz.)</span>
-              <input
-                type="text"
-                value={policyDraft.policyNumber || ''}
-                onChange={(e) =>
-                  setPolicyDraft({ ...policyDraft, policyNumber: e.target.value || undefined })
-                }
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Decorrenza (GG/MM/AAAA)</span>
-              <input
-                type="text"
-                value={policyDraft.startDate}
-                onChange={(e) => setPolicyDraft({ ...policyDraft, startDate: e.target.value })}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Scadenza (GG/MM/AAAA)</span>
-              <input
-                type="text"
-                value={policyDraft.endDate}
-                onChange={(e) => setPolicyDraft({ ...policyDraft, endDate: e.target.value })}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Premio totale (€)</span>
-              <input
-                type="number"
-                step="0.01"
-                value={policyDraft.totalPremiumEur}
-                onChange={(e) =>
-                  setPolicyDraft({ ...policyDraft, totalPremiumEur: Number(e.target.value) || 0 })
-                }
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Frazionamento</span>
-              <input
-                type="text"
-                value={policyDraft.paymentFrequency}
-                onChange={(e) =>
-                  setPolicyDraft({ ...policyDraft, paymentFrequency: e.target.value })
-                }
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Classe CU</span>
-              <input
-                type="text"
-                value={policyDraft.classCu}
-                onChange={(e) => setPolicyDraft({ ...policyDraft, classCu: e.target.value })}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Classe Admiral</span>
-              <input
-                type="text"
-                value={policyDraft.classInternal}
-                onChange={(e) => setPolicyDraft({ ...policyDraft, classInternal: e.target.value })}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Valore Veicolo (€)</span>
-              <input
-                type="number"
-                step="1"
-                value={policyDraft.vehicleValueEur}
-                onChange={(e) =>
-                  setPolicyDraft({ ...policyDraft, vehicleValueEur: Number(e.target.value) || 0 })
-                }
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Km annui</span>
-              <input
-                type="number"
-                step="100"
-                value={policyDraft.annualKm}
-                onChange={(e) =>
-                  setPolicyDraft({ ...policyDraft, annualKm: Number(e.target.value) || 0 })
-                }
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Ricovero notturno</span>
-              <input
-                type="text"
-                value={policyDraft.overnightParking}
-                onChange={(e) =>
-                  setPolicyDraft({ ...policyDraft, overnightParking: e.target.value })
-                }
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Modifiche veicolo</span>
-              <input
-                type="text"
-                value={policyDraft.vehicleModified}
-                onChange={(e) =>
-                  setPolicyDraft({ ...policyDraft, vehicleModified: e.target.value })
-                }
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-          </div>
-
-          <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <div className="font-semibold text-slate-800 dark:text-slate-200">Garanzie attive e premi (€)</div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {policyDraft.coverages.map((cov, idx) => (
-                <div
-                  key={cov.id}
-                  className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2"
-                >
-                  <label className="flex items-center gap-2 min-w-0 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={cov.active}
-                      onChange={(e) => {
-                        const updated = [...policyDraft.coverages];
-                        updated[idx] = { ...cov, active: e.target.checked };
-                        setPolicyDraft({ ...policyDraft, coverages: updated });
-                      }}
-                      className="rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-500"
-                    />
-                    <span className="text-slate-800 dark:text-slate-200 truncate">{cov.name}</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={cov.premiumEur}
-                    onChange={(e) => {
-                      const updated = [...policyDraft.coverages];
-                      updated[idx] = { ...cov, premiumEur: Number(e.target.value) || 0 };
-                      setPolicyDraft({ ...policyDraft, coverages: updated });
-                    }}
-                    className="w-24 px-2 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded font-mono text-right text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => setEditingPolicy(false)}
-              className="px-3.5 py-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-            >
-              Annulla
-            </button>
-            <button
-              type="submit"
-              disabled={savingPolicy}
-              className="px-4 py-2 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg"
-            >
-              {savingPolicy ? 'Salvataggio...' : 'Salva polizza su Firestore'}
-            </button>
-          </div>
-        </form>
+        </section>
       )}
 
-      {/* Form Modifica Profilo Veicolo */}
-      {editingProfile && !readOnly && (
-        <form
-          onSubmit={handleSubmitProfile}
-          className="bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-500/40 rounded-xl p-4 sm:p-5 space-y-4 text-xs shadow-xs dark:shadow-none"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Modifica Scheda Veicolo ({profile.plate})
-            </h3>
-            <button
-              type="button"
-              onClick={() => setEditingProfile(false)}
-              className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-            >
-              Chiudi
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Marca *</span>
-              <input
-                type="text"
-                required
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Modello *</span>
-              <input
-                type="text"
-                required
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Targa *</span>
-              <input
-                type="text"
-                required
-                value={plate}
-                onChange={(e) => setPlate(e.target.value.toUpperCase())}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 uppercase focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Anno immatricolazione</span>
-              <input
-                type="text"
-                placeholder="Es. 2010"
-                value={year}
-                onChange={(e) => setYear(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Alimentazione</span>
-              <input
-                type="text"
-                placeholder="Es. Ibrido (Benzina / GPL)"
-                value={fuelType}
-                onChange={(e) => setFuelType(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Motorizzazione / CV</span>
-              <input
-                type="text"
-                placeholder="Es. 1.2 69 CV"
-                value={engine}
-                onChange={(e) => setEngine(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Chilometraggio attuale (km)</span>
-              <input
-                type="number"
-                placeholder="Es. 150000"
-                value={currentKm}
-                onChange={(e) => setCurrentKm(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Serbatoio GPL (Litri)</span>
-              <input
-                type="text"
-                placeholder="Es. 31.84"
-                value={lpgTankLiters}
-                onChange={(e) => setLpgTankLiters(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Serbatoio Benzina (Litri)</span>
-              <input
-                type="text"
-                placeholder="Es. 35"
-                value={petrolTankLiters}
-                onChange={(e) => setPetrolTankLiters(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Marca impianto GPL</span>
-              <input
-                type="text"
-                placeholder="Es. Landi Renzo / BRC"
-                value={lpgSystemBrand}
-                onChange={(e) => setLpgSystemBrand(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Scadenza bombola GPL (10 anni)</span>
-              <input
-                type="text"
-                placeholder="GG/MM/AAAA o MM/AAAA"
-                value={lpgTankExpiry}
-                onChange={(e) => setLpgTankExpiry(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Classe Euro</span>
-              <input
-                type="text"
-                placeholder="Es. Euro 4 / Euro 5"
-                value={euroClass}
-                onChange={(e) => setEuroClass(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Compagnia Assicurazione</span>
-              <input
-                type="text"
-                placeholder="Es. ConTe.it"
-                value={insuranceCompany}
-                onChange={(e) => setInsuranceCompany(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Scadenza Assicurazione</span>
-              <input
-                type="text"
-                placeholder="GG/MM/AAAA"
-                value={insuranceExpiry}
-                onChange={(e) => setInsuranceExpiry(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Scadenza Bollo</span>
-              <input
-                type="text"
-                placeholder="GG/MM/AAAA"
-                value={bolloExpiry}
-                onChange={(e) => setBolloExpiry(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Scadenza Revisione</span>
-              <input
-                type="text"
-                placeholder="GG/MM/AAAA"
-                value={revisioneExpiry}
-                onChange={(e) => setRevisioneExpiry(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-
-            {/* Manutenzione: Olio, Batteria, Cinghia, Candele, Liquidi */}
-            <div className="sm:col-span-2 lg:col-span-4 pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
-              Manutenzione Programmata &amp; Ricambi
-            </div>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Olio Motore (Specifica)</span>
-              <input
-                type="text"
-                placeholder="Es. 5W-40 ACEA C3 / Selenia Gas"
-                value={oilSpec}
-                onChange={(e) => setOilSpec(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Quantità Olio (Litri)</span>
-              <input
-                type="text"
-                placeholder="Es. 2.8"
-                value={oilCapacityLiters}
-                onChange={(e) => setOilCapacityLiters(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Data ultimo cambio olio</span>
-              <input
-                type="text"
-                placeholder="GG/MM/AAAA"
-                value={lastOilChangeDate}
-                onChange={(e) => setLastOilChangeDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Km ultimo cambio olio</span>
-              <input
-                type="number"
-                placeholder="Es. 142000"
-                value={lastOilChangeKm}
-                onChange={(e) => setLastOilChangeKm(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Intervallo olio (km / mesi)</span>
-              <div className="grid grid-cols-2 gap-1.5">
-                <input
-                  type="number"
-                  placeholder="15000 km"
-                  value={oilIntervalKm}
-                  onChange={(e) => setOilIntervalKm(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-                />
-                <input
-                  type="number"
-                  placeholder="12 mesi"
-                  value={oilIntervalMonths}
-                  onChange={(e) => setOilIntervalMonths(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-                />
-              </div>
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Batteria (Ah / Spunto)</span>
-              <input
-                type="text"
-                placeholder="Es. 12V 50Ah 450A"
-                value={batterySpec}
-                onChange={(e) => setBatterySpec(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Data cambio batteria</span>
-              <input
-                type="text"
-                placeholder="Es. 26/11/2026"
-                value={batteryInstalledDate}
-                onChange={(e) => setBatteryInstalledDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Durata batteria (mesi)</span>
-              <input
-                type="number"
-                placeholder="54 (4,5 anni)"
-                value={batteryIntervalMonths}
-                onChange={(e) => setBatteryIntervalMonths(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Capacità batteria (%)</span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="0.5"
-                placeholder="Es. 36 (test elettrauto)"
-                value={batteryCapacityPct}
-                onChange={(e) => setBatteryCapacityPct(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Data misura capacità</span>
-              <input
-                type="text"
-                placeholder="Es. 26/11/2026"
-                value={batteryCapacityDate}
-                onChange={(e) => setBatteryCapacityDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Cinghia distribuzione (Data)</span>
-              <input
-                type="text"
-                placeholder="GG/MM/AAAA"
-                value={timingBeltDate}
-                onChange={(e) => setTimingBeltDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Km ultima cinghia</span>
-              <input
-                type="number"
-                placeholder="Es. 120000"
-                value={timingBeltKm}
-                onChange={(e) => setTimingBeltKm(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Ultimo cambio candele (Data)</span>
-              <input
-                type="text"
-                placeholder="GG/MM/AAAA"
-                value={sparkPlugsDate}
-                onChange={(e) => setSparkPlugsDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Km ultimo cambio candele</span>
-              <input
-                type="number"
-                placeholder="Es. 135000"
-                value={sparkPlugsKm}
-                onChange={(e) => setSparkPlugsKm(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Liquido freni (ultimo cambio)</span>
-              <input
-                type="text"
-                placeholder="GG/MM/AAAA"
-                value={brakeFluidDate}
-                onChange={(e) => setBrakeFluidDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Liquido radiatore (ultimo controllo)</span>
-              <input
-                type="text"
-                placeholder="GG/MM/AAAA"
-                value={coolantDate}
-                onChange={(e) => setCoolantDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-
-            {/* Gomme & Codici utili */}
-            <div className="sm:col-span-2 lg:col-span-4 pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-              Gomme, Codici Segreti &amp; Libretto
-            </div>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Misura Pneumatici</span>
-              <input
-                type="text"
-                placeholder="Es. 175/65 R14"
-                value={tireSize}
-                onChange={(e) => setTireSize(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Pressione Pneumatici</span>
-              <input
-                type="text"
-                placeholder="Es. Ant 2.2 / Post 2.1 bar"
-                value={tirePressure}
-                onChange={(e) => setTirePressure(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Codice Vernice</span>
-              <input
-                type="text"
-                placeholder="Es. 249 Bianco Banchisa"
-                value={paintCode}
-                onChange={(e) => setPaintCode(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Codice Autoradio / PIN</span>
-              <input
-                type="text"
-                placeholder="Es. 4 cifre su card"
-                value={radioCode}
-                onChange={(e) => setRadioCode(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1 sm:col-span-2">
-              <span className="text-slate-600 dark:text-slate-400">Telaio (VIN)</span>
-              <input
-                type="text"
-                placeholder="ZFA169..."
-                value={vin}
-                onChange={(e) => setVin(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1 sm:col-span-2">
-              <span className="text-slate-600 dark:text-slate-400">Seconda chiave / Code Card Fiat</span>
-              <input
-                type="text"
-                placeholder="Es. Chiave di scorta + Code Card nel cassetto ingresso"
-                value={spareKeyNote}
-                onChange={(e) => setSpareKeyNote(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1 sm:col-span-2 lg:col-span-4">
-              <span className="text-slate-600 dark:text-slate-400">Altre note libretto / officina di fiducia</span>
-              <input
-                type="text"
-                maxLength={240}
-                placeholder="Es. Officina di fiducia, numero carro attrezzi, annotazioni libretto..."
-                value={profileNotes}
-                onChange={(e) => setProfileNotes(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => setEditingProfile(false)}
-              className="px-3.5 py-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-            >
-              Annulla
-            </button>
-            <button
-              type="submit"
-              disabled={savingProfile}
-              className="px-4 py-2 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg"
-            >
-              {savingProfile ? 'Salvataggio...' : 'Salva dati Panda'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Form Nuovo Intervento / Spesa Auto */}
-      {showLogForm && !readOnly && (
-        <form
-          onSubmit={handleSubmitLog}
-          className="bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-500/40 rounded-xl p-4 sm:p-5 space-y-4 text-xs shadow-xs dark:shadow-none"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {editingLogId ? 'Modifica voce veicolo' : 'Nuovo intervento, tagliando o spesa Panda EA218ES'}
-            </h3>
-            <button
-              type="button"
-              onClick={() => {
-                setShowLogForm(false);
-                resetLogForm();
-              }}
-              className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-            >
-              Chiudi
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Categoria *</span>
-              <select
-                value={lType}
-                onChange={(e) => setLType(e.target.value as CarEntryType)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-              >
-                {Object.entries(ENTRY_TYPE_META).map(([k, m]) => (
-                  <option key={k} value={k}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1 sm:col-span-2">
-              <span className="text-slate-600 dark:text-slate-400">Descrizione *</span>
-              <input
-                type="text"
-                required
-                maxLength={80}
-                placeholder="Es. Tagliando completo olio + filtri / Cambio gomme..."
-                value={lTitle}
-                onChange={(e) => setLTitle(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Data *</span>
-              <input
-                type="text"
-                required
-                placeholder="GG/MM/AAAA"
-                value={lDate}
-                onChange={(e) => setLDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Km al momento</span>
-              <input
-                type="number"
-                placeholder="Es. 135400"
-                value={lKm}
-                onChange={(e) => setLKm(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Costo (€)</span>
-              <input
-                type="text"
-                placeholder="Es. 145.00"
-                value={lCost}
-                onChange={(e) => setLCost(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Officina / Ente</span>
-              <input
-                type="text"
-                placeholder="Es. Officina Rossi / ConTe.it..."
-                value={lWorkshop}
-                onChange={(e) => setLWorkshop(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600 dark:text-slate-400">Prossima scadenza (opz.)</span>
-              <input
-                type="text"
-                placeholder="GG/MM/AAAA"
-                value={lDueDate}
-                onChange={(e) => setLDueDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-            <label className="space-y-1 sm:col-span-2 lg:col-span-4">
-              <span className="text-slate-600 dark:text-slate-400">Note dettagliate (opz.)</span>
-              <input
-                type="text"
-                maxLength={240}
-                placeholder="Ricambi sostituiti, olio 5W-40, garanzia..."
-                value={lNotes}
-                onChange={(e) => setLNotes(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </label>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => {
-                setShowLogForm(false);
-                resetLogForm();
-              }}
-              className="px-3.5 py-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-            >
-              Annulla
-            </button>
-            <button
-              type="submit"
-              disabled={savingLog}
-              className="px-4 py-2 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg"
-            >
-              {savingLog ? 'Salvataggio...' : editingLogId ? 'Salva modifiche' : 'Salva su Firebase'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Filtri Storico Veicolo */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg w-fit shadow-xs dark:shadow-none">
-        <button
-          type="button"
-          onClick={() => setFilterType('all')}
-          className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-            filterType === 'all'
-              ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-          }`}
-        >
-          Tutti ({logs.length})
-        </button>
-        {(Object.keys(ENTRY_TYPE_META) as CarEntryType[]).map((t) => {
-          const count = logs.filter((l) => l.entryType === t).length;
-          return (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setFilterType(t)}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                filterType === t
-                  ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              {ENTRY_TYPE_META[t].label.split(' / ')[0]} ({count})
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Storico Manutenzioni & Spese */}
-      <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-            Storico Interventi, Tagliandi &amp; Spese ({sortedLogs.length})
-          </h2>
-          {totals.totalCost > 0 && (
-            <span className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-              Totale spese registrate: <strong className="text-slate-900 dark:text-slate-100">{formatEur(totals.totalCost)}</strong>
-            </span>
-          )}
-        </div>
-
-        {sortedLogs.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
-            <p>Nessun intervento o spesa registrata per Fiat Panda {profile.plate}.</p>
-            {!readOnly && (
-              <p className="text-slate-500">
-                Usa <strong className="text-slate-700 dark:text-slate-300">&quot;Registra intervento&quot;</strong> per annotare tagliandi, gomme, bollo o spese.
+      {/* ==================== DOCUMENTI ASSICURAZIONE & VEICOLO ==================== */}
+      {showDocsSection && (
+        <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <FileCheck2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                Documenti Assicurazione &amp; Veicolo ({carDocuments.length})
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                Carica Certificato, Attestato, Polizza, Carta Verde o Libretto: aggiorna automaticamente le schede.
               </p>
+            </div>
+            {!readOnly && (
+              <button
+                type="button"
+                disabled={uploadingDoc}
+                onClick={() => triggerUploadForSlot('polizza_contratto')}
+                className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 disabled:opacity-60 rounded-xl shrink-0"
+              >
+                <Upload className="w-4 h-4" />
+                <span>{uploadingDoc ? 'Lettura e salvataggio...' : 'Carica documento'}</span>
+              </button>
             )}
           </div>
-        ) : (
-          <div className="divide-y divide-slate-200 dark:divide-slate-800/70">
-            {sortedLogs.map((log) => {
-              const meta = ENTRY_TYPE_META[log.entryType] || ENTRY_TYPE_META.manutenzione;
-              const Icon = meta.icon;
+
+          {/* Checklist documenti consigliati */}
+          <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {CAR_DOCUMENT_SLOTS.map((slot) => {
+              const matchedDocs = carDocuments.filter(
+                (d) => parseCarDocumentRef(d.referenceCode)?.slotType === slot.slotType
+              );
+              const hasDoc = matchedDocs.length > 0;
               return (
                 <div
-                  key={log.id}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/25 text-xs"
+                  key={slot.slotType}
+                  className={`rounded-xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3 ${
+                    hasDoc
+                      ? 'bg-emerald-50/60 dark:bg-emerald-950/15 border-emerald-200 dark:border-emerald-500/35'
+                      : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800'
+                  }`}
                 >
                   <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border rounded-md ${meta.badgeClass}`}
-                      >
-                        <Icon className="w-3 h-3" />
-                        {meta.label}
-                      </span>
-                      <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">{log.date}</span>
-                      {log.km !== undefined && (
-                        <span className="font-mono text-sky-700 dark:text-sky-300 tabular-nums">
-                          {log.km.toLocaleString('it-IT')} km
-                        </span>
-                      )}
-                      {log.dueDate && (
-                        <span className="font-mono text-amber-700 dark:text-amber-300 tabular-nums">
-                          Prossima: {log.dueDate}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {hasDoc ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        ) : (
+                          <FileText className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
+                        )}
+                        <h3 className="text-sm sm:text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {slot.title}
+                        </h3>
+                      </div>
+                      {slot.requiredInCar && (
+                        <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
+                          Obblig. in auto
                         </span>
                       )}
                     </div>
-
-                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">{log.title}</div>
-                    {(log.workshop || log.notes) && (
-                      <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                        {log.workshop ? `${log.workshop}${log.notes ? ' · ' : ''}` : ''}
-                        {log.notes}
-                      </div>
-                    )}
+                    <div className="text-xs sm:text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                      {slot.categoryHint}
+                    </div>
+                    <p className="text-xs sm:text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                      {slot.description}
+                    </p>
                   </div>
 
-                  <div className="flex items-center gap-3 self-end sm:self-center">
-                    {log.costEur !== undefined && (
-                      <div className="font-mono tabular-nums text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {formatEur(log.costEur)}
+                  <div className="space-y-2 pt-2.5 border-t border-slate-200/80 dark:border-slate-800/70">
+                    {matchedDocs.map((docItem) => (
+                      <div
+                        key={docItem.id}
+                        className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 space-y-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                            {docItem.fileName || docItem.title}
+                          </div>
+                          <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                            {docItem.fileSize ? formatFileSize(docItem.fileSize) : 'Salvato'}
+                            {docItem.expiryDate ? ` · Scad. ${docItem.expiryDate}` : ''}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={downloadingDocId === docItem.id}
+                            onClick={() => void handleDownloadDoc(docItem)}
+                            className="flex-1 min-h-[40px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-lg transition-colors"
+                            title="Scarica documento"
+                            aria-label={`Scarica ${docItem.fileName || docItem.title}`}
+                          >
+                            <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                            <span>Scarica</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShareDocItem(buildDocumentSharePayload(docItem))}
+                            className="flex-1 min-h-[40px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 rounded-lg transition-colors"
+                            title="Condividi documento"
+                            aria-label={`Condividi ${docItem.fileName || docItem.title}`}
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span>Condividi</span>
+                          </button>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeleteDoc(docItem)}
+                              className="min-w-[40px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg shrink-0"
+                              title="Elimina documento"
+                              aria-label={`Elimina ${docItem.fileName || docItem.title}`}
+                            >
+                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    )}
+                    ))}
+
                     {!readOnly && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditLog(log)}
-                          className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
-                          aria-label="Modifica voce"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPendingDelete(log)}
-                          className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
-                          aria-label="Elimina voce"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        disabled={uploadingDoc}
+                        onClick={() => triggerUploadForSlot(slot.slotType)}
+                        className="w-full min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl transition-colors disabled:opacity-60"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                        <span>{hasDoc ? 'Carica nuova versione' : `Carica ${slot.title.split(' ')[0]}`}</span>
+                      </button>
                     )}
                   </div>
                 </div>
               );
             })}
           </div>
-        )}
-      </div>
+
+          {/* Altri documenti auto */}
+          {carDocuments.some((d) => parseCarDocumentRef(d.referenceCode)?.slotType === 'altro') && (
+            <div className="px-4 sm:px-5 pb-4 space-y-2.5">
+              <div className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                Altri documenti auto allegati
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {carDocuments
+                  .filter((d) => parseCarDocumentRef(d.referenceCode)?.slotType === 'altro')
+                  .map((docItem) => (
+                    <div
+                      key={docItem.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                          {docItem.title}
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5">
+                          {docItem.fileName} {docItem.fileSize ? `· ${formatFileSize(docItem.fileSize)}` : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={downloadingDocId === docItem.id}
+                          onClick={() => void handleDownloadDoc(docItem)}
+                          className="flex-1 sm:flex-none min-h-[40px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs sm:text-[11px] font-semibold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                          <span>Scarica</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShareDocItem(buildDocumentSharePayload(docItem))}
+                          className="flex-1 sm:flex-none min-h-[40px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs sm:text-[11px] font-semibold bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 rounded-lg transition-colors"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span>Condividi</span>
+                        </button>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteDoc(docItem)}
+                            className="min-w-[40px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                            aria-label="Elimina documento"
+                          >
+                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ==================== STORICO INTERVENTI, TAGLIANDI & SPESE ==================== */}
+      {showLogsSection && (
+        <div className="space-y-3">
+          {/* Horizontal Thumb-Swipeable Filter Bar */}
+          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
+            <button
+              type="button"
+              onClick={() => setFilterType('all')}
+              className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                filterType === 'all'
+                  ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+              }`}
+            >
+              Tutti ({logs.length})
+            </button>
+            {(Object.keys(ENTRY_TYPE_META) as CarEntryType[]).map((t) => {
+              const count = logs.filter((l) => l.entryType === t).length;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setFilterType(t)}
+                  className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                    filterType === t
+                      ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  {ENTRY_TYPE_META[t].shortLabel} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                Storico Interventi &amp; Spese ({sortedLogs.length})
+              </h2>
+              {totals.totalCost > 0 && (
+                <span className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                  Totale: <strong className="text-slate-900 dark:text-slate-100">{formatEur(totals.totalCost)}</strong>
+                </span>
+              )}
+            </div>
+
+            {sortedLogs.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2.5">
+                <p>Nessun intervento trovato con questo filtro.</p>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetLogForm();
+                      setShowLogForm(true);
+                    }}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Registra intervento
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {sortedLogs.map((log) => {
+                  const meta = ENTRY_TYPE_META[log.entryType] || ENTRY_TYPE_META.manutenzione;
+                  const Icon = meta.icon;
+                  return (
+                    <div
+                      key={log.id}
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/75 dark:hover:bg-slate-800/25"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 mt-0.5">
+                          <Icon className={`w-4 h-4 ${meta.accentClass}`} />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                            {log.title}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+                            <span className={`font-semibold ${meta.accentClass}`}>
+                              {meta.shortLabel}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono">{log.date}</span>
+                            {log.km !== undefined && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono text-sky-700 dark:text-sky-300">
+                                  {log.km.toLocaleString('it-IT')} km
+                                </span>
+                              </>
+                            )}
+                            {log.dueDate && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono text-amber-700 dark:text-amber-300">
+                                  Prossima: {log.dueDate}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          {(log.workshop || log.notes) && (
+                            <div className="text-xs text-slate-600 dark:text-slate-400">
+                              {log.workshop ? `${log.workshop}${log.notes ? ' · ' : ''}` : ''}
+                              {log.notes}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-3 pl-12 sm:pl-0 shrink-0">
+                        {log.costEur !== undefined ? (
+                          <div className="font-mono tabular-nums text-sm font-bold text-slate-900 dark:text-slate-100">
+                            {formatEur(log.costEur)}
+                          </div>
+                        ) : (
+                          <span />
+                        )}
+                        {!readOnly && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditLog(log)}
+                              className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                              aria-label={`Modifica ${log.title}`}
+                            >
+                              <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPendingDelete(log)}
+                              className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                              aria-label={`Elimina ${log.title}`}
+                            >
+                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: MODIFICA POLIZZA ==================== */}
+      {editingPolicy && !readOnly && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4">
+          <form
+            onSubmit={handleSubmitPolicy}
+            className="w-full sm:max-w-3xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
+          >
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                Modifica Polizza ({policyDraft.company})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingPolicy(false)}
+                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
+                aria-label="Chiudi modale polizza"
+              >
+                <X className="w-5 h-5 sm:w-4 sm:h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Compagnia</span>
+                  <input
+                    type="text"
+                    value={policyDraft.company}
+                    onChange={(e) => setPolicyDraft({ ...policyDraft, company: e.target.value })}
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Numero Polizza (opz.)</span>
+                  <input
+                    type="text"
+                    value={policyDraft.policyNumber || ''}
+                    onChange={(e) =>
+                      setPolicyDraft({ ...policyDraft, policyNumber: e.target.value || undefined })
+                    }
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Decorrenza (GG/MM/AAAA)</span>
+                  <input
+                    type="text"
+                    value={policyDraft.startDate}
+                    onChange={(e) => setPolicyDraft({ ...policyDraft, startDate: e.target.value })}
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Scadenza (GG/MM/AAAA)</span>
+                  <input
+                    type="text"
+                    value={policyDraft.endDate}
+                    onChange={(e) => setPolicyDraft({ ...policyDraft, endDate: e.target.value })}
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Premio totale (€)</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={policyDraft.totalPremiumEur}
+                    onChange={(e) =>
+                      setPolicyDraft({ ...policyDraft, totalPremiumEur: Number(e.target.value) || 0 })
+                    }
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Frazionamento</span>
+                  <input
+                    type="text"
+                    value={policyDraft.paymentFrequency}
+                    onChange={(e) =>
+                      setPolicyDraft({ ...policyDraft, paymentFrequency: e.target.value })
+                    }
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Classe CU</span>
+                  <input
+                    type="text"
+                    value={policyDraft.classCu}
+                    onChange={(e) => setPolicyDraft({ ...policyDraft, classCu: e.target.value })}
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Classe Admiral</span>
+                  <input
+                    type="text"
+                    value={policyDraft.classInternal}
+                    onChange={(e) => setPolicyDraft({ ...policyDraft, classInternal: e.target.value })}
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Valore Veicolo (€)</span>
+                  <input
+                    type="number"
+                    step="1"
+                    value={policyDraft.vehicleValueEur}
+                    onChange={(e) =>
+                      setPolicyDraft({ ...policyDraft, vehicleValueEur: Number(e.target.value) || 0 })
+                    }
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Km annui</span>
+                  <input
+                    type="number"
+                    step="100"
+                    value={policyDraft.annualKm}
+                    onChange={(e) =>
+                      setPolicyDraft({ ...policyDraft, annualKm: Number(e.target.value) || 0 })
+                    }
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Ricovero notturno</span>
+                  <input
+                    type="text"
+                    value={policyDraft.overnightParking}
+                    onChange={(e) =>
+                      setPolicyDraft({ ...policyDraft, overnightParking: e.target.value })
+                    }
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">Modifiche veicolo</span>
+                  <input
+                    type="text"
+                    value={policyDraft.vehicleModified}
+                    onChange={(e) =>
+                      setPolicyDraft({ ...policyDraft, vehicleModified: e.target.value })
+                    }
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <div className="font-semibold text-slate-800 dark:text-slate-200">Garanzie attive e premi (€)</div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {policyDraft.coverages.map((cov, idx) => (
+                    <div
+                      key={cov.id}
+                      className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 min-h-[44px]"
+                    >
+                      <label className="flex items-center gap-2.5 min-w-0 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={cov.active}
+                          onChange={(e) => {
+                            const updated = [...policyDraft.coverages];
+                            updated[idx] = { ...cov, active: e.target.checked };
+                            setPolicyDraft({ ...policyDraft, coverages: updated });
+                          }}
+                          className="w-4 h-4 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-500"
+                        />
+                        <span className="text-xs text-slate-800 dark:text-slate-200 truncate">{cov.name}</span>
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={cov.premiumEur}
+                        onChange={(e) => {
+                          const updated = [...policyDraft.coverages];
+                          updated[idx] = { ...cov, premiumEur: Number(e.target.value) || 0 };
+                          setPolicyDraft({ ...policyDraft, coverages: updated });
+                        }}
+                        className="w-24 min-h-[36px] px-2 py-1 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-mono text-right text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setEditingPolicy(false)}
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={savingPolicy}
+                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl"
+              >
+                {savingPolicy ? 'Salvataggio...' : 'Salva polizza'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: DATI VEICOLO ==================== */}
+      {editingProfile && !readOnly && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4">
+          <form
+            onSubmit={handleSubmitProfile}
+            className="w-full sm:max-w-4xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
+          >
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                Modifica Scheda Veicolo ({profile.plate})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingProfile(false)}
+                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
+                aria-label="Chiudi scheda veicolo"
+              >
+                <X className="w-5 h-5 sm:w-4 sm:h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Marca *</span>
+                <input
+                  type="text"
+                  required
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Modello *</span>
+                <input
+                  type="text"
+                  required
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Targa *</span>
+                <input
+                  type="text"
+                  required
+                  value={plate}
+                  onChange={(e) => setPlate(e.target.value.toUpperCase())}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 uppercase focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Anno immatricolazione</span>
+                <input
+                  type="text"
+                  placeholder="Es. 2010"
+                  value={year}
+                  onChange={(e) => setYear(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Alimentazione</span>
+                <input
+                  type="text"
+                  placeholder="Es. Ibrido (Benzina / GPL)"
+                  value={fuelType}
+                  onChange={(e) => setFuelType(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Motorizzazione / CV</span>
+                <input
+                  type="text"
+                  placeholder="Es. 1.2 69 CV"
+                  value={engine}
+                  onChange={(e) => setEngine(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Chilometraggio attuale (km)</span>
+                <input
+                  type="number"
+                  placeholder="Es. 150000"
+                  value={currentKm}
+                  onChange={(e) => setCurrentKm(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Serbatoio GPL (Litri)</span>
+                <input
+                  type="text"
+                  placeholder="Es. 31.84"
+                  value={lpgTankLiters}
+                  onChange={(e) => setLpgTankLiters(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Serbatoio Benzina (Litri)</span>
+                <input
+                  type="text"
+                  placeholder="Es. 35"
+                  value={petrolTankLiters}
+                  onChange={(e) => setPetrolTankLiters(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Marca impianto GPL</span>
+                <input
+                  type="text"
+                  placeholder="Es. Landi Renzo / BRC"
+                  value={lpgSystemBrand}
+                  onChange={(e) => setLpgSystemBrand(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Scadenza bombola GPL</span>
+                <input
+                  type="text"
+                  placeholder="GG/MM/AAAA o MM/AAAA"
+                  value={lpgTankExpiry}
+                  onChange={(e) => setLpgTankExpiry(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Classe Euro</span>
+                <input
+                  type="text"
+                  placeholder="Es. Euro 4 / Euro 5"
+                  value={euroClass}
+                  onChange={(e) => setEuroClass(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Compagnia Assicurazione</span>
+                <input
+                  type="text"
+                  placeholder="Es. ConTe.it"
+                  value={insuranceCompany}
+                  onChange={(e) => setInsuranceCompany(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Scadenza Assicurazione</span>
+                <input
+                  type="text"
+                  placeholder="GG/MM/AAAA"
+                  value={insuranceExpiry}
+                  onChange={(e) => setInsuranceExpiry(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Scadenza Bollo</span>
+                <input
+                  type="text"
+                  placeholder="GG/MM/AAAA"
+                  value={bolloExpiry}
+                  onChange={(e) => setBolloExpiry(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Scadenza Revisione</span>
+                <input
+                  type="text"
+                  placeholder="GG/MM/AAAA"
+                  value={revisioneExpiry}
+                  onChange={(e) => setRevisioneExpiry(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+
+              <div className="sm:col-span-2 lg:col-span-4 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs font-bold text-sky-700 dark:text-sky-300">
+                Manutenzione Programmata &amp; Ricambi
+              </div>
+
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Olio Motore (Specifica)</span>
+                <input
+                  type="text"
+                  placeholder="Es. 5W-40 ACEA C3"
+                  value={oilSpec}
+                  onChange={(e) => setOilSpec(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Quantità Olio (Litri)</span>
+                <input
+                  type="text"
+                  placeholder="Es. 2.8"
+                  value={oilCapacityLiters}
+                  onChange={(e) => setOilCapacityLiters(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Data ultimo cambio olio</span>
+                <input
+                  type="text"
+                  placeholder="GG/MM/AAAA"
+                  value={lastOilChangeDate}
+                  onChange={(e) => setLastOilChangeDate(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Km ultimo cambio olio</span>
+                <input
+                  type="number"
+                  placeholder="Es. 142000"
+                  value={lastOilChangeKm}
+                  onChange={(e) => setLastOilChangeKm(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Intervallo olio (km / mesi)</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="number"
+                    placeholder="15000 km"
+                    value={oilIntervalKm}
+                    onChange={(e) => setOilIntervalKm(e.target.value)}
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  />
+                  <input
+                    type="number"
+                    placeholder="12 mesi"
+                    value={oilIntervalMonths}
+                    onChange={(e) => setOilIntervalMonths(e.target.value)}
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Batteria (Ah / Spunto)</span>
+                <input
+                  type="text"
+                  placeholder="Es. 12V 50Ah 450A"
+                  value={batterySpec}
+                  onChange={(e) => setBatterySpec(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Data cambio batteria</span>
+                <input
+                  type="text"
+                  placeholder="Es. 26/11/2026"
+                  value={batteryInstalledDate}
+                  onChange={(e) => setBatteryInstalledDate(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Durata batteria (mesi)</span>
+                <input
+                  type="number"
+                  placeholder="54"
+                  value={batteryIntervalMonths}
+                  onChange={(e) => setBatteryIntervalMonths(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Capacità batteria (%)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  placeholder="Es. 36"
+                  value={batteryCapacityPct}
+                  onChange={(e) => setBatteryCapacityPct(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Data misura capacità</span>
+                <input
+                  type="text"
+                  placeholder="Es. 26/11/2026"
+                  value={batteryCapacityDate}
+                  onChange={(e) => setBatteryCapacityDate(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Cinghia distribuzione (Data)</span>
+                <input
+                  type="text"
+                  placeholder="GG/MM/AAAA"
+                  value={timingBeltDate}
+                  onChange={(e) => setTimingBeltDate(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Km ultima cinghia</span>
+                <input
+                  type="number"
+                  placeholder="Es. 120000"
+                  value={timingBeltKm}
+                  onChange={(e) => setTimingBeltKm(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Cambio candele (Data)</span>
+                <input
+                  type="text"
+                  placeholder="GG/MM/AAAA"
+                  value={sparkPlugsDate}
+                  onChange={(e) => setSparkPlugsDate(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Km ultimo cambio candele</span>
+                <input
+                  type="number"
+                  placeholder="Es. 135000"
+                  value={sparkPlugsKm}
+                  onChange={(e) => setSparkPlugsKm(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Liquido freni (ultimo)</span>
+                <input
+                  type="text"
+                  placeholder="GG/MM/AAAA"
+                  value={brakeFluidDate}
+                  onChange={(e) => setBrakeFluidDate(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Liquido radiatore</span>
+                <input
+                  type="text"
+                  placeholder="GG/MM/AAAA"
+                  value={coolantDate}
+                  onChange={(e) => setCoolantDate(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+
+              <div className="sm:col-span-2 lg:col-span-4 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs font-bold text-amber-700 dark:text-amber-300">
+                Gomme, Codici Utili &amp; Libretto
+              </div>
+
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Misura Pneumatici</span>
+                <input
+                  type="text"
+                  placeholder="Es. 175/65 R14"
+                  value={tireSize}
+                  onChange={(e) => setTireSize(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Pressione Pneumatici</span>
+                <input
+                  type="text"
+                  placeholder="Es. Ant 2.2 / Post 2.1 bar"
+                  value={tirePressure}
+                  onChange={(e) => setTirePressure(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Codice Vernice</span>
+                <input
+                  type="text"
+                  placeholder="Es. 249 Bianco"
+                  value={paintCode}
+                  onChange={(e) => setPaintCode(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Codice Autoradio / PIN</span>
+                <input
+                  type="text"
+                  placeholder="Es. 4 cifre"
+                  value={radioCode}
+                  onChange={(e) => setRadioCode(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1 sm:col-span-2">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Telaio (VIN)</span>
+                <input
+                  type="text"
+                  placeholder="ZFA169..."
+                  value={vin}
+                  onChange={(e) => setVin(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1 sm:col-span-2">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Seconda chiave / Code Card</span>
+                <input
+                  type="text"
+                  placeholder="Dove si trova la chiave di scorta..."
+                  value={spareKeyNote}
+                  onChange={(e) => setSpareKeyNote(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1 sm:col-span-2 lg:col-span-4">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Note libretto / officina di fiducia</span>
+                <input
+                  type="text"
+                  maxLength={240}
+                  placeholder="Officina di fiducia, carro attrezzi, annotazioni..."
+                  value={profileNotes}
+                  onChange={(e) => setProfileNotes(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+            </div>
+
+            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setEditingProfile(false)}
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl"
+              >
+                {savingProfile ? 'Salvataggio...' : 'Salva dati veicolo'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: REGISTRA INTERVENTO ==================== */}
+      {showLogForm && !readOnly && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4">
+          <form
+            onSubmit={handleSubmitLog}
+            className="w-full sm:max-w-2xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
+          >
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                {editingLogId ? 'Modifica intervento' : `Nuovo intervento · ${profile.plate}`}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLogForm(false);
+                  resetLogForm();
+                }}
+                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
+                aria-label="Chiudi modale intervento"
+              >
+                <X className="w-5 h-5 sm:w-4 sm:h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Categoria *</span>
+                <select
+                  value={lType}
+                  onChange={(e) => setLType(e.target.value as CarEntryType)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                >
+                  {Object.entries(ENTRY_TYPE_META).map(([k, m]) => (
+                    <option key={k} value={k}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Data *</span>
+                <input
+                  type="text"
+                  required
+                  placeholder="GG/MM/AAAA"
+                  value={lDate}
+                  onChange={(e) => setLDate(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1 sm:col-span-2">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Descrizione *</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  placeholder="Es. Tagliando completo olio + filtri / Cambio gomme..."
+                  value={lTitle}
+                  onChange={(e) => setLTitle(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Km al momento</span>
+                <input
+                  type="number"
+                  placeholder="Es. 135400"
+                  value={lKm}
+                  onChange={(e) => setLKm(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Costo (€)</span>
+                <input
+                  type="text"
+                  placeholder="Es. 145.00"
+                  value={lCost}
+                  onChange={(e) => setLCost(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Officina / Ente</span>
+                <input
+                  type="text"
+                  placeholder="Es. Officina Rossi / ConTe.it..."
+                  value={lWorkshop}
+                  onChange={(e) => setLWorkshop(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Prossima scadenza (opz.)</span>
+                <input
+                  type="text"
+                  placeholder="GG/MM/AAAA"
+                  value={lDueDate}
+                  onChange={(e) => setLDueDate(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+              <label className="space-y-1 sm:col-span-2">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Note dettagliate (opz.)</span>
+                <input
+                  type="text"
+                  maxLength={240}
+                  placeholder="Ricambi sostituiti, olio 5W-40, garanzia..."
+                  value={lNotes}
+                  onChange={(e) => setLNotes(e.target.value)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </label>
+            </div>
+
+            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLogForm(false);
+                  resetLogForm();
+                }}
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={savingLog}
+                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl"
+              >
+                {savingLog ? 'Salvataggio...' : editingLogId ? 'Salva modifiche' : 'Salva intervento'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Modal Elimina Documento Auto */}
       {pendingDeleteDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
+              <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   Eliminare &quot;{pendingDeleteDoc.fileName || pendingDeleteDoc.title}&quot;?
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  Il documento verrà rimosso dall&apos;archivio della macchina e dal vault Firebase.
+                  Il documento verrà rimosso dall&apos;archivio della macchina e dal vault.
                 </p>
               </div>
             </div>
@@ -2572,7 +2905,7 @@ export function CarView({
                 type="button"
                 disabled={deletingDoc}
                 onClick={() => setPendingDeleteDoc(null)}
-                className="px-3.5 py-2 text-xs text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg"
+                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
               >
                 Annulla
               </button>
@@ -2580,7 +2913,7 @@ export function CarView({
                 type="button"
                 disabled={deletingDoc}
                 onClick={() => void confirmDeleteDoc()}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg"
+                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl"
               >
                 {deletingDoc ? 'Eliminazione...' : 'Elimina'}
               </button>
@@ -2591,18 +2924,18 @@ export function CarView({
 
       {/* Modal Elimina Log */}
       {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
+              <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   Eliminare &quot;{pendingDelete.title}&quot;?
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  Verrà rimossa dallo storico della Panda ({profile.plate}) su Firebase.
+                  Verrà rimossa dallo storico del veicolo ({profile.plate}).
                 </p>
               </div>
             </div>
@@ -2611,7 +2944,7 @@ export function CarView({
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="px-3.5 py-2 text-xs text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg"
+                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
               >
                 Annulla
               </button>
@@ -2619,7 +2952,7 @@ export function CarView({
                 type="button"
                 disabled={deleting}
                 onClick={() => void confirmDeleteLog()}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg"
+                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl"
               >
                 {deleting ? 'Eliminazione...' : 'Elimina'}
               </button>
@@ -2627,6 +2960,7 @@ export function CarView({
           </div>
         </div>
       )}
+
       {shareDocItem && (
         <ShareSheetModal
           item={shareDocItem}

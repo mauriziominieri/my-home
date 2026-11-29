@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import JSZip from 'jszip';
 import {
   AlertTriangle,
   ArrowDown,
@@ -6,12 +7,13 @@ import {
   ArrowUpDown,
   BookOpen,
   Building2,
+  Calendar,
   Car,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   Clock,
-  Cloud,
   Database,
   Download,
   ExternalLink,
@@ -32,12 +34,14 @@ import {
   Pencil,
   Plus,
   Receipt,
+  RefreshCw,
   Scissors,
   Search,
   Share2,
   Shield,
   ShoppingBag,
   Sparkles,
+  Square,
   Star,
   Sun,
   Trash2,
@@ -58,6 +62,7 @@ import {
   WaterBillRecord,
 } from '../types/home';
 import {
+  auth,
   isFirestoreQuotaExceededActive,
   subscribeFirestoreQuotaExceeded,
 } from '../firebase';
@@ -76,6 +81,7 @@ import {
   getDedicatedVaultStorageStatus,
   getElectricityBillFileKey,
   getTariBillFileKey,
+  getVaultFile,
   getWaterBillFileKey,
   inferArticleAttachmentType,
   isEnergyLabelDocument,
@@ -121,6 +127,16 @@ import {
   PdfExtractResult,
 } from '../utils/pdfItalianExtractor';
 import { getResearchRoomLabel } from '../utils/researchHelpers';
+import {
+  formatElectricityBillDisplay,
+  formatGsePaymentDisplay,
+  formatTariBillDisplay,
+  formatWaterBillDisplay,
+  normalizeCleanPeriodLabel,
+  parseItalianDateMs,
+  parseItalianDateParts,
+} from '../utils/billNaming';
+import { repairWaterBillsFromVault } from '../utils/waterBillRepair';
 
 interface DocumentsViewProps {
   documents: HomeDocumentRecord[];
@@ -140,6 +156,7 @@ interface DocumentsViewProps {
   onUploadLinkedDocument?: (doc: Omit<HomeDocumentRecord, 'id'>, file: File) => Promise<void>;
   onAddElectricityBill?: (bill: BillRecord, pdfFile?: File) => Promise<void>;
   onAddWaterBill?: (bill: Omit<WaterBillRecord, 'id'>, pdfFile?: File) => Promise<void>;
+  onUpdateWaterBill?: (id: string, bill: Omit<WaterBillRecord, 'id'>) => Promise<void>;
   onAddTariBill?: (bill: Omit<TariBillRecord, 'id'>, pdfFile?: File) => Promise<void>;
   onDeleteElectricityBill?: (bill: BillRecord) => Promise<void>;
   onDeleteWaterBill?: (bill: WaterBillRecord) => Promise<void>;
@@ -150,12 +167,16 @@ interface DocumentsViewProps {
 type OriginKey = 'documenti' | 'ricerche' | 'macchina' | 'bollette';
 type OriginFilter = 'all' | OriginKey | 'non_bollette';
 type ViewMode = 'list' | 'grid';
-type DocumentSortBy = 'pinned_name' | 'name_asc' | 'product_origin' | 'size_desc' | 'date_desc';
+type DocumentSortBy = 'pinned_name' | 'name_asc' | 'product_origin' | 'date_desc';
 type SortDirection = 'asc' | 'desc';
 type DomainSectionId = 'casa' | 'prodotti' | 'auto' | 'bollette';
+type BillKindFilter = 'all' | 'luce' | 'acqua' | 'tari' | 'gse';
+type BillSortOption = 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc' | 'name_asc';
 
 const VIEW_MODE_STORAGE_KEY = 'myhome_documents_view_mode_v1';
 const GROUP_BY_PRODUCT_STORAGE_KEY = 'myhome_documents_group_by_product_v1';
+const GROUP_BILLS_BY_TYPE_STORAGE_KEY = 'myhome_documents_group_bills_by_type_v1';
+const BILL_SORT_BY_STORAGE_KEY = 'myhome_documents_bill_sort_v1';
 const SORT_BY_STORAGE_KEY = 'myhome_documents_sort_by_v1';
 const SORT_DIR_STORAGE_KEY = 'myhome_documents_sort_dir_v1';
 const COLLAPSED_SECTIONS_STORAGE_KEY = 'myhome_documents_collapsed_sections_v1';
@@ -209,6 +230,54 @@ function parseFlexibleDateMs(raw?: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function extractYearFromDateOrText(raw?: string): string | null {
+  const s = (raw || '').trim();
+  if (!s) return null;
+  const parsed = parseItalianDateParts(s);
+  if (parsed && parsed.year >= 2010 && parsed.year <= 2099) {
+    return String(parsed.year);
+  }
+  const match = s.match(/\b(20\d{2})\b/);
+  if (match) {
+    const y = Number(match[1]);
+    if (y >= 2010 && y <= 2099) return String(y);
+  }
+  const ms = parseFlexibleDateMs(s);
+  if (ms !== null) {
+    const y = new Date(ms).getFullYear();
+    if (y >= 2010 && y <= 2099) return String(y);
+  }
+  return null;
+}
+
+function getDocumentRowYear(doc: HomeDocumentRecord): string | null {
+  return (
+    extractYearFromDateOrText(doc.issueDate) ||
+    extractYearFromDateOrText(doc.title) ||
+    extractYearFromDateOrText(doc.fileName) ||
+    extractYearFromDateOrText(doc.referenceCode) ||
+    extractYearFromDateOrText(doc.expiryDate)
+  );
+}
+
+function getBillRecordYear(item: {
+  date?: string;
+  electricityBill?: BillRecord;
+  waterBill?: WaterBillRecord;
+  tariBill?: TariBillRecord;
+  gsePayment?: GsePaymentRecord;
+}): string | null {
+  const explicitYear =
+    item.electricityBill?.year ||
+    item.waterBill?.year ||
+    item.tariBill?.year ||
+    item.gsePayment?.year;
+  if (explicitYear && explicitYear >= 2010 && explicitYear <= 2099) {
+    return String(explicitYear);
+  }
+  return extractYearFromDateOrText(item.date);
+}
+
 interface OriginMeta {
   key: Exclude<OriginKey, 'bollette'>;
   label: string;
@@ -235,10 +304,13 @@ interface UnifiedBillShareItem {
   id: string;
   kind: 'luce' | 'acqua' | 'tari' | 'gse';
   label: string;
+  displayTitle: string;
   period: string;
   supplier: string;
+  subtitleParts: string[];
   number: string;
   date: string;
+  dateMs: number | null;
   amount: number;
   fileKey: string;
   payload: ShareableItemPayload;
@@ -366,11 +438,11 @@ function readInitialGroupByProduct(): boolean {
 function readInitialSortBy(): DocumentSortBy {
   try {
     const saved = localStorage.getItem(SORT_BY_STORAGE_KEY);
+    if (saved === 'size_desc') return 'date_desc';
     if (
       saved === 'pinned_name' ||
       saved === 'name_asc' ||
       saved === 'product_origin' ||
-      saved === 'size_desc' ||
       saved === 'date_desc'
     ) {
       return saved;
@@ -382,7 +454,7 @@ function readInitialSortBy(): DocumentSortBy {
 }
 
 function getDefaultSortDirection(sort: DocumentSortBy): SortDirection {
-  return sort === 'size_desc' || sort === 'date_desc' ? 'desc' : 'asc';
+  return sort === 'date_desc' ? 'desc' : 'asc';
 }
 
 function readInitialSortDirection(initialSort: DocumentSortBy): SortDirection {
@@ -393,6 +465,35 @@ function readInitialSortDirection(initialSort: DocumentSortBy): SortDirection {
     // ignore storage errors
   }
   return getDefaultSortDirection(initialSort);
+}
+
+function readInitialGroupBillsByType(): boolean {
+  try {
+    const saved = localStorage.getItem(GROUP_BILLS_BY_TYPE_STORAGE_KEY);
+    if (saved === 'false') return false;
+    if (saved === 'true') return true;
+  } catch {
+    // ignore storage errors
+  }
+  return true;
+}
+
+function readInitialBillSortBy(): BillSortOption {
+  try {
+    const saved = localStorage.getItem(BILL_SORT_BY_STORAGE_KEY);
+    if (
+      saved === 'date_desc' ||
+      saved === 'date_asc' ||
+      saved === 'amount_desc' ||
+      saved === 'amount_asc' ||
+      saved === 'name_asc'
+    ) {
+      return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'date_desc';
 }
 
 function readInitialCollapsedSections(): Record<DomainSectionId, boolean> {
@@ -468,15 +569,10 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 function buildGseSharePayload(payment: GsePaymentRecord): ShareableItemPayload {
-  const typeLabel =
-    payment.paymentType === 'acconto'
-      ? 'Acconto GSE'
-      : payment.paymentType === 'conguaglio'
-        ? 'Conguaglio GSE'
-        : 'Bonifico GSE';
+  const display = formatGsePaymentDisplay(payment);
   const amountText = payment.amountEur.toFixed(2).replace('.', ',');
   const lines = [
-    `${typeLabel} — ${payment.period}`,
+    `${display.title}`,
     `Data accredito: ${payment.paymentDate} (Anno ${payment.year})`,
     `Importo accreditato: +${amountText} €`,
     payment.kwhInjected ? `Energia immessa: ${payment.kwhInjected} kWh` : '',
@@ -486,9 +582,9 @@ function buildGseSharePayload(payment: GsePaymentRecord): ShareableItemPayload {
 
   const html = `<!doctype html>
 <html lang="it">
-<head><meta charset="utf-8" /><title>${typeLabel} ${payment.period}</title></head>
+<head><meta charset="utf-8" /><title>${display.title}</title></head>
 <body style="font-family:system-ui,sans-serif;margin:32px;color:#0f172a">
-  <h1>${typeLabel} — ${payment.period}</h1>
+  <h1>${display.title}</h1>
   <p>Data accredito: <strong>${payment.paymentDate}</strong> · Importo: <strong>+${amountText} €</strong></p>
   ${payment.reference ? `<p>Riferimento: ${payment.reference}</p>` : ''}
   ${payment.note ? `<p>Note: ${payment.note}</p>` : ''}
@@ -497,7 +593,7 @@ function buildGseSharePayload(payment: GsePaymentRecord): ShareableItemPayload {
 
   const slug = `${payment.year}-${payment.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}`;
   return {
-    title: `${typeLabel} ${payment.period}`,
+    title: display.title,
     subtitle: `${payment.paymentDate} · +${amountText} €`,
     shareText: lines.join('\n'),
     htmlDocument: html,
@@ -590,6 +686,7 @@ export function DocumentsView({
   onUploadLinkedDocument,
   onAddElectricityBill,
   onAddWaterBill,
+  onUpdateWaterBill,
   onAddTariBill,
   onDeleteElectricityBill,
   onDeleteWaterBill,
@@ -599,9 +696,19 @@ export function DocumentsView({
   const { settings: appSettings } = useAppSettings();
   const [activeTab, setActiveTab] = useState<'all' | 'bollette' | 'ricerche' | HomeDocumentCategory>('all');
   const [originFilter, setOriginFilter] = useState<OriginFilter>('all');
+  const [houseCategoryFilter, setHouseCategoryFilter] = useState<'all' | HomeDocumentCategory>('all');
+  const [productCategoryFilter, setProductCategoryFilter] = useState<'all' | HomeDocumentCategory>('all');
   const [productFilter, setProductFilter] = useState<string>('all');
+  const [yearFilter, setYearFilter] = useState<string>('all');
   const [expiryOnlyFilter, setExpiryOnlyFilter] = useState<boolean>(false);
+  const [selectionMode, setSelectionMode] = useState<boolean>(false);
+  const [selectedItemKeys, setSelectedItemKeys] = useState<Set<string>>(() => new Set());
+  const [batchDownloading, setBatchDownloading] = useState<boolean>(false);
+  const [repairingWaterPeriods, setRepairingWaterPeriods] = useState<boolean>(false);
   const [groupByProduct, setGroupByProduct] = useState<boolean>(readInitialGroupByProduct);
+  const [billKindFilter, setBillKindFilter] = useState<BillKindFilter>('all');
+  const [groupBillsByType, setGroupBillsByType] = useState<boolean>(readInitialGroupBillsByType);
+  const [billSortBy, setBillSortBy] = useState<BillSortOption>(readInitialBillSortBy);
   const [viewMode, setViewMode] = useState<ViewMode>(readInitialViewMode);
   const [sortBy, setSortBy] = useState<DocumentSortBy>(readInitialSortBy);
   const [sortDirection, setSortDirection] = useState<SortDirection>(() =>
@@ -760,6 +867,27 @@ export function DocumentsView({
       }
       return next;
     });
+  }
+
+  function handleToggleGroupBillsByType() {
+    setGroupBillsByType((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(GROUP_BILLS_BY_TYPE_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
+
+  function handleChangeBillSortBy(nextSort: BillSortOption) {
+    setBillSortBy(nextSort);
+    try {
+      localStorage.setItem(BILL_SORT_BY_STORAGE_KEY, nextSort);
+    } catch {
+      // ignore storage errors
+    }
   }
 
   function handleChangeSortBy(nextSort: DocumentSortBy) {
@@ -1455,8 +1583,8 @@ export function DocumentsView({
   function openBillPreview(bill: UnifiedBillShareItem) {
     const localFile = bill.fileKey ? vaultMeta[bill.fileKey] : undefined;
     setPreviewTarget({
-      title: `${bill.label} · ${bill.period}`,
-      subtitle: `${bill.supplier} · #${bill.number}`,
+      title: bill.displayTitle,
+      subtitle: bill.subtitleParts.join(' · ') || `${bill.supplier} · #${bill.number}`,
       attachmentKey: readOnly ? undefined : bill.fileKey,
       fileName: localFile?.fileName || `${bill.label}-${bill.number}.pdf`,
       mimeType: localFile?.mimeType || 'application/pdf',
@@ -1477,6 +1605,56 @@ export function DocumentsView({
       );
     } finally {
       setDownloadingKey((prev) => (prev === key ? null : prev));
+    }
+  }
+
+  function toggleSelectedItemKey(key: string) {
+    setSelectedItemKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
+
+  async function handleRepairWaterPeriodsFromDocs() {
+    if (readOnly || !onUpdateWaterBill) {
+      if (readOnly && onSignIn) {
+        onSignIn();
+      } else {
+        setStatusNotice('Accedi con il tuo account per analizzare i PDF e aggiornare i periodi.');
+      }
+      return;
+    }
+    if (repairingWaterPeriods || waterBills.length === 0) return;
+    setRepairingWaterPeriods(true);
+    setStatusNotice(null);
+    try {
+      const summary = await repairWaterBillsFromVault({
+        bills: waterBills,
+        onUpdateWaterBill,
+        forceAll: true,
+        ownerUid: auth.currentUser?.uid,
+      });
+      await reloadVaultMeta();
+      if (summary.updatedCount > 0) {
+        setStatusNotice(
+          `Analisi completata su ${summary.inspectedCount} PDF: aggiornati ${summary.updatedCount} periodi acqua.`
+        );
+      } else if (summary.inspectedCount > 0) {
+        setStatusNotice(
+          `Controllati ${summary.inspectedCount} PDF acqua: tutti i periodi sono già aggiornati.`
+        );
+      } else {
+        setStatusNotice('Nessun PDF acqua trovato nell’archivio da analizzare.');
+      }
+    } catch (err) {
+      setStatusNotice(err instanceof Error ? err.message : 'Errore durante l’analisi dei PDF acqua.');
+    } finally {
+      setRepairingWaterPeriods(false);
     }
   }
 
@@ -2724,6 +2902,9 @@ export function DocumentsView({
         ) {
           return false;
         }
+        if (yearFilter !== 'all' && getDocumentRowYear(row.doc) !== yearFilter) {
+          return false;
+        }
         if (!q) return true;
         return [
           row.doc.title,
@@ -2748,8 +2929,6 @@ export function DocumentsView({
           if (ma !== mb) return ma - mb;
         }
 
-        const sizeA = (a.fileKey ? vaultMeta[a.fileKey]?.size : undefined) ?? a.doc.fileSize ?? 0;
-        const sizeB = (b.fileKey ? vaultMeta[b.fileKey]?.size : undefined) ?? b.doc.fileSize ?? 0;
         const dir = sortDirection === 'asc' ? 1 : -1;
 
         switch (sortBy) {
@@ -2764,14 +2943,9 @@ export function DocumentsView({
             if (a.doc.pinned !== b.doc.pinned) return a.doc.pinned ? -1 : 1;
             return a.doc.title.localeCompare(b.doc.title, 'it') * dir;
           }
-          case 'size_desc': {
-            if (sizeA !== sizeB) return (sizeA - sizeB) * dir;
-            if (a.doc.pinned !== b.doc.pinned) return a.doc.pinned ? -1 : 1;
-            return a.doc.title.localeCompare(b.doc.title, 'it');
-          }
           case 'date_desc': {
-            const da = parseFlexibleDateMs(a.doc.issueDate);
-            const db = parseFlexibleDateMs(b.doc.issueDate);
+            const da = parseItalianDateMs(a.doc.issueDate) ?? parseFlexibleDateMs(a.doc.issueDate);
+            const db = parseItalianDateMs(b.doc.issueDate) ?? parseFlexibleDateMs(b.doc.issueDate);
             if (da !== db) {
               if (da === null) return 1;
               if (db === null) return -1;
@@ -2792,18 +2966,52 @@ export function DocumentsView({
     activeTab,
     originFilter,
     productFilter,
+    yearFilter,
     expiryOnlyFilter,
     expiryStats,
     searchQuery,
     sortBy,
     sortDirection,
-    vaultMeta,
   ]);
 
   const domainDocumentBuckets = useMemo(() => {
-    const houseRows: UnifiedDocumentRow[] = [];
-    const productRows: UnifiedDocumentRow[] = [];
+    const baseHouseRows: UnifiedDocumentRow[] = [];
+    const baseProductRows: UnifiedDocumentRow[] = [];
     const carRows: UnifiedDocumentRow[] = [];
+
+    for (const row of filteredDocumentRows) {
+      if (row.origin.key === 'macchina') {
+        carRows.push(row);
+      } else if (row.origin.key === 'ricerche') {
+        baseProductRows.push(row);
+      } else {
+        baseHouseRows.push(row);
+      }
+    }
+
+    const houseCategoryCounts = new Map<HomeDocumentCategory, number>();
+    for (const row of baseHouseRows) {
+      houseCategoryCounts.set(row.doc.category, (houseCategoryCounts.get(row.doc.category) || 0) + 1);
+    }
+
+    const productCategoryCounts = new Map<HomeDocumentCategory, number>();
+    for (const row of baseProductRows) {
+      productCategoryCounts.set(
+        row.doc.category,
+        (productCategoryCounts.get(row.doc.category) || 0) + 1
+      );
+    }
+
+    const houseRows =
+      houseCategoryFilter === 'all'
+        ? baseHouseRows
+        : baseHouseRows.filter((row) => row.doc.category === houseCategoryFilter);
+
+    const productRows =
+      productCategoryFilter === 'all'
+        ? baseProductRows
+        : baseProductRows.filter((row) => row.doc.category === productCategoryFilter);
+
     const productMap = new Map<
       string,
       {
@@ -2812,44 +3020,31 @@ export function DocumentsView({
         subtitle?: string;
         imageUrl?: string;
         rows: UnifiedDocumentRow[];
-        totalSize: number;
         latestDateMs: number;
       }
     >();
 
-    for (const row of filteredDocumentRows) {
-      if (row.origin.key === 'macchina') {
-        carRows.push(row);
-      } else if (row.origin.key === 'ricerche') {
-        productRows.push(row);
-        const size = (row.fileKey ? vaultMeta[row.fileKey]?.size : undefined) ?? row.doc.fileSize ?? 0;
-        const dateMs = parseFlexibleDateMs(row.doc.issueDate) ?? 0;
-        const existing = productMap.get(row.origin.groupKey);
-        if (existing) {
-          existing.rows.push(row);
-          existing.totalSize += size;
-          if (dateMs > existing.latestDateMs) existing.latestDateMs = dateMs;
-        } else {
-          productMap.set(row.origin.groupKey, {
-            groupKey: row.origin.groupKey,
-            title: row.origin.groupTitle,
-            subtitle: row.origin.groupSubtitle,
-            imageUrl: row.origin.imageUrl,
-            rows: [row],
-            totalSize: size,
-            latestDateMs: dateMs,
-          });
-        }
+    for (const row of productRows) {
+      const dateMs =
+        parseItalianDateMs(row.doc.issueDate) ?? parseFlexibleDateMs(row.doc.issueDate) ?? 0;
+      const existing = productMap.get(row.origin.groupKey);
+      if (existing) {
+        existing.rows.push(row);
+        if (dateMs > existing.latestDateMs) existing.latestDateMs = dateMs;
       } else {
-        houseRows.push(row);
+        productMap.set(row.origin.groupKey, {
+          groupKey: row.origin.groupKey,
+          title: row.origin.groupTitle,
+          subtitle: row.origin.groupSubtitle,
+          imageUrl: row.origin.imageUrl,
+          rows: [row],
+          latestDateMs: dateMs,
+        });
       }
     }
 
     const dir = sortDirection === 'asc' ? 1 : -1;
     const productGroups = [...productMap.values()].sort((a, b) => {
-      if (sortBy === 'size_desc' && a.totalSize !== b.totalSize) {
-        return (a.totalSize - b.totalSize) * dir;
-      }
       if (sortBy === 'date_desc' && a.latestDateMs !== b.latestDateMs) {
         if (a.latestDateMs === 0) return 1;
         if (b.latestDateMs === 0) return -1;
@@ -2859,12 +3054,16 @@ export function DocumentsView({
     });
 
     return {
+      baseHouseRows,
       houseRows,
+      houseCategoryCounts,
+      baseProductRows,
       productRows,
+      productCategoryCounts,
       carRows,
       productGroups,
     };
-  }, [filteredDocumentRows, sortBy, sortDirection, vaultMeta]);
+  }, [filteredDocumentRows, houseCategoryFilter, productCategoryFilter, sortBy, sortDirection]);
 
   const shareableElectricityBills = useMemo(
     () =>
@@ -2907,133 +3106,278 @@ export function DocumentsView({
     shareableTariBills.length +
     shareableGsePayments.length;
 
-  const allBillsForSharing = useMemo<UnifiedBillShareItem[]>(() => {
+  const searchedBills = useMemo<UnifiedBillShareItem[]>(() => {
     const q = searchQuery.trim().toLowerCase();
+
+    // Count normalized periods per bill kind to disambiguate duplicate-period items (#numero / giorno)
+    const elecPeriodCounts = new Map<string, number>();
+    for (const b of shareableElectricityBills) {
+      if (isOctopusContractRecord(b)) continue;
+      const key = b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber);
+      const p = normalizeCleanPeriodLabel(b.period, b.issueDate, b.year, vaultMeta[key]?.fileName);
+      elecPeriodCounts.set(p, (elecPeriodCounts.get(p) || 0) + 1);
+    }
+
+    const waterPeriodCounts = new Map<string, number>();
+    for (const w of shareableWaterBills) {
+      const key = w.pdfFileKey || getWaterBillFileKey(w.invoiceNumber);
+      const p = normalizeCleanPeriodLabel(w.period, w.issueDate, w.year, vaultMeta[key]?.fileName);
+      waterPeriodCounts.set(p, (waterPeriodCounts.get(p) || 0) + 1);
+    }
+
+    const tariPeriodCounts = new Map<string, number>();
+    for (const t of shareableTariBills) {
+      const p = formatTariBillDisplay(t, 1).cleanPeriod;
+      tariPeriodCounts.set(p, (tariPeriodCounts.get(p) || 0) + 1);
+    }
+
+    const gseMonthCounts = new Map<string, number>();
+    for (const g of shareableGsePayments) {
+      const monthKey = g.paymentDate.slice(3) || String(g.year);
+      gseMonthCounts.set(monthKey, (gseMonthCounts.get(monthKey) || 0) + 1);
+    }
+
     const list: UnifiedBillShareItem[] = [
-      ...shareableElectricityBills.map((b) => ({
-        id: `elec_${b.invoiceNumber}`,
-        kind: 'luce' as const,
-        label: isOctopusContractRecord(b) ? 'Contratto Luce' : 'Luce',
-        period: b.period,
-        supplier: b.supplier,
-        number: b.invoiceNumber,
-        date: b.issueDate,
-        amount: b.totalPaid,
-        fileKey: b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber),
-        payload: buildElectricityBillSharePayload(b),
-        electricityBill: b,
-      })),
-      ...shareableWaterBills.map((w) => ({
-        id: `water_${w.id || w.invoiceNumber}`,
-        kind: 'acqua' as const,
-        label: 'Acqua',
-        period: w.period,
-        supplier: 'AcegasApsAmga Acqua',
-        number: w.invoiceNumber,
-        date: w.issueDate,
-        amount: w.totalPaid,
-        fileKey: w.pdfFileKey || getWaterBillFileKey(w.invoiceNumber),
-        payload: buildWaterBillSharePayload(w),
-        waterBill: w,
-      })),
-      ...shareableTariBills.map((t) => ({
-        id: `tari_${t.id || t.noticeNumber}`,
-        kind: 'tari' as const,
-        label: 'TARI',
-        period: t.period,
-        supplier: t.supplier,
-        number: t.noticeNumber,
-        date: t.issueDate || t.dueDate,
-        amount: t.totalPaid,
-        fileKey: t.pdfFileKey || getTariBillFileKey(t.noticeNumber),
-        payload: buildTariBillSharePayload(t),
-        tariBill: t,
-      })),
-      ...shareableGsePayments.map((g) => ({
-        id: `gse_${g.id}`,
-        kind: 'gse' as const,
-        label: 'GSE',
-        period: g.period,
-        supplier: 'GSE Ritiro Dedicato',
-        number: g.reference || g.id.slice(-8),
-        date: g.paymentDate,
-        amount: g.amountEur,
-        fileKey: g.attachmentFileKey || '',
-        payload: buildGseSharePayload(g),
-        gsePayment: g,
-      })),
+      ...shareableElectricityBills.map((b) => {
+        const fileKey = b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber);
+        const isContract = isOctopusContractRecord(b);
+        const rawPeriod = normalizeCleanPeriodLabel(
+          b.period,
+          b.issueDate,
+          b.year,
+          vaultMeta[fileKey]?.fileName
+        );
+        const dupCount = isContract ? 1 : elecPeriodCounts.get(rawPeriod) || 1;
+        const display = formatElectricityBillDisplay(
+          b,
+          isContract,
+          vaultMeta[fileKey]?.fileName,
+          dupCount
+        );
+        return {
+          id: `elec_${b.invoiceNumber}`,
+          kind: 'luce' as const,
+          label: display.kindLabel,
+          displayTitle: display.title,
+          period: display.cleanPeriod,
+          supplier: b.supplier,
+          subtitleParts: display.subtitleParts,
+          number: b.invoiceNumber,
+          date: b.issueDate,
+          dateMs: parseItalianDateMs(b.issueDate, b.year, b.sortKey),
+          amount: b.totalPaid,
+          fileKey,
+          payload: buildElectricityBillSharePayload(b),
+          electricityBill: b,
+        };
+      }),
+      ...shareableWaterBills.map((w) => {
+        const fileKey = w.pdfFileKey || getWaterBillFileKey(w.invoiceNumber);
+        const rawPeriod = normalizeCleanPeriodLabel(
+          w.period,
+          w.issueDate,
+          w.year,
+          vaultMeta[fileKey]?.fileName
+        );
+        const dupCount = waterPeriodCounts.get(rawPeriod) || 1;
+        const display = formatWaterBillDisplay(w, vaultMeta[fileKey]?.fileName, dupCount);
+        return {
+          id: `water_${w.id || w.invoiceNumber}`,
+          kind: 'acqua' as const,
+          label: display.kindLabel,
+          displayTitle: display.title,
+          period: display.cleanPeriod,
+          supplier: 'AcegasApsAmga',
+          subtitleParts: display.subtitleParts,
+          number: w.invoiceNumber,
+          date: w.issueDate,
+          dateMs: parseItalianDateMs(w.issueDate, w.year),
+          amount: w.totalPaid,
+          fileKey,
+          payload: buildWaterBillSharePayload(w),
+          waterBill: w,
+        };
+      }),
+      ...shareableTariBills.map((t) => {
+        const fileKey = t.pdfFileKey || getTariBillFileKey(t.noticeNumber);
+        const rawPeriod = formatTariBillDisplay(t, 1).cleanPeriod;
+        const dupCount = tariPeriodCounts.get(rawPeriod) || 1;
+        const display = formatTariBillDisplay(t, dupCount);
+        return {
+          id: `tari_${t.id || t.noticeNumber}`,
+          kind: 'tari' as const,
+          label: display.kindLabel,
+          displayTitle: display.title,
+          period: display.cleanPeriod,
+          supplier: t.supplier,
+          subtitleParts: display.subtitleParts,
+          number: t.noticeNumber,
+          date: t.issueDate || t.dueDate,
+          dateMs: parseItalianDateMs(t.issueDate || t.dueDate, t.year),
+          amount: t.totalPaid,
+          fileKey,
+          payload: buildTariBillSharePayload(t),
+          tariBill: t,
+        };
+      }),
+      ...shareableGsePayments.map((g) => {
+        const monthKey = g.paymentDate.slice(3) || String(g.year);
+        const dupCount = gseMonthCounts.get(monthKey) || 1;
+        const display = formatGsePaymentDisplay(g, dupCount);
+        return {
+          id: `gse_${g.id}`,
+          kind: 'gse' as const,
+          label: display.kindLabel,
+          displayTitle: display.title,
+          period: display.cleanPeriod,
+          supplier: 'GSE Scambio sul Posto',
+          subtitleParts: display.subtitleParts,
+          number: g.reference || g.id.slice(-8),
+          date: g.paymentDate,
+          dateMs: parseItalianDateMs(g.paymentDate, g.year),
+          amount: g.amountEur,
+          fileKey: g.attachmentFileKey || '',
+          payload: buildGseSharePayload(g),
+          gsePayment: g,
+        };
+      }),
     ];
 
-    return list
-      .filter((item) => {
-        if (!q) return true;
-        return [item.label, item.period, item.supplier, item.number, item.date].some((x) =>
-          x.toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => {
-        const sizeA = (a.fileKey ? vaultMeta[a.fileKey]?.size : undefined) ?? 0;
-        const sizeB = (b.fileKey ? vaultMeta[b.fileKey]?.size : undefined) ?? 0;
-        const dateA = parseFlexibleDateMs(a.date);
-        const dateB = parseFlexibleDateMs(b.date);
-        const dir = sortDirection === 'asc' ? 1 : -1;
-
-        const compareBillDates = () => {
-          if (dateA === dateB) return 0;
-          if (dateA === null) return 1;
-          if (dateB === null) return -1;
-          return (dateA - dateB) * dir;
-        };
-
-        switch (sortBy) {
-          case 'size_desc': {
-            if (sizeA !== sizeB) return (sizeA - sizeB) * dir;
-            const dCmp = compareBillDates();
-            if (dCmp !== 0) return dCmp;
-            return a.period.localeCompare(b.period, 'it');
-          }
-          case 'name_asc': {
-            const cmp = `${a.label} ${a.period}`.localeCompare(`${b.label} ${b.period}`, 'it');
-            if (cmp !== 0) return cmp * dir;
-            return (dateB ?? 0) - (dateA ?? 0);
-          }
-          case 'product_origin': {
-            const kindCmp = a.label.localeCompare(b.label, 'it');
-            if (kindCmp !== 0) return kindCmp * dir;
-            const dCmp = compareBillDates();
-            if (dCmp !== 0) return dCmp;
-            return a.period.localeCompare(b.period, 'it') * dir;
-          }
-          case 'date_desc': {
-            const dCmp = compareBillDates();
-            if (dCmp !== 0) return dCmp;
-            const labelCmp = a.label.localeCompare(b.label, 'it');
-            if (labelCmp !== 0) return labelCmp;
-            return a.period.localeCompare(b.period, 'it') * dir;
-          }
-          case 'pinned_name':
-          default: {
-            if (dateA !== dateB) {
-              if (dateA === null) return 1;
-              if (dateB === null) return -1;
-              return (dateA - dateB) * (sortBy === 'pinned_name' && sortDirection === 'asc' ? -1 : dir);
-            }
-            const labelCmp = a.label.localeCompare(b.label, 'it');
-            if (labelCmp !== 0) return labelCmp;
-            return b.period.localeCompare(a.period, 'it');
-          }
-        }
-      });
+    return list.filter((item) => {
+      if (yearFilter !== 'all' && getBillRecordYear(item) !== yearFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return [item.label, item.displayTitle, item.period, item.supplier, item.number, item.date].some(
+        (x) => x.toLowerCase().includes(q)
+      );
+    });
   }, [
     shareableElectricityBills,
     shareableWaterBills,
     shareableTariBills,
     shareableGsePayments,
+    yearFilter,
     searchQuery,
-    sortBy,
-    sortDirection,
     vaultMeta,
   ]);
+
+  const yearFilterOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const bump = (y: string | null) => {
+      if (!y) return;
+      counts.set(y, (counts.get(y) || 0) + 1);
+    };
+    for (const row of allUnifiedDocumentRows) {
+      bump(getDocumentRowYear(row.doc));
+    }
+    for (const b of shareableElectricityBills) {
+      bump(getBillRecordYear({ date: b.issueDate, electricityBill: b }));
+    }
+    for (const w of shareableWaterBills) {
+      bump(getBillRecordYear({ date: w.issueDate, waterBill: w }));
+    }
+    for (const t of shareableTariBills) {
+      bump(getBillRecordYear({ date: t.issueDate || t.dueDate, tariBill: t }));
+    }
+    for (const g of shareableGsePayments) {
+      bump(getBillRecordYear({ date: g.paymentDate, gsePayment: g }));
+    }
+    if (yearFilter !== 'all' && !counts.has(yearFilter)) {
+      counts.set(yearFilter, 0);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => Number(b[0]) - Number(a[0]))
+      .map(([year, count]) => ({ year, count }));
+  }, [
+    allUnifiedDocumentRows,
+    shareableElectricityBills,
+    shareableWaterBills,
+    shareableTariBills,
+    shareableGsePayments,
+    yearFilter,
+  ]);
+
+  const billKindCounts = useMemo(() => {
+    const counts = {
+      all: searchedBills.length,
+      luce: 0,
+      acqua: 0,
+      tari: 0,
+      gse: 0,
+    };
+    for (const item of searchedBills) {
+      counts[item.kind]++;
+    }
+    return counts;
+  }, [searchedBills]);
+
+  const allBillsForSharing = useMemo<UnifiedBillShareItem[]>(() => {
+    const base =
+      billKindFilter === 'all'
+        ? searchedBills
+        : searchedBills.filter((item) => item.kind === billKindFilter);
+
+    return [...base].sort((a, b) => {
+      const dateA = a.dateMs;
+      const dateB = b.dateMs;
+
+      switch (billSortBy) {
+        case 'date_asc': {
+          if (dateA !== dateB) {
+            if (dateA === null) return 1;
+            if (dateB === null) return -1;
+            return dateA - dateB;
+          }
+          return a.displayTitle.localeCompare(b.displayTitle, 'it');
+        }
+        case 'amount_desc': {
+          if (a.amount !== b.amount) return b.amount - a.amount;
+          return (dateB ?? 0) - (dateA ?? 0);
+        }
+        case 'amount_asc': {
+          if (a.amount !== b.amount) return a.amount - b.amount;
+          return (dateB ?? 0) - (dateA ?? 0);
+        }
+        case 'name_asc': {
+          const cmp = a.displayTitle.localeCompare(b.displayTitle, 'it');
+          if (cmp !== 0) return cmp;
+          return (dateB ?? 0) - (dateA ?? 0);
+        }
+        case 'date_desc':
+        default: {
+          if (dateA !== dateB) {
+            if (dateA === null) return 1;
+            if (dateB === null) return -1;
+            return dateB - dateA;
+          }
+          const kindCmp = a.label.localeCompare(b.label, 'it');
+          if (kindCmp !== 0) return kindCmp;
+          return a.displayTitle.localeCompare(b.displayTitle, 'it');
+        }
+      }
+    });
+  }, [searchedBills, billKindFilter, billSortBy]);
+
+  const groupedBillBuckets = useMemo(() => {
+    const order: Array<{ kind: UnifiedBillShareItem['kind']; title: string }> = [
+      { kind: 'luce', title: 'Luce' },
+      { kind: 'acqua', title: 'Acqua' },
+      { kind: 'tari', title: 'TARI' },
+      { kind: 'gse', title: 'Bonifici GSE' },
+    ];
+    return order
+      .map((entry) => {
+        const items = allBillsForSharing.filter((b) => b.kind === entry.kind);
+        const total = items.reduce((sum, item) => sum + item.amount, 0);
+        return {
+          ...entry,
+          items,
+          total,
+        };
+      })
+      .filter((bucket) => bucket.items.length > 0);
+  }, [allBillsForSharing]);
 
   const originCounts = useMemo(() => {
     const counts = {
@@ -3071,17 +3415,154 @@ export function DocumentsView({
     (originFilter === 'all' || originFilter === 'ricerche') &&
     activeTab !== 'bollette';
 
+  const visibleSelectableEntries = useMemo(() => {
+    const entries: Array<{
+      key: string;
+      folder: string;
+      payload: ShareableItemPayload;
+    }> = [];
+    const showDocsHere = activeTab !== 'bollette' && originFilter !== 'bollette';
+    const showBillsHere =
+      !expiryOnlyFilter &&
+      (activeTab === 'bollette' ||
+        originFilter === 'bollette' ||
+        (activeTab === 'all' && originFilter === 'all'));
+
+    if (showDocsHere) {
+      for (const row of [
+        ...domainDocumentBuckets.houseRows,
+        ...domainDocumentBuckets.productRows,
+        ...domainDocumentBuckets.carRows,
+      ]) {
+        const folder =
+          row.origin.key === 'macchina'
+            ? 'Auto'
+            : row.origin.key === 'ricerche'
+              ? 'Prodotti'
+              : 'Casa';
+        entries.push({
+          key: `doc:${row.rowKey}`,
+          folder,
+          payload: row.sharePayload,
+        });
+      }
+    }
+    if (showBillsHere) {
+      for (const b of allBillsForSharing) {
+        entries.push({
+          key: `bill:${b.id}`,
+          folder: 'Bollette',
+          payload: b.payload,
+        });
+      }
+    }
+    return entries;
+  }, [activeTab, originFilter, expiryOnlyFilter, domainDocumentBuckets, allBillsForSharing]);
+
+  const selectedVisibleEntries = useMemo(
+    () => visibleSelectableEntries.filter((e) => selectedItemKeys.has(e.key)),
+    [visibleSelectableEntries, selectedItemKeys]
+  );
+
+  function handleSelectAllVisible() {
+    setSelectionMode(true);
+    setSelectedItemKeys(new Set(visibleSelectableEntries.map((e) => e.key)));
+  }
+
+  function handleClearSelection(exitMode = false) {
+    setSelectedItemKeys(new Set());
+    if (exitMode) setSelectionMode(false);
+  }
+
+  async function handleDownloadSelectedZip() {
+    if (selectedVisibleEntries.length === 0 || batchDownloading) return;
+    setBatchDownloading(true);
+    setStatusNotice(null);
+    try {
+      const zip = new JSZip();
+      const usedPaths = new Set<string>();
+      const reserveUniquePath = (rawFolder: string, rawFileName: string): string => {
+        const cleanFile = (rawFileName || 'documento.pdf')
+          .replace(/[\\/:*?"<>|]+/g, '_')
+          .trim() || 'documento.pdf';
+        const dotIdx = cleanFile.lastIndexOf('.');
+        const base = dotIdx > 0 ? cleanFile.slice(0, dotIdx) : cleanFile;
+        const ext = dotIdx > 0 ? cleanFile.slice(dotIdx) : '';
+        let candidate = `${rawFolder}/${cleanFile}`;
+        let n = 2;
+        while (usedPaths.has(candidate.toLowerCase())) {
+          candidate = `${rawFolder}/${base} (${n})${ext}`;
+          n++;
+        }
+        usedPaths.add(candidate.toLowerCase());
+        return candidate;
+      };
+
+      for (const entry of selectedVisibleEntries) {
+        let addedBinary = false;
+        if (!readOnly && entry.payload.attachmentKey) {
+          try {
+            const stored = await getVaultFile(entry.payload.attachmentKey);
+            if (stored) {
+              const path = reserveUniquePath(
+                entry.folder,
+                stored.fileName || entry.payload.fallbackFileName
+              );
+              zip.file(path, await stored.blob.arrayBuffer());
+              addedBinary = true;
+            }
+          } catch {
+            // fallback cleanly to HTML summary below
+          }
+        }
+        if (!addedBinary) {
+          const path = reserveUniquePath(entry.folder, entry.payload.fallbackFileName);
+          zip.file(path, entry.payload.htmlDocument);
+        }
+      }
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const zipName =
+        yearFilter !== 'all' ? `documenti-${yearFilter}.zip` : 'documenti-selezionati.zip';
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = zipName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setStatusNotice(
+        `Scaricati ${selectedVisibleEntries.length} documenti in ${zipName}.`
+      );
+    } catch (err) {
+      setStatusNotice(
+        err instanceof Error ? err.message : 'Errore durante la creazione dello ZIP.'
+      );
+    } finally {
+      setBatchDownloading(false);
+    }
+  }
+
   const hasAnyActiveFilter =
     activeTab !== 'all' ||
     originFilter !== 'all' ||
+    houseCategoryFilter !== 'all' ||
+    productCategoryFilter !== 'all' ||
     productFilter !== 'all' ||
+    yearFilter !== 'all' ||
+    billKindFilter !== 'all' ||
     expiryOnlyFilter ||
     searchQuery.trim() !== '';
 
   function resetAllFilters() {
     setActiveTab('all');
     setOriginFilter('all');
+    setHouseCategoryFilter('all');
+    setProductCategoryFilter('all');
     setProductFilter('all');
+    setYearFilter('all');
+    setBillKindFilter('all');
     setExpiryOnlyFilter(false);
     setSearchQuery('');
   }
@@ -3238,11 +3719,10 @@ export function DocumentsView({
 
   function formatStorageStatusLabel(localFile?: VaultFileMeta): string {
     if (!localFile) return '';
-    const sizeText = formatFileSize(localFile.size);
-    if (localFile.storageBackend === 's3') return sizeText ? `Backblaze B2 · ${sizeText}` : 'Backblaze B2';
-    if (localFile.origin === 'firestore') return sizeText ? `Cloud · ${sizeText}` : 'Cloud';
-    if (localFile.origin === 'bundled') return sizeText ? `PDF · ${sizeText}` : 'PDF';
-    return sizeText ? `Locale · ${sizeText}` : 'Locale';
+    const isPdf =
+      localFile.mimeType === 'application/pdf' ||
+      localFile.fileName?.toLowerCase().endsWith('.pdf');
+    return isPdf ? 'PDF allegato' : 'Allegato';
   }
 
   function formatExpiryNotice(doc: HomeDocumentRecord): { text: string; tone: 'expired' | 'soon' | 'ok' } | null {
@@ -3311,19 +3791,16 @@ export function DocumentsView({
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
               {totalItemsCount} {totalItemsCount === 1 ? 'elemento' : 'elementi'} ·{' '}
               {vaultStats.cachedCount}/{vaultStats.totalFiles} offline
-              {vaultStorageStatus?.configured
-                ? ` · ${vaultStorageStatus.providerLabel}`
-                : ''}
             </p>
           </div>
 
           <button
             type="button"
             onClick={() => setMobileStorageSheetOpen(true)}
-            aria-label="Stato storage e cache offline"
+            aria-label="Stato archivio e cache offline"
             className="relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 active:scale-[0.97] transition-transform shrink-0"
           >
-            <Cloud className="w-5 h-5 text-brand-600 dark:text-brand-400" />
+            <HardDrive className="w-5 h-5 text-brand-600 dark:text-brand-400" />
             {(vaultStats.missingOffline > 0 || (vaultStorageStatus?.configured && vaultStats.legacyFirestoreCount > 0)) && (
               <span
                 className={`absolute top-2.5 right-2.5 w-2 h-2 rounded-full ${
@@ -3457,7 +3934,7 @@ export function DocumentsView({
                   |
                 </span>
                 <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300 tabular-nums">
-                  <Cloud
+                  <HardDrive
                     className={`w-3.5 h-3.5 shrink-0 ${
                       vaultStorageStatus.configured
                         ? 'text-emerald-600 dark:text-emerald-400'
@@ -3466,18 +3943,17 @@ export function DocumentsView({
                   />
                   {vaultStorageStatus.configured ? (
                     <span>
-                      Storage:{' '}
+                      Archivio:{' '}
                       <strong className="font-semibold text-emerald-700 dark:text-emerald-300">
                         {vaultStorageStatus.providerLabel}
-                      </strong>{' '}
-                      · {vaultStats.externalCount} su B2
+                      </strong>
                       {vaultStats.legacyFirestoreCount > 0
-                        ? ` · ${vaultStats.legacyFirestoreCount} ancora su Firestore`
+                        ? ` · ${vaultStats.legacyFirestoreCount} da sincronizzare`
                         : ''}
                     </span>
                   ) : (
                     <span>
-                      Storage: <strong className="font-semibold text-slate-800 dark:text-slate-200">Firestore compresso</strong>
+                      Archivio: <strong className="font-semibold text-slate-800 dark:text-slate-200">Sincronizzato</strong>
                     </span>
                   )}
                 </div>
@@ -3983,109 +4459,107 @@ export function DocumentsView({
           )}
         </div>
 
-        {/* Right-handed Mobile Controls: Categorie + Ordine */}
+        {/* Global Mobile Controls: Anno + Seleziona */}
         {(() => {
-          const showCatControl =
-            activeTab !== 'bollette' &&
-            originFilter !== 'bollette' &&
-            visibleCategoryOptions.length > 0;
-          const isCatFiltered = activeTab !== 'all' && activeTab !== 'ricerche';
           const showB =
             !expiryOnlyFilter &&
             (activeTab === 'bollette' ||
               originFilter === 'bollette' ||
               (activeTab === 'all' && originFilter === 'all'));
           const showD = activeTab !== 'bollette' && originFilter !== 'bollette';
+          const visibleDocCount =
+            domainDocumentBuckets.houseRows.length +
+            domainDocumentBuckets.productRows.length +
+            domainDocumentBuckets.carRows.length;
           const count =
-            (showD ? filteredDocumentRows.length : 0) +
+            (showD ? visibleDocCount : 0) +
             (showB ? allBillsForSharing.length : 0);
 
           return (
             <div className="space-y-1.5">
-              <div className={`grid gap-2 ${showCatControl ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                {showCatControl && (
-                  <div
-                    className={`relative h-11 flex items-center rounded-xl border transition-colors overflow-hidden ${
-                      isCatFiltered
-                        ? 'bg-brand-50/70 dark:bg-brand-500/15 border-brand-400/70 dark:border-brand-500/45 text-brand-800 dark:text-brand-200'
-                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
-                    }`}
-                  >
-                    <FolderOpen
-                      className={`w-3.5 h-3.5 ml-3 shrink-0 pointer-events-none ${
-                        isCatFiltered ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'
-                      }`}
-                    />
-                    <select
-                      aria-label="Filtra per categoria"
-                      value={isCatFiltered ? activeTab : 'all'}
-                      onChange={(e) => {
-                        const next = e.target.value;
-                        if (next === 'all') {
-                          setActiveTab(originFilter === 'ricerche' ? 'ricerche' : 'all');
+              {(yearFilterOptions.length > 0 || visibleSelectableEntries.length > 0) && (
+                <div className="grid grid-cols-2 gap-2">
+                  {yearFilterOptions.length > 0 && (
+                    <div
+                      className={`relative h-11 flex items-center rounded-xl border transition-colors overflow-hidden ${
+                        yearFilter !== 'all'
+                          ? 'bg-brand-50/70 dark:bg-brand-500/15 border-brand-400/70 dark:border-brand-500/45 text-brand-800 dark:text-brand-200'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                      } ${visibleSelectableEntries.length === 0 ? 'col-span-2' : ''}`}
+                    >
+                      <Calendar
+                        className={`w-3.5 h-3.5 ml-3 shrink-0 pointer-events-none ${
+                          yearFilter !== 'all' ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'
+                        }`}
+                      />
+                      <select
+                        aria-label="Filtra per anno"
+                        value={yearFilter}
+                        onChange={(e) => setYearFilter(e.target.value)}
+                        className="w-full h-full pl-2 pr-7 bg-transparent text-xs font-semibold [color-scheme:light] dark:[color-scheme:dark] appearance-none focus:outline-none truncate"
+                      >
+                        <option value="all">Tutti gli anni</option>
+                        {yearFilterOptions.map((opt) => (
+                          <option key={opt.year} value={opt.year}>
+                            {opt.year} ({opt.count})
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="w-3.5 h-3.5 mr-2.5 text-slate-400 shrink-0 pointer-events-none absolute right-0" />
+                    </div>
+                  )}
+
+                  {visibleSelectableEntries.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectionMode) {
+                          handleClearSelection(true);
                         } else {
-                          setActiveTab(next as HomeDocumentCategory);
+                          setSelectionMode(true);
                         }
                       }}
-                      className="w-full h-full pl-2 pr-7 bg-transparent text-xs font-semibold [color-scheme:light] dark:[color-scheme:dark] appearance-none focus:outline-none truncate"
+                      aria-pressed={selectionMode}
+                      className={`h-11 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-xl border transition-colors ${
+                        selectionMode
+                          ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800'
+                      } ${yearFilterOptions.length === 0 ? 'col-span-2' : ''}`}
                     >
-                      <option value="all">Categorie</option>
-                      {visibleCategoryOptions.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat} ({categoryCounts.get(cat) || 0})
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 mr-2.5 text-slate-400 shrink-0 pointer-events-none absolute right-0" />
-                  </div>
-                )}
-
-                {/* Unified Sort Button Group (Right-thumb friendly) */}
-                <div className="h-11 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex items-center">
-                  <div className="flex-1 min-w-0 flex items-center gap-1.5 pl-2.5 pr-1 h-full">
-                    <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0 pointer-events-none" />
-                    <select
-                      aria-label="Ordina documenti"
-                      value={sortBy}
-                      onChange={(e) => handleChangeSortBy(e.target.value as DocumentSortBy)}
-                      className="w-full h-full bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none truncate"
-                    >
-                      <option value="pinned_name">Preferiti e Nome</option>
-                      <option value="name_asc">Nome ({sortDirection === 'asc' ? 'A → Z' : 'Z → A'})</option>
-                      <option value="product_origin">Prodotto / Origine</option>
-                      <option value="size_desc">Dimensione</option>
-                      <option value="date_desc">Data</option>
-                    </select>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleToggleSortDirection}
-                    aria-label={sortDirection === 'asc' ? 'Ordine crescente (tocca per decrescente)' : 'Ordine decrescente (tocca per crescente)'}
-                    className="w-10 h-full inline-flex items-center justify-center border-l border-slate-200 dark:border-slate-800 text-brand-600 dark:text-brand-400 active:bg-slate-100 dark:active:bg-slate-800 transition-colors shrink-0"
-                  >
-                    {sortDirection === 'asc' ? (
-                      <ArrowUp className="w-4 h-4" />
-                    ) : (
-                      <ArrowDown className="w-4 h-4" />
-                    )}
-                  </button>
+                      <CheckSquare className="w-3.5 h-3.5" />
+                      <span>{selectionMode ? `Selezione (${selectedVisibleEntries.length})` : 'Seleziona'}</span>
+                    </button>
+                  )}
                 </div>
-              </div>
+              )}
 
               <div className="flex items-center justify-between gap-2 px-1">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   {count} {count === 1 ? 'risultato' : 'risultati'}
+                  {yearFilter !== 'all' ? ` · Anno ${yearFilter}` : ''}
                 </span>
-                {hasAnyActiveFilter && (
-                  <button
-                    type="button"
-                    onClick={resetAllFilters}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300 py-0.5 px-1.5 rounded-md active:bg-brand-50 dark:active:bg-brand-500/15"
-                  >
-                    <X className="w-3 h-3" />
-                    <span>Azzera filtri</span>
-                  </button>
-                )}
+                <div className="flex items-center gap-2">
+                  {yearFilter !== 'all' && visibleSelectableEntries.length > 0 && !selectionMode && (
+                    <button
+                      type="button"
+                      onClick={handleSelectAllVisible}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300 py-0.5 px-1.5 rounded-md active:bg-brand-50 dark:active:bg-brand-500/15"
+                    >
+                      <CheckSquare className="w-3 h-3" />
+                      <span>Seleziona tutti ({visibleSelectableEntries.length})</span>
+                    </button>
+                  )}
+                  {hasAnyActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={resetAllFilters}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300 py-0.5 px-1.5 rounded-md active:bg-brand-50 dark:active:bg-brand-500/15"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Azzera filtri</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -4191,54 +4665,6 @@ export function DocumentsView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex items-center h-9 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-              <div className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 h-full">
-                <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <select
-                  aria-label="Ordina documenti"
-                  value={sortBy}
-                  onChange={(e) => handleChangeSortBy(e.target.value as DocumentSortBy)}
-                  className="text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
-                >
-                  <option value="pinned_name">Preferiti e Nome</option>
-                  <option value="name_asc">Nome ({sortDirection === 'asc' ? 'A → Z' : 'Z → A'})</option>
-                  <option value="product_origin">Prodotto / Origine</option>
-                  <option value="size_desc">Dimensione file</option>
-                  <option value="date_desc">Data</option>
-                </select>
-              </div>
-              <button
-                type="button"
-                onClick={handleToggleSortDirection}
-                aria-label={sortDirection === 'asc' ? 'Ordine crescente (clicca per decrescente)' : 'Ordine decrescente (clicca per crescente)'}
-                title={sortDirection === 'asc' ? 'Ordine crescente · Clicca per invertire' : 'Ordine decrescente · Clicca per invertire'}
-                className="w-8 h-full inline-flex items-center justify-center border-l border-slate-200 dark:border-slate-800 text-brand-600 dark:text-brand-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-              >
-                {sortDirection === 'asc' ? (
-                  <ArrowUp className="w-3.5 h-3.5" />
-                ) : (
-                  <ArrowDown className="w-3.5 h-3.5" />
-                )}
-              </button>
-            </div>
-
-            {showProductGroupingControls && (
-              <button
-                type="button"
-                onClick={handleToggleGroupByProduct}
-                aria-pressed={groupByProduct}
-                title="Raggruppa i documenti per prodotto / elettrodomestico"
-                className={`h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
-                  groupByProduct
-                    ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Per prodotto</span>
-              </button>
-            )}
-
             <div className="inline-flex items-center p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900">
               <button
                 type="button"
@@ -4265,10 +4691,32 @@ export function DocumentsView({
                 Griglia
               </button>
             </div>
+
+            {visibleSelectableEntries.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectionMode) {
+                    handleClearSelection(true);
+                  } else {
+                    setSelectionMode(true);
+                  }
+                }}
+                aria-pressed={selectionMode}
+                className={`h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                  selectionMode
+                    ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                <span>{selectionMode ? `Selezione (${selectedVisibleEntries.length})` : 'Seleziona'}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Row 2: Search, Category Filter, Expiries & Reset */}
+        {/* Row 2: Search, Year, Expiries & Reset */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[240px] max-w-md">
             <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -4291,27 +4739,23 @@ export function DocumentsView({
             )}
           </div>
 
-          {activeTab !== 'bollette' && originFilter !== 'bollette' && visibleCategoryOptions.length > 0 && (
-            <select
-              aria-label="Filtra per categoria documento"
-              value={activeTab !== 'all' && activeTab !== 'ricerche' ? activeTab : 'all'}
-              onChange={(e) => {
-                const next = e.target.value;
-                if (next === 'all') {
-                  setActiveTab(originFilter === 'ricerche' ? 'ricerche' : 'all');
-                } else {
-                  setActiveTab(next as HomeDocumentCategory);
-                }
-              }}
-              className="h-9 px-3 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
-            >
-              <option value="all">Tutte le categorie</option>
-              {visibleCategoryOptions.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat} ({categoryCounts.get(cat) || 0})
-                </option>
-              ))}
-            </select>
+          {yearFilterOptions.length > 0 && (
+            <div className="inline-flex items-center h-9 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <select
+                aria-label="Filtra per anno"
+                value={yearFilter}
+                onChange={(e) => setYearFilter(e.target.value)}
+                className="text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
+              >
+                <option value="all">Tutti gli anni</option>
+                {yearFilterOptions.map((opt) => (
+                  <option key={opt.year} value={opt.year}>
+                    {opt.year} ({opt.count})
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
 
           {(expiryStats.totalAttentionCount > 0 || expiryOnlyFilter) && (
@@ -4349,6 +4793,69 @@ export function DocumentsView({
         </div>
       </div>
 
+      {/* ==================== BATCH SELECTION BAR (YEAR / MULTI-SELECT) ==================== */}
+      {(selectionMode || (yearFilter !== 'all' && visibleSelectableEntries.length > 0)) && (
+        <div className="bg-brand-50/85 dark:bg-brand-950/35 border border-brand-200 dark:border-brand-500/35 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-brand-900 dark:text-brand-100 tabular-nums">
+            <CheckSquare className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
+            <span>
+              {selectionMode
+                ? `${selectedVisibleEntries.length} di ${visibleSelectableEntries.length} selezionati`
+                : `Anno ${yearFilter} · ${visibleSelectableEntries.length} documenti trovati`}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {visibleSelectableEntries.length > 0 && (
+              <button
+                type="button"
+                onClick={handleSelectAllVisible}
+                className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-brand-800 dark:text-brand-200 bg-white dark:bg-slate-900 border border-brand-300 dark:border-brand-500/40 hover:bg-brand-100/60 dark:hover:bg-brand-500/20 rounded-xl transition-colors"
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                <span>
+                  {yearFilter !== 'all'
+                    ? `Seleziona tutti ${yearFilter} (${visibleSelectableEntries.length})`
+                    : `Seleziona tutti (${visibleSelectableEntries.length})`}
+                </span>
+              </button>
+            )}
+            {selectedVisibleEntries.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  disabled={batchDownloading}
+                  onClick={() => void handleDownloadSelectedZip()}
+                  className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors disabled:opacity-50"
+                >
+                  {batchDownloading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>Scarica ZIP ({selectedVisibleEntries.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleClearSelection(false)}
+                  className="min-h-[36px] md:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl transition-colors"
+                >
+                  Deseleziona
+                </button>
+              </>
+            )}
+            {selectionMode && (
+              <button
+                type="button"
+                onClick={() => handleClearSelection(true)}
+                className="min-h-[36px] md:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl transition-colors"
+              >
+                Chiudi
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ==================== MAIN CONTENT AREA ==================== */}
       {(() => {
         const showBillsSection =
@@ -4358,8 +4865,12 @@ export function DocumentsView({
             (activeTab === 'all' && originFilter === 'all' && allBillsForSharing.length > 0));
         const showDocsSection = activeTab !== 'bollette' && originFilter !== 'bollette';
         const hasAnyContent =
-          (showDocsSection && filteredDocumentRows.length > 0) ||
-          (showBillsSection && allBillsForSharing.length > 0);
+          (showDocsSection &&
+            (domainDocumentBuckets.baseHouseRows.length > 0 ||
+              domainDocumentBuckets.baseProductRows.length > 0 ||
+              domainDocumentBuckets.carRows.length > 0)) ||
+          (showBillsSection &&
+            (searchedBills.length > 0 || allBillsForSharing.length > 0));
 
         const renderMobileDocsList = (
           rows: UnifiedDocumentRow[],
@@ -4414,12 +4925,23 @@ export function DocumentsView({
               if (cleanRef) metaItems.push(`#${cleanRef}`);
               if (doc.issueDate) metaItems.push(doc.issueDate);
 
+              const selectKey = `doc:${row.rowKey}`;
+              const isRowSelected = selectedItemKeys.has(selectKey);
               return (
-                <article key={row.rowKey} className="p-4 space-y-3">
+                <article
+                  key={row.rowKey}
+                  className={`p-4 space-y-3 transition-colors ${
+                    selectionMode && isRowSelected ? 'bg-brand-50/50 dark:bg-brand-500/10' : ''
+                  }`}
+                >
                   <div
                     role="button"
                     tabIndex={0}
                     onClick={() => {
+                      if (selectionMode) {
+                        toggleSelectedItemKey(selectKey);
+                        return;
+                      }
                       if (canOpen) {
                         openDocumentPreview(row);
                       } else {
@@ -4429,6 +4951,10 @@ export function DocumentsView({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
+                        if (selectionMode) {
+                          toggleSelectedItemKey(selectKey);
+                          return;
+                        }
                         if (canOpen) {
                           openDocumentPreview(row);
                         } else {
@@ -4438,6 +4964,22 @@ export function DocumentsView({
                     }}
                     className="flex items-start gap-3 text-left cursor-pointer active:opacity-80 transition-opacity"
                   >
+                    {selectionMode && (
+                      <span
+                        aria-hidden="true"
+                        className={`mt-2 shrink-0 ${
+                          isRowSelected
+                            ? 'text-brand-600 dark:text-brand-400'
+                            : 'text-slate-300 dark:text-slate-600'
+                        }`}
+                      >
+                        {isRowSelected ? (
+                          <CheckSquare className="w-5 h-5" />
+                        ) : (
+                          <Square className="w-5 h-5" />
+                        )}
+                      </span>
+                    )}
                     <div
                       className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${catStyle.surfaceBg}`}
                     >
@@ -4622,14 +5164,40 @@ export function DocumentsView({
               const compactProductListRow =
                 hideLinkedOriginColumn && origin.isApplianceOrArticle;
 
+              const selectKey = `doc:${row.rowKey}`;
+              const isRowSelected = selectedItemKeys.has(selectKey);
               return (
                 <div
                   key={row.rowKey}
                   className={`group px-4 ${
                     compactProductListRow ? 'py-2.5' : 'py-3.5'
-                  } flex items-center justify-between gap-4 hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors`}
+                  } flex items-center justify-between gap-4 transition-colors ${
+                    selectionMode && isRowSelected
+                      ? 'bg-brand-50/55 dark:bg-brand-500/10'
+                      : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/30'
+                  }`}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
+                    {selectionMode && (
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={isRowSelected}
+                        aria-label={`Seleziona ${scopedTitle}`}
+                        onClick={() => toggleSelectedItemKey(selectKey)}
+                        className={`p-1 -ml-1 rounded-lg transition-colors shrink-0 ${
+                          isRowSelected
+                            ? 'text-brand-600 dark:text-brand-400'
+                            : 'text-slate-300 hover:text-slate-500 dark:text-slate-600 dark:hover:text-slate-400'
+                        }`}
+                      >
+                        {isRowSelected ? (
+                          <CheckSquare className="w-4 h-4" />
+                        ) : (
+                          <Square className="w-4 h-4" />
+                        )}
+                      </button>
+                    )}
                     <div
                       className={`${
                         compactProductListRow ? 'w-9 h-9 rounded-lg' : 'w-10 h-10 rounded-xl'
@@ -4744,7 +5312,7 @@ export function DocumentsView({
                             <span aria-hidden="true">·</span>
                             <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
                               <Link2 className="w-3 h-3 text-sky-600/85 dark:text-sky-400/85" />
-                              Link Cloud
+                              Link esterno
                             </span>
                           </>
                         ) : null}
@@ -4899,14 +5467,40 @@ export function DocumentsView({
                   .toLowerCase()
                   .startsWith(doc.provider.trim().toLowerCase());
 
+              const selectKey = `doc:${row.rowKey}`;
+              const isRowSelected = selectedItemKeys.has(selectKey);
               return (
                 <article
                   key={row.rowKey}
-                  className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 rounded-2xl p-4 flex flex-col justify-between gap-3.5 transition-colors shadow-xs dark:shadow-none"
+                  className={`bg-white dark:bg-slate-900/75 border rounded-2xl p-4 flex flex-col justify-between gap-3.5 transition-colors shadow-xs dark:shadow-none ${
+                    selectionMode && isRowSelected
+                      ? 'border-brand-500 ring-1 ring-brand-500/30 bg-brand-50/40 dark:bg-brand-500/10'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
                 >
                   <div className="space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
+                        {selectionMode && (
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={isRowSelected}
+                            aria-label={`Seleziona ${scopedTitle}`}
+                            onClick={() => toggleSelectedItemKey(selectKey)}
+                            className={`p-0.5 -ml-0.5 rounded transition-colors shrink-0 ${
+                              isRowSelected
+                                ? 'text-brand-600 dark:text-brand-400'
+                                : 'text-slate-300 hover:text-slate-500 dark:text-slate-600 dark:hover:text-slate-400'
+                            }`}
+                          >
+                            {isRowSelected ? (
+                              <CheckSquare className="w-4 h-4" />
+                            ) : (
+                              <Square className="w-4 h-4" />
+                            )}
+                          </button>
+                        )}
                         <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${catStyle.surfaceBg}`}>
                           <Icon className={`w-4 h-4 ${catStyle.iconColor}`} />
                         </div>
@@ -4944,7 +5538,7 @@ export function DocumentsView({
                           </span>
                         ) : doc.cloudUrl ? (
                           <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                            Link Cloud
+                            Link esterno
                           </span>
                         ) : null}
                       </div>
@@ -5110,17 +5704,28 @@ export function DocumentsView({
           </div>
         );
 
-        const renderMobileBillsCards = () => (
+        const renderMobileBillsCards = (items: UnifiedBillShareItem[]) => (
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
-            {allBillsForSharing.map((b) => {
+            {items.map((b) => {
               const localFile = b.fileKey ? vaultMeta[b.fileKey] : undefined;
               const canOpen = !readOnly && Boolean(localFile);
+              const selectKey = `bill:${b.id}`;
+              const isBillSelected = selectedItemKeys.has(selectKey);
               return (
-                <article key={b.id} className="p-4 space-y-3">
+                <article
+                  key={b.id}
+                  className={`p-4 space-y-3 transition-colors ${
+                    selectionMode && isBillSelected ? 'bg-brand-50/50 dark:bg-brand-500/10' : ''
+                  }`}
+                >
                   <div
                     role="button"
                     tabIndex={0}
                     onClick={() => {
+                      if (selectionMode) {
+                        toggleSelectedItemKey(selectKey);
+                        return;
+                      }
                       if (canOpen) {
                         openBillPreview(b);
                       } else {
@@ -5130,6 +5735,10 @@ export function DocumentsView({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
+                        if (selectionMode) {
+                          toggleSelectedItemKey(selectKey);
+                          return;
+                        }
                         if (canOpen) {
                           openBillPreview(b);
                         } else {
@@ -5140,6 +5749,22 @@ export function DocumentsView({
                     className="flex items-start justify-between gap-3 cursor-pointer active:opacity-80"
                   >
                     <div className="flex items-start gap-3 min-w-0 flex-1">
+                      {selectionMode && (
+                        <span
+                          aria-hidden="true"
+                          className={`mt-2.5 shrink-0 ${
+                            isBillSelected
+                              ? 'text-brand-600 dark:text-brand-400'
+                              : 'text-slate-300 dark:text-slate-600'
+                          }`}
+                        >
+                          {isBillSelected ? (
+                            <CheckSquare className="w-5 h-5" />
+                          ) : (
+                            <Square className="w-5 h-5" />
+                          )}
+                        </span>
+                      )}
                       <div
                         className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${getBillIconBg(
                           b.kind
@@ -5150,22 +5775,15 @@ export function DocumentsView({
 
                       <div className="min-w-0 flex-1 space-y-1">
                         <h3 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                          {b.period}
+                          {b.displayTitle}
                         </h3>
                         <div className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed tabular-nums">
-                          <span className="font-medium text-slate-700 dark:text-slate-300">
-                            {b.label}
-                          </span>
-                          {' · '}
-                          {b.supplier}
-                          {' · '}
-                          #{b.number}
-                          {b.date ? ` · ${b.date}` : ''}
+                          {b.subtitleParts.join(' · ')}
                         </div>
                         {localFile && (
                           <div className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
                             <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>{formatStorageStatusLabel(localFile)}</span>
+                            <span>{readOnly ? 'PDF privato' : formatStorageStatusLabel(localFile)}</span>
                           </div>
                         )}
                       </div>
@@ -5233,6 +5851,306 @@ export function DocumentsView({
                     </button>
                   </div>
                 </article>
+              );
+            })}
+          </div>
+        );
+
+        const renderDesktopBillsGrid = (items: UnifiedBillShareItem[]) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {items.map((b) => {
+              const localFile = b.fileKey ? vaultMeta[b.fileKey] : undefined;
+              const canOpen = !readOnly && Boolean(localFile);
+              const canDelete = canDeleteUnifiedBill(b);
+              const selectKey = `bill:${b.id}`;
+              const isBillSelected = selectedItemKeys.has(selectKey);
+              return (
+                <article
+                  key={b.id}
+                  className={`bg-white dark:bg-slate-900/75 border rounded-2xl p-4 flex flex-col justify-between gap-3.5 transition-colors shadow-xs dark:shadow-none ${
+                    selectionMode && isBillSelected
+                      ? 'border-brand-500 ring-1 ring-brand-500/30 bg-brand-50/40 dark:bg-brand-500/10'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {selectionMode && (
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={isBillSelected}
+                            aria-label={`Seleziona ${b.displayTitle}`}
+                            onClick={() => toggleSelectedItemKey(selectKey)}
+                            className={`p-0.5 -ml-0.5 rounded transition-colors shrink-0 ${
+                              isBillSelected
+                                ? 'text-brand-600 dark:text-brand-400'
+                                : 'text-slate-300 hover:text-slate-500 dark:text-slate-600 dark:hover:text-slate-400'
+                            }`}
+                          >
+                            {isBillSelected ? (
+                              <CheckSquare className="w-4 h-4" />
+                            ) : (
+                              <Square className="w-4 h-4" />
+                            )}
+                          </button>
+                        )}
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${getBillIconBg(b.kind)}`}>
+                          {renderBillIcon(b.kind)}
+                        </div>
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
+                          {b.label}
+                        </span>
+                      </div>
+                      <span className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100 shrink-0">
+                        {b.kind === 'gse' ? '+' : ''}
+                        {b.amount.toFixed(2).replace('.', ',')} €
+                      </span>
+                    </div>
+
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                        {b.displayTitle}
+                      </h3>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                        {b.subtitleParts.join(' · ')}
+                      </div>
+                    </div>
+
+                    {localFile ? (
+                      <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {readOnly ? 'PDF privato' : formatStorageStatusLabel(localFile)}
+                        </span>
+                      </div>
+                    ) : !readOnly && b.fileKey ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAttachingBillKey(b.fileKey);
+                          billAttachInputRef.current?.click();
+                        }}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:underline"
+                      >
+                        <FileUp className="w-3.5 h-3.5" />
+                        <span>Allega PDF originale</span>
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {canOpen && (
+                        <button
+                          type="button"
+                          disabled={openingAttachmentKey === b.fileKey}
+                          onClick={() =>
+                            void handleOpenAttachment(
+                              b.fileKey,
+                              undefined,
+                              localFile?.fileName || `${b.label}-${b.number}.pdf`
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 hover:bg-brand-100 dark:bg-brand-500/15 dark:hover:bg-brand-500/25 rounded-lg transition-colors disabled:opacity-50"
+                        >
+                          {openingAttachmentKey === b.fileKey ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          )}
+                          <span>Apri</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={downloadingKey === b.id}
+                        onClick={() => void handleDownloadItem(b.payload, b.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50"
+                      >
+                        {downloadingKey === b.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        <span>Scarica</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShareItem(b.payload)}
+                        title="Condividi"
+                        aria-label="Condividi"
+                        className="p-1.5 text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => setPendingDelete({ type: 'bill', item: b })}
+                        title="Elimina"
+                        aria-label="Elimina"
+                        className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        );
+
+        const renderDesktopBillsList = (items: UnifiedBillShareItem[]) => (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+            {items.map((b) => {
+              const localFile = b.fileKey ? vaultMeta[b.fileKey] : undefined;
+              const canOpen = !readOnly && Boolean(localFile);
+              const canDelete = canDeleteUnifiedBill(b);
+              const selectKey = `bill:${b.id}`;
+              const isBillSelected = selectedItemKeys.has(selectKey);
+              return (
+                <div
+                  key={b.id}
+                  className={`px-4 py-3.5 flex items-center justify-between gap-4 transition-colors ${
+                    selectionMode && isBillSelected
+                      ? 'bg-brand-50/55 dark:bg-brand-500/10'
+                      : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/35'
+                  }`}
+                >
+                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                    {selectionMode && (
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={isBillSelected}
+                        aria-label={`Seleziona ${b.displayTitle}`}
+                        onClick={() => toggleSelectedItemKey(selectKey)}
+                        className={`p-1 -ml-1 rounded-lg transition-colors shrink-0 ${
+                          isBillSelected
+                            ? 'text-brand-600 dark:text-brand-400'
+                            : 'text-slate-300 hover:text-slate-500 dark:text-slate-600 dark:hover:text-slate-400'
+                        }`}
+                      >
+                        {isBillSelected ? (
+                          <CheckSquare className="w-4 h-4" />
+                        ) : (
+                          <Square className="w-4 h-4" />
+                        )}
+                      </button>
+                    )}
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${getBillIconBg(
+                        b.kind
+                      )}`}
+                    >
+                      {renderBillIcon(b.kind, 'w-4.5 h-4.5')}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {b.displayTitle}
+                        </h3>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        <span>{b.subtitleParts.join(' · ')}</span>
+                        {localFile ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
+                              <FileCheck2 className="w-3 h-3" />
+                              {readOnly ? 'PDF privato' : formatStorageStatusLabel(localFile)}
+                            </span>
+                          </>
+                        ) : !readOnly && b.fileKey ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAttachingBillKey(b.fileKey);
+                                billAttachInputRef.current?.click();
+                              }}
+                              className="inline-flex items-center gap-1 font-medium text-brand-700 dark:text-brand-300 hover:underline"
+                            >
+                              <FileUp className="w-3 h-3" />
+                              Allega PDF
+                            </button>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 shrink-0">
+                    <div className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                      {b.kind === 'gse' ? '+' : ''}
+                      {b.amount.toFixed(2).replace('.', ',')} €
+                    </div>
+
+                    <div className="flex items-center gap-1 whitespace-nowrap">
+                      {canOpen && (
+                        <button
+                          type="button"
+                          disabled={openingAttachmentKey === b.fileKey}
+                          onClick={() =>
+                            void handleOpenAttachment(
+                              b.fileKey,
+                              undefined,
+                              localFile?.fileName || `${b.label}-${b.number}.pdf`
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-500/15 rounded-lg transition-colors disabled:opacity-50"
+                        >
+                          {openingAttachmentKey === b.fileKey ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          )}
+                          <span>Apri</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={downloadingKey === b.id}
+                        onClick={() => void handleDownloadItem(b.payload, b.id)}
+                        title="Scarica"
+                        aria-label="Scarica"
+                        className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
+                      >
+                        {downloadingKey === b.id ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Download className="w-4 h-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShareItem(b.payload)}
+                        title="Condividi"
+                        aria-label="Condividi"
+                        className="p-2 text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                      >
+                        <Share2 className="w-4 h-4" />
+                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => setPendingDelete({ type: 'bill', item: b })}
+                          title="Elimina"
+                          aria-label="Elimina"
+                          className="p-2 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -5342,6 +6260,8 @@ export function DocumentsView({
           );
         };
 
+        const useGroupedBillsLayout = groupBillsByType && billKindFilter === 'all';
+
         const billsSection = showBillsSection && (
           <section
             ref={(el) => {
@@ -5357,7 +6277,7 @@ export function DocumentsView({
               count: allBillsForSharing.length,
               subtitle: readOnly
                 ? 'Riepilogo HTML disponibile; PDF originali privati'
-                : 'Luce, acqua, TARI e ricevute GSE sincronizzate',
+                : 'Luce, acqua, TARI e bonifici GSE con ordinamento per data',
               onFilterOnly: () => {
                 setActiveTab('bollette');
                 setOriginFilter('bollette');
@@ -5368,281 +6288,189 @@ export function DocumentsView({
 
             {!isSectionCollapsed('bollette') && (
               <div id="documents-domain-section-bollette">
+                {/* Bill Type Filter + Bill-Date Sort + Group Toggle Bar */}
+                {searchedBills.length > 0 && (
+                  <div className="px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-w-full">
+                      {(
+                        [
+                          { id: 'all', label: 'Tutte', count: billKindCounts.all },
+                          { id: 'luce', label: 'Luce', count: billKindCounts.luce },
+                          { id: 'acqua', label: 'Acqua', count: billKindCounts.acqua },
+                          { id: 'tari', label: 'TARI', count: billKindCounts.tari },
+                          { id: 'gse', label: 'Bonifici GSE', count: billKindCounts.gse },
+                        ] as const
+                      )
+                        .filter((opt) => opt.id === 'all' || opt.count > 0 || billKindFilter === opt.id)
+                        .map((opt) => {
+                          const active = billKindFilter === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setBillKindFilter(opt.id)}
+                              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
+                                active
+                                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                                  : 'bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80 hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                            >
+                              {opt.label} ({opt.count})
+                            </button>
+                          );
+                        })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="inline-flex items-center h-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg px-2 gap-1.5">
+                        <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <select
+                          aria-label="Ordina bollette"
+                          value={billSortBy}
+                          onChange={(e) => handleChangeBillSortBy(e.target.value as BillSortOption)}
+                          className="text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
+                        >
+                          <option value="date_desc">Data: più recenti</option>
+                          <option value="date_asc">Data: meno recenti</option>
+                          <option value="amount_desc">Importo: dal più alto</option>
+                          <option value="amount_asc">Importo: dal più basso</option>
+                          <option value="name_asc">Titolo</option>
+                        </select>
+                      </div>
+
+                      {billKindFilter === 'acqua' && waterBills.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={repairingWaterPeriods}
+                          onClick={() => void handleRepairWaterPeriodsFromDocs()}
+                          className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border border-cyan-500/35 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-800 dark:text-cyan-200 transition-colors whitespace-nowrap disabled:opacity-50"
+                        >
+                          {repairingWaterPeriods ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          )}
+                          <span>Analizza periodi da PDF</span>
+                        </button>
+                      )}
+
+                      {billKindFilter === 'all' && (
+                        <button
+                          type="button"
+                          onClick={handleToggleGroupBillsByType}
+                          aria-pressed={groupBillsByType}
+                          title="Raggruppa per tipologia (Luce, Acqua, TARI, GSE)"
+                          className={`h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                            groupBillsByType
+                              ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
+                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          <span>Raggruppa</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {allBillsForSharing.length === 0 ? (
                   <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                     Nessuna bolletta o ricevuta GSE trovata con questo filtro.
                   </div>
-                ) : (
+                ) : useGroupedBillsLayout ? (
                   <>
+                    {/* Mobile Grouped Bills */}
                     <div className="md:hidden">
-                      {renderMobileBillsCards()}
+                      {groupedBillBuckets.map((bucket, idx) => (
+                        <div
+                          key={bucket.kind}
+                          className={
+                            idx > 0
+                              ? 'border-t-[6px] border-slate-100 dark:border-slate-950/90'
+                              : ''
+                          }
+                        >
+                          <div className="px-4 py-2.5 bg-slate-50/85 dark:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${getBillIconBg(bucket.kind)}`}>
+                                {renderBillIcon(bucket.kind, 'w-3.5 h-3.5')}
+                              </div>
+                              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                {bucket.title} ({bucket.items.length})
+                              </h3>
+                            </div>
+                            <span className="font-mono text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                              {bucket.kind === 'gse' ? '+' : ''}
+                              {bucket.total.toFixed(2).replace('.', ',')} €
+                            </span>
+                          </div>
+                          {renderMobileBillsCards(bucket.items)}
+                        </div>
+                      ))}
                     </div>
 
-                <div className="hidden md:block">
-                  {viewMode === 'grid' ? (
-                    <div className="p-4 bg-slate-50/60 dark:bg-slate-950/35">
-                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                      {allBillsForSharing.map((b) => {
-                        const localFile = b.fileKey ? vaultMeta[b.fileKey] : undefined;
-                        const canOpen = !readOnly && Boolean(localFile);
-                        const canDelete = canDeleteUnifiedBill(b);
-                        return (
-                          <article
-                            key={b.id}
-                            className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 rounded-2xl p-4 flex flex-col justify-between gap-3.5 transition-colors shadow-xs dark:shadow-none"
-                          >
-                            <div className="space-y-2.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${getBillIconBg(b.kind)}`}>
-                                    {renderBillIcon(b.kind)}
+                    {/* Desktop Grouped Bills */}
+                    <div className="hidden md:block">
+                      {viewMode === 'grid' ? (
+                        <div className="p-4 bg-slate-50/60 dark:bg-slate-950/35 space-y-6">
+                          {groupedBillBuckets.map((bucket) => (
+                            <div key={bucket.kind} className="space-y-3">
+                              <div className="flex items-center justify-between gap-3 px-1">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${getBillIconBg(bucket.kind)}`}>
+                                    {renderBillIcon(bucket.kind)}
                                   </div>
-                                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
-                                    {b.label}
-                                  </span>
+                                  <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                    {bucket.title} ({bucket.items.length})
+                                  </h3>
                                 </div>
-                                <span className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100 shrink-0">
-                                  {b.kind === 'gse' ? '+' : ''}
-                                  {b.amount.toFixed(2).replace('.', ',')} €
+                                <span className="font-mono text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                                  {bucket.kind === 'gse' ? '+' : ''}
+                                  {bucket.total.toFixed(2).replace('.', ',')} €
                                 </span>
                               </div>
-
-                              <div>
-                                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                                  {b.period}
-                                </h3>
-                                <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                                  {b.supplier} · #{b.number} {b.date ? `· ${b.date}` : ''}
-                                </div>
-                              </div>
-
-                              {localFile ? (
-                                <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
-                                  <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
-                                  <span>
-                                    {readOnly
-                                      ? 'PDF privato'
-                                      : formatStorageStatusLabel(localFile)}
-                                  </span>
-                                </div>
-                              ) : !readOnly && b.fileKey ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setAttachingBillKey(b.fileKey);
-                                    billAttachInputRef.current?.click();
-                                  }}
-                                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:underline"
-                                >
-                                  <FileUp className="w-3.5 h-3.5" />
-                                  <span>Allega PDF originale</span>
-                                </button>
-                              ) : null}
+                              {renderDesktopBillsGrid(bucket.items)}
                             </div>
-
-                            <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5">
-                                {canOpen && (
-                                  <button
-                                    type="button"
-                                    disabled={openingAttachmentKey === b.fileKey}
-                                    onClick={() =>
-                                      void handleOpenAttachment(
-                                        b.fileKey,
-                                        undefined,
-                                        localFile?.fileName || `${b.label}-${b.number}.pdf`
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 hover:bg-brand-100 dark:bg-brand-500/15 dark:hover:bg-brand-500/25 rounded-lg transition-colors disabled:opacity-50"
-                                  >
-                                    {openingAttachmentKey === b.fileKey ? (
-                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                    ) : (
-                                      <ExternalLink className="w-3.5 h-3.5" />
-                                    )}
-                                    <span>Apri</span>
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  disabled={downloadingKey === b.id}
-                                  onClick={() => void handleDownloadItem(b.payload, b.id)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors disabled:opacity-50"
-                                >
-                                  {downloadingKey === b.id ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <Download className="w-3.5 h-3.5" />
-                                  )}
-                                  <span>Scarica</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setShareItem(b.payload)}
-                                  title="Condividi"
-                                  aria-label="Condividi"
-                                  className="p-1.5 text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
-                                >
-                                  <Share2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-
-                              {canDelete && (
-                                <button
-                                  type="button"
-                                  onClick={() => setPendingDelete({ type: 'bill', item: b })}
-                                  title="Elimina"
-                                  aria-label="Elimina"
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg transition-colors"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </article>
-                        );
-                      })}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                      {allBillsForSharing.map((b) => {
-                        const localFile = b.fileKey ? vaultMeta[b.fileKey] : undefined;
-                        const canOpen = !readOnly && Boolean(localFile);
-                        const canDelete = canDeleteUnifiedBill(b);
-                        return (
-                          <div
-                            key={b.id}
-                            className="px-4 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/90 dark:hover:bg-slate-800/35 transition-colors"
-                          >
-                            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                              <div
-                                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${getBillIconBg(
-                                  b.kind
-                                )}`}
-                              >
-                                {renderBillIcon(b.kind, 'w-4.5 h-4.5')}
-                              </div>
-                              <div className="min-w-0 flex-1 space-y-0.5">
-                                <div className="flex items-center gap-2">
-                                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                    {b.period}
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                          {groupedBillBuckets.map((bucket) => (
+                            <div key={bucket.kind}>
+                              <div className="px-4 py-2.5 bg-slate-50/90 dark:bg-slate-800/45 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${getBillIconBg(bucket.kind)}`}>
+                                    {renderBillIcon(bucket.kind)}
+                                  </div>
+                                  <h3 className="text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                                    {bucket.title} ({bucket.items.length})
                                   </h3>
-                                  <span className="text-xs text-slate-400">·</span>
-                                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
-                                    {b.label}
-                                  </span>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                                  <span>{b.supplier}</span>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="font-mono">#{b.number}</span>
-                                  {b.date && (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <span>{b.date}</span>
-                                    </>
-                                  )}
-                                  {localFile ? (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
-                                        <FileCheck2 className="w-3 h-3" />
-                                        {readOnly
-                                          ? 'PDF privato'
-                                          : formatStorageStatusLabel(localFile)}
-                                      </span>
-                                    </>
-                                  ) : !readOnly && b.fileKey ? (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setAttachingBillKey(b.fileKey);
-                                          billAttachInputRef.current?.click();
-                                        }}
-                                        className="inline-flex items-center gap-1 font-medium text-brand-700 dark:text-brand-300 hover:underline"
-                                      >
-                                        <FileUp className="w-3 h-3" />
-                                        Allega PDF
-                                      </button>
-                                    </>
-                                  ) : null}
-                                </div>
+                                <span className="font-mono text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                                  Totale {bucket.kind === 'gse' ? '+' : ''}
+                                  {bucket.total.toFixed(2).replace('.', ',')} €
+                                </span>
                               </div>
+                              {renderDesktopBillsList(bucket.items)}
                             </div>
-
-                            <div className="flex items-center gap-4 shrink-0">
-                              <div className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                                {b.kind === 'gse' ? '+' : ''}
-                                {b.amount.toFixed(2).replace('.', ',')} €
-                              </div>
-
-                              <div className="flex items-center gap-1 whitespace-nowrap">
-                                {canOpen && (
-                                  <button
-                                    type="button"
-                                    disabled={openingAttachmentKey === b.fileKey}
-                                    onClick={() =>
-                                      void handleOpenAttachment(
-                                        b.fileKey,
-                                        undefined,
-                                        localFile?.fileName || `${b.label}-${b.number}.pdf`
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-500/15 rounded-lg transition-colors disabled:opacity-50"
-                                  >
-                                    {openingAttachmentKey === b.fileKey ? (
-                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                    ) : (
-                                      <ExternalLink className="w-3.5 h-3.5" />
-                                    )}
-                                    <span>Apri</span>
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  disabled={downloadingKey === b.id}
-                                  onClick={() => void handleDownloadItem(b.payload, b.id)}
-                                  title="Scarica"
-                                  aria-label="Scarica"
-                                  className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
-                                >
-                                  {downloadingKey === b.id ? (
-                                    <Loader2 className="w-4 h-4 animate-spin" />
-                                  ) : (
-                                    <Download className="w-4 h-4" />
-                                  )}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setShareItem(b.payload)}
-                                  title="Condividi"
-                                  aria-label="Condividi"
-                                  className="p-2 text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors"
-                                >
-                                  <Share2 className="w-4 h-4" />
-                                </button>
-                                {canDelete && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setPendingDelete({ type: 'bill', item: b })}
-                                    title="Elimina"
-                                    aria-label="Elimina"
-                                    className="p-2 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-colors"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
+                  </>
+                ) : (
+                  <>
+                    {renderMobileBillsCards(allBillsForSharing)}
+                    <div className="hidden md:block">
+                      {viewMode === 'grid' ? (
+                        <div className="p-4 bg-slate-50/60 dark:bg-slate-950/35">
+                          {renderDesktopBillsGrid(allBillsForSharing)}
+                        </div>
+                      ) : (
+                        renderDesktopBillsList(allBillsForSharing)
+                      )}
+                    </div>
                   </>
                 )}
               </div>
@@ -5705,7 +6533,55 @@ export function DocumentsView({
 
         const useGroupedProductLayout =
           showProductGroupingControls && groupByProduct && productFilter === 'all';
-        const { houseRows, productRows, carRows, productGroups } = domainDocumentBuckets;
+        const {
+          baseHouseRows,
+          houseRows,
+          houseCategoryCounts,
+          baseProductRows,
+          productRows,
+          productCategoryCounts,
+          carRows,
+          productGroups,
+        } = domainDocumentBuckets;
+
+        const houseCategoryOptions = DOCUMENT_CATEGORIES.filter(
+          (cat) => (houseCategoryCounts.get(cat) || 0) > 0 || houseCategoryFilter === cat
+        );
+        const productCategoryOptions = DOCUMENT_CATEGORIES.filter(
+          (cat) => (productCategoryCounts.get(cat) || 0) > 0 || productCategoryFilter === cat
+        );
+
+        const renderSectionSortControl = () => (
+          <div className="inline-flex items-center h-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg overflow-hidden">
+            <div className="inline-flex items-center gap-1.5 pl-2 pr-1 h-full">
+              <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <select
+                aria-label="Ordina documenti"
+                value={sortBy}
+                onChange={(e) => handleChangeSortBy(e.target.value as DocumentSortBy)}
+                className="text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
+              >
+                <option value="pinned_name">Preferiti e Nome</option>
+                <option value="name_asc">Nome ({sortDirection === 'asc' ? 'A → Z' : 'Z → A'})</option>
+                <option value="product_origin">Prodotto / Origine</option>
+                <option value="date_desc">Data</option>
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleSortDirection}
+              aria-label={sortDirection === 'asc' ? 'Ordine crescente (clicca per decrescente)' : 'Ordine decrescente (clicca per crescente)'}
+              title={sortDirection === 'asc' ? 'Ordine crescente · Clicca per invertire' : 'Ordine decrescente · Clicca per invertire'}
+              className="w-8 h-full inline-flex items-center justify-center border-l border-slate-200 dark:border-slate-700/80 text-brand-600 dark:text-brand-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shrink-0"
+            >
+              {sortDirection === 'asc' ? (
+                <ArrowUp className="w-3.5 h-3.5" />
+              ) : (
+                <ArrowDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        );
 
         const renderFlatDocCollection = (
           rows: UnifiedDocumentRow[],
@@ -5726,7 +6602,7 @@ export function DocumentsView({
           </>
         );
 
-        const houseSection = showDocsSection && houseRows.length > 0 && (
+        const houseSection = showDocsSection && baseHouseRows.length > 0 && (
           <section
             ref={(el) => {
               domainSectionRefs.current.casa = el;
@@ -5749,13 +6625,64 @@ export function DocumentsView({
             })}
             {!isSectionCollapsed('casa') && (
               <div id="documents-domain-section-casa">
-                {renderFlatDocCollection(houseRows, false)}
+                <div className="px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    {houseRows.length} {houseRows.length === 1 ? 'documento' : 'documenti'}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {houseCategoryOptions.length > 0 && (
+                      <div
+                        className={`inline-flex items-center h-8 rounded-lg border px-2 gap-1.5 transition-colors ${
+                          houseCategoryFilter !== 'all'
+                            ? 'bg-brand-50/70 dark:bg-brand-500/15 border-brand-400/70 dark:border-brand-500/45 text-brand-800 dark:text-brand-200'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        <FolderOpen
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            houseCategoryFilter !== 'all' ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'
+                          }`}
+                        />
+                        <select
+                          aria-label="Filtra documenti casa per categoria"
+                          value={houseCategoryFilter}
+                          onChange={(e) =>
+                            setHouseCategoryFilter(e.target.value as 'all' | HomeDocumentCategory)
+                          }
+                          className="text-xs font-medium bg-transparent [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
+                        >
+                          <option value="all">Categorie</option>
+                          {houseCategoryOptions.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat} ({houseCategoryCounts.get(cat) || 0})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    {renderSectionSortControl()}
+                  </div>
+                </div>
+                {houseRows.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                    <div>Nessun documento trovato per questa categoria.</div>
+                    <button
+                      type="button"
+                      onClick={() => setHouseCategoryFilter('all')}
+                      className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline"
+                    >
+                      Mostra tutte le categorie
+                    </button>
+                  </div>
+                ) : (
+                  renderFlatDocCollection(houseRows, false)
+                )}
               </div>
             )}
           </section>
         );
 
-        const productsSection = showDocsSection && productRows.length > 0 && (
+        const productsSection = showDocsSection && baseProductRows.length > 0 && (
           <section
             ref={(el) => {
               domainSectionRefs.current.prodotti = el;
@@ -5778,7 +6705,76 @@ export function DocumentsView({
 
             {!isSectionCollapsed('prodotti') && (
               <div id="documents-domain-section-prodotti">
-                {useGroupedProductLayout ? (
+                <div className="px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    {useGroupedProductLayout
+                      ? `${productGroups.length} prodotti · ${productRows.length} allegati`
+                      : `${productRows.length} allegati`}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {productCategoryOptions.length > 0 && (
+                      <div
+                        className={`inline-flex items-center h-8 rounded-lg border px-2 gap-1.5 transition-colors ${
+                          productCategoryFilter !== 'all'
+                            ? 'bg-brand-50/70 dark:bg-brand-500/15 border-brand-400/70 dark:border-brand-500/45 text-brand-800 dark:text-brand-200'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        <FolderOpen
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            productCategoryFilter !== 'all' ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'
+                          }`}
+                        />
+                        <select
+                          aria-label="Filtra prodotti per categoria"
+                          value={productCategoryFilter}
+                          onChange={(e) =>
+                            setProductCategoryFilter(e.target.value as 'all' | HomeDocumentCategory)
+                          }
+                          className="text-xs font-medium bg-transparent [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
+                        >
+                          <option value="all">Categorie</option>
+                          {productCategoryOptions.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat} ({productCategoryCounts.get(cat) || 0})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {renderSectionSortControl()}
+
+                    {showProductGroupingControls && productFilter === 'all' && (
+                      <button
+                        type="button"
+                        onClick={handleToggleGroupByProduct}
+                        aria-pressed={groupByProduct}
+                        title="Raggruppa gli allegati per prodotto / elettrodomestico"
+                        className={`h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                          groupByProduct
+                            ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
+                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        <span>Raggruppa</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {productRows.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                    <div>Nessun allegato prodotto trovato per questa categoria.</div>
+                    <button
+                      type="button"
+                      onClick={() => setProductCategoryFilter('all')}
+                      className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline"
+                    >
+                      Mostra tutte le categorie
+                    </button>
+                  </div>
+                ) : useGroupedProductLayout ? (
                   <>
                     {/* Mobile (<768px): flush full-width product groups separated by bold section bands */}
                     <div className="md:hidden">
@@ -5937,6 +6933,16 @@ export function DocumentsView({
             })}
             {!isSectionCollapsed('auto') && (
               <div id="documents-domain-section-auto">
+                {carRows.length > 1 && (
+                  <div className="px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                      {carRows.length} documenti
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {renderSectionSortControl()}
+                    </div>
+                  </div>
+                )}
                 {renderFlatDocCollection(carRows, true)}
               </div>
             )}
@@ -6173,29 +7179,20 @@ export function DocumentsView({
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                         {pendingFile
-                          ? `${pendingFile.name} (${formatFileSize(pendingFile.size)}) · ${
-                              localOnlySave
-                                ? 'solo locale'
-                                : vaultStorageStatus?.configured
-                                  ? vaultStorageStatus.providerLabel
-                                  : 'cloud'
+                          ? `${pendingFile.name} · ${
+                              localOnlySave ? 'solo locale' : 'sincronizzato'
                             }`
                           : hasExistingAttachedFile
                             ? `${editingDoc?.fileName}${
-                                existingLocalMeta || editingDoc?.fileSize
-                                  ? ` · ${
-                                      formatStorageStatusLabel(existingLocalMeta) ||
-                                      formatFileSize(editingDoc?.fileSize || 0)
-                                    }`
+                                existingLocalMeta
+                                  ? ` · ${formatStorageStatusLabel(existingLocalMeta)}`
                                   : ''
                               }`
                             : removeCurrentAttachment
                               ? 'Allegato rimosso (salva per confermare o scegli un nuovo file).'
                               : vaultStorageStatus?.configured
-                                ? `Archiviazione su ${vaultStorageStatus.providerLabel} (fino a ${Math.floor(
-                                    vaultStorageStatus.maxFileBytes / 1_000_000
-                                  )} MB).`
-                                : 'Archiviazione su cloud (fino a 6 MB compressi) o solo locale.'}
+                                ? 'Archiviazione sincronizzata su tutti i dispositivi.'
+                                : 'Archiviazione sincronizzata o solo locale.'}
                       </div>
                     </div>
 
@@ -6705,19 +7702,19 @@ export function DocumentsView({
               {!readOnly && vaultStorageStatus && (
                 <div className="py-3 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 text-slate-700 dark:text-slate-200">
-                    <Cloud
+                    <HardDrive
                       className={`w-4 h-4 shrink-0 ${
                         vaultStorageStatus.configured
                           ? 'text-emerald-600 dark:text-emerald-400'
                           : 'text-slate-400'
                       }`}
                     />
-                    <span>Storage Cloud</span>
+                    <span>Archivio sincronizzato</span>
                   </div>
                   <span className="font-semibold text-xs text-slate-800 dark:text-slate-100 tabular-nums">
                     {vaultStorageStatus.configured
-                      ? `${vaultStorageStatus.providerLabel} (${vaultStats.externalCount})`
-                      : 'Firestore compresso'}
+                      ? vaultStorageStatus.providerLabel
+                      : 'Attivo'}
                   </span>
                 </div>
               )}
@@ -6916,10 +7913,10 @@ export function DocumentsView({
                   <>
                     <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
                       <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                        {bill.label} · {bill.period}
+                        {bill.displayTitle}
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
-                        {bill.supplier} · #{bill.number}
+                        {bill.subtitleParts.join(' · ')}
                       </div>
                     </div>
 
@@ -7035,7 +8032,7 @@ export function DocumentsView({
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   {pendingDelete.type === 'document'
                     ? `Eliminare "${pendingDelete.doc.title}"?`
-                    : `Eliminare "${pendingDelete.item.label} · ${pendingDelete.item.period}"?`}
+                    : `Eliminare "${pendingDelete.item.displayTitle}"?`}
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                   {pendingDelete.type === 'document'

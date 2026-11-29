@@ -61,6 +61,7 @@ import zipfile
 from datetime import datetime, timezone
 from email.header import decode_header
 from email.message import EmailMessage
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 POD_CODE = os.environ.get("POD_CODE", "IT001E11251419")
@@ -710,59 +711,176 @@ def is_contract_document(text: str, file_name: str, subject: str = "") -> bool:
     return contract_signal and not bill_signal
 
 
+def _is_plausible_billing_span(d1_iso: str, d2_iso: str) -> bool:
+    try:
+        dt1 = datetime.strptime(d1_iso, "%Y-%m-%d")
+        dt2 = datetime.strptime(d2_iso, "%Y-%m-%d")
+        diff_days = (dt2 - dt1).days
+        return 20 <= diff_days <= 410
+    except Exception:
+        return False
+
+
+def _parse_any_it_date_to_ymd(raw: str) -> Optional[Tuple[int, int, int]]:
+    cleaned = re.sub(r"\s*([./-])\s*", r"\1", (raw or "").strip())
+    m_dmy = re.match(r"^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$", cleaned)
+    if m_dmy:
+        d, mo = int(m_dmy.group(1)), int(m_dmy.group(2))
+        y = int(m_dmy.group(3))
+        if len(m_dmy.group(3)) == 2:
+            y += 2000
+        if 1 <= mo <= 12 and 1 <= d <= 31 and 2010 <= y <= 2099:
+            return y, mo, d
+    m_ymd = re.match(r"^(20\d{2})[./-](\d{1,2})[./-](\d{1,2})$", cleaned)
+    if m_ymd:
+        y, mo, d = int(m_ymd.group(1)), int(m_ymd.group(2)), int(m_ymd.group(3))
+        if 1 <= mo <= 12 and 1 <= d <= 31 and 2010 <= y <= 2099:
+            return y, mo, d
+    return None
+
+
 def extract_sort_key_and_year(text: str, issue_date: str) -> Tuple[int, str, str]:
     dm = re.match(r"^(\d{2})/(\d{2})/(\d{4})$", issue_date.strip())
     im = re.match(r"^(20\d{2})[-/](\d{2})[-/]\d{2}$", issue_date.strip())
     year = int(dm.group(3)) if dm else (int(im.group(1)) if im else datetime.now(timezone.utc).year)
     month = dm.group(2) if dm else (im.group(2) if im else datetime.now(timezone.utc).strftime("%m"))
 
+    filtered_lines = [
+        ln
+        for ln in text.splitlines()
+        if not re.search(
+            r"\b(autolettura|comunicazione\s+lettura|prossima\s+(?:fattura|bolletta)|orario\s+sportello|sportello\s+aperto|rateizzazion)\b",
+            ln,
+            re.IGNORECASE,
+        )
+    ]
+    scan_text = "\n".join(filtered_lines).strip() or text
+
     m_range = re.search(
-        r"\b(GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|"
-        r"LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)"
-        r"\s+(20\d{2})\s*[-–]\s*"
+        r"(?:dal?\s+)?(?:\d{1,2}\s+)?"
         r"(GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|"
-        r"LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)"
+        r"LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE|T)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)"
+        r"\s+(20\d{2})\s*(?:al?|[-–/])\s*(?:\d{1,2}\s+)?"
+        r"(GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|"
+        r"LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE|T)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)"
         r"\s+(20\d{2})\b",
-        text,
+        scan_text,
         re.IGNORECASE,
     )
     if m_range:
-        year = int(m_range.group(4))
-        month = IT_MONTHS_SHORT.get(m_range.group(3).upper(), month)
-        return (
-            year,
-            f"{year}-{month}",
-            f"{m_range.group(1)[:3].title()} {m_range.group(2)} – {m_range.group(3)[:3].title()} {m_range.group(4)}",
-        )
+        s_mm = int(IT_MONTHS_SHORT.get(m_range.group(1).upper(), month))
+        s_yy = int(m_range.group(2))
+        e_mm_str = IT_MONTHS_SHORT.get(m_range.group(3).upper(), month)
+        e_mm = int(e_mm_str)
+        e_yy = int(m_range.group(4))
+        s_lbl = f"{IT_MONTHS_DISPLAY[s_mm - 1]} {s_yy}"
+        e_lbl = f"{IT_MONTHS_DISPLAY[e_mm - 1]} {e_yy}"
+        lbl = e_lbl if s_lbl == e_lbl else (f"{IT_MONTHS_DISPLAY[s_mm - 1]} – {e_lbl}" if s_yy == e_yy else f"{s_lbl} – {e_lbl}")
+        return e_yy, f"{e_yy}-{e_mm_str}", lbl
 
-    d_range = re.search(
-        r"(?:periodo(?:\s+di\s+fatturazione)?|dal)\s*[:.]?\s*(\d{2}/\d{2}/\d{4})\s*(?:al|-|–)\s*(\d{2}/\d{2}/\d{4})",
-        text,
+    m_single_yr = re.search(
+        r"(?:dal?\s+)?(?:\d{1,2}\s+)?"
+        r"(GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|"
+        r"LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE|T)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)"
+        r"\s*(?:ad?|al|[-–/])\s*(?:\d{1,2}\s+)?"
+        r"(GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|"
+        r"LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE|T)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)"
+        r"\s+(20\d{2})\b",
+        scan_text,
         re.IGNORECASE,
     )
-    if d_range:
-        sp = d_range.group(1).split("/")
-        ep = d_range.group(2).split("/")
-        if len(sp) == 3 and len(ep) == 3:
-            year = int(ep[2])
-            month = ep[1]
-            s_lbl = f"{IT_MONTHS_DISPLAY[max(0, min(11, int(sp[1]) - 1))]} {sp[2]}"
-            e_lbl = f"{IT_MONTHS_DISPLAY[max(0, min(11, int(ep[1]) - 1))]} {ep[2]}"
-            return year, f"{year}-{month}", s_lbl if s_lbl == e_lbl else f"{s_lbl} – {e_lbl}"
+    if m_single_yr:
+        s_mm = int(IT_MONTHS_SHORT.get(m_single_yr.group(1).upper(), month))
+        e_mm_str = IT_MONTHS_SHORT.get(m_single_yr.group(2).upper(), month)
+        e_mm = int(e_mm_str)
+        e_yy = int(m_single_yr.group(3))
+        s_yy = e_yy - 1 if s_mm > e_mm else e_yy
+        s_lbl = f"{IT_MONTHS_DISPLAY[s_mm - 1]} {s_yy}"
+        e_lbl = f"{IT_MONTHS_DISPLAY[e_mm - 1]} {e_yy}"
+        lbl = e_lbl if s_lbl == e_lbl else (f"{IT_MONTHS_DISPLAY[s_mm - 1]} – {e_lbl}" if s_yy == e_yy else f"{s_lbl} – {e_lbl}")
+        return e_yy, f"{e_yy}-{e_mm_str}", lbl
+
+    labeled_dr_pat = (
+        r"(?:periodo(?:\s+(?:di\s+)?(?:fatturazione|competenza|riferimento|consumi|erogazione))?|consumi(?:\s+fatturati)?|servizio\s+idrico|acquedotto|fognatura|depurazione|letture(?:\s+(?:effettive|stimate))?|competenza)"
+        r"\s*[:.]?\s*(?:dal|da)?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})\s*(?:al|a|-|–)\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})"
+    )
+    bare_dr_pat = r"(?:dal|da)?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})\s*(?:al|-|–)\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})"
+    for pat in (labeled_dr_pat, bare_dr_pat):
+        for d_range in re.finditer(pat, scan_text, re.IGNORECASE):
+            d1 = _parse_any_it_date_to_ymd(d_range.group(1))
+            d2 = _parse_any_it_date_to_ymd(d_range.group(2))
+            if d1 and d2 and _is_plausible_billing_span(f"{d1[0]:04d}-{d1[1]:02d}-{d1[2]:02d}", f"{d2[0]:04d}-{d2[1]:02d}-{d2[2]:02d}"):
+                s_lbl = f"{IT_MONTHS_DISPLAY[d1[1] - 1]} {d1[0]}"
+                e_lbl = f"{IT_MONTHS_DISPLAY[d2[1] - 1]} {d2[0]}"
+                lbl = e_lbl if s_lbl == e_lbl else (f"{IT_MONTHS_DISPLAY[d1[1] - 1]} – {e_lbl}" if d1[0] == d2[0] else f"{s_lbl} – {e_lbl}")
+                return d2[0], f"{d2[0]}-{d2[1]:02d}", lbl
+
+    prev_r = re.search(
+        r"lettura\s+(?:precedente|iniziale)[^\n\r]{0,70}?(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})",
+        scan_text,
+        re.IGNORECASE,
+    )
+    curr_r = re.search(
+        r"lettura\s+(?:attuale|finale|rilevata|stimata|nuova)[^\n\r]{0,70}?(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})",
+        scan_text,
+        re.IGNORECASE,
+    )
+    if prev_r and curr_r:
+        d1 = _parse_any_it_date_to_ymd(prev_r.group(1))
+        d2 = _parse_any_it_date_to_ymd(curr_r.group(1))
+        if d1 and d2 and _is_plausible_billing_span(f"{d1[0]:04d}-{d1[1]:02d}-{d1[2]:02d}", f"{d2[0]:04d}-{d2[1]:02d}-{d2[2]:02d}"):
+            s_lbl = f"{IT_MONTHS_DISPLAY[d1[1] - 1]} {d1[0]}"
+            e_lbl = f"{IT_MONTHS_DISPLAY[d2[1] - 1]} {d2[0]}"
+            lbl = e_lbl if s_lbl == e_lbl else (f"{IT_MONTHS_DISPLAY[d1[1] - 1]} – {e_lbl}" if d1[0] == d2[0] else f"{s_lbl} – {e_lbl}")
+            return d2[0], f"{d2[0]}-{d2[1]:02d}", lbl
+
+    q_m = re.search(
+        r"\b([1-4]|primo|secondo|terzo|quarto)[°ºª]?\s*(trimestre|quadrimestre|bimestre|semestre)\s*(?:anno\s*)?(20\d{2})\b",
+        scan_text,
+        re.IGNORECASE,
+    )
+    if q_m:
+        word_map = {"primo": 1, "secondo": 2, "terzo": 3, "quarto": 4}
+        n = word_map.get(q_m.group(1).lower()) or int(q_m.group(1))
+        unit = q_m.group(2).lower()
+        q_year = int(q_m.group(3))
+        span = 2 if unit == "bimestre" else (3 if unit == "trimestre" else (4 if unit == "quadrimestre" else 6))
+        start_mm = min(12, max(1, (n - 1) * span + 1))
+        end_mm = min(12, max(1, n * span))
+        end_str = f"{end_mm:02d}"
+        s_short = IT_MONTHS_DISPLAY[start_mm - 1]
+        e_short = IT_MONTHS_DISPLAY[end_mm - 1]
+        label = f"{e_short} {q_year}" if start_mm == end_mm else f"{s_short} – {e_short} {q_year}"
+        return q_year, f"{q_year}-{end_str}", label
+
+    num_m = re.search(
+        r"(?:mese\s+di|competenza|periodo|riferimento)\s*[:.]?\s*(0?[1-9]|1[0-2])[./-](20\d{2})\b",
+        scan_text,
+        re.IGNORECASE,
+    )
+    if num_m:
+        n_mm = int(num_m.group(1))
+        n_year = int(num_m.group(2))
+        return n_year, f"{n_year}-{n_mm:02d}", f"{IT_MONTHS_DISPLAY[n_mm - 1]} {n_year}"
 
     single_m = re.search(
-        r"(?:mese\s+di|competenza|periodo)\s*[:.]?\s*"
+        r"(?:mese\s+di|competenza|periodo|riferimento)\s*[:.]?\s*"
         r"(gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|"
-        r"lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?)\s+(20\d{2})",
-        text,
+        r"lug(?:lio)?|ago(?:sto)?|set(?:tembre|t)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?)\s+(20\d{2})",
+        scan_text,
         re.IGNORECASE,
     )
     if single_m:
         year = int(single_m.group(2))
         month = IT_MONTHS_SHORT.get(single_m.group(1).upper(), month)
-        return year, f"{year}-{month}", f"{single_m.group(1)[:3].title()} {year}"
+        m_idx = max(0, min(11, int(month) - 1))
+        return year, f"{year}-{month}", f"{IT_MONTHS_DISPLAY[m_idx]} {year}"
 
-    return year, f"{year}-{month}", f"Fattura {issue_date}" if issue_date and issue_date != "—" else f"Bolletta {year}"
+    if dm or im:
+        m_idx = max(0, min(11, int(month) - 1))
+        return year, f"{year}-{month}", f"{IT_MONTHS_DISPLAY[m_idx]} {year}"
+
+    return year, f"{year}-{month}", f"{year}"
 
 
 def detect_electricity_supplier(text: str, file_name: str, from_addr: str = "") -> Tuple[str, str]:
@@ -986,23 +1104,76 @@ def _extract_doc_number(text: str, extra_labels: Tuple[str, ...]) -> str:
     return ""
 
 
-def _extract_issue_date(text: str) -> str:
+def _normalize_it_date_token(raw: str) -> Optional[str]:
+    s = re.sub(r"\s*([./-])\s*", r"\1", (raw or "").strip())
+    m_dmy = re.match(r"^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$", s)
+    if m_dmy:
+        d, mo, y = int(m_dmy.group(1)), int(m_dmy.group(2)), int(m_dmy.group(3))
+        if len(m_dmy.group(3)) == 2:
+            y += 2000
+        if 1 <= mo <= 12 and 1 <= d <= 31 and 2010 <= y <= 2099:
+            return f"{d:02d}/{mo:02d}/{y}"
+    m_ymd = re.match(r"^(20\d{2})[./-](\d{1,2})[./-](\d{1,2})$", s)
+    if m_ymd:
+        y, mo, d = int(m_ymd.group(1)), int(m_ymd.group(2)), int(m_ymd.group(3))
+        if 1 <= mo <= 12 and 1 <= d <= 31 and 2010 <= y <= 2099:
+            return f"{d:02d}/{mo:02d}/{y}"
+    m_txt = re.match(
+        r"^(\d{1,2})\s+(gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|"
+        r"lug(?:lio)?|ago(?:sto)?|set(?:tembre|t)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?)\s+(20\d{2})$",
+        s,
+        re.IGNORECASE,
+    )
+    if m_txt:
+        d = int(m_txt.group(1))
+        mo_str = IT_MONTHS_SHORT.get(m_txt.group(2).upper())
+        y = int(m_txt.group(3))
+        if mo_str and 1 <= d <= 31:
+            return f"{d:02d}/{mo_str}/{y}"
+    return None
+
+
+def _extract_issue_date(text: str, file_name: str = "", msg_date: str = "") -> str:
     issue_m = re.search(
-        r"(?:data\s+(?:di\s+)?emissione|emess[oa]\s+il|del)\s*[:.]?\s*(\d{2}/\d{2}/\d{4})",
+        r"(?:data\s+(?:di\s+)?emissione|data\s+fattura|data\s+documento|data\s+bolletta|emess[ao]\s+il|del)\s*[:.]?\s*"
+        r"(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2}|\d{1,2}\s+(?:gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre|t)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?)\s+20\d{2})",
         text,
         re.IGNORECASE,
     )
     if issue_m:
-        return issue_m.group(1)
+        norm = _normalize_it_date_token(issue_m.group(1))
+        if norm:
+            return norm
     iso_m = re.search(r"(?:^|\n|\b)Data\s*[:#]\s*(20\d{2})-(\d{2})-(\d{2})\b", text, re.IGNORECASE)
     if iso_m:
         return f"{iso_m.group(3)}/{iso_m.group(2)}/{iso_m.group(1)}"
-    all_dates = re.findall(r"\b(\d{2}/\d{2}/\d{4})\b", text)
-    if all_dates:
-        return all_dates[0]
+    filtered_dates_txt = "\n".join(
+        ln
+        for ln in text.splitlines()
+        if not re.search(r"\b(scadenz|autolettura|prossima\s+(?:fattura|bolletta)|attivazione|stipulato|nascita)\b", ln, re.IGNORECASE)
+    )
+    all_dates = re.findall(r"\b(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})\b", filtered_dates_txt or text)
+    for raw_d in all_dates:
+        norm = _normalize_it_date_token(raw_d)
+        if norm:
+            return norm
     all_iso = re.findall(r"\b(20\d{2})-(\d{2})-(\d{2})\b", text)
     if all_iso:
         return f"{all_iso[0][2]}/{all_iso[0][1]}/{all_iso[0][0]}"
+    if file_name:
+        fn_ymd = re.search(r"(?:^|[^0-9])(20\d{2})[-_.](\d{2})[-_.](\d{2})(?:[^0-9]|$)", file_name)
+        if fn_ymd:
+            return f"{fn_ymd.group(3)}/{fn_ymd.group(2)}/{fn_ymd.group(1)}"
+        fn_dmy = re.search(r"(?:^|[^0-9])(\d{2})[-_.](\d{2})[-_.](20\d{2})(?:[^0-9]|$)", file_name)
+        if fn_dmy:
+            return f"{fn_dmy.group(1)}/{fn_dmy.group(2)}/{fn_dmy.group(3)}"
+    if msg_date:
+        try:
+            dt = parsedate_to_datetime(msg_date)
+            if dt:
+                return dt.strftime("%d/%m/%Y")
+        except Exception:
+            pass
     return datetime.now(timezone.utc).strftime("%d/%m/%Y")
 
 
@@ -1049,7 +1220,7 @@ def parse_electricity_bill_text(
 
     supplier, default_offer = detect_electricity_supplier(combined, file_name, msg_from)
     invoice_number = _extract_doc_number(combined, ("fattura", "bolletta", "documento", r"codice\s+fattura"))
-    issue_date = _extract_issue_date(combined)
+    issue_date = _extract_issue_date(combined, file_name, msg_date)
 
     tot_patterns = (
         r"(?:totale\s+da\s+pagare|importo\s+totale\s+da\s+pagare|totale\s+fattura|importo\s+fattura|totale\s+addebito|ImportoTotaleDocumento)\s*[:€\s]*([\d.,]+)",
@@ -1236,7 +1407,7 @@ def parse_water_bill_text(
             return csv_parsed
 
     invoice_number = _extract_doc_number(combined, ("fattura", "bolletta", "documento"))
-    issue_date = _extract_issue_date(combined)
+    issue_date = _extract_issue_date(combined, file_name, msg_date)
     year, _, derived_period = extract_sort_key_and_year(combined, issue_date)
 
     tot_m = re.search(

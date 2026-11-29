@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpDown,
   Bell,
   CheckCircle2,
   Download,
@@ -9,6 +10,7 @@ import {
   FileCheck2,
   FileUp,
   HelpCircle,
+  Layers,
   LayoutGrid,
   List,
   Loader2,
@@ -18,6 +20,7 @@ import {
   Pencil,
   Plus,
   Receipt,
+  RefreshCw,
   Share2,
   Sun,
   Trash2,
@@ -47,10 +50,21 @@ import {
   BillRecord,
   EnergyReading,
   GsePaymentRecord,
+  GsePaymentType,
   SupplierMarketOffer,
   TariBillRecord,
   WaterBillRecord,
 } from '../types/home';
+import {
+  buildCanonicalGseStoredPeriod,
+  formatElectricityBillDisplay,
+  formatGsePaymentDisplay,
+  formatTariBillDisplay,
+  formatWaterBillDisplay,
+  normalizeCleanPeriodLabel,
+  parseItalianDateMs,
+} from '../utils/billNaming';
+import { repairWaterBillsFromVault } from '../utils/waterBillRepair';
 import {
   compareSortValues,
   parseFirstPunNumber,
@@ -76,6 +90,7 @@ interface BillsViewProps {
   onDeleteElectricityBill?: (bill: BillRecord) => Promise<void>;
   onClearAllBills?: () => Promise<void>;
   onAddWaterBill?: (bill: Omit<WaterBillRecord, 'id'>, pdfFile?: File) => Promise<void>;
+  onUpdateWaterBill?: (id: string, bill: Omit<WaterBillRecord, 'id'>) => Promise<void>;
   onDeleteWaterBill?: (bill: WaterBillRecord) => Promise<void>;
   onAddTariBill?: (bill: Omit<TariBillRecord, 'id'>, pdfFile?: File) => Promise<void>;
   onToggleTariPaid?: (bill: TariBillRecord) => Promise<void>;
@@ -112,6 +127,7 @@ export function BillsView({
   onDeleteElectricityBill,
   onClearAllBills,
   onAddWaterBill,
+  onUpdateWaterBill,
   onDeleteWaterBill,
   onAddTariBill,
   onToggleTariPaid,
@@ -120,7 +136,10 @@ export function BillsView({
   onDeleteGsePayment,
   onUpdateGsePayment,
 }: BillsViewProps) {
-  const [utilityTab, setUtilityTab] = useState<'luce' | 'acqua' | 'tari' | 'gse'>('luce');
+  const [repairingWaterPeriods, setRepairingWaterPeriods] = useState(false);
+  const [utilityTab, setUtilityTab] = useState<'tutte' | 'luce' | 'acqua' | 'tari' | 'gse'>('luce');
+  const [groupAllBills, setGroupAllBills] = useState(true);
+  const [allBillsSort, setAllBillsSort] = useState<'date_desc' | 'date_asc' | 'amount_desc' | 'name_asc'>('date_desc');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
     try {
       const saved = window.localStorage.getItem('myhome_bills_view_mode_v1');
@@ -193,6 +212,7 @@ export function BillsView({
   const [selectedWaterYear, setSelectedWaterYear] = useState<string>('all');
 
   type ElecSortKey =
+    | 'date'
     | 'period'
     | 'supplier'
     | 'invoice'
@@ -200,20 +220,20 @@ export function BillsView({
     | 'pun'
     | 'elecOnly'
     | 'total';
-  type WaterSortKey = 'period' | 'invoice' | 'mc' | 'fixed' | 'total';
-  type TariSortKey = 'period' | 'notice' | 'due' | 'source' | 'paid' | 'total';
+  type WaterSortKey = 'date' | 'period' | 'invoice' | 'mc' | 'fixed' | 'total';
+  type TariSortKey = 'date' | 'period' | 'notice' | 'due' | 'source' | 'paid' | 'total';
   type GseSortKey = 'date' | 'amount';
 
   const [elecSort, setElecSort] = useState<SortState<ElecSortKey>>({
-    key: 'period',
+    key: 'date',
     dir: 'desc',
   });
   const [waterSort, setWaterSort] = useState<SortState<WaterSortKey>>({
-    key: 'period',
+    key: 'date',
     dir: 'desc',
   });
   const [tariSort, setTariSort] = useState<SortState<TariSortKey>>({
-    key: 'period',
+    key: 'date',
     dir: 'desc',
   });
   const [gseSort, setGseSort] = useState<SortState<GseSortKey>>({
@@ -483,10 +503,45 @@ export function BillsView({
     }
   }
 
+  async function handleRepairWaterPeriods() {
+    if (!onUpdateWaterBill || repairingWaterPeriods || waterBills.length === 0) return;
+    setRepairingWaterPeriods(true);
+    setAttachNotice(null);
+    try {
+      const summary = await repairWaterBillsFromVault({
+        bills: waterBills,
+        onUpdateWaterBill,
+        forceAll: true,
+        ownerUid: auth.currentUser?.uid,
+      });
+      if (summary.updatedCount > 0) {
+        setAttachNotice(
+          `Analisi completata su ${summary.inspectedCount} PDF: aggiornati ${summary.updatedCount} periodi acqua.`
+        );
+      } else if (summary.inspectedCount > 0) {
+        setAttachNotice(
+          `Controllati ${summary.inspectedCount} PDF acqua: tutti i periodi sono già aggiornati.`
+        );
+      } else {
+        setAttachNotice(
+          'Nessun PDF acqua trovato nell’archivio da analizzare.'
+        );
+      }
+    } catch (err) {
+      setAttachNotice(
+        err instanceof Error ? err.message : 'Errore durante l’analisi dei PDF acqua.'
+      );
+    } finally {
+      setRepairingWaterPeriods(false);
+    }
+  }
+
   const [showGseForm, setShowGseForm] = useState(false);
   const [gseSaving, setGseSaving] = useState(false);
   const [gDate, setGDate] = useState('');
   const [gAmount, setGAmount] = useState('');
+  const [gType, setGType] = useState<GsePaymentType>('altro');
+  const [gReference, setGReference] = useState('');
   const [editingGsePayment, setEditingGsePayment] = useState<GsePaymentRecord | null>(null);
 
   useEffect(() => {
@@ -648,6 +703,11 @@ export function BillsView({
   const sortedElecBills = useMemo(() => {
     return [...filteredBills].sort((a, b) => {
       switch (elecSort.key) {
+        case 'date': {
+          const da = parseItalianDateMs(a.issueDate, a.year, a.sortKey) ?? 0;
+          const db = parseItalianDateMs(b.issueDate, b.year, b.sortKey) ?? 0;
+          return compareSortValues(da, db, elecSort.dir);
+        }
         case 'period':
           return compareSortValues(a.sortKey, b.sortKey, elecSort.dir);
         case 'supplier':
@@ -677,12 +737,13 @@ export function BillsView({
   const sortedWaterBills = useMemo(() => {
     return [...filteredWaterBills].sort((a, b) => {
       switch (waterSort.key) {
-        case 'period':
-          return compareSortValues(
-            parseItDateToIso(a.issueDate) ?? `${a.year}-${a.period}`,
-            parseItDateToIso(b.issueDate) ?? `${b.year}-${b.period}`,
-            waterSort.dir
-          );
+        case 'date':
+        case 'period': {
+          const da = parseItalianDateMs(a.issueDate, a.year) ?? 0;
+          const db = parseItalianDateMs(b.issueDate, b.year) ?? 0;
+          if (da !== db) return compareSortValues(da, db, waterSort.dir);
+          return compareSortValues(a.invoiceNumber, b.invoiceNumber, waterSort.dir);
+        }
         case 'invoice':
           return compareSortValues(a.invoiceNumber, b.invoiceNumber, waterSort.dir);
         case 'mc':
@@ -698,18 +759,19 @@ export function BillsView({
   const sortedTariBills = useMemo(() => {
     return [...tariBills].sort((a, b) => {
       switch (tariSort.key) {
-        case 'period':
-          return compareSortValues(
-            `${a.year}-${parseItDateToIso(a.dueDate) ?? a.period}`,
-            `${b.year}-${parseItDateToIso(b.dueDate) ?? b.period}`,
-            tariSort.dir
-          );
+        case 'date':
+        case 'period': {
+          const da = parseItalianDateMs(a.issueDate || a.dueDate, a.year) ?? 0;
+          const db = parseItalianDateMs(b.issueDate || b.dueDate, b.year) ?? 0;
+          if (da !== db) return compareSortValues(da, db, tariSort.dir);
+          return compareSortValues(a.noticeNumber, b.noticeNumber, tariSort.dir);
+        }
         case 'notice':
           return compareSortValues(a.noticeNumber, b.noticeNumber, tariSort.dir);
         case 'due':
           return compareSortValues(
-            parseItDateToIso(a.dueDate),
-            parseItDateToIso(b.dueDate),
+            parseItalianDateMs(a.dueDate, a.year) ?? 0,
+            parseItalianDateMs(b.dueDate, b.year) ?? 0,
             tariSort.dir
           );
         case 'source':
@@ -727,8 +789,8 @@ export function BillsView({
       switch (gseSort.key) {
         case 'date':
           return compareSortValues(
-            parseItDateToIso(a.paymentDate) ?? a.paymentDate,
-            parseItDateToIso(b.paymentDate) ?? b.paymentDate,
+            parseItalianDateMs(a.paymentDate, a.year) ?? 0,
+            parseItalianDateMs(b.paymentDate, b.year) ?? 0,
             gseSort.dir
           );
         case 'amount':
@@ -736,6 +798,135 @@ export function BillsView({
       }
     });
   }, [gsePayments, gseSort]);
+
+  const billPeriodDuplicates = useMemo(() => {
+    const elec = new Map<string, number>();
+    for (const b of bills) {
+      const fk = b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber);
+      const p = normalizeCleanPeriodLabel(b.period, b.issueDate, b.year, vaultMeta[fk]?.fileName);
+      elec.set(p, (elec.get(p) || 0) + 1);
+    }
+    const water = new Map<string, number>();
+    for (const w of waterBills) {
+      const fk = w.pdfFileKey || getWaterBillFileKey(w.invoiceNumber);
+      const p = normalizeCleanPeriodLabel(w.period, w.issueDate, w.year, vaultMeta[fk]?.fileName);
+      water.set(p, (water.get(p) || 0) + 1);
+    }
+    const tari = new Map<string, number>();
+    for (const t of tariBills) {
+      const p = formatTariBillDisplay(t, 1).cleanPeriod;
+      tari.set(p, (tari.get(p) || 0) + 1);
+    }
+    const gse = new Map<string, number>();
+    for (const g of gsePayments) {
+      const mk = g.paymentDate.slice(3) || String(g.year);
+      gse.set(mk, (gse.get(mk) || 0) + 1);
+    }
+    return { elec, water, tari, gse };
+  }, [bills, waterBills, tariBills, gsePayments, vaultMeta]);
+
+  const unifiedOverviewBills = useMemo(() => {
+    const items = [
+      ...bills.map((b) => {
+        const fk = b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber);
+        const rawP = normalizeCleanPeriodLabel(b.period, b.issueDate, b.year, vaultMeta[fk]?.fileName);
+        const display = formatElectricityBillDisplay(
+          b,
+          false,
+          vaultMeta[fk]?.fileName,
+          billPeriodDuplicates.elec.get(rawP) || 1
+        );
+        return {
+          id: `elec-${b.invoiceNumber}`,
+          kind: 'luce' as const,
+          title: display.title,
+          subtitle: display.subtitleParts.join(' · '),
+          dateStr: b.issueDate,
+          dateMs: parseItalianDateMs(b.issueDate, b.year, b.sortKey) ?? 0,
+          amount: b.totalPaid,
+          fileKey: fk,
+          hasFile: Boolean(vaultMeta[fk]),
+          sharePayload: buildElectricityBillSharePayload(b),
+        };
+      }),
+      ...waterBills.map((w) => {
+        const fk = w.pdfFileKey || getWaterBillFileKey(w.invoiceNumber);
+        const rawP = normalizeCleanPeriodLabel(w.period, w.issueDate, w.year, vaultMeta[fk]?.fileName);
+        const display = formatWaterBillDisplay(
+          w,
+          vaultMeta[fk]?.fileName,
+          billPeriodDuplicates.water.get(rawP) || 1
+        );
+        return {
+          id: `water-${w.id || w.invoiceNumber}`,
+          kind: 'acqua' as const,
+          title: display.title,
+          subtitle: display.subtitleParts.join(' · '),
+          dateStr: w.issueDate,
+          dateMs: parseItalianDateMs(w.issueDate, w.year) ?? 0,
+          amount: w.totalPaid,
+          fileKey: fk,
+          hasFile: Boolean(vaultMeta[fk]),
+          sharePayload: buildWaterBillSharePayload(w),
+        };
+      }),
+      ...tariBills.map((t) => {
+        const fk = t.pdfFileKey || getTariBillFileKey(t.noticeNumber);
+        const rawP = formatTariBillDisplay(t, 1).cleanPeriod;
+        const display = formatTariBillDisplay(t, billPeriodDuplicates.tari.get(rawP) || 1);
+        return {
+          id: `tari-${t.id || t.noticeNumber}`,
+          kind: 'tari' as const,
+          title: display.title,
+          subtitle: display.subtitleParts.join(' · '),
+          dateStr: t.issueDate || t.dueDate,
+          dateMs: parseItalianDateMs(t.issueDate || t.dueDate, t.year) ?? 0,
+          amount: t.totalPaid,
+          fileKey: fk,
+          hasFile: Boolean(vaultMeta[fk]),
+          sharePayload: buildTariBillSharePayload(t),
+        };
+      }),
+      ...gsePayments.map((g) => {
+        const mk = g.paymentDate.slice(3) || String(g.year);
+        const display = formatGsePaymentDisplay(g, billPeriodDuplicates.gse.get(mk) || 1);
+        const amountText = g.amountEur.toFixed(2).replace('.', ',');
+        return {
+          id: `gse-${g.id}`,
+          kind: 'gse' as const,
+          title: display.title,
+          subtitle: display.subtitleParts.join(' · '),
+          dateStr: g.paymentDate,
+          dateMs: parseItalianDateMs(g.paymentDate, g.year) ?? 0,
+          amount: g.amountEur,
+          fileKey: g.attachmentFileKey || '',
+          hasFile: Boolean(g.attachmentFileKey && vaultMeta[g.attachmentFileKey]),
+          sharePayload: {
+            title: display.title,
+            subtitle: `${g.paymentDate} · +${amountText} €`,
+            shareText: `${display.title} del ${g.paymentDate}: +${amountText} €`,
+            htmlDocument: '',
+            fallbackFileName: `bonifico-gse-${g.id}.html`,
+            attachmentKey: g.attachmentFileKey,
+          } as ShareableItemPayload,
+        };
+      }),
+    ];
+
+    return items.sort((a, b) => {
+      switch (allBillsSort) {
+        case 'date_asc':
+          return a.dateMs - b.dateMs || a.title.localeCompare(b.title, 'it');
+        case 'amount_desc':
+          return b.amount - a.amount || b.dateMs - a.dateMs;
+        case 'name_asc':
+          return a.title.localeCompare(b.title, 'it') || b.dateMs - a.dateMs;
+        case 'date_desc':
+        default:
+          return b.dateMs - a.dateMs || a.title.localeCompare(b.title, 'it');
+      }
+    });
+  }, [bills, waterBills, tariBills, gsePayments, vaultMeta, billPeriodDuplicates, allBillsSort]);
 
   const myAnnualBenchmarkEur =
     marketMonitor.myLockedRate * 2300 + marketMonitor.myFixedEurMonth * 12;
@@ -757,14 +948,15 @@ export function BillsView({
     setGseSaving(true);
     try {
       const [year, month, day] = gDate.split('-');
+      const paymentDate = `${day}/${month}/${year}`;
       const payment: Omit<GsePaymentRecord, 'id'> = {
-        paymentDate: `${day}/${month}/${year}`,
+        paymentDate,
         year: Number(year),
-        paymentType: editingGsePayment?.paymentType ?? 'altro',
-        period: editingGsePayment?.period || 'Bonifico GSE',
+        paymentType: gType,
+        period: buildCanonicalGseStoredPeriod(paymentDate, gType, Number(year)),
         amountEur,
         kwhInjected: editingGsePayment?.kwhInjected,
-        reference: editingGsePayment?.reference,
+        reference: gReference.trim() || undefined,
         note: editingGsePayment?.note,
         attachmentFileKey: editingGsePayment?.attachmentFileKey,
       };
@@ -777,6 +969,8 @@ export function BillsView({
       setEditingGsePayment(null);
       setGDate('');
       setGAmount('');
+      setGType('altro');
+      setGReference('');
     } catch (error) {
       setAttachNotice(error instanceof Error ? error.message : 'Errore nel salvataggio del bonifico GSE.');
     } finally {
@@ -788,6 +982,8 @@ export function BillsView({
     setEditingGsePayment(payment ?? null);
     setGDate(payment ? parseItDateToIso(payment.paymentDate) ?? '' : '');
     setGAmount(payment ? String(payment.amountEur) : '');
+    setGType(payment?.paymentType ?? 'altro');
+    setGReference(payment?.reference ?? '');
     setShowGseForm(true);
   }
 
@@ -863,6 +1059,18 @@ export function BillsView({
           )}
 
           <div className="inline-flex flex-wrap bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-0.5 gap-0.5">
+            <button
+              type="button"
+              onClick={() => setUtilityTab('tutte')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                utilityTab === 'tutte'
+                  ? 'bg-amber-500/15 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Tutte
+            </button>
             <button
               type="button"
               onClick={() => setUtilityTab('luce')}
@@ -1053,6 +1261,179 @@ export function BillsView({
         </div>
       )}
 
+      {/* TAB TUTTE (RAGGRUPPATE & ORDINATE PER DATA BOLLETTA) */}
+      {utilityTab === 'tutte' && (
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs dark:shadow-none">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Tutte le utenze &amp; bonifici GSE ({unifiedOverviewBills.length})
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Nomi coerenti e ordinabili per data di emissione o raggruppati per utenza.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center h-8 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg px-2 gap-1.5">
+                <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <select
+                  aria-label="Ordina"
+                  value={allBillsSort}
+                  onChange={(e) =>
+                    setAllBillsSort(
+                      e.target.value as 'date_desc' | 'date_asc' | 'amount_desc' | 'name_asc'
+                    )
+                  }
+                  className="text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 dark:[color-scheme:dark] focus:outline-none"
+                >
+                  <option value="date_desc">Data: più recenti</option>
+                  <option value="date_asc">Data: meno recenti</option>
+                  <option value="amount_desc">Importo: dal più alto</option>
+                  <option value="name_asc">Titolo</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGroupAllBills((prev) => !prev)}
+                aria-pressed={groupAllBills}
+                className={`h-8 inline-flex items-center gap-1.5 px-3 text-xs font-semibold rounded-lg border transition-colors ${
+                  groupAllBills
+                    ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Raggruppa per tipologia</span>
+              </button>
+            </div>
+          </div>
+
+          {unifiedOverviewBills.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+              Nessuna bolletta o bonifico presente nell&apos;archivio.
+            </div>
+          ) : (
+            (groupAllBills
+              ? (
+                  [
+                    { kind: 'luce', label: 'Luce', targetTab: 'luce' as const },
+                    { kind: 'acqua', label: 'Acqua', targetTab: 'acqua' as const },
+                    { kind: 'tari', label: 'TARI', targetTab: 'tari' as const },
+                    { kind: 'gse', label: 'Bonifici GSE', targetTab: 'gse' as const },
+                  ] as const
+                )
+                  .map((g) => ({
+                    ...g,
+                    items: unifiedOverviewBills.filter((i) => i.kind === g.kind),
+                  }))
+                  .filter((g) => g.items.length > 0)
+              : [{ kind: 'all' as const, label: 'Tutte in ordine cronologico', targetTab: null, items: unifiedOverviewBills }]
+            ).map((bucket) => {
+              const bucketTotal = bucket.items.reduce((sum, i) => sum + i.amount, 0);
+              return (
+                <div
+                  key={bucket.kind}
+                  className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none"
+                >
+                  <div className="px-4 py-2.5 bg-slate-50/90 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {bucket.kind === 'luce' && <Zap className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />}
+                      {bucket.kind === 'acqua' && <Droplets className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />}
+                      {bucket.kind === 'tari' && <Receipt className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />}
+                      {bucket.kind === 'gse' && <Sun className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+                      <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {bucket.label} ({bucket.items.length})
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="font-mono text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+                        {bucket.kind === 'gse' ? '+' : ''}
+                        {bucketTotal.toFixed(2).replace('.', ',')} €
+                      </span>
+                      {bucket.targetTab && (
+                        <button
+                          type="button"
+                          onClick={() => setUtilityTab(bucket.targetTab)}
+                          className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:underline"
+                        >
+                          Apri scheda
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className={viewMode === 'grid' ? 'p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3' : 'divide-y divide-slate-200 dark:divide-slate-800/70'}>
+                    {bucket.items.map((item) => (
+                      <div
+                        key={item.id}
+                        className={
+                          viewMode === 'grid'
+                            ? 'rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 flex flex-col justify-between gap-2.5'
+                            : 'px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/30'
+                        }
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {item.title}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                            {item.subtitle}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <span className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                            {item.kind === 'gse' ? '+' : ''}
+                            {item.amount.toFixed(2).replace('.', ',')} €
+                          </span>
+                          <div className="inline-flex items-center gap-1">
+                            {!readOnly && item.hasFile && item.fileKey && (
+                              <button
+                                type="button"
+                                disabled={openingAttachmentKey === item.fileKey}
+                                onClick={() => void handleOpenAttachment(item.fileKey, vaultMeta[item.fileKey]?.fileName)}
+                                title="Apri PDF in nuova scheda"
+                                className="p-1.5 text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void downloadShareableItem(
+                                  readOnly
+                                    ? { ...item.sharePayload, attachmentKey: undefined }
+                                    : item.sharePayload
+                                )
+                              }
+                              title="Scarica"
+                              className="p-1.5 text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteBillFromShare(null);
+                                setShareBillItem(item.sharePayload);
+                              }}
+                              title="Condividi"
+                              className="p-1.5 text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
       {/* TAB ACQUA */}
       {utilityTab === 'acqua' && (
         <div className="space-y-5">
@@ -1073,15 +1454,49 @@ export function BillsView({
                 </span>
               </div>
 
-              {!readOnly && onAddWaterBill && (
-                <button
-                  type="button"
-                  onClick={() => setImportModalKind('acqua')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg transition-colors"
-                >
-                  <FileUp className="w-3.5 h-3.5" />
-                  Importa PDF bolletta acqua
-                </button>
+              {(waterBills.length > 0 || (!readOnly && onAddWaterBill)) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {waterBills.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={repairingWaterPeriods}
+                      onClick={() => {
+                        if (readOnly) {
+                          if (onSignIn) {
+                            onSignIn();
+                          } else {
+                            setAttachNotice('Accedi con il tuo account per analizzare i PDF e aggiornare i periodi.');
+                          }
+                          return;
+                        }
+                        void handleRepairWaterPeriods();
+                      }}
+                      title={
+                        readOnly
+                          ? 'Accedi per leggere i PDF e aggiornare i periodi su Firebase'
+                          : 'Estrae il periodo reale dai PDF acqua salvati'
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-cyan-800 dark:text-cyan-200 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 rounded-lg transition-colors disabled:opacity-50"
+                    >
+                      {repairingWaterPeriods ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      )}
+                      Analizza periodi da PDF
+                    </button>
+                  )}
+                  {!readOnly && onAddWaterBill && (
+                    <button
+                      type="button"
+                      onClick={() => setImportModalKind('acqua')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg transition-colors"
+                    >
+                      <FileUp className="w-3.5 h-3.5" />
+                      Importa PDF acqua
+                    </button>
+                  )}
+                </div>
               )}
             </div>
             <div className="space-y-1.5">
@@ -1148,35 +1563,79 @@ export function BillsView({
           {/* Tabella Bollette Acqua */}
           <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Storico Bollette Acqua ({filteredWaterBills.length})
-              </h3>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Storico Acqua ({filteredWaterBills.length})
+                </h3>
                 <button
                   type="button"
-                  onClick={() => setSelectedWaterYear('all')}
-                  className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
-                    selectedWaterYear === 'all'
-                      ? 'bg-cyan-500/15 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/35 dark:border-cyan-500/40'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
+                  disabled={repairingWaterPeriods}
+                  onClick={() => {
+                    if (readOnly) {
+                      if (onSignIn) {
+                        onSignIn();
+                      } else {
+                        setAttachNotice('Accedi con il tuo account per analizzare i PDF e aggiornare i periodi.');
+                      }
+                      return;
+                    }
+                    void handleRepairWaterPeriods();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-cyan-800 dark:text-cyan-200 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 rounded-md transition-colors disabled:opacity-50"
                 >
-                  Tutti
+                  {repairingWaterPeriods ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3 h-3" />
+                  )}
+                  Analizza periodi da PDF
                 </button>
-                {waterYears.map((y) => (
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
+                  <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                  <select
+                    aria-label="Ordina acqua"
+                    value={`${waterSort.key}:${waterSort.dir}`}
+                    onChange={(e) => {
+                      const [key, dir] = e.target.value.split(':') as [WaterSortKey, 'asc' | 'desc'];
+                      setWaterSort({ key, dir });
+                    }}
+                    className="text-xs bg-transparent text-slate-800 dark:text-slate-200 dark:[color-scheme:dark] focus:outline-none"
+                  >
+                    <option value="date:desc">Data: più recenti</option>
+                    <option value="date:asc">Data: meno recenti</option>
+                    <option value="total:desc">Importo: dal più alto</option>
+                    <option value="mc:desc">Consumo: dal più alto</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-1.5">
                   <button
-                    key={y}
                     type="button"
-                    onClick={() => setSelectedWaterYear(y)}
+                    onClick={() => setSelectedWaterYear('all')}
                     className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
-                      selectedWaterYear === y
+                      selectedWaterYear === 'all'
                         ? 'bg-cyan-500/15 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/35 dark:border-cyan-500/40'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
-                    {y}
+                    Tutti
                   </button>
-                ))}
+                  {waterYears.map((y) => (
+                    <button
+                      key={y}
+                      type="button"
+                      onClick={() => setSelectedWaterYear(y)}
+                      className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
+                        selectedWaterYear === y
+                          ? 'bg-cyan-500/15 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/35 dark:border-cyan-500/40'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      {y}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -1235,11 +1694,22 @@ export function BillsView({
                     {sortedWaterBills.map((w) => {
                       const fileKey = w.pdfFileKey || getWaterBillFileKey(w.invoiceNumber);
                       const hasPdf = Boolean(vaultMeta[fileKey]);
+                      const rawP = normalizeCleanPeriodLabel(
+                        w.period,
+                        w.issueDate,
+                        w.year,
+                        vaultMeta[fileKey]?.fileName
+                      );
+                      const display = formatWaterBillDisplay(
+                        w,
+                        vaultMeta[fileKey]?.fileName,
+                        billPeriodDuplicates.water.get(rawP) || 1
+                      );
                       const sharePayload = buildWaterBillSharePayload(w);
                       return (
                         <tr key={w.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                           <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">
-                            <div>{w.period}</div>
+                            <div>{display.title}</div>
                             {w.note && <div className="text-[10px] text-slate-500 dark:text-slate-400">{w.note}</div>}
                           </td>
                           <td className="px-3 py-2.5 font-mono text-slate-500 dark:text-slate-400">
@@ -1339,6 +1809,17 @@ export function BillsView({
                 {sortedWaterBills.map((w) => {
                   const fileKey = w.pdfFileKey || getWaterBillFileKey(w.invoiceNumber);
                   const hasPdf = Boolean(vaultMeta[fileKey]);
+                  const rawP = normalizeCleanPeriodLabel(
+                    w.period,
+                    w.issueDate,
+                    w.year,
+                    vaultMeta[fileKey]?.fileName
+                  );
+                  const display = formatWaterBillDisplay(
+                    w,
+                    vaultMeta[fileKey]?.fileName,
+                    billPeriodDuplicates.water.get(rawP) || 1
+                  );
                   const sharePayload = buildWaterBillSharePayload(w);
                   return (
                     <article
@@ -1359,7 +1840,7 @@ export function BillsView({
                           )}
                         </div>
                         <div>
-                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{w.period}</div>
+                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{display.title}</div>
                           <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                             Fattura #{w.invoiceNumber} · {w.issueDate}
                           </div>
@@ -1527,10 +2008,27 @@ export function BillsView({
           </div>
 
           <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Storico Avvisi TARI ({tariBills.length})
+                Storico TARI ({tariBills.length})
               </h3>
+              <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
+                <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                <select
+                  aria-label="Ordina TARI"
+                  value={`${tariSort.key}:${tariSort.dir}`}
+                  onChange={(e) => {
+                    const [key, dir] = e.target.value.split(':') as [TariSortKey, 'asc' | 'desc'];
+                    setTariSort({ key, dir });
+                  }}
+                  className="text-xs bg-transparent text-slate-800 dark:text-slate-200 dark:[color-scheme:dark] focus:outline-none"
+                >
+                  <option value="date:desc">Data: più recenti</option>
+                  <option value="date:asc">Data: meno recenti</option>
+                  <option value="due:desc">Scadenza: più lontana</option>
+                  <option value="total:desc">Importo: dal più alto</option>
+                </select>
+              </div>
             </div>
             {viewMode === 'list' ? (
               <div className="overflow-x-auto">
@@ -1602,11 +2100,16 @@ export function BillsView({
                       sortedTariBills.map((t) => {
                         const fileKey = t.pdfFileKey || getTariBillFileKey(t.noticeNumber);
                         const hasPdf = Boolean(vaultMeta[fileKey]);
+                        const rawP = formatTariBillDisplay(t, 1).cleanPeriod;
+                        const display = formatTariBillDisplay(
+                          t,
+                          billPeriodDuplicates.tari.get(rawP) || 1
+                        );
                         const sharePayload = buildTariBillSharePayload(t);
                         return (
                           <tr key={t.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                             <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">
-                              <div>{t.period}</div>
+                              <div>{display.title}</div>
                               {t.note && <div className="text-[10px] text-slate-500 dark:text-slate-400">{t.note}</div>}
                             </td>
                             <td className="px-3 py-2.5 font-mono text-slate-500 dark:text-slate-400">
@@ -1716,6 +2219,11 @@ export function BillsView({
                 {sortedTariBills.map((t) => {
                   const fileKey = t.pdfFileKey || getTariBillFileKey(t.noticeNumber);
                   const hasPdf = Boolean(vaultMeta[fileKey]);
+                  const rawP = formatTariBillDisplay(t, 1).cleanPeriod;
+                  const display = formatTariBillDisplay(
+                    t,
+                    billPeriodDuplicates.tari.get(rawP) || 1
+                  );
                   const sharePayload = buildTariBillSharePayload(t);
                   return (
                     <article
@@ -1743,7 +2251,7 @@ export function BillsView({
                           </button>
                         </div>
                         <div>
-                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{t.period}</div>
+                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{display.title}</div>
                           <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                             Avviso #{t.noticeNumber} · Scad. {t.dueDate}
                           </div>
@@ -1869,7 +2377,7 @@ export function BillsView({
               <div className="font-semibold text-slate-900 dark:text-slate-100">
                 {editingGsePayment ? 'Modifica bonifico GSE' : 'Registra bonifico GSE'}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <input
                   type="date"
                   required
@@ -1887,6 +2395,23 @@ export function BillsView({
                   onChange={(e) => setGAmount(e.target.value)}
                   className="px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
                 />
+                <select
+                  aria-label="Tipologia bonifico GSE"
+                  value={gType}
+                  onChange={(e) => setGType(e.target.value as GsePaymentType)}
+                  className="px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="altro">Bonifico GSE</option>
+                  <option value="acconto">Acconto GSE</option>
+                  <option value="conguaglio">Conguaglio GSE</option>
+                </select>
+                <input
+                  type="text"
+                  placeholder="Riferimento / CRO (opzionale)"
+                  value={gReference}
+                  onChange={(e) => setGReference(e.target.value)}
+                  className="px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                />
               </div>
               <div className="flex justify-end gap-2">
                 <button
@@ -1896,6 +2421,8 @@ export function BillsView({
                     setEditingGsePayment(null);
                     setGDate('');
                     setGAmount('');
+                    setGType('altro');
+                    setGReference('');
                   }}
                   className="px-3 py-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
                 >
@@ -1913,10 +2440,26 @@ export function BillsView({
           )}
 
           <div className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Storico Bonifici GSE — Scambio sul Posto ({gsePayments.length})
               </h3>
+              <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
+                <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                <select
+                  aria-label="Ordina bonifici GSE"
+                  value={`${gseSort.key}:${gseSort.dir}`}
+                  onChange={(e) => {
+                    const [key, dir] = e.target.value.split(':') as [GseSortKey, 'asc' | 'desc'];
+                    setGseSort({ key, dir });
+                  }}
+                  className="text-xs bg-transparent text-slate-800 dark:text-slate-200 dark:[color-scheme:dark] focus:outline-none"
+                >
+                  <option value="date:desc">Data bonifico: più recenti</option>
+                  <option value="date:asc">Data bonifico: meno recenti</option>
+                  <option value="amount:desc">Importo: dal più alto</option>
+                </select>
+              </div>
             </div>
             {viewMode === 'list' ? (
               <div className="overflow-x-auto">
@@ -1954,9 +2497,20 @@ export function BillsView({
                     ) : (
                       sortedGsePayments.map((p) => {
                         const hasAtt = Boolean(p.attachmentFileKey && vaultMeta[p.attachmentFileKey]);
+                        const mk = p.paymentDate.slice(3) || String(p.year);
+                        const display = formatGsePaymentDisplay(
+                          p,
+                          billPeriodDuplicates.gse.get(mk) || 1
+                        );
                         return (
                           <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                            <td className="px-4 py-2.5 font-mono tabular-nums text-slate-800 dark:text-slate-200">{p.paymentDate}</td>
+                            <td className="px-4 py-2.5 text-slate-800 dark:text-slate-200">
+                              <div className="font-medium text-slate-900 dark:text-slate-100">{display.title}</div>
+                              <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                                {p.paymentDate}
+                                {p.reference ? ` · #${p.reference}` : ''}
+                              </div>
+                            </td>
                             <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-300">
                               {p.amountEur.toFixed(2).replace('.', ',')} €
                             </td>
@@ -1987,9 +2541,9 @@ export function BillsView({
                                     type="button"
                                     onClick={() =>
                                       void downloadShareableItem({
-                                        title: `Bonifico GSE ${p.paymentDate}`,
-                                        subtitle: `${p.amountEur.toFixed(2)} €`,
-                                        shareText: `Bonifico GSE del ${p.paymentDate}: ${p.amountEur.toFixed(2)} €`,
+                                        title: display.title,
+                                        subtitle: `${p.paymentDate} · ${p.amountEur.toFixed(2)} €`,
+                                        shareText: `${display.title} del ${p.paymentDate}: ${p.amountEur.toFixed(2)} €`,
                                         htmlDocument: '',
                                         fallbackFileName: `bonifico-gse-${p.id}.html`,
                                         attachmentKey: p.attachmentFileKey,
@@ -2083,6 +2637,11 @@ export function BillsView({
                 ) : (
                   sortedGsePayments.map((p) => {
                     const hasAtt = Boolean(p.attachmentFileKey && vaultMeta[p.attachmentFileKey]);
+                    const mk = p.paymentDate.slice(3) || String(p.year);
+                    const display = formatGsePaymentDisplay(
+                      p,
+                      billPeriodDuplicates.gse.get(mk) || 1
+                    );
                     return (
                       <article
                         key={p.id}
@@ -2096,12 +2655,15 @@ export function BillsView({
                             </span>
                             {hasAtt && (
                               <span className="text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-                                Allegato pronto
+                                PDF allegato
                               </span>
                             )}
                           </div>
+                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                            {display.title}
+                          </div>
                           <div className="text-lg font-bold font-mono text-emerald-700 dark:text-emerald-300">
-                            {p.amountEur.toFixed(2).replace('.', ',')} €
+                            +{p.amountEur.toFixed(2).replace('.', ',')} €
                           </div>
                         </div>
                         <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-1.5">
@@ -2127,9 +2689,9 @@ export function BillsView({
                                 type="button"
                                 onClick={() =>
                                   void downloadShareableItem({
-                                    title: `Bonifico GSE ${p.paymentDate}`,
-                                    subtitle: `${p.amountEur.toFixed(2)} €`,
-                                    shareText: `Bonifico GSE del ${p.paymentDate}: ${p.amountEur.toFixed(2)} €`,
+                                    title: display.title,
+                                    subtitle: `${p.paymentDate} · ${p.amountEur.toFixed(2)} €`,
+                                    shareText: `${display.title} del ${p.paymentDate}: ${p.amountEur.toFixed(2)} €`,
                                     htmlDocument: '',
                                     fallbackFileName: `bonifico-gse-${p.id}.html`,
                                     attachmentKey: p.attachmentFileKey,
@@ -2520,7 +3082,7 @@ export function BillsView({
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Storico Bollette Luce ({filteredBills.length})
+                  Storico Luce ({filteredBills.length})
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {readOnly ? (
@@ -2535,6 +3097,23 @@ export function BillsView({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5">
+                  <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                  <select
+                    aria-label="Ordina luce"
+                    value={`${elecSort.key}:${elecSort.dir}`}
+                    onChange={(e) => {
+                      const [key, dir] = e.target.value.split(':') as [ElecSortKey, 'asc' | 'desc'];
+                      setElecSort({ key, dir });
+                    }}
+                    className="text-xs bg-transparent text-slate-800 dark:text-slate-200 dark:[color-scheme:dark] focus:outline-none"
+                  >
+                    <option value="date:desc">Data: più recenti</option>
+                    <option value="date:asc">Data: meno recenti</option>
+                    <option value="total:desc">Totale: dal più alto</option>
+                    <option value="kwh:desc">Consumo (kWh): dal più alto</option>
+                  </select>
+                </div>
                 <label className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                   Anno
                   <select
@@ -2685,6 +3264,18 @@ export function BillsView({
                     {sortedElecBills.map((b) => {
                       const fileKey = b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber);
                       const hasPdf = Boolean(vaultMeta[fileKey]);
+                      const rawP = normalizeCleanPeriodLabel(
+                        b.period,
+                        b.issueDate,
+                        b.year,
+                        vaultMeta[fileKey]?.fileName
+                      );
+                      const display = formatElectricityBillDisplay(
+                        b,
+                        false,
+                        vaultMeta[fileKey]?.fileName,
+                        billPeriodDuplicates.elec.get(rawP) || 1
+                      );
                       const canDeleteBill = Boolean(
                         onDeleteElectricityBill &&
                           propElectricityBills?.some(
@@ -2695,7 +3286,7 @@ export function BillsView({
                       return (
                         <tr key={b.invoiceNumber} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                           <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">
-                            <div>{b.period}</div>
+                            <div>{display.title}</div>
                             {b.note && <div className="text-[10px] text-emerald-700 dark:text-emerald-400">{b.note}</div>}
                           </td>
                           <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300">
@@ -2812,6 +3403,18 @@ export function BillsView({
                   sortedElecBills.map((b) => {
                     const fileKey = b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber);
                     const hasPdf = Boolean(vaultMeta[fileKey]);
+                    const rawP = normalizeCleanPeriodLabel(
+                      b.period,
+                      b.issueDate,
+                      b.year,
+                      vaultMeta[fileKey]?.fileName
+                    );
+                    const display = formatElectricityBillDisplay(
+                      b,
+                      false,
+                      vaultMeta[fileKey]?.fileName,
+                      billPeriodDuplicates.elec.get(rawP) || 1
+                    );
                     const canDeleteBill = Boolean(
                       onDeleteElectricityBill &&
                         propElectricityBills?.some(
@@ -2838,7 +3441,7 @@ export function BillsView({
                             )}
                           </div>
                           <div>
-                            <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{b.period}</div>
+                            <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{display.title}</div>
                             <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                               Fattura #{b.invoiceNumber} · {b.issueDate}
                             </div>
