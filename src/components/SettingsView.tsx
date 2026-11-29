@@ -1133,14 +1133,14 @@ export function SettingsView({
                               text: 'Storico giornaliero Firestore azzerato su questo browser.',
                             });
                           }}
-                          className="min-h-[32px] px-2.5 py-1 font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg"
+                          className="min-h-[40px] md:min-h-[32px] px-2.5 py-1 font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg"
                         >
                           Sì
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmClearUsageHistory(false)}
-                          className="min-h-[32px] px-2 py-1 text-slate-600 dark:text-slate-300"
+                          className="min-h-[40px] md:min-h-[32px] px-2.5 py-1 text-slate-600 dark:text-slate-300"
                         >
                           No
                         </button>
@@ -1206,7 +1206,7 @@ export function SettingsView({
                         key={tab.id}
                         type="button"
                         onClick={() => setTelemetryPeriodMode(tab.id)}
-                        className={`min-h-[36px] md:min-h-[28px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors ${
+                        className={`min-h-[40px] md:min-h-[28px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors ${
                           active
                             ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                             : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -1232,13 +1232,13 @@ export function SettingsView({
                         }
                       }}
                       aria-label="Seleziona giorno PT"
-                      className="flex-1 sm:flex-initial h-10 md:h-8 px-3 text-base md:text-xs font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                      className="flex-1 sm:flex-initial h-11 md:h-8 px-3 text-base md:text-xs font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
                     />
                     {selectedTelemetryDay !== todayPtDate && (
                       <button
                         type="button"
                         onClick={() => setSelectedTelemetryDay(todayPtDate)}
-                        className="min-h-[40px] md:min-h-[32px] px-3 py-1 text-xs font-medium rounded-xl border border-sky-300 dark:border-sky-500/40 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 whitespace-nowrap"
+                        className="min-h-[44px] md:min-h-[32px] px-3 py-1 text-xs font-medium rounded-xl border border-sky-300 dark:border-sky-500/40 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 whitespace-nowrap"
                       >
                         Oggi PT
                       </button>
@@ -1258,13 +1258,13 @@ export function SettingsView({
                         }
                       }}
                       aria-label="Seleziona mese"
-                      className="flex-1 sm:flex-initial h-10 md:h-8 px-3 text-base md:text-xs font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                      className="flex-1 sm:flex-initial h-11 md:h-8 px-3 text-base md:text-xs font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
                     />
                     {selectedTelemetryMonth !== todayPtDate.slice(0, 7) && (
                       <button
                         type="button"
                         onClick={() => setSelectedTelemetryMonth(todayPtDate.slice(0, 7))}
-                        className="min-h-[40px] md:min-h-[32px] px-3 py-1 text-xs font-medium rounded-xl border border-sky-300 dark:border-sky-500/40 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 whitespace-nowrap"
+                        className="min-h-[44px] md:min-h-[32px] px-3 py-1 text-xs font-medium rounded-xl border border-sky-300 dark:border-sky-500/40 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 whitespace-nowrap"
                       >
                         Corrente
                       </button>
@@ -1277,7 +1277,7 @@ export function SettingsView({
                     value={selectedTelemetryYear}
                     onChange={(e) => setSelectedTelemetryYear(e.target.value)}
                     aria-label="Seleziona anno"
-                    className="flex-1 sm:flex-initial h-10 md:h-8 px-3 text-base md:text-xs font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                    className="flex-1 sm:flex-initial h-11 md:h-8 px-3 text-base md:text-xs font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
                   >
                     {availableTelemetryYears.map((yr) => (
                       <option key={yr} value={yr}>

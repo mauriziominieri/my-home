@@ -157,13 +157,13 @@ export function ShareSheetModal({
             type="button"
             onClick={onClose}
             aria-label="Chiudi finestra condivisione"
-            className="w-10 h-10 sm:w-auto sm:h-auto inline-flex items-center justify-center sm:p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl sm:rounded-lg shrink-0"
+            className="w-11 h-11 sm:w-auto sm:h-auto inline-flex items-center justify-center sm:p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl sm:rounded-lg shrink-0"
           >
             <X className="w-5 h-5 sm:w-4 sm:h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4 text-xs overflow-y-auto">
+        <div className="px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 space-y-4 text-xs overflow-y-auto">
           {/* Attachment indicator */}
           <div
             className={`rounded-xl border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
@@ -212,14 +212,14 @@ export function ShareSheetModal({
                         type="button"
                         onClick={() => void handleDeleteItem()}
                         disabled={deletingItem}
-                        className="min-h-[34px] sm:min-h-0 px-2.5 py-1 sm:px-2 sm:py-0.5 font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg sm:rounded disabled:opacity-50"
+                        className="min-h-[40px] sm:min-h-0 px-3 py-1.5 sm:px-2 sm:py-0.5 font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg sm:rounded disabled:opacity-50"
                       >
                         {deletingItem ? 'Elimino…' : 'Elimina'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDelete(false)}
-                        className="min-h-[34px] sm:min-h-0 px-2 py-1 sm:px-1.5 sm:py-0.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                        className="min-h-[40px] sm:min-h-0 px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
                       >
                         No
                       </button>
@@ -316,7 +316,7 @@ export function ShareSheetModal({
                 href={item.cloudUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:p-0 text-xs text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 Apri link cloud

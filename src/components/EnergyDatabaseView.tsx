@@ -1291,7 +1291,7 @@ export function EnergyDatabaseView({
                       setSelectedDayIsos([]);
                       setHighlightedComboKeys([]);
                     }}
-                    className={`min-h-[38px] md:min-h-[30px] px-3 py-1 text-xs font-mono font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                    className={`min-h-[42px] md:min-h-[30px] px-3 py-1 text-xs font-mono font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                       selectedYear === yr
                         ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 font-semibold'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1518,7 +1518,7 @@ export function EnergyDatabaseView({
                 <button
                   type="button"
                   onClick={() => setMapViewMode('grid')}
-                  className={`inline-flex items-center gap-1.5 min-h-[36px] md:min-h-[28px] px-3 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 min-h-[40px] md:min-h-[28px] px-3 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                     mapViewMode === 'grid'
                       ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1530,7 +1530,7 @@ export function EnergyDatabaseView({
                 <button
                   type="button"
                   onClick={() => setMapViewMode('bars')}
-                  className={`inline-flex items-center gap-1.5 min-h-[36px] md:min-h-[28px] px-3 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 min-h-[40px] md:min-h-[28px] px-3 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                     mapViewMode === 'bars'
                       ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1663,7 +1663,7 @@ export function EnergyDatabaseView({
                             key={mLabel}
                             type="button"
                             onClick={() => setSelectedMonth(idx)}
-                            className={`inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                            className={`inline-flex items-center gap-1.5 min-h-[42px] md:min-h-[32px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                               selectedMonth === idx
                                 ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 font-semibold'
                                 : monthChart?.hasReadings
@@ -1690,7 +1690,7 @@ export function EnergyDatabaseView({
                       <button
                         type="button"
                         onClick={() => setFixedYAxisMax(false)}
-                        className={`min-h-[34px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
+                        className={`min-h-[40px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                           !fixedYAxisMax
                             ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1701,7 +1701,7 @@ export function EnergyDatabaseView({
                       <button
                         type="button"
                         onClick={() => setFixedYAxisMax(true)}
-                        className={`min-h-[34px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
+                        className={`min-h-[40px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                           fixedYAxisMax
                             ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1718,7 +1718,7 @@ export function EnergyDatabaseView({
                     <button
                       type="button"
                       onClick={() => setShowFasciaInfo((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[30px] px-3 py-1 text-[11px] font-medium rounded-xl border transition-colors whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1.5 min-h-[40px] md:min-h-[30px] px-3 py-1 text-[11px] font-medium rounded-xl border transition-colors whitespace-nowrap ${
                         showFasciaInfo
                           ? 'bg-sky-500/15 border-sky-500/40 text-sky-700 dark:text-sky-300'
                           : 'bg-slate-100 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
@@ -2032,7 +2032,7 @@ export function EnergyDatabaseView({
                       key={mLabel}
                       type="button"
                       onClick={() => setSelectedMonth(mIdx)}
-                      className={`inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                      className={`inline-flex items-center gap-1 min-h-[40px] px-2.5 py-1 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                         selectedMonth === mIdx
                           ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 font-semibold'
                           : 'text-slate-600 dark:text-slate-400 font-medium'
@@ -2524,7 +2524,7 @@ export function EnergyDatabaseView({
             ref={selectedDayPanelRef}
             data-day-sheet="true"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[88vh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl p-4 pb-6 shadow-2xl space-y-3 text-xs md:max-h-none md:overflow-visible md:bg-transparent md:dark:bg-transparent md:border-t md:border-slate-200 md:dark:border-slate-800 md:rounded-none md:p-0 md:pt-3 md:shadow-none"
+            className="w-full max-h-[88dvh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:pb-0 shadow-2xl space-y-3 text-xs md:max-h-none md:overflow-visible md:bg-transparent md:dark:bg-transparent md:border-t md:border-slate-200 md:dark:border-slate-800 md:rounded-none md:p-0 md:pt-3 md:shadow-none"
           >
             {/* Mobile Sheet Handle + Close Button */}
             <div className="md:hidden space-y-2 pb-2 border-b border-slate-200 dark:border-slate-800">
@@ -2542,7 +2542,7 @@ export function EnergyDatabaseView({
                     setEditingLogId(null);
                   }}
                   aria-label="Chiudi dettaglio giorno"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2563,7 +2563,7 @@ export function EnergyDatabaseView({
                       <button
                         type="button"
                         onClick={() => void pasteSessionToDays(selectedDayIsos)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/35 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 font-medium transition-colors"
+                        className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 md:px-2 md:py-0.5 rounded-lg md:rounded bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/35 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 font-medium transition-colors"
                       >
                         Incolla su {selectedDayIsos.length} giorni (Ctrl+V)
                       </button>
@@ -2574,7 +2574,7 @@ export function EnergyDatabaseView({
                           type="button"
                           disabled={togglingVmc}
                           onClick={() => void handleToggleVmcForDates(selectedDayIsos, true)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-fuchsia-500/15 dark:bg-fuchsia-500/20 border border-fuchsia-500/35 dark:border-fuchsia-400/40 text-fuchsia-700 dark:text-fuchsia-200 hover:bg-fuchsia-500/25 font-medium transition-colors disabled:opacity-50"
+                          className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 md:px-2 md:py-0.5 rounded-lg md:rounded bg-fuchsia-500/15 dark:bg-fuchsia-500/20 border border-fuchsia-500/35 dark:border-fuchsia-400/40 text-fuchsia-700 dark:text-fuchsia-200 hover:bg-fuchsia-500/25 font-medium transition-colors disabled:opacity-50"
                         >
                           <Wind className="w-3 h-3" />
                           VMC Max ON ({selectedDayIsos.length}g)
@@ -2583,7 +2583,7 @@ export function EnergyDatabaseView({
                           type="button"
                           disabled={togglingVmc}
                           onClick={() => void handleToggleVmcForDates(selectedDayIsos, false)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 font-medium transition-colors disabled:opacity-50"
+                          className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 md:px-2 md:py-0.5 rounded-lg md:rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 font-medium transition-colors disabled:opacity-50"
                         >
                           VMC Max OFF
                         </button>
@@ -2621,7 +2621,7 @@ export function EnergyDatabaseView({
                           onClick={() =>
                             void handleToggleVmcForDates([selectedDayIso], !activeVmc)
                           }
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                          className={`min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 md:px-2 md:py-0.5 rounded-lg md:rounded border text-[11px] font-medium transition-colors disabled:opacity-50 ${
                             activeVmc
                               ? 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
                               : 'bg-fuchsia-500/10 dark:bg-fuchsia-500/15 border-fuchsia-500/35 dark:border-fuchsia-400/40 text-fuchsia-700 dark:text-fuchsia-200 hover:bg-fuchsia-500/20'
@@ -2667,11 +2667,11 @@ export function EnergyDatabaseView({
                       <label className="block text-[11px] text-slate-600 dark:text-slate-400">
                         Modalità
                       </label>
-                      <div className="inline-flex rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-0.5">
+                      <div className="inline-flex rounded-xl md:rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-0.5">
                         <button
                           type="button"
                           onClick={() => setInlineMode('riscaldamento')}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                          className={`min-h-[42px] md:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 md:px-2.5 text-xs font-medium rounded-lg md:rounded-md transition-colors ${
                             inlineMode === 'riscaldamento'
                               ? 'bg-amber-500 text-slate-950 dark:bg-amber-400 dark:text-slate-950 font-semibold'
                               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -2683,7 +2683,7 @@ export function EnergyDatabaseView({
                         <button
                           type="button"
                           onClick={() => setInlineMode('raffrescamento')}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                          className={`min-h-[42px] md:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 md:px-2.5 text-xs font-medium rounded-lg md:rounded-md transition-colors ${
                             inlineMode === 'raffrescamento'
                               ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -2723,7 +2723,7 @@ export function EnergyDatabaseView({
                       <button
                         type="button"
                         onClick={() => setInlineVmcMax((v) => !v)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+                        className={`h-11 md:h-9 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl md:rounded-lg border transition-colors ${
                           inlineVmcMax
                             ? 'bg-fuchsia-500/15 dark:bg-fuchsia-500/20 border-fuchsia-500 dark:border-fuchsia-400 text-fuchsia-700 dark:text-fuchsia-200'
                             : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -2764,7 +2764,7 @@ export function EnergyDatabaseView({
                               setInlineTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
                             }
                           }}
-                          className={`px-2 py-0.5 text-[10px] rounded border font-medium transition-colors ${
+                          className={`min-h-[38px] md:min-h-0 px-2.5 py-1.5 md:px-2 md:py-0.5 text-xs md:text-[10px] rounded-lg md:rounded border font-medium transition-colors ${
                             allDayInline
                               ? 'bg-sky-500/15 dark:bg-sky-500/20 border-sky-500 dark:border-sky-400 text-sky-700 dark:text-sky-300'
                               : 'bg-slate-100 dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -2778,7 +2778,7 @@ export function EnergyDatabaseView({
                           <button
                             type="button"
                             onClick={addInlineExtraSlot}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] rounded border bg-sky-500/10 dark:bg-sky-500/15 border-sky-500/35 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 dark:hover:bg-sky-500/25 font-medium"
+                            className="min-h-[38px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 md:px-2 md:py-0.5 text-xs md:text-[10px] rounded-lg md:rounded border bg-sky-500/10 dark:bg-sky-500/15 border-sky-500/35 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 dark:hover:bg-sky-500/25 font-medium"
                           >
                             <Plus className="w-3 h-3" />
                             Aggiungi fascia
@@ -2809,7 +2809,7 @@ export function EnergyDatabaseView({
                                 updateInlineSlot(idx, { startTime: e.target.value })
                               }
                               required
-                              className="h-10 md:h-8 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2 py-1 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                              className="h-11 md:h-8 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2 py-1 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                             />
                             <span className="text-slate-500">→</span>
                             <input
@@ -2819,14 +2819,14 @@ export function EnergyDatabaseView({
                                 updateInlineSlot(idx, { endTime: e.target.value })
                               }
                               required
-                              className="h-10 md:h-8 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2 py-1 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                              className="h-11 md:h-8 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg px-2 py-1 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                             />
                             {inlineTimeSlots.length > 1 && (
                               <button
                                 type="button"
                                 onClick={() => removeInlineSlot(idx)}
                                 aria-label={`Rimuovi fascia ${idx + 1}`}
-                                className="p-0.5 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400"
+                                className="min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 inline-flex items-center justify-center p-0.5 rounded-lg md:rounded text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
@@ -2849,7 +2849,7 @@ export function EnergyDatabaseView({
                             key={room.id}
                             type="button"
                             onClick={() => toggleInlineRoom(room.id)}
-                            className={`px-2.5 py-1 text-xs rounded-md border transition-colors ${
+                            className={`min-h-[40px] md:min-h-0 px-3 py-1.5 md:px-2.5 md:py-1 text-xs rounded-lg md:rounded-md border transition-colors ${
                               active
                                 ? inlineMode === 'riscaldamento'
                                   ? 'bg-amber-500/15 dark:bg-amber-500/20 border-amber-500 dark:border-amber-400 text-amber-800 dark:text-amber-200 font-medium'
@@ -2870,7 +2870,7 @@ export function EnergyDatabaseView({
                               : HOME_ROOMS.map((r) => r.id)
                           )
                         }
-                        className="px-2 py-1 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 underline"
+                        className="min-h-[40px] md:min-h-0 px-2.5 py-1.5 md:px-2 md:py-1 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 underline"
                       >
                         {inlineRooms.length === HOME_ROOMS.length
                           ? 'Nessuna'
@@ -2878,21 +2878,21 @@ export function EnergyDatabaseView({
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 w-full sm:w-auto">
                       <button
                         type="button"
                         onClick={() => {
                           setShowInlineForm(false);
                           setEditingLogId(null);
                         }}
-                        className="px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg"
+                        className="flex-1 sm:flex-initial min-h-[44px] md:min-h-0 px-4 py-2 md:px-3 md:py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl md:rounded-lg"
                       >
                         Annulla
                       </button>
                       <button
                         type="submit"
                         disabled={inlineSaving || inlineRooms.length === 0}
-                        className="px-3.5 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 disabled:opacity-50 rounded-lg transition-colors"
+                        className="flex-1 sm:flex-initial min-h-[44px] md:min-h-0 px-4 py-2 md:px-3.5 md:py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 disabled:opacity-50 rounded-xl md:rounded-lg transition-colors"
                       >
                         {inlineSaving
                           ? 'Salvataggio...'
@@ -2986,7 +2986,7 @@ export function EnergyDatabaseView({
                                 type="button"
                                 onClick={() => copySessionFromLog(log)}
                                 title="Copia combinazione (Ctrl+C)"
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-800 rounded transition-colors"
+                                className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 md:px-2 md:py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg md:rounded transition-colors"
                               >
                                 <Copy className="w-3 h-3" />
                                 Copia
@@ -2994,7 +2994,7 @@ export function EnergyDatabaseView({
                               <button
                                 type="button"
                                 onClick={() => openEditInlineForm(log)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 hover:bg-slate-200 dark:hover:bg-slate-800 rounded transition-colors"
+                                className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 md:px-2 md:py-1 text-xs font-medium text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg md:rounded transition-colors"
                               >
                                 <Pencil className="w-3 h-3" />
                                 Modifica
@@ -3002,7 +3002,7 @@ export function EnergyDatabaseView({
                               <button
                                 type="button"
                                 onClick={() => setPendingDeleteLog(log)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-slate-200 dark:hover:bg-slate-800 rounded transition-colors"
+                                className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 md:px-2 md:py-1 text-xs font-medium text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg md:rounded transition-colors"
                               >
                                 <Trash2 className="w-3 h-3" />
                                 Elimina
@@ -3035,7 +3035,7 @@ export function EnergyDatabaseView({
                               type="button"
                               onClick={() => void pasteSessionToDay(selectedDayIso)}
                               title="Incolla combinazione copiata (Ctrl+V)"
-                              className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 font-medium whitespace-nowrap"
+                              className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 md:px-0 md:py-0 rounded-lg md:rounded-none text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 font-medium whitespace-nowrap"
                             >
                               <ClipboardPaste className="w-3.5 h-3.5" />
                               Incolla ({formatReadingDate(copiedSession.sourceDate)})
@@ -3044,7 +3044,7 @@ export function EnergyDatabaseView({
                           <button
                             type="button"
                             onClick={() => openNewInlineForm(selectedDayIso)}
-                            className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 font-medium whitespace-nowrap"
+                            className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 md:px-0 md:py-0 rounded-lg md:rounded-none text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 font-medium whitespace-nowrap"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             Registra accensione NeaSmart
@@ -3778,7 +3778,7 @@ export function EnergyDatabaseView({
                           setPendingDeleteLog(log);
                         }}
                         aria-label="Elimina accensione"
-                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 shrink-0"
+                        className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -4004,7 +4004,7 @@ export function EnergyDatabaseView({
                   key={mLabel}
                   type="button"
                   onClick={() => setSelectedMonth(idx)}
-                  className={`min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  className={`min-h-[42px] md:min-h-[32px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                     selectedMonth === idx
                       ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 font-semibold'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -4021,7 +4021,7 @@ export function EnergyDatabaseView({
               <button
                 type="button"
                 onClick={() => setFixedYAxisMax(false)}
-                className={`min-h-[34px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[40px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                   !fixedYAxisMax
                     ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -4032,7 +4032,7 @@ export function EnergyDatabaseView({
               <button
                 type="button"
                 onClick={() => setFixedYAxisMax(true)}
-                className={`min-h-[34px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[40px] md:min-h-[28px] px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap ${
                   fixedYAxisMax
                     ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -4049,7 +4049,7 @@ export function EnergyDatabaseView({
             <button
               type="button"
               onClick={() => setShowFasciaInfo((v) => !v)}
-              className={`inline-flex items-center gap-1.5 min-h-[38px] md:min-h-[30px] px-3 py-1 text-[11px] font-medium rounded-xl border transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 min-h-[40px] md:min-h-[30px] px-3 py-1 text-[11px] font-medium rounded-xl border transition-colors whitespace-nowrap ${
                 showFasciaInfo
                   ? 'bg-sky-500/15 border-sky-500/40 text-sky-700 dark:text-sky-300'
                   : 'bg-slate-100 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
@@ -4490,7 +4490,7 @@ export function EnergyDatabaseView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4"
+            className="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4"
           >
             <div className="sm:hidden pb-1 flex justify-center">
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />

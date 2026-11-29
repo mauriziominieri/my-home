@@ -684,9 +684,9 @@ export function SimulatedOpsQueueList({
                     onClick={() => handleDiscard(step.opIds)}
                     title="Annulla questa operazione in coda"
                     aria-label="Annulla operazione in coda"
-                    className="p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+                    className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 sm:p-1 inline-flex items-center justify-center rounded-lg sm:rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
                 )}
               </div>
@@ -737,9 +737,9 @@ export function SimulatedOpsQueueList({
                     disabled={flushing}
                     onClick={() => handleDiscard(group.allOpIds)}
                     title={`Annulla tutte le ${group.steps.length} operazioni su ${group.title}`}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 rounded transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                    className="min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 sm:px-2 sm:py-0.5 text-xs sm:text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 rounded-lg sm:rounded transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
                   >
-                    <Trash2 className="w-3 h-3" />
+                    <Trash2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     <span>Annulla tutto</span>
                   </button>
                 )}
@@ -804,9 +804,9 @@ export function SimulatedOpsQueueList({
                           onClick={() => handleDiscard(step.opIds)}
                           title="Annulla questa operazione"
                           aria-label="Annulla questa operazione"
-                          className="p-0.5 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+                          className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 sm:p-0.5 inline-flex items-center justify-center rounded-lg sm:rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
                         >
-                          <X className="w-3 h-3" />
+                          <X className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                         </button>
                       )}
                     </div>

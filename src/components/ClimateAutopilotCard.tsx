@@ -400,7 +400,7 @@ export function ClimateAutopilotCard({
                       type="button"
                       disabled={saving}
                       onClick={() => void handleSyncTodayToAutopilot()}
-                      className="inline-flex items-center justify-center min-h-[40px] sm:min-h-[32px] px-3 py-1.5 text-xs font-semibold bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 border border-emerald-300 dark:border-emerald-400/40 text-emerald-800 dark:text-emerald-200 rounded-xl transition-colors active:scale-[0.98]"
+                      className="w-full sm:w-auto inline-flex items-center justify-center min-h-[44px] sm:min-h-[32px] px-3 py-1.5 text-xs font-semibold bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 border border-emerald-300 dark:border-emerald-400/40 text-emerald-800 dark:text-emerald-200 rounded-xl transition-colors active:scale-[0.98]"
                     >
                       Copia quella di oggi anche da domani
                     </button>
@@ -672,7 +672,7 @@ export function ClimateAutopilotCard({
                           setTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
                         }
                       }}
-                      className={`min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border font-medium transition-colors ${
+                      className={`min-h-[42px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border font-medium transition-colors ${
                         allDayActive
                           ? 'bg-sky-100 dark:bg-sky-500/20 border-sky-400 text-sky-700 dark:text-sky-300'
                           : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400'
@@ -684,7 +684,7 @@ export function ClimateAutopilotCard({
                       <button
                         type="button"
                         onClick={addExtraSlot}
-                        className="inline-flex items-center gap-1 min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 font-medium"
+                        className="inline-flex items-center gap-1 min-h-[42px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 font-medium"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Aggiungi fascia
@@ -712,7 +712,7 @@ export function ClimateAutopilotCard({
                           required
                           value={slot.startTime}
                           onChange={(e) => updateSlot(idx, { startTime: e.target.value })}
-                          className="flex-1 min-w-0 h-10 md:h-8 px-2 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                          className="flex-1 min-w-0 h-11 md:h-8 px-2 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                         />
                         <span className="text-slate-400 dark:text-slate-500 text-xs">→</span>
                         <input
@@ -720,14 +720,14 @@ export function ClimateAutopilotCard({
                           required
                           value={slot.endTime}
                           onChange={(e) => updateSlot(idx, { endTime: e.target.value })}
-                          className="flex-1 min-w-0 h-10 md:h-8 px-2 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                          className="flex-1 min-w-0 h-11 md:h-8 px-2 text-base md:text-xs font-mono text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                         />
                         {timeSlots.length > 1 && (
                           <button
                             type="button"
                             onClick={() => removeSlot(idx)}
                             aria-label={`Rimuovi fascia ${idx + 1}`}
-                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 dark:text-slate-500 dark:hover:text-rose-400"
+                            className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 dark:text-slate-500 dark:hover:text-rose-400"
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -751,7 +751,7 @@ export function ClimateAutopilotCard({
                         rooms.length === HOME_ROOMS.length ? [] : HOME_ROOMS.map((r) => r.id)
                       )
                     }
-                    className="min-h-[36px] px-2 text-xs font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+                    className="min-h-[40px] px-2.5 text-xs font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
                   >
                     {rooms.length === HOME_ROOMS.length ? 'Deseleziona tutte' : 'Seleziona tutte'}
                   </button>
@@ -797,7 +797,7 @@ export function ClimateAutopilotCard({
             </div>
 
             {/* Sticky Bottom Footer */}
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 shrink-0">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 px-4 sm:px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 shrink-0">
               <button
                 type="button"
                 disabled={saving}

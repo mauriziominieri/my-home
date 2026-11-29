@@ -1413,7 +1413,7 @@ function addDurationToIso_(iso, years, months, days) {
             type="button"
             aria-label="Chiudi avviso"
             onClick={() => setNotice(null)}
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center opacity-70 hover:opacity-100 shrink-0"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center opacity-70 hover:opacity-100 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1695,7 +1695,7 @@ function addDurationToIso_(iso, years, months, days) {
                   onClick={() => openNewForm(preset)}
                   title="Personalizza prima di salvare"
                   aria-label={`Personalizza ${preset.label}`}
-                  className="min-w-[40px] min-h-[42px] md:min-w-[32px] md:min-h-[34px] flex items-center justify-center text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border-l border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                  className="min-w-[44px] min-h-[44px] md:min-w-[32px] md:min-h-[34px] flex items-center justify-center text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border-l border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
@@ -2514,7 +2514,7 @@ function addDurationToIso_(iso, years, months, days) {
                               <button
                                 type="button"
                                 onClick={() => void handleRenewCycle(reminder)}
-                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                                className="min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap"
                               >
                                 <RefreshCw className="w-3 h-3" />
                                 Effettuato oggi (nuovo ciclo)
@@ -2524,7 +2524,7 @@ function addDurationToIso_(iso, years, months, days) {
                               <button
                                 type="button"
                                 onClick={() => void handleToggleCompleted(reminder)}
-                                className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                                className={`min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold rounded-lg transition-colors whitespace-nowrap ${
                                   reminder.completed
                                     ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200'
                                     : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
@@ -2563,7 +2563,7 @@ function addDurationToIso_(iso, years, months, days) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl pb-6 max-h-[88vh] overflow-y-auto"
+            className="w-full bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))] max-h-[88dvh] overflow-y-auto"
           >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto my-3" />
 
@@ -2719,7 +2719,7 @@ function addDurationToIso_(iso, years, months, days) {
                         key={`modal-${preset.key}`}
                         type="button"
                         onClick={() => applyPresetToForm(preset)}
-                        className="min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl whitespace-nowrap shrink-0 transition-colors"
+                        className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl whitespace-nowrap shrink-0 transition-colors"
                       >
                         {preset.label}
                       </button>
@@ -2968,7 +2968,7 @@ function addDurationToIso_(iso, years, months, days) {
               </label>
             </div>
 
-            <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 bg-white dark:bg-slate-900 shrink-0 pb-safe">
+            <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 bg-white dark:bg-slate-900 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowForm(false)}
@@ -3080,7 +3080,7 @@ function addDurationToIso_(iso, years, months, days) {
                         }
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
+                        className="min-h-[40px] md:min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
                       >
                         <span>Invia resume</span>
                         <ExternalLink className="w-3 h-3" />
@@ -3090,7 +3090,7 @@ function addDurationToIso_(iso, years, months, days) {
                       type="button"
                       disabled={verifyingWhatsappBot || !cfgPhone.trim() || !cfgCallmebotKey.trim()}
                       onClick={() => void handleVerifyWhatsappBot(cfgPhone, cfgCallmebotKey)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg disabled:opacity-50"
+                      className="min-h-[40px] md:min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg disabled:opacity-50"
                     >
                       <RefreshCw
                         className={`w-3 h-3 ${verifyingWhatsappBot ? 'animate-spin' : ''}`}
@@ -3120,7 +3120,7 @@ function addDurationToIso_(iso, years, months, days) {
               </label>
             </div>
 
-            <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0 pb-safe">
+            <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowNotifySettings(false)}
@@ -3167,7 +3167,7 @@ function addDurationToIso_(iso, years, months, days) {
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 space-y-3 text-xs text-slate-600 dark:text-slate-300 overflow-y-auto">
+            <div className="p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 space-y-3 text-xs text-slate-600 dark:text-slate-300 overflow-y-auto">
               <p className="leading-relaxed">
                 Poiché il sito su GitHub Pages gira solo quando apri il browser, per ricevere Email e
                 WhatsApp (via CallMeBot) ogni mattina anche a telefono e PC spenti incolla questa
@@ -3220,7 +3220,7 @@ function addDurationToIso_(iso, years, months, days) {
                   <button
                     type="button"
                     onClick={handleCopyAppsScript}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-xl border border-slate-700"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-xl border border-slate-700"
                   >
                     {copiedScript ? (
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -3247,7 +3247,7 @@ function addDurationToIso_(iso, years, months, days) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 pb-6 md:pb-5"
+            className="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5"
           >
             <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">

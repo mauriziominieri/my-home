@@ -301,16 +301,19 @@ export function BillImportModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-3 sm:p-4">
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-0 sm:p-4">
+      <div className="w-full max-w-4xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden">
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
+          <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+        </div>
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-          <div>
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-start sm:items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <FileUp className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-              Importa bollette da PDF
+              <FileUp className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
+              <span>Importa bollette da PDF</span>
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
               I dati vengono estratti solo dal PDF originale. Se manca un dato puoi correggere la bozza; il PDF deve poter essere archiviato su Firebase prima di registrare la bolletta.
             </p>
           </div>
@@ -318,29 +321,29 @@ export function BillImportModal({
             type="button"
             onClick={onClose}
             aria-label="Chiudi importazione bollette"
-            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center sm:p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl sm:rounded-lg shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5 sm:w-4 sm:h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {/* Upload Bar */}
-          <div className="bg-slate-50 dark:bg-slate-950/70 border border-dashed border-sky-400/70 dark:border-sky-500/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-1">
+          <div className="bg-slate-50 dark:bg-slate-950/70 border border-dashed border-sky-400/70 dark:border-sky-500/40 rounded-2xl sm:rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-2 sm:space-y-1">
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                <Upload className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                Seleziona uno o più file dal dispositivo
+                <Upload className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                <span>Seleziona uno o più file dal dispositivo</span>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                <span>Tipo rilevamento:</span>
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs sm:text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="w-full sm:w-auto">Tipo rilevamento:</span>
                 {(['auto', 'luce', 'acqua', 'tari'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setForceTypeOnUpload(t)}
-                    className={`px-2 py-0.5 rounded border transition-colors ${
+                    className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 sm:px-2 sm:py-0.5 rounded-xl sm:rounded border transition-colors ${
                       forceTypeOnUpload === t
                         ? 'bg-sky-50 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-500/40 font-semibold'
                         : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-200'
@@ -358,7 +361,7 @@ export function BillImportModal({
               </div>
             </div>
 
-            <div>
+            <div className="w-full sm:w-auto">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -371,7 +374,7 @@ export function BillImportModal({
                 type="button"
                 disabled={parsing}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-500 dark:hover:bg-sky-400 disabled:opacity-60 rounded-lg transition-colors"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-500 dark:hover:bg-sky-400 disabled:opacity-60 rounded-xl sm:rounded-lg transition-colors"
               >
                 {parsing ? (
                   <>
@@ -401,9 +404,9 @@ export function BillImportModal({
                   type="button"
                   aria-label="Chiudi avviso file ignorati"
                   onClick={() => setRejectedFiles([])}
-                  className="p-0.5 text-amber-700/70 hover:text-amber-900 dark:text-amber-300/70 dark:hover:text-amber-100"
+                  className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center sm:p-0.5 text-amber-700/70 hover:text-amber-900 dark:text-amber-300/70 dark:hover:text-amber-100 rounded-lg"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                 </button>
               </div>
               <ul className="space-y-1 pl-5 list-disc text-[11px]">
@@ -498,13 +501,13 @@ export function BillImportModal({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                       <select
                         value={draft.kind}
                         onChange={(e) =>
                           handleSwitchKind(draft.id, e.target.value as 'luce' | 'acqua' | 'tari')
                         }
-                        className="px-2 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-[11px] text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark]"
+                        className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2 sm:py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl sm:rounded text-base sm:text-[11px] text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark]"
                       >
                         <option value="luce">Tipo: Luce</option>
                         <option value="acqua">Tipo: Acqua</option>
@@ -517,9 +520,9 @@ export function BillImportModal({
                           onClick={() =>
                             setExpandedRawId((prev) => (prev === draft.id ? null : draft.id))
                           }
-                          className="inline-flex items-center gap-1 px-2 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-[11px] text-slate-700 dark:text-slate-300 hover:text-sky-700 dark:hover:text-sky-300"
+                          className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:px-2 sm:py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded text-xs sm:text-[11px] text-slate-700 dark:text-slate-300 hover:text-sky-700 dark:hover:text-sky-300"
                         >
-                          <FileText className="w-3 h-3" />
+                          <FileText className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                           {expandedRawId === draft.id ? 'Nascondi testo' : 'Vedi testo PDF'}
                         </button>
                       )}
@@ -528,9 +531,9 @@ export function BillImportModal({
                         type="button"
                         onClick={() => setDrafts((prev) => prev.filter((x) => x.id !== draft.id))}
                         aria-label="Rimuovi bozza"
-                        className="p-1 text-slate-500 hover:text-rose-500 dark:hover:text-rose-400"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center sm:p-1 text-slate-500 hover:text-rose-500 dark:hover:text-rose-400 rounded-xl sm:rounded"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -544,63 +547,63 @@ export function BillImportModal({
                   {draft.kind === 'luce' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Fornitore</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Fornitore</span>
                         <input
                           type="text"
                           value={draft.data.supplier}
                           onChange={(e) => updateElecField(draft.id, 'supplier', e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Offerta</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Offerta</span>
                         <input
                           type="text"
                           value={draft.data.offerName}
                           onChange={(e) => updateElecField(draft.id, 'offerName', e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">N° Fattura</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">N° Fattura</span>
                         <input
                           type="text"
                           value={draft.data.invoiceNumber}
                           onChange={(e) =>
                             updateElecField(draft.id, 'invoiceNumber', e.target.value)
                           }
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Data emissione</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Data emissione</span>
                         <input
                           type="text"
                           value={draft.data.issueDate}
                           onChange={(e) => updateElecField(draft.id, 'issueDate', e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Periodo</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Periodo</span>
                         <input
                           type="text"
                           value={draft.data.period}
                           onChange={(e) => updateElecField(draft.id, 'period', e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">kWh fatturati</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">kWh fatturati</span>
                         <input
                           type="number"
                           value={draft.data.kwh}
                           onChange={(e) => updateElecField(draft.id, 'kwh', Number(e.target.value) || 0)}
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Canone TV (€)</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Canone TV (€)</span>
                         <input
                           type="number"
                           step="0.01"
@@ -608,11 +611,11 @@ export function BillImportModal({
                           onChange={(e) =>
                             updateElecField(draft.id, 'canoneTv', Number(e.target.value) || 0)
                           }
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Totale pagato (€)</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Totale pagato (€)</span>
                         <input
                           type="number"
                           step="0.01"
@@ -620,7 +623,7 @@ export function BillImportModal({
                           onChange={(e) =>
                             updateElecField(draft.id, 'totalPaid', Number(e.target.value) || 0)
                           }
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-emerald-700 dark:text-emerald-300 font-semibold"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-emerald-700 dark:text-emerald-300 font-semibold"
                         />
                       </label>
                     </div>
@@ -629,36 +632,36 @@ export function BillImportModal({
                   {draft.kind === 'acqua' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">N° Fattura</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">N° Fattura</span>
                         <input
                           type="text"
                           value={draft.data.invoiceNumber}
                           onChange={(e) =>
                             updateWaterField(draft.id, 'invoiceNumber', e.target.value)
                           }
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Data emissione</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Data emissione</span>
                         <input
                           type="text"
                           value={draft.data.issueDate}
                           onChange={(e) => updateWaterField(draft.id, 'issueDate', e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Periodo</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Periodo</span>
                         <input
                           type="text"
                           value={draft.data.period}
                           onChange={(e) => updateWaterField(draft.id, 'period', e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Consumo (m³)</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Consumo (m³)</span>
                         <input
                           type="number"
                           step="0.1"
@@ -666,11 +669,11 @@ export function BillImportModal({
                           onChange={(e) =>
                             updateWaterField(draft.id, 'cubicMeters', Number(e.target.value) || 0)
                           }
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Quota fissa (€)</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Quota fissa (€)</span>
                         <input
                           type="number"
                           step="0.01"
@@ -678,11 +681,11 @@ export function BillImportModal({
                           onChange={(e) =>
                             updateWaterField(draft.id, 'fixedCostEur', Number(e.target.value) || 0)
                           }
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Totale pagato (€)</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Totale pagato (€)</span>
                         <input
                           type="number"
                           step="0.01"
@@ -690,7 +693,7 @@ export function BillImportModal({
                           onChange={(e) =>
                             updateWaterField(draft.id, 'totalPaid', Number(e.target.value) || 0)
                           }
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-cyan-700 dark:text-cyan-300 font-semibold"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-cyan-700 dark:text-cyan-300 font-semibold"
                         />
                       </label>
                     </div>
@@ -699,36 +702,36 @@ export function BillImportModal({
                   {draft.kind === 'tari' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">N° Avviso</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">N° Avviso</span>
                         <input
                           type="text"
                           value={draft.data.noticeNumber}
                           onChange={(e) =>
                             updateTariField(draft.id, 'noticeNumber', e.target.value)
                           }
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Periodo</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Periodo</span>
                         <input
                           type="text"
                           value={draft.data.period}
                           onChange={(e) => updateTariField(draft.id, 'period', e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Scadenza</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Scadenza</span>
                         <input
                           type="text"
                           value={draft.data.dueDate}
                           onChange={(e) => updateTariField(draft.id, 'dueDate', e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-slate-900 dark:text-slate-100"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-slate-900 dark:text-slate-100"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">Importo (€)</span>
+                        <span className="text-[11px] sm:text-[10px] text-slate-500 dark:text-slate-400">Importo (€)</span>
                         <input
                           type="number"
                           step="0.01"
@@ -736,19 +739,19 @@ export function BillImportModal({
                           onChange={(e) =>
                             updateTariField(draft.id, 'totalPaid', Number(e.target.value) || 0)
                           }
-                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded font-mono text-indigo-700 dark:text-indigo-300 font-semibold"
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded font-mono text-indigo-700 dark:text-indigo-300 font-semibold"
                         />
                       </label>
                     </div>
                   )}
 
-                  <div className="flex justify-end">
+                  <div className="flex justify-end pt-1">
                     <button
                       type="button"
                       onClick={() => void handleSaveSingle(draft)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-lg transition-colors"
+                      className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-xl sm:rounded-lg transition-colors"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <CheckCircle2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       Salva questa bolletta su Firebase
                     </button>
                   </div>
@@ -759,17 +762,17 @@ export function BillImportModal({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-950/60">
+        <div className="px-4 sm:px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 bg-slate-50 dark:bg-slate-950/60 shrink-0">
           <span className="text-[11px] text-slate-500 dark:text-slate-400">
             {drafts.length > 0
               ? `${drafts.length} ${drafts.length === 1 ? 'bolletta pronta' : 'bollette pronte'} per il salvataggio`
               : 'Puoi importare più bollette insieme'}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white border border-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:border-slate-700 rounded-lg"
+              className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white border border-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:border-slate-700 rounded-xl sm:rounded-lg"
             >
               Chiudi
             </button>
@@ -778,7 +781,7 @@ export function BillImportModal({
                 type="button"
                 disabled={savingAll}
                 onClick={() => void handleSaveAll()}
-                className="px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-500 dark:hover:bg-sky-400 disabled:opacity-50 rounded-lg"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-500 dark:hover:bg-sky-400 disabled:opacity-50 rounded-xl sm:rounded-lg"
               >
                 {savingAll ? 'Salvataggio...' : `Salva tutte (${drafts.length}) su Firebase`}
               </button>

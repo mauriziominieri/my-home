@@ -679,7 +679,7 @@ export function DomoticsView({
                       type="button"
                       onClick={() => setSearchQuery('')}
                       aria-label="Svuota ricerca"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] md:min-h-[32px] md:min-w-[32px] flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -701,7 +701,7 @@ export function DomoticsView({
                           key={flt.id}
                           type="button"
                           onClick={() => setSessionFilter(flt.id)}
-                          className={`min-h-[38px] md:min-h-[30px] px-3 py-1 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                          className={`min-h-[40px] md:min-h-[30px] px-3 py-1 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                             sessionFilter === flt.id
                               ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold shadow-xs dark:shadow-none'
                               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
@@ -724,7 +724,7 @@ export function DomoticsView({
                       ];
                       setDomoticsSort({ key, dir });
                     }}
-                    className="md:hidden h-10 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:border-sky-500 shrink-0"
+                    className="md:hidden h-11 px-3 text-base font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:border-sky-500 shrink-0"
                   >
                     <option value="date:desc">Data ↓</option>
                     <option value="date:asc">Data ↑</option>
@@ -842,7 +842,7 @@ export function DomoticsView({
                           <button
                             type="button"
                             onClick={() => openEditSessionModal(log)}
-                            className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors active:scale-[0.98]"
+                            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors active:scale-[0.98]"
                           >
                             <Pencil className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
                             Modifica
@@ -850,7 +850,7 @@ export function DomoticsView({
                           <button
                             type="button"
                             onClick={() => setPendingDeleteLog(log)}
-                            className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-rose-300 rounded-xl transition-colors active:scale-[0.98]"
+                            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-rose-300 rounded-xl transition-colors active:scale-[0.98]"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             Elimina
@@ -1458,7 +1458,7 @@ export function DomoticsView({
                               setTimeSlots([{ startTime: '00:00', endTime: '24:00' }]);
                             }
                           }}
-                          className={`min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border font-medium transition-colors ${
+                          className={`min-h-[40px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border font-medium transition-colors ${
                             allDayModal
                               ? 'bg-sky-100 dark:bg-sky-500/20 border-sky-400 text-sky-700 dark:text-sky-300'
                               : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400'
@@ -1470,7 +1470,7 @@ export function DomoticsView({
                           <button
                             type="button"
                             onClick={addExtraSlot}
-                            className="inline-flex items-center gap-1 min-h-[38px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 font-medium"
+                            className="inline-flex items-center gap-1 min-h-[40px] md:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 font-medium"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             Aggiungi fascia
@@ -1513,7 +1513,7 @@ export function DomoticsView({
                                 type="button"
                                 onClick={() => removeSlot(idx)}
                                 aria-label={`Rimuovi fascia ${idx + 1}`}
-                                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 dark:hover:text-rose-400"
+                                className="min-h-[40px] min-w-[40px] md:min-h-[32px] md:min-w-[32px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 dark:hover:text-rose-400"
                               >
                                 <X className="w-4 h-4" />
                               </button>
@@ -1541,7 +1541,7 @@ export function DomoticsView({
                           : HOME_ROOMS.map((r) => r.id)
                       )
                     }
-                    className="min-h-[36px] px-2 text-xs font-medium text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300"
+                    className="min-h-[40px] md:min-h-[36px] px-2 text-xs font-medium text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300"
                   >
                     {selectedRooms.length === HOME_ROOMS.length
                       ? 'Deseleziona tutte'
@@ -1589,7 +1589,7 @@ export function DomoticsView({
             </div>
 
             {/* Sticky Footer */}
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 shrink-0">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 px-4 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 shrink-0">
               <button
                 type="button"
                 disabled={submittingLog}
@@ -1623,7 +1623,7 @@ export function DomoticsView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4"
+            className="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4"
           >
             <div className="sm:hidden pb-1 flex justify-center">
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />

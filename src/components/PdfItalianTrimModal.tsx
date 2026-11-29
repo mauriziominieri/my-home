@@ -339,7 +339,7 @@ export const PdfItalianTrimModal: React.FC<PdfItalianTrimModalProps> = ({
             type="button"
             aria-label="Chiudi"
             onClick={onClose}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
+            className="min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 rounded-xl"
           >
             <X className="w-5 h-5" />
           </button>
@@ -403,7 +403,7 @@ export const PdfItalianTrimModal: React.FC<PdfItalianTrimModalProps> = ({
                                 ? `Rimuovi ${sec.lang} (pag. ${sec.start}–${sec.end})`
                                 : `Includi anche ${sec.lang} (pag. ${sec.start}–${sec.end})`
                             }
-                            className={`px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                            className={`min-h-[40px] md:min-h-0 inline-flex items-center px-3 py-1.5 md:px-2.5 md:py-1 rounded-xl md:rounded-lg border transition-colors cursor-pointer ${
                               isSelected
                                 ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400 dark:border-emerald-500/50 text-emerald-800 dark:text-emerald-200 font-bold'
                                 : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-brand-400 hover:text-slate-900 dark:hover:text-white'
@@ -428,7 +428,7 @@ export const PdfItalianTrimModal: React.FC<PdfItalianTrimModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setRangeInput(analysis.rangeText)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300 hover:underline"
+                      className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1 px-1.5 text-[11px] font-semibold text-brand-700 dark:text-brand-300 hover:underline"
                     >
                       <RotateCcw className="w-3 h-3" />
                       Ripristina ({analysis.rangeText})
@@ -498,16 +498,16 @@ export const PdfItalianTrimModal: React.FC<PdfItalianTrimModalProps> = ({
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="px-4 sm:px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={!previewResult || saving || loading || buildingPreview}
               onClick={handleOpenPreviewInNewTab}
               className="min-h-[44px] md:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 hover:bg-brand-100 dark:bg-brand-500/15 dark:hover:bg-brand-500/25 rounded-xl disabled:opacity-50 whitespace-nowrap"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Vedi copia {activeLangTag}</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Vedi copia {activeLangTag}</span>
             </button>
 
             <button
@@ -516,16 +516,16 @@ export const PdfItalianTrimModal: React.FC<PdfItalianTrimModalProps> = ({
               onClick={handleDownloadCopy}
               className="min-h-[44px] md:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl disabled:opacity-50 whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Scarica copia {activeLangTag}</span>
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Scarica copia {activeLangTag}</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex items-center gap-2 sm:ml-auto">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] md:min-h-0 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 whitespace-nowrap"
+              className="min-h-[44px] md:min-h-0 px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 whitespace-nowrap rounded-xl"
             >
               Annulla
             </button>
@@ -533,7 +533,7 @@ export const PdfItalianTrimModal: React.FC<PdfItalianTrimModalProps> = ({
               type="button"
               disabled={!previewResult || saving || loading || buildingPreview}
               onClick={() => void handleConfirmSave()}
-              className="min-h-[44px] md:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl disabled:opacity-50 whitespace-nowrap"
+              className="flex-1 sm:flex-initial min-h-[44px] md:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl disabled:opacity-50 whitespace-nowrap"
             >
               {saving ? (
                 <>

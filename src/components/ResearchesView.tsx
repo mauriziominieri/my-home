@@ -7251,7 +7251,7 @@ export function ResearchesView({
                       type="button"
                       onClick={chip.onClear}
                       title="Clicca per rimuovere questo filtro"
-                      className="min-h-[34px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 sm:px-2 sm:py-0.5 max-w-full rounded-lg sm:rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-800 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-400/50 dark:text-sky-200 font-medium transition-colors"
+                      className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-2 sm:py-0.5 max-w-full rounded-lg sm:rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-800 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:border-sky-400/50 dark:text-sky-200 font-medium transition-colors"
                     >
                       <span className="truncate">{chip.label}</span>
                       <X className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-sky-600 dark:text-sky-300 shrink-0" />
@@ -7260,7 +7260,7 @@ export function ResearchesView({
                   <button
                     type="button"
                     onClick={resetAllFilters}
-                    className="min-h-[34px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1 sm:px-2.5 sm:py-0.5 rounded-lg sm:rounded-md text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 dark:text-indigo-200 dark:hover:text-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:border-indigo-400/40 transition-colors ml-auto whitespace-nowrap"
+                    className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 sm:px-2.5 sm:py-0.5 rounded-lg sm:rounded-md text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 dark:text-indigo-200 dark:hover:text-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:border-indigo-400/40 transition-colors ml-auto whitespace-nowrap"
                   >
                     <RotateCcw className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     <span>Azzera filtri ({activeFilterCount})</span>
@@ -9422,7 +9422,7 @@ export function ResearchesView({
                                           onClick={(e) => e.stopPropagation()}
                                           title="Apri anteprima originale in nuova scheda"
                                           aria-label="Apri anteprima originale"
-                                          className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-sky-100/80 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
+                                          className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-sky-100/80 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
                                         >
                                           <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                         </a>
@@ -9507,7 +9507,7 @@ export function ResearchesView({
                                                   ? 'Spuntato · clicca la casella per escludere questo allegato'
                                                   : 'Rimuovi allegato locale'
                                               }
-                                              className={`inline-flex items-center justify-center w-7 h-7 sm:w-4 sm:h-4 rounded-md sm:rounded border shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${
+                                              className={`inline-flex items-center justify-center w-8 h-8 sm:w-4 sm:h-4 rounded-md sm:rounded border shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${
                                                 isLinkOnlyDoc || isWasOlderDoc
                                                   ? 'border-amber-600 bg-amber-600 text-white hover:bg-amber-700 dark:border-amber-400 dark:bg-amber-400 dark:text-slate-950'
                                                   : 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 dark:border-emerald-400 dark:bg-emerald-400 dark:text-slate-950'
@@ -9566,7 +9566,7 @@ export function ResearchesView({
                                                       e.target.value as ArticleAttachmentType
                                                     )
                                                   }
-                                                  className={`min-h-[34px] sm:min-h-0 px-2 py-1 sm:px-1.5 sm:py-0.5 rounded-md sm:rounded border text-base sm:text-[10px] font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-sky-500/60 disabled:opacity-50 dark:[color-scheme:dark] ${docMeta.badgeClass}`}
+                                                  className={`min-h-[38px] sm:min-h-0 px-2 py-1 sm:px-1.5 sm:py-0.5 rounded-md sm:rounded border text-base sm:text-[10px] font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-sky-500/60 disabled:opacity-50 dark:[color-scheme:dark] ${docMeta.badgeClass}`}
                                                 >
                                                   {ATTACHMENT_TYPE_OPTIONS.map((opt) => (
                                                     <option
@@ -9603,137 +9603,137 @@ export function ResearchesView({
                                         </div>
 
                                         <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
-                                          {openTabHref ? (
-                                            <a
-                                              href={openTabHref}
-                                              target="_blank"
-                                              rel="noreferrer"
-                                              title="Apri in nuova scheda"
-                                              aria-label="Apri in nuova scheda"
-                                              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
-                                            >
-                                              <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                                            </a>
-                                          ) : (
-                                            <button
-                                              type="button"
-                                              disabled={openingDocId === docItem.id}
-                                              onClick={() => void handleOpenDocInNewTab(docItem)}
-                                              title="Apri in nuova scheda"
-                                              aria-label="Apri in nuova scheda"
-                                              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
-                                            >
-                                              {openingDocId === docItem.id ? (
-                                                <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
-                                              ) : (
+                                            {openTabHref ? (
+                                              <a
+                                                href={openTabHref}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                title="Apri in nuova scheda"
+                                                aria-label="Apri in nuova scheda"
+                                                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
+                                              >
                                                 <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                                              )}
-                                            </button>
-                                          )}
-                                          {isLinkOnlyDoc && !readOnly && (
-                                            <>
+                                              </a>
+                                            ) : (
                                               <button
                                                 type="button"
-                                                disabled={isRetryingHere || isUploadingHere}
-                                                onClick={() =>
-                                                  void handleRetryLinkOnlyDocDownload(item, docItem)
-                                                }
-                                                title="Riprova a scaricare e archiviare il PDF dal sito (o da Wayback Machine)"
-                                                aria-label="Riprova download allegato"
-                                                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-amber-700 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
+                                                disabled={openingDocId === docItem.id}
+                                                onClick={() => void handleOpenDocInNewTab(docItem)}
+                                                title="Apri in nuova scheda"
+                                                aria-label="Apri in nuova scheda"
+                                                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
                                               >
-                                                {isRetryingHere ? (
+                                                {openingDocId === docItem.id ? (
                                                   <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
                                                 ) : (
-                                                  <RefreshCw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                                  <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                                 )}
-                                              </button>
-                                              <button
-                                                type="button"
-                                                disabled={isUploadingHere || isRetryingHere}
-                                                onClick={() =>
-                                                  triggerCardFileUpload(
-                                                    item,
-                                                    parsedRef?.docType || 'manuale',
-                                                    docItem
-                                                  )
-                                                }
-                                                title="Salva file nell'archivio (<= 6 MB) al posto del link diretto"
-                                                aria-label="Sostituisci con file locale"
-                                                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
-                                              >
-                                                {isUploadingHere ? (
-                                                  <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
-                                                ) : (
-                                                  <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                                                )}
-                                              </button>
-                                            </>
-                                          )}
-                                          {!isLinkOnlyDoc && (
-                                            <button
-                                              type="button"
-                                              disabled={downloadingDocId === docItem.id}
-                                              onClick={() => void handleDownloadDoc(docItem)}
-                                              title="Scarica allegato"
-                                              aria-label="Scarica allegato"
-                                              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
-                                            >
-                                              {downloadingDocId === docItem.id ? (
-                                                <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
-                                              ) : (
-                                                <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                                              )}
-                                            </button>
-                                          )}
-                                          {!readOnly &&
-                                            onUpdateResearchDocument &&
-                                            !isImg &&
-                                            (docItem.fileMime === 'application/pdf' ||
-                                              /\.pdf(?:[?#]|$)/i.test(
-                                                `${docItem.fileName || ''} ${docItem.cloudUrl || ''}`
-                                              )) && (
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  setTrimPdfModalDoc({
-                                                    target: {
-                                                      title: docItem.title || cardDocDisplayTitle,
-                                                      fileName:
-                                                        docItem.fileName ||
-                                                        `${cardDocDisplayTitle}.pdf`,
-                                                      fileKey: isLinkOnlyDoc
-                                                        ? undefined
-                                                        : docItem.attachmentKey,
-                                                      cloudUrl: docItem.cloudUrl,
-                                                    },
-                                                    docItem,
-                                                  })
-                                                }
-                                                title="Estrai solo Italiano + copertina (riduci PDF)"
-                                                aria-label="Riduci PDF a solo Italiano"
-                                                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
-                                              >
-                                                <Scissors className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                               </button>
                                             )}
-                                          {!readOnly && (
-                                            <button
-                                              type="button"
-                                              disabled={deletingDocId === docItem.id || isRetryingHere}
-                                              onClick={() =>
-                                                setPendingDeleteDoc({
-                                                  doc: docItem,
-                                                  productTitle: effectiveItem.title,
-                                                })
-                                              }
-                                              title="Rimuovi allegato"
-                                              aria-label="Rimuovi allegato"
-                                              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
-                                            >
-                                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                                            </button>
-                                          )}
+                                            {isLinkOnlyDoc && !readOnly && (
+                                              <>
+                                                <button
+                                                  type="button"
+                                                  disabled={isRetryingHere || isUploadingHere}
+                                                  onClick={() =>
+                                                    void handleRetryLinkOnlyDocDownload(item, docItem)
+                                                  }
+                                                  title="Riprova a scaricare e archiviare il PDF dal sito (o da Wayback Machine)"
+                                                  aria-label="Riprova download allegato"
+                                                  className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-amber-700 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
+                                                >
+                                                  {isRetryingHere ? (
+                                                    <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
+                                                  ) : (
+                                                    <RefreshCw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                                  )}
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  disabled={isUploadingHere || isRetryingHere}
+                                                  onClick={() =>
+                                                    triggerCardFileUpload(
+                                                      item,
+                                                      parsedRef?.docType || 'manuale',
+                                                      docItem
+                                                    )
+                                                  }
+                                                  title="Salva file nell'archivio (<= 6 MB) al posto del link diretto"
+                                                  aria-label="Sostituisci con file locale"
+                                                  className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
+                                                >
+                                                  {isUploadingHere ? (
+                                                    <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
+                                                  ) : (
+                                                    <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                                  )}
+                                                </button>
+                                              </>
+                                            )}
+                                            {!isLinkOnlyDoc && (
+                                              <button
+                                                type="button"
+                                                disabled={downloadingDocId === docItem.id}
+                                                onClick={() => void handleDownloadDoc(docItem)}
+                                                title="Scarica allegato"
+                                                aria-label="Scarica allegato"
+                                                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
+                                              >
+                                                {downloadingDocId === docItem.id ? (
+                                                  <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
+                                                ) : (
+                                                  <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                                )}
+                                              </button>
+                                            )}
+                                            {!readOnly &&
+                                              onUpdateResearchDocument &&
+                                              !isImg &&
+                                              (docItem.fileMime === 'application/pdf' ||
+                                                /\.pdf(?:[?#]|$)/i.test(
+                                                  `${docItem.fileName || ''} ${docItem.cloudUrl || ''}`
+                                                )) && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    setTrimPdfModalDoc({
+                                                      target: {
+                                                        title: docItem.title || cardDocDisplayTitle,
+                                                        fileName:
+                                                          docItem.fileName ||
+                                                          `${cardDocDisplayTitle}.pdf`,
+                                                        fileKey: isLinkOnlyDoc
+                                                          ? undefined
+                                                          : docItem.attachmentKey,
+                                                        cloudUrl: docItem.cloudUrl,
+                                                      },
+                                                      docItem,
+                                                    })
+                                                  }
+                                                  title="Estrai solo Italiano + copertina (riduci PDF)"
+                                                  aria-label="Riduci PDF a solo Italiano"
+                                                  className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
+                                                >
+                                                  <Scissors className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                                </button>
+                                              )}
+                                            {!readOnly && (
+                                              <button
+                                                type="button"
+                                                disabled={deletingDocId === docItem.id || isRetryingHere}
+                                                onClick={() =>
+                                                  setPendingDeleteDoc({
+                                                    doc: docItem,
+                                                    productTitle: effectiveItem.title,
+                                                  })
+                                                }
+                                                title="Rimuovi allegato"
+                                                aria-label="Rimuovi allegato"
+                                                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
+                                              >
+                                                <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                              </button>
+                                            )}
                                         </div>
                                       </div>
                                     );
@@ -9884,7 +9884,7 @@ export function ResearchesView({
                                               onClick={(e) => e.stopPropagation()}
                                               title="Apri anteprima originale in nuova scheda"
                                               aria-label="Apri anteprima originale"
-                                              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-sky-100/80 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
+                                              className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-sky-100/80 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
                                             >
                                               <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                             </a>
@@ -9941,7 +9941,7 @@ export function ResearchesView({
                             ? handleDiscardLocalDraft(item.id)
                             : handleDiscardPendingCardEdit(item.id)
                         }
-                        className="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-3 py-2 sm:px-2 sm:py-1 text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-900/90 dark:hover:bg-slate-800 dark:border-slate-700 rounded-lg sm:rounded-md transition-colors disabled:opacity-50"
+                        className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2 sm:py-1 text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-900/90 dark:hover:bg-slate-800 dark:border-slate-700 rounded-lg sm:rounded-md transition-colors disabled:opacity-50"
                       >
                         {isLocalDraft ? 'Scarta' : 'Annulla'}
                       </button>
@@ -9949,7 +9949,7 @@ export function ResearchesView({
                         type="button"
                         disabled={isSavingPendingHere || savingEdit}
                         onClick={() => requestCommitPendingCardEdit(item)}
-                        className="flex-1 sm:flex-none justify-center min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 sm:px-2.5 sm:py-1 font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg sm:rounded-md transition-colors disabled:opacity-50"
+                        className="flex-1 sm:flex-none justify-center min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 sm:px-2.5 sm:py-1 font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-lg sm:rounded-md transition-colors disabled:opacity-50"
                       >
                         {isSavingPendingHere ||
                         (savingEdit && pendingEditSave?.item.id === item.id) ? (
@@ -10011,7 +10011,7 @@ export function ResearchesView({
                             ? 'Elimina questo prodotto simulato dalla coda locale'
                             : 'Elimina le modifiche simulate di questo prodotto dalla coda locale'
                         }
-                        className="inline-flex items-center justify-center gap-1.5 min-h-[38px] sm:min-h-0 px-3 py-1.5 sm:px-2 sm:py-1 text-xs sm:text-[11px] font-semibold rounded-lg sm:rounded-md border border-rose-300 bg-white/95 hover:bg-rose-50 text-rose-700 dark:border-rose-500/45 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 dark:text-rose-200 transition-colors shrink-0 ml-auto"
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-0 px-3 py-1.5 sm:px-2 sm:py-1 text-xs sm:text-[11px] font-semibold rounded-lg sm:rounded-md border border-rose-300 bg-white/95 hover:bg-rose-50 text-rose-700 dark:border-rose-500/45 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 dark:text-rose-200 transition-colors shrink-0 ml-auto"
                       >
                         {localQueueChange.isNew ? (
                           <Trash2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
@@ -10110,7 +10110,7 @@ export function ResearchesView({
 
       {pendingDelete && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
             <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400 shrink-0">
@@ -10181,7 +10181,7 @@ export function ResearchesView({
 
       {pendingDeleteDoc && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
             <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400 shrink-0">
@@ -10236,7 +10236,7 @@ export function ResearchesView({
 
       {pendingRefresh && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
             <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400 shrink-0">
@@ -10291,7 +10291,7 @@ export function ResearchesView({
 
       {pendingEditSave && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
             <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400 shrink-0">
@@ -10396,7 +10396,7 @@ export function ResearchesView({
 
       {(feedback || linkNotice || linkError) && (
         <div
-          className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 sm:w-full sm:max-w-md z-50 flex flex-col gap-2 pointer-events-none"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 sm:w-full sm:max-w-md z-50 flex flex-col gap-2 pointer-events-none"
           aria-live="polite"
         >
           {feedback && (
@@ -10452,7 +10452,7 @@ export function ResearchesView({
                   setPinnedToastTexts((prev) => ({ ...prev, feedback: null }));
                   setFeedback(null);
                 }}
-                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-0.5 inline-flex items-center justify-center rounded-lg text-emerald-700 hover:text-emerald-950 dark:text-emerald-300/80 dark:hover:text-emerald-100 shrink-0"
+                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-0.5 inline-flex items-center justify-center rounded-lg text-emerald-700 hover:text-emerald-950 dark:text-emerald-300/80 dark:hover:text-emerald-100 shrink-0"
                 aria-label="Chiudi notifica"
                 title="Chiudi"
               >
@@ -10514,7 +10514,7 @@ export function ResearchesView({
                   setPinnedToastTexts((prev) => ({ ...prev, linkNotice: null }));
                   setLinkNotice(null);
                 }}
-                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-0.5 inline-flex items-center justify-center rounded-lg text-sky-600 hover:text-sky-900 dark:text-sky-300/80 dark:hover:text-sky-100 shrink-0"
+                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-0.5 inline-flex items-center justify-center rounded-lg text-sky-600 hover:text-sky-900 dark:text-sky-300/80 dark:hover:text-sky-100 shrink-0"
                 aria-label="Chiudi avviso"
                 title="Chiudi"
               >
@@ -10576,7 +10576,7 @@ export function ResearchesView({
                   setPinnedToastTexts((prev) => ({ ...prev, linkError: null }));
                   setLinkError(null);
                 }}
-                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-0.5 inline-flex items-center justify-center rounded-lg text-rose-700 hover:text-rose-950 dark:text-rose-300/80 dark:hover:text-rose-100 shrink-0"
+                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-0.5 inline-flex items-center justify-center rounded-lg text-rose-700 hover:text-rose-950 dark:text-rose-300/80 dark:hover:text-rose-100 shrink-0"
                 aria-label="Chiudi errore"
                 title="Chiudi"
               >

@@ -441,7 +441,7 @@ export function VintedView({
                       prev === c.cat ? 'all' : (c.cat as VintedItemCategory)
                     )
                   }
-                  className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-xl border text-xs tabular-nums whitespace-nowrap shrink-0 transition-colors ${
+                  className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl border text-xs tabular-nums whitespace-nowrap shrink-0 transition-colors ${
                     isActive
                       ? 'bg-teal-600 text-white border-teal-600 dark:bg-teal-400 dark:text-slate-950 dark:border-teal-400 font-semibold'
                       : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
@@ -482,7 +482,7 @@ export function VintedView({
               type="button"
               aria-label="Svuota ricerca"
               onClick={() => setSearch('')}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl"
             >
               <X className="w-4 h-4" />
             </button>
@@ -696,7 +696,7 @@ export function VintedView({
                             type="button"
                             disabled={advancingId === sale.id}
                             onClick={() => void handleAdvanceStatus(sale)}
-                            className="min-h-[40px] sm:min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/15 hover:bg-teal-100 dark:hover:bg-teal-500/25 border border-teal-200 dark:border-teal-500/35 rounded-xl sm:rounded-lg transition-colors whitespace-nowrap"
+                            className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-3 sm:px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/15 hover:bg-teal-100 dark:hover:bg-teal-500/25 border border-teal-200 dark:border-teal-500/35 rounded-xl sm:rounded-lg transition-colors whitespace-nowrap"
                           >
                             {advancingId === sale.id ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -953,18 +953,18 @@ export function VintedView({
               </label>
             </div>
 
-            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
+            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={closeForm}
-                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl disabled:opacity-60"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl disabled:opacity-60"
               >
                 {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Salva vendita'}
               </button>
@@ -976,7 +976,7 @@ export function VintedView({
       {/* Modal / Bottom Sheet Elimina */}
       {pendingDelete && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
@@ -996,7 +996,7 @@ export function VintedView({
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
               >
                 Annulla
               </button>
@@ -1004,7 +1004,7 @@ export function VintedView({
                 type="button"
                 disabled={deleting}
                 onClick={() => void confirmDelete()}
-                className="min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl"
               >
                 {deleting ? 'Eliminazione...' : 'Elimina'}
               </button>

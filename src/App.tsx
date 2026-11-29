@@ -6459,12 +6459,13 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 text-slate-500 dark:text-slate-400"
+                aria-label="Chiudi menu"
+                className="min-w-[44px] min-h-[44px] -mr-2 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <nav className="flex-1 p-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = activeNav === item.id;
@@ -6478,7 +6479,7 @@ export default function App() {
                       navigateToSection(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-medium rounded-lg ${
+                    className={`w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2.5 text-sm font-medium rounded-xl ${
                       active
                         ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
                         : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
@@ -6521,7 +6522,7 @@ export default function App() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Apri menu"
-              className="md:hidden p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-lg"
+              className="md:hidden min-w-[44px] min-h-[44px] -ml-2 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-xl"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -6545,7 +6546,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSignIn}
-                className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg shadow-xs transition-colors whitespace-nowrap"
+                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg shadow-xs transition-colors whitespace-nowrap"
               >
                 <svg
                   className="w-3.5 h-3.5 shrink-0"
@@ -6609,7 +6610,7 @@ export default function App() {
                       }
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-600 hover:bg-emerald-700 text-white transition-colors whitespace-nowrap"
+                      className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-600 hover:bg-emerald-700 text-white transition-colors whitespace-nowrap"
                     >
                       <MessageCircle className="w-3 h-3" />
                       <span>Invia resume</span>
@@ -6619,7 +6620,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => navigateToSection('promemoria')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-rose-600 hover:bg-rose-700 text-white dark:bg-rose-400 dark:hover:bg-rose-300 dark:text-slate-950 transition-colors whitespace-nowrap"
+                    className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-rose-600 hover:bg-rose-700 text-white dark:bg-rose-400 dark:hover:bg-rose-300 dark:text-slate-950 transition-colors whitespace-nowrap"
                   >
                     <span>Apri Promemoria</span>
                   </button>
@@ -6646,7 +6647,7 @@ export default function App() {
                     type="button"
                     disabled={flushState.flushing}
                     onClick={() => updateAppSettings({ firestoreWritesDisabled: true })}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-amber-500 hover:bg-amber-600 text-slate-950 dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-slate-950 transition-colors whitespace-nowrap disabled:opacity-60"
+                    className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-amber-500 hover:bg-amber-600 text-slate-950 dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-slate-950 transition-colors whitespace-nowrap disabled:opacity-60"
                   >
                     <FlaskConical className="w-3 h-3" />
                     <span>Torna a Test Browser</span>
@@ -6719,7 +6720,7 @@ export default function App() {
                       e.stopPropagation();
                       setShowSimulatedQueuePanel((prev) => !prev);
                     }}
-                    className="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-sky-300 dark:border-sky-400/50 bg-white/85 hover:bg-white text-sky-800 dark:bg-sky-900/60 dark:hover:bg-sky-900 dark:text-sky-100 transition-colors whitespace-nowrap"
+                    className="min-h-[36px] md:min-h-0 inline-flex items-center px-2.5 py-1 text-[11px] font-semibold rounded-md border border-sky-300 dark:border-sky-400/50 bg-white/85 hover:bg-white text-sky-800 dark:bg-sky-900/60 dark:hover:bg-sky-900 dark:text-sky-100 transition-colors whitespace-nowrap"
                   >
                     {showSimulatedQueuePanel ? (
                       <>
@@ -6740,7 +6741,7 @@ export default function App() {
                       e.stopPropagation();
                       setPendingDbActionModal('flush');
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-slate-950 transition-colors whitespace-nowrap disabled:opacity-50"
+                    className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-slate-950 transition-colors whitespace-nowrap disabled:opacity-50"
                   >
                     <CloudUpload className="w-3 h-3" />
                     <span>
@@ -6769,7 +6770,7 @@ export default function App() {
                       type="button"
                       disabled={flushState.flushing}
                       onClick={() => clearSimulatedFirestoreOps()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border transition-colors disabled:opacity-50 bg-white/90 hover:bg-white border-sky-300 text-sky-950 dark:bg-sky-950/70 dark:hover:bg-sky-900/80 dark:border-sky-500/40 dark:text-sky-100"
+                      className="min-h-[38px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border transition-colors disabled:opacity-50 bg-white/90 hover:bg-white border-sky-300 text-sky-950 dark:bg-sky-950/70 dark:hover:bg-sky-900/80 dark:border-sky-500/40 dark:text-sky-100"
                     >
                       <Trash2 className="w-3 h-3 text-rose-500" />
                       <span>Svuota coda</span>
@@ -6777,7 +6778,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setShowSimulatedQueuePanel(false)}
-                      className="px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors text-sky-800 hover:bg-sky-200/70 hover:text-sky-950 dark:text-sky-200 dark:hover:bg-sky-900/60 dark:hover:text-sky-50"
+                      className="min-h-[38px] md:min-h-0 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors text-sky-800 hover:bg-sky-200/70 hover:text-sky-950 dark:text-sky-200 dark:hover:bg-sky-900/60 dark:hover:text-sky-50"
                     >
                       Chiudi
                     </button>
@@ -6826,7 +6827,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => dismissSimulatedFlushResult()}
-                    className="text-xs font-semibold opacity-75 hover:opacity-100"
+                    className="min-h-[36px] sm:min-h-0 px-2 text-xs font-semibold opacity-75 hover:opacity-100"
                   >
                     Chiudi
                   </button>
@@ -6868,7 +6869,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => dismissFirestoreQuotaExceeded()}
-                  className="text-amber-700 hover:text-amber-950 dark:text-amber-200/80 dark:hover:text-amber-100 p-1 rounded shrink-0"
+                  className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center text-amber-700 hover:text-amber-950 dark:text-amber-200/80 dark:hover:text-amber-100 p-1 rounded shrink-0"
                   aria-label="Chiudi avviso quota Firestore"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -6879,12 +6880,12 @@ export default function App() {
         )}
 
         {authError && (
-          <div className="px-5 py-2 bg-rose-50 border-b border-rose-200 text-rose-800 dark:bg-rose-500/10 dark:border-rose-500/30 text-xs dark:text-rose-200 flex items-center justify-between gap-2">
+          <div className="px-4 sm:px-5 py-2 bg-rose-50 border-b border-rose-200 text-rose-800 dark:bg-rose-500/10 dark:border-rose-500/30 text-xs dark:text-rose-200 flex items-center justify-between gap-2">
             <span>{authError}</span>
             <button
               type="button"
               onClick={() => setAuthError(null)}
-              className="text-rose-600 hover:text-rose-900 dark:text-rose-300/80 dark:hover:text-rose-100 p-0.5 shrink-0"
+              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center text-rose-600 hover:text-rose-900 dark:text-rose-300/80 dark:hover:text-rose-100 p-0.5 shrink-0"
               aria-label="Chiudi errore autenticazione"
             >
               <X className="w-3.5 h-3.5" />
@@ -6894,7 +6895,7 @@ export default function App() {
 
         {gmailNotice && (
           <div
-            className={`px-5 py-2 border-b text-xs flex items-center justify-between gap-2 ${
+            className={`px-4 sm:px-5 py-2 border-b text-xs flex items-center justify-between gap-2 ${
               gmailNotice.tone === 'ok'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-200'
                 : gmailNotice.tone === 'warn'
@@ -6909,7 +6910,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setGmailNotice(null)}
-              className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 p-0.5"
+              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 p-0.5 shrink-0"
               aria-label="Chiudi avviso"
             >
               <X className="w-3.5 h-3.5" />
@@ -6946,7 +6947,7 @@ export default function App() {
                 type="button"
                 onClick={() => void handleRunLegacyMigration()}
                 disabled={migratingDb}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 rounded-md transition-colors disabled:opacity-60"
+                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 rounded-md transition-colors disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${migratingDb ? 'animate-spin' : ''}`} />
                 <span>
@@ -6957,7 +6958,7 @@ export default function App() {
                 type="button"
                 onClick={() => setMigrationDismissed(true)}
                 disabled={migratingDb}
-                className="p-1 text-sky-700/70 hover:text-sky-900 dark:text-sky-200/70 dark:hover:text-sky-100"
+                className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-1 text-sky-700/70 hover:text-sky-900 dark:text-sky-200/70 dark:hover:text-sky-100"
                 aria-label="Nascondi banner migrazione"
               >
                 <X className="w-3.5 h-3.5" />
@@ -6967,9 +6968,10 @@ export default function App() {
         )}
 
         {pendingTrashMessages.length > 0 && (
-          <div className="fixed inset-0 z-50 bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl max-w-lg w-full p-5 space-y-4 shadow-2xl">
-              <div className="flex items-start justify-between gap-3">
+          <div className="fixed inset-0 z-50 bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl max-w-lg w-full max-h-[92dvh] flex flex-col p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 shadow-2xl overflow-hidden">
+              <div className="sm:hidden w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto -mt-1 shrink-0" />
+              <div className="flex items-start justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-lg bg-rose-100 border border-rose-200 text-rose-700 dark:bg-rose-500/15 dark:border-rose-500/30 flex items-center justify-center dark:text-rose-300 shrink-0">
                     <Trash2 className="w-4 h-4" />
@@ -6988,14 +6990,14 @@ export default function App() {
                   type="button"
                   onClick={handleKeepMessagesInInbox}
                   disabled={trashingEmails}
-                  className="p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-2 sm:mr-0 inline-flex items-center justify-center p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-xl sm:rounded shrink-0"
                   aria-label="Annulla"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-5 h-5 sm:w-4 sm:h-4" />
                 </button>
               </div>
 
-              <div className="max-h-52 overflow-y-auto space-y-2 pr-1">
+              <div className="flex-1 min-h-0 max-h-52 overflow-y-auto space-y-2 pr-1">
                 {pendingTrashMessages.map((msg) => (
                   <div
                     key={msg.id}
@@ -7012,12 +7014,12 @@ export default function App() {
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-1 shrink-0">
                 <button
                   type="button"
                   onClick={handleKeepMessagesInInbox}
                   disabled={trashingEmails}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition-colors"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl sm:rounded-lg transition-colors"
                 >
                   Mantieni in INBOX
                 </button>
@@ -7025,7 +7027,7 @@ export default function App() {
                   type="button"
                   onClick={handleConfirmTrashMessages}
                   disabled={trashingEmails}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg transition-colors disabled:opacity-60"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl sm:rounded-lg transition-colors disabled:opacity-60"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>
@@ -7279,7 +7281,7 @@ export default function App() {
 
       {pendingDbActionModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs"
           onClick={() => {
             if (!flushState.flushing) setPendingDbActionModal(null);
           }}
@@ -7289,9 +7291,12 @@ export default function App() {
             aria-modal="true"
             aria-labelledby="db-confirm-modal-title"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+            className="w-full sm:max-w-lg max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
           >
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0">
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            </div>
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 flex items-center justify-center shrink-0">
                   <CloudUpload className="w-4 h-4" />
@@ -7309,13 +7314,14 @@ export default function App() {
                 type="button"
                 disabled={flushState.flushing}
                 onClick={() => setPendingDbActionModal(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                aria-label="Chiudi finestra"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-2 sm:mr-0 inline-flex items-center justify-center p-1 rounded-xl sm:rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5 sm:w-4 sm:h-4" />
               </button>
             </div>
 
-            <div className="px-5 py-4 space-y-3 text-xs text-slate-700 dark:text-slate-300">
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 space-y-3 text-xs text-slate-700 dark:text-slate-300">
               {simulatedOps.length > 0 ? (
                 <>
                   <p className="leading-relaxed">
@@ -7376,12 +7382,12 @@ export default function App() {
               )}
             </div>
 
-            <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-end gap-2">
+            <div className="px-4 sm:px-5 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-3.5 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 shrink-0">
               <button
                 type="button"
                 disabled={flushState.flushing}
                 onClick={() => setPendingDbActionModal(null)}
-                className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
               >
                 Annulla
               </button>
@@ -7400,7 +7406,7 @@ export default function App() {
                     void flushSimulatedFirestoreOps();
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-slate-950 transition-colors disabled:opacity-50"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 sm:py-1.5 text-xs font-semibold rounded-xl sm:rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-slate-950 transition-colors disabled:opacity-50"
               >
                 <CloudUpload className="w-3.5 h-3.5" />
                 <span>

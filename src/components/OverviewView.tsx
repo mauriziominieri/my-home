@@ -109,7 +109,7 @@ export function OverviewView({
   const isHeating = config.aristonMode === 'riscaldamento';
 
   return (
-    <div className="space-y-4 sm:space-y-6 pb-6 sm:pb-0">
+    <div className="space-y-4 sm:space-y-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-0">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
           <div className="flex items-baseline justify-between gap-3">
@@ -416,7 +416,7 @@ export function OverviewView({
                       type="button"
                       disabled={!hasData}
                       onClick={() => setSelectedMonthIdx(m.idx)}
-                      className={`min-h-[38px] sm:min-h-[30px] px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs font-mono font-medium rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      className={`min-h-[42px] sm:min-h-[30px] px-3 sm:px-2.5 py-1.5 sm:py-1 text-xs font-mono font-medium rounded-lg sm:rounded-md transition-colors whitespace-nowrap shrink-0 ${
                         isActive
                           ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 font-semibold'
                           : hasData

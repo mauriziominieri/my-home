@@ -150,7 +150,7 @@ export function InfoGuideView() {
   const hasAnySection = showVmc || showNea || showAriston || showEdist;
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="space-y-4 sm:space-y-5 pb-6 sm:pb-2">
       {/* ==================== HEADER ==================== */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div className="space-y-0.5">
@@ -199,7 +199,7 @@ export function InfoGuideView() {
               type="button"
               aria-label="Svuota ricerca guida"
               onClick={() => setSearchQuery('')}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 md:w-7 md:h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              className="absolute right-1 md:right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 md:w-7 md:h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl"
             >
               <X className="w-4 h-4 md:w-3.5 md:h-3.5" />
             </button>
@@ -742,7 +742,7 @@ export function InfoGuideView() {
                   href="https://script.google.com/u/1/home/projects/1Xv8LKzCxqu2n05njAGj9iMZLEETUD-uyUkaSkzThum6FmOStyTFiq5kh/edit"
                   target="_blank"
                   rel="noreferrer"
-                  className="min-h-[40px] md:min-h-[34px] inline-flex items-center justify-center px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-500 dark:text-slate-950 transition-colors whitespace-nowrap shrink-0"
+                  className="w-full sm:w-auto min-h-[44px] md:min-h-[34px] inline-flex items-center justify-center px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-500 dark:text-slate-950 transition-colors whitespace-nowrap shrink-0"
                 >
                   Apri Google Apps Script
                 </a>

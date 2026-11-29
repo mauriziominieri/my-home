@@ -1850,7 +1850,7 @@ export function BillsView({
                       e.target.value as 'date_desc' | 'date_asc' | 'amount_desc' | 'name_asc'
                     )
                   }
-                  className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                  className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                 >
                   <option value="date_desc">Data: più recenti</option>
                   <option value="date_asc">Data: meno recenti</option>
@@ -1866,7 +1866,7 @@ export function BillsView({
                     aria-label="Filtra anno tutte"
                     value={allBillsYear}
                     onChange={(e) => setAllBillsYear(e.target.value)}
-                    className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                    className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                   >
                     <option value="all">Tutti gli anni</option>
                     {allCombinedYears.map((y) => (
@@ -2235,7 +2235,7 @@ export function BillsView({
                       ];
                       setWaterSort({ key, dir });
                     }}
-                    className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                    className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                   >
                     <option value="date:desc">Data: più recenti</option>
                     <option value="date:asc">Data: meno recenti</option>
@@ -2250,7 +2250,7 @@ export function BillsView({
                     aria-label="Filtra anno acqua"
                     value={selectedWaterYear}
                     onChange={(e) => setSelectedWaterYear(e.target.value)}
-                    className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                    className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                   >
                     <option value="all">Tutti gli anni</option>
                     {waterYears.map((y) => (
@@ -2802,7 +2802,7 @@ export function BillsView({
                       const [key, dir] = e.target.value.split(':') as [TariSortKey, 'asc' | 'desc'];
                       setTariSort({ key, dir });
                     }}
-                    className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                    className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                   >
                     <option value="date:desc">Data: più recenti</option>
                     <option value="date:asc">Data: meno recenti</option>
@@ -2818,7 +2818,7 @@ export function BillsView({
                       aria-label="Filtra anno TARI"
                       value={selectedTariYear}
                       onChange={(e) => setSelectedTariYear(e.target.value)}
-                      className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                      className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                     >
                       <option value="all">Tutti gli anni</option>
                       {tariYears.map((y) => (
@@ -3361,7 +3361,7 @@ export function BillsView({
                     const [key, dir] = e.target.value.split(':') as [GseSortKey, 'asc' | 'desc'];
                     setGseSort({ key, dir });
                   }}
-                  className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                  className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                 >
                   <option value="date:desc">Data: più recenti</option>
                   <option value="date:asc">Data: meno recenti</option>
@@ -3376,7 +3376,7 @@ export function BillsView({
                     aria-label="Filtra anno GSE"
                     value={selectedGseYear}
                     onChange={(e) => setSelectedGseYear(e.target.value)}
-                    className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                    className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                   >
                     <option value="all">Tutti gli anni</option>
                     {gseYears.map((y) => (
@@ -3848,7 +3848,7 @@ export function BillsView({
                       ];
                       setElecSort({ key, dir });
                     }}
-                    className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                    className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                   >
                     <option value="date:desc">Data: più recenti</option>
                     <option value="date:asc">Data: meno recenti</option>
@@ -3863,7 +3863,7 @@ export function BillsView({
                     aria-label="Anno luce"
                     value={selectedBillYear}
                     onChange={(e) => setSelectedBillYear(e.target.value)}
-                    className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                    className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                   >
                     <option value="all">Tutti gli anni</option>
                     {billYears.map((y) => (
@@ -3880,7 +3880,7 @@ export function BillsView({
                     aria-label="Fornitore luce"
                     value={selectedBillSupplier}
                     onChange={(e) => setSelectedBillSupplier(e.target.value)}
-                    className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none truncate"
+                    className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none truncate"
                   >
                     <option value="all">Tutti i fornitori</option>
                     {billSuppliers.map((supplier) => (

@@ -60,7 +60,7 @@ export function AccessUnlockBanner({
         <button
           type="button"
           onClick={onSignIn}
-          className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-slate-950 bg-slate-50 hover:bg-slate-100 dark:bg-white dark:hover:bg-slate-100 border border-slate-300 rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
+          className="min-h-[44px] md:min-h-0 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3.5 py-2.5 md:py-2 text-xs font-semibold text-slate-900 dark:text-slate-950 bg-slate-50 hover:bg-slate-100 dark:bg-white dark:hover:bg-slate-100 border border-slate-300 rounded-xl md:rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
         >
           <svg
             className="w-3.5 h-3.5 shrink-0"

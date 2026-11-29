@@ -3759,7 +3759,7 @@ export function DocumentsView({
   const totalItemsCount = allUnifiedDocumentRows.length + totalShareableBillsCount;
 
   return (
-    <div className="space-y-5 pb-10 md:pb-4">
+    <div className="space-y-4 md:space-y-5 pb-10 md:pb-4">
       {/* Single shared hidden file input for Auto-Import (desktop + mobile) */}
       {!readOnly && (
         <input
@@ -3782,7 +3782,7 @@ export function DocumentsView({
       />
 
       {/* ==================== MOBILE HEADER (<768px) ==================== */}
-      <header className="md:hidden space-y-3.5">
+      <header className="md:hidden space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
@@ -3814,40 +3814,40 @@ export function DocumentsView({
         </div>
 
         {!readOnly && (
-          <div className="grid grid-cols-[1.25fr_1fr_1fr] gap-2">
+          <div className="grid grid-cols-[1.2fr_1fr_0.95fr] gap-2">
             <button
               type="button"
               disabled={autoImporting}
               onClick={() => smartImportInputRef.current?.click()}
-              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-2xl shadow-xs active:scale-[0.98] transition-all disabled:opacity-60 whitespace-nowrap"
+              className="min-h-[44px] min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-2xl shadow-xs active:scale-[0.98] transition-all disabled:opacity-60 whitespace-nowrap"
             >
               {autoImporting ? (
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               ) : (
                 <Sparkles className="w-4 h-4 shrink-0" />
               )}
-              <span>{autoImporting ? 'Analisi...' : 'Importa Auto'}</span>
+              <span className="truncate">{autoImporting ? 'Analisi...' : 'Importa Auto'}</span>
             </button>
             <button
               type="button"
               disabled={autoImporting}
               onClick={() => setLinkImportOpen((prev) => !prev)}
-              className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-2xl border active:scale-[0.98] transition-all disabled:opacity-60 whitespace-nowrap ${
+              className={`min-h-[44px] min-w-0 inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2 text-xs font-semibold rounded-2xl border active:scale-[0.98] transition-all disabled:opacity-60 whitespace-nowrap ${
                 linkImportOpen
                   ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
                   : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-800'
               }`}
             >
               <Link2 className="w-4 h-4 shrink-0 text-brand-600 dark:text-brand-400" />
-              <span>Da Link</span>
+              <span className="truncate">Da Link</span>
             </button>
             <button
               type="button"
               onClick={openNewForm}
-              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl active:scale-[0.98] transition-all whitespace-nowrap"
+              className="min-h-[44px] min-w-0 inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl active:scale-[0.98] transition-all whitespace-nowrap"
             >
               <Plus className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
-              <span>Nuovo</span>
+              <span className="truncate">Nuovo</span>
             </button>
           </div>
         )}
@@ -4113,7 +4113,7 @@ export function DocumentsView({
                         value={importLinkProductQuery}
                         onChange={(e) => setImportLinkProductQuery(e.target.value)}
                         placeholder="Cerca prodotto per nome, marca, modello..."
-                        className="w-full h-9 pl-8 pr-3 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        className="w-full h-10 md:h-9 pl-8 pr-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
                       />
                     </div>
                     <button
@@ -4122,7 +4122,7 @@ export function DocumentsView({
                         setImportLinkPickerOpen(false);
                         if (!selectedPick) setImportLinkProductChoice('auto');
                       }}
-                      className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-2 py-1"
+                      className="min-h-[40px] md:min-h-0 text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-2.5 py-1"
                     >
                       Chiudi
                     </button>
@@ -4269,7 +4269,7 @@ export function DocumentsView({
               type="button"
               disabled={cleaningHygiene}
               onClick={() => void handleRunDocumentHygieneCleanup()}
-              className="min-h-[38px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-slate-950 transition-colors disabled:opacity-60 whitespace-nowrap"
+              className="min-h-[42px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-slate-950 transition-colors disabled:opacity-60 whitespace-nowrap"
             >
               {cleaningHygiene ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -4286,7 +4286,7 @@ export function DocumentsView({
               type="button"
               aria-label="Nascondi avviso pulizia"
               onClick={() => setHygieneBannerDismissed(true)}
-              className="w-8 h-8 flex items-center justify-center text-amber-700/70 hover:text-amber-950 dark:text-amber-300/70 dark:hover:text-amber-100 rounded-lg"
+              className="min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 md:w-8 md:h-8 flex items-center justify-center text-amber-700/70 hover:text-amber-950 dark:text-amber-300/70 dark:hover:text-amber-100 rounded-lg"
             >
               <X className="w-4 h-4" />
             </button>
@@ -4352,7 +4352,7 @@ export function DocumentsView({
               setProductFilter('all');
               setExpiryOnlyFilter(false);
             }}
-            className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
+            className={`min-h-[42px] px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
               activeTab === 'all' && originFilter === 'all' && productFilter === 'all' && !expiryOnlyFilter
                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
@@ -4370,7 +4370,7 @@ export function DocumentsView({
               setExpiryOnlyFilter(false);
               if (activeTab === 'bollette' || activeTab === 'ricerche') setActiveTab('all');
             }}
-            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
+            className={`min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
               originFilter === 'documenti'
                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
@@ -4389,7 +4389,7 @@ export function DocumentsView({
               setExpiryOnlyFilter(false);
               if (activeTab === 'bollette' || activeTab === 'ricerche') setActiveTab('all');
             }}
-            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
+            className={`min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
               originFilter === 'macchina'
                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
@@ -4407,7 +4407,7 @@ export function DocumentsView({
               setOriginFilter('ricerche');
               setExpiryOnlyFilter(false);
             }}
-            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
+            className={`min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
               activeTab === 'ricerche' || originFilter === 'ricerche'
                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
@@ -4426,7 +4426,7 @@ export function DocumentsView({
               setProductFilter('all');
               setExpiryOnlyFilter(false);
             }}
-            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
+            className={`min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
               activeTab === 'bollette' || originFilter === 'bollette'
                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
                 : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
@@ -4447,7 +4447,7 @@ export function DocumentsView({
                   setOriginFilter('all');
                 }
               }}
-              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
+              className={`min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
                 expiryOnlyFilter
                   ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-white'
                   : 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 border border-slate-200 dark:border-slate-800'
@@ -4496,7 +4496,7 @@ export function DocumentsView({
                         aria-label="Filtra per anno"
                         value={yearFilter}
                         onChange={(e) => setYearFilter(e.target.value)}
-                        className="w-full h-full pl-2 pr-7 bg-transparent text-xs font-semibold [color-scheme:light] dark:[color-scheme:dark] appearance-none focus:outline-none truncate"
+                        className="w-full h-full pl-2 pr-7 bg-transparent text-base md:text-xs font-semibold [color-scheme:light] dark:[color-scheme:dark] appearance-none focus:outline-none truncate"
                       >
                         <option value="all">Tutti gli anni</option>
                         {yearFilterOptions.map((opt) => (
@@ -4538,12 +4538,12 @@ export function DocumentsView({
                   {count} {count === 1 ? 'risultato' : 'risultati'}
                   {yearFilter !== 'all' ? ` · Anno ${yearFilter}` : ''}
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   {yearFilter !== 'all' && visibleSelectableEntries.length > 0 && !selectionMode && (
                     <button
                       type="button"
                       onClick={handleSelectAllVisible}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300 py-0.5 px-1.5 rounded-md active:bg-brand-50 dark:active:bg-brand-500/15"
+                      className="min-h-[36px] inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300 px-2 rounded-lg active:bg-brand-50 dark:active:bg-brand-500/15"
                     >
                       <CheckSquare className="w-3 h-3" />
                       <span>Seleziona tutti ({visibleSelectableEntries.length})</span>
@@ -4553,7 +4553,7 @@ export function DocumentsView({
                     <button
                       type="button"
                       onClick={resetAllFilters}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300 py-0.5 px-1.5 rounded-md active:bg-brand-50 dark:active:bg-brand-500/15"
+                      className="min-h-[36px] inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300 px-2 rounded-lg active:bg-brand-50 dark:active:bg-brand-500/15"
                     >
                       <X className="w-3 h-3" />
                       <span>Azzera filtri</span>
@@ -4725,7 +4725,7 @@ export function DocumentsView({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cerca documento, prodotto, bolletta..."
-              className="w-full h-9 pl-8 pr-7 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+              className="w-full h-11 md:h-9 pl-9 md:pl-8 pr-8 md:pr-7 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
             />
             {searchQuery && (
               <button
@@ -4740,13 +4740,13 @@ export function DocumentsView({
           </div>
 
           {yearFilterOptions.length > 0 && (
-            <div className="inline-flex items-center h-9 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 gap-1.5">
+            <div className="inline-flex items-center h-11 md:h-9 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <select
                 aria-label="Filtra per anno"
                 value={yearFilter}
                 onChange={(e) => setYearFilter(e.target.value)}
-                className="text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
+                className="text-base md:text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
               >
                 <option value="all">Tutti gli anni</option>
                 {yearFilterOptions.map((opt) => (
@@ -4795,7 +4795,7 @@ export function DocumentsView({
 
       {/* ==================== BATCH SELECTION BAR (YEAR / MULTI-SELECT) ==================== */}
       {(selectionMode || (yearFilter !== 'all' && visibleSelectableEntries.length > 0)) && (
-        <div className="bg-brand-50/85 dark:bg-brand-950/35 border border-brand-200 dark:border-brand-500/35 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="bg-brand-50/85 dark:bg-brand-950/35 border border-brand-200 dark:border-brand-500/35 rounded-2xl px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-brand-900 dark:text-brand-100 tabular-nums">
             <CheckSquare className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
             <span>
@@ -4809,7 +4809,7 @@ export function DocumentsView({
               <button
                 type="button"
                 onClick={handleSelectAllVisible}
-                className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-brand-800 dark:text-brand-200 bg-white dark:bg-slate-900 border border-brand-300 dark:border-brand-500/40 hover:bg-brand-100/60 dark:hover:bg-brand-500/20 rounded-xl transition-colors"
+                className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-brand-800 dark:text-brand-200 bg-white dark:bg-slate-900 border border-brand-300 dark:border-brand-500/40 hover:bg-brand-100/60 dark:hover:bg-brand-500/20 rounded-xl transition-colors"
               >
                 <CheckSquare className="w-3.5 h-3.5" />
                 <span>
@@ -4825,7 +4825,7 @@ export function DocumentsView({
                   type="button"
                   disabled={batchDownloading}
                   onClick={() => void handleDownloadSelectedZip()}
-                  className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors disabled:opacity-50"
+                  className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors disabled:opacity-50"
                 >
                   {batchDownloading ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -4837,7 +4837,7 @@ export function DocumentsView({
                 <button
                   type="button"
                   onClick={() => handleClearSelection(false)}
-                  className="min-h-[36px] md:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl transition-colors"
+                  className="min-h-[40px] md:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl transition-colors"
                 >
                   Deseleziona
                 </button>
@@ -4847,7 +4847,7 @@ export function DocumentsView({
               <button
                 type="button"
                 onClick={() => handleClearSelection(true)}
-                className="min-h-[36px] md:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl transition-colors"
+                className="min-h-[40px] md:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl transition-colors"
               >
                 Chiudi
               </button>
@@ -4928,16 +4928,24 @@ export function DocumentsView({
               const selectKey = `doc:${row.rowKey}`;
               const isRowSelected = selectedItemKeys.has(selectKey);
               return (
-                <article
+                <div
                   key={row.rowKey}
-                  className={`p-4 space-y-3 transition-colors ${
-                    selectionMode && isRowSelected ? 'bg-brand-50/50 dark:bg-brand-500/10' : ''
-                  }`}
-                >
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (selectionMode) {
+                      toggleSelectedItemKey(selectKey);
+                      return;
+                    }
+                    if (canOpen) {
+                      openDocumentPreview(row);
+                    } else {
+                      setMobileActionTarget({ kind: 'doc', row });
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
                       if (selectionMode) {
                         toggleSelectedItemKey(selectKey);
                         return;
@@ -4947,119 +4955,93 @@ export function DocumentsView({
                       } else {
                         setMobileActionTarget({ kind: 'doc', row });
                       }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        if (selectionMode) {
-                          toggleSelectedItemKey(selectKey);
-                          return;
-                        }
-                        if (canOpen) {
-                          openDocumentPreview(row);
-                        } else {
-                          setMobileActionTarget({ kind: 'doc', row });
-                        }
-                      }
-                    }}
-                    className="flex items-start gap-3 text-left cursor-pointer active:opacity-80 transition-opacity"
-                  >
-                    {selectionMode && (
-                      <span
-                        aria-hidden="true"
-                        className={`mt-2 shrink-0 ${
-                          isRowSelected
-                            ? 'text-brand-600 dark:text-brand-400'
-                            : 'text-slate-300 dark:text-slate-600'
-                        }`}
-                      >
-                        {isRowSelected ? (
-                          <CheckSquare className="w-5 h-5" />
-                        ) : (
-                          <Square className="w-5 h-5" />
-                        )}
-                      </span>
-                    )}
-                    <div
-                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${catStyle.surfaceBg}`}
+                    }
+                  }}
+                  className={`px-3.5 py-3 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer ${
+                    selectionMode && isRowSelected ? 'bg-brand-50/50 dark:bg-brand-500/10' : ''
+                  }`}
+                >
+                  {selectionMode && (
+                    <span
+                      aria-hidden="true"
+                      className={`shrink-0 ${
+                        isRowSelected
+                          ? 'text-brand-600 dark:text-brand-400'
+                          : 'text-slate-300 dark:text-slate-600'
+                      }`}
                     >
-                      {origin.isApplianceOrArticle && !hideLinkedProduct && origin.imageUrl ? (
-                        <img
-                          src={origin.imageUrl}
-                          alt=""
-                          className="w-9 h-9 rounded-lg object-cover bg-white"
-                        />
+                      {isRowSelected ? (
+                        <CheckSquare className="w-5 h-5" />
                       ) : (
-                        <CatIcon className={`w-4 h-4 ${catStyle.iconColor}`} />
+                        <Square className="w-5 h-5" />
+                      )}
+                    </span>
+                  )}
+                  <div
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${catStyle.surfaceBg}`}
+                  >
+                    {origin.isApplianceOrArticle && !hideLinkedProduct && origin.imageUrl ? (
+                      <img
+                        src={origin.imageUrl}
+                        alt=""
+                        className="w-9 h-9 rounded-lg object-cover bg-white"
+                      />
+                    ) : (
+                      <CatIcon className={`w-4 h-4 ${catStyle.iconColor}`} />
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-start gap-1.5">
+                      <h3 className="text-[14px] sm:text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words min-w-0">
+                        {scopedTitle}
+                      </h3>
+                      {doc.pinned && (
+                        <Star
+                          aria-label="In evidenza"
+                          className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0 mt-1"
+                        />
                       )}
                     </div>
 
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                          {scopedTitle}
-                        </h3>
-                        {!readOnly && row.editable ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleTogglePinned(doc);
-                            }}
-                            onKeyDown={(e) => e.stopPropagation()}
-                            title={doc.pinned ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}
-                            aria-label={doc.pinned ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}
-                            aria-pressed={Boolean(doc.pinned)}
-                            className={`-mr-2 -mt-1.5 w-9 h-9 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 ${
-                              doc.pinned
-                                ? 'text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-500/15'
-                                : 'text-slate-300 hover:text-amber-500 dark:text-slate-600 dark:hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            <Star className={`w-4 h-4 ${doc.pinned ? 'fill-amber-500' : ''}`} />
-                          </button>
-                        ) : doc.pinned ? (
-                          <Star
-                            aria-label="In evidenza"
-                            className="w-4 h-4 fill-amber-500 text-amber-500 shrink-0 mt-0.5"
-                          />
-                        ) : null}
-                      </div>
-
-                      {metaItems.length > 0 && (
-                        <div className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed tabular-nums">
-                          {metaItems.map((item, idx) => (
-                            <React.Fragment key={`${row.rowKey}-mm-${idx}`}>
-                              {idx > 0 && <span aria-hidden="true"> · </span>}
-                              <span
-                                className={
-                                  idx === 0 && !providerRedundantInGroup
-                                    ? 'font-medium text-brand-700 dark:text-brand-300'
-                                    : undefined
-                                }
-                              >
-                                {item}
-                              </span>
-                            </React.Fragment>
-                          ))}
-                        </div>
-                      )}
-
-                      {(localFile || doc.cloudUrl || expiryNotice) && (
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] tabular-nums">
-                          {localFile ? (
+                    {(metaItems.length > 0 || localFile || doc.cloudUrl || expiryNotice) && (
+                      <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-slate-400 leading-snug tabular-nums">
+                        {metaItems.map((item, idx) => (
+                          <React.Fragment key={`${row.rowKey}-mm-${idx}`}>
+                            {idx > 0 && <span aria-hidden="true">·</span>}
+                            <span
+                              className={
+                                idx === 0 && !providerRedundantInGroup
+                                  ? 'font-medium text-brand-700 dark:text-brand-300'
+                                  : undefined
+                              }
+                            >
+                              {item}
+                            </span>
+                          </React.Fragment>
+                        ))}
+                        {localFile ? (
+                          <>
+                            {metaItems.length > 0 && <span aria-hidden="true">·</span>}
                             <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
-                              <FileCheck2 className="w-3.5 h-3.5 text-emerald-600/85 dark:text-emerald-400/85 shrink-0" />
+                              <FileCheck2 className="w-3 h-3 text-emerald-600/85 dark:text-emerald-400/85 shrink-0" />
                               {formatStorageStatusLabel(localFile)}
                             </span>
-                          ) : doc.cloudUrl ? (
+                          </>
+                        ) : doc.cloudUrl ? (
+                          <>
+                            {metaItems.length > 0 && <span aria-hidden="true">·</span>}
                             <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
-                              <Link2 className="w-3.5 h-3.5 text-sky-600/85 dark:text-sky-400/85 shrink-0" />
-                              Link esterno
+                              <Link2 className="w-3 h-3 text-sky-600/85 dark:text-sky-400/85 shrink-0" />
+                              Link
                             </span>
-                          ) : null}
-
-                          {expiryNotice && (
+                          </>
+                        ) : null}
+                        {expiryNotice && (
+                          <>
+                            {(metaItems.length > 0 || localFile || doc.cloudUrl) && (
+                              <span aria-hidden="true">·</span>
+                            )}
                             <span
                               className={
                                 expiryNotice.tone === 'expired'
@@ -5071,58 +5053,31 @@ export function DocumentsView({
                             >
                               {expiryNotice.text}
                             </span>
-                          )}
-                        </div>
-                      )}
-
-                      {displayNotes && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 pt-0.5">
-                          {displayNotes}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div
-                    className={`grid gap-2 ${
-                      canOpen ? 'grid-cols-[1fr_1fr_44px]' : 'grid-cols-[1fr_44px]'
-                    }`}
-                  >
-                    {canOpen && (
-                      <button
-                        type="button"
-                        onClick={() => openDocumentPreview(row)}
-                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-500/15 hover:bg-brand-100 dark:hover:bg-brand-500/25 rounded-xl transition-colors"
-                      >
-                        <Eye className="w-4 h-4" />
-                        <span>Visualizza</span>
-                      </button>
+                          </>
+                        )}
+                      </div>
                     )}
 
-                    <button
-                      type="button"
-                      disabled={downloadingKey === row.rowKey}
-                      onClick={() => void handleDownloadItem(sharePayload, row.rowKey)}
-                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-xl transition-colors disabled:opacity-50"
-                    >
-                      {downloadingKey === row.rowKey ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-slate-600 dark:text-slate-300" />
-                      ) : (
-                        <Download className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                      )}
-                      <span>Scarica</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-label="Altre azioni documento"
-                      onClick={() => setMobileActionTarget({ kind: 'doc', row })}
-                      className="min-h-[44px] w-[44px] inline-flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-xl transition-colors"
-                    >
-                      <MoreHorizontal className="w-4 h-4" />
-                    </button>
+                    {displayNotes && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
+                        {displayNotes}
+                      </p>
+                    )}
                   </div>
-                </article>
+
+                  <button
+                    type="button"
+                    aria-label={`Azioni per ${scopedTitle}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMobileActionTarget({ kind: 'doc', row });
+                    }}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    className="min-w-[38px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl shrink-0"
+                  >
+                    <MoreHorizontal className="w-5 h-5" />
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -5712,16 +5667,24 @@ export function DocumentsView({
               const selectKey = `bill:${b.id}`;
               const isBillSelected = selectedItemKeys.has(selectKey);
               return (
-                <article
+                <div
                   key={b.id}
-                  className={`p-4 space-y-3 transition-colors ${
-                    selectionMode && isBillSelected ? 'bg-brand-50/50 dark:bg-brand-500/10' : ''
-                  }`}
-                >
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (selectionMode) {
+                      toggleSelectedItemKey(selectKey);
+                      return;
+                    }
+                    if (canOpen) {
+                      openBillPreview(b);
+                    } else {
+                      setMobileActionTarget({ kind: 'bill', bill: b });
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
                       if (selectionMode) {
                         toggleSelectedItemKey(selectKey);
                         return;
@@ -5731,126 +5694,88 @@ export function DocumentsView({
                       } else {
                         setMobileActionTarget({ kind: 'bill', bill: b });
                       }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        if (selectionMode) {
-                          toggleSelectedItemKey(selectKey);
-                          return;
-                        }
-                        if (canOpen) {
-                          openBillPreview(b);
-                        } else {
-                          setMobileActionTarget({ kind: 'bill', bill: b });
-                        }
-                      }
-                    }}
-                    className="flex items-start justify-between gap-3 cursor-pointer active:opacity-80"
-                  >
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
-                      {selectionMode && (
-                        <span
-                          aria-hidden="true"
-                          className={`mt-2.5 shrink-0 ${
-                            isBillSelected
-                              ? 'text-brand-600 dark:text-brand-400'
-                              : 'text-slate-300 dark:text-slate-600'
-                          }`}
-                        >
-                          {isBillSelected ? (
-                            <CheckSquare className="w-5 h-5" />
-                          ) : (
-                            <Square className="w-5 h-5" />
-                          )}
-                        </span>
-                      )}
-                      <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${getBillIconBg(
-                          b.kind
-                        )}`}
-                      >
-                        {renderBillIcon(b.kind, 'w-5 h-5')}
-                      </div>
-
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <h3 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                          {b.displayTitle}
-                        </h3>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed tabular-nums">
-                          {b.subtitleParts.join(' · ')}
-                        </div>
-                        {localFile && (
-                          <div className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
-                            <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>{readOnly ? 'PDF privato' : formatStorageStatusLabel(localFile)}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <div className="font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                        {b.kind === 'gse' ? '+' : ''}
-                        {b.amount.toFixed(2).replace('.', ',')} €
-                      </div>
-                    </div>
-                  </div>
-
-                  {!localFile && !readOnly && b.fileKey && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAttachingBillKey(b.fileKey);
-                        billAttachInputRef.current?.click();
-                      }}
-                      className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-dashed border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    }
+                  }}
+                  className={`px-3.5 py-3 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer ${
+                    selectionMode && isBillSelected ? 'bg-brand-50/50 dark:bg-brand-500/10' : ''
+                  }`}
+                >
+                  {selectionMode && (
+                    <span
+                      aria-hidden="true"
+                      className={`shrink-0 ${
+                        isBillSelected
+                          ? 'text-brand-600 dark:text-brand-400'
+                          : 'text-slate-300 dark:text-slate-600'
+                      }`}
                     >
-                      <FileUp className="w-4 h-4 text-brand-600 dark:text-brand-400" />
-                      <span>Allega PDF originale</span>
-                    </button>
+                      {isBillSelected ? (
+                        <CheckSquare className="w-5 h-5" />
+                      ) : (
+                        <Square className="w-5 h-5" />
+                      )}
+                    </span>
                   )}
 
                   <div
-                    className={`grid gap-2 ${
-                      canOpen ? 'grid-cols-[1fr_1fr_44px]' : 'grid-cols-[1fr_44px]'
-                    }`}
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${getBillIconBg(
+                      b.kind
+                    )}`}
                   >
-                    {canOpen && (
-                      <button
-                        type="button"
-                        onClick={() => openBillPreview(b)}
-                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-500/15 hover:bg-brand-100 dark:hover:bg-brand-500/25 rounded-xl transition-colors"
-                      >
-                        <Eye className="w-4 h-4" />
-                        <span>Visualizza</span>
-                      </button>
-                    )}
+                    {renderBillIcon(b.kind, 'w-4 h-4')}
+                  </div>
 
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="text-[14px] sm:text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                      {b.displayTitle}
+                    </div>
+                    <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-slate-400 tabular-nums">
+                      <span>{b.subtitleParts.join(' · ')}</span>
+                      {localFile ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                            <FileCheck2 className="w-3 h-3 text-emerald-600/85 dark:text-emerald-400/85 shrink-0" />
+                            <span>{readOnly ? 'PDF privato' : formatStorageStatusLabel(localFile)}</span>
+                          </span>
+                        </>
+                      ) : !readOnly && b.fileKey && b.kind !== 'gse' ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold shrink-0">
+                            <AlertTriangle className="w-3 h-3" />
+                            <span>No PDF</span>
+                          </span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <span
+                      className={`font-mono text-[14px] sm:text-[15px] font-bold tabular-nums ${
+                        b.kind === 'gse'
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-slate-900 dark:text-slate-100'
+                      }`}
+                    >
+                      {b.kind === 'gse' ? '+' : ''}
+                      {b.amount.toFixed(2).replace('.', ',')} €
+                    </span>
                     <button
                       type="button"
-                      disabled={downloadingKey === b.id}
-                      onClick={() => void handleDownloadItem(b.payload, b.id)}
-                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-xl transition-colors disabled:opacity-50"
+                      aria-label={`Azioni per ${b.displayTitle}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMobileActionTarget({ kind: 'bill', bill: b });
+                      }}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      className="min-w-[38px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
                     >
-                      {downloadingKey === b.id ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-slate-600 dark:text-slate-300" />
-                      ) : (
-                        <Download className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                      )}
-                      <span>Scarica</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-label="Altre azioni bolletta"
-                      onClick={() => setMobileActionTarget({ kind: 'bill', bill: b })}
-                      className="min-h-[44px] w-[44px] inline-flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-xl transition-colors"
-                    >
-                      <MoreHorizontal className="w-4 h-4" />
+                      <MoreHorizontal className="w-5 h-5" />
                     </button>
                   </div>
-                </article>
+                </div>
               );
             })}
           </div>
@@ -6192,7 +6117,7 @@ export function DocumentsView({
                 }
                 toggleDomainSection(sectionId);
               }}
-              className={`px-4 py-3.5 md:px-5 md:py-4 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/90 dark:hover:bg-slate-800/35 transition-colors select-none [-webkit-touch-callout:none] ${
+              className={`px-3.5 py-3 md:px-5 md:py-4 flex items-center justify-between gap-2.5 md:gap-3 cursor-pointer hover:bg-slate-50/90 dark:hover:bg-slate-800/35 transition-colors select-none [-webkit-touch-callout:none] ${
                 !isCollapsed ? 'border-b border-slate-200 dark:border-slate-800' : ''
               }`}
             >
@@ -6208,7 +6133,7 @@ export function DocumentsView({
                 }}
                 aria-expanded={!isCollapsed}
                 aria-controls={contentId}
-                className="flex items-center gap-3 min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 rounded-lg"
+                className="flex items-center gap-2.5 md:gap-3 min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 rounded-lg"
               >
                 <div
                   className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${iconSurfaceClass}`}
@@ -6247,7 +6172,7 @@ export function DocumentsView({
 
                 <span
                   aria-hidden="true"
-                  className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-400 dark:text-slate-500"
+                  className="w-8 h-8 md:w-9 md:h-9 inline-flex items-center justify-center rounded-xl text-slate-400 dark:text-slate-500"
                 >
                   {isCollapsed ? (
                     <ChevronRight className="w-4 h-4" />
@@ -6290,8 +6215,8 @@ export function DocumentsView({
               <div id="documents-domain-section-bollette">
                 {/* Bill Type Filter + Bill-Date Sort + Group Toggle Bar */}
                 {searchedBills.length > 0 && (
-                  <div className="px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-w-full">
+                  <div className="px-3.5 md:px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-1.5 md:gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-w-full py-0.5 md:py-0">
                       {(
                         [
                           { id: 'all', label: 'Tutte', count: billKindCounts.all },
@@ -6309,7 +6234,7 @@ export function DocumentsView({
                               key={opt.id}
                               type="button"
                               onClick={() => setBillKindFilter(opt.id)}
-                              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
+                              className={`min-h-[36px] md:min-h-0 px-3 md:px-2.5 py-1.5 md:py-1 text-xs font-semibold rounded-xl md:rounded-lg transition-colors whitespace-nowrap tabular-nums ${
                                 active
                                   ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
                                   : 'bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80 hover:text-slate-900 dark:hover:text-white'
@@ -6321,14 +6246,14 @@ export function DocumentsView({
                         })}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <div className="inline-flex items-center h-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg px-2 gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+                      <div className="inline-flex items-center h-10 md:h-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl md:rounded-lg px-2.5 md:px-2 gap-1.5 max-w-full">
                         <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         <select
                           aria-label="Ordina bollette"
                           value={billSortBy}
                           onChange={(e) => handleChangeBillSortBy(e.target.value as BillSortOption)}
-                          className="text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
+                          className="text-base md:text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1 min-w-0"
                         >
                           <option value="date_desc">Data: più recenti</option>
                           <option value="date_asc">Data: meno recenti</option>
@@ -6343,7 +6268,7 @@ export function DocumentsView({
                           type="button"
                           disabled={repairingWaterPeriods}
                           onClick={() => void handleRepairWaterPeriodsFromDocs()}
-                          className="h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border border-cyan-500/35 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-800 dark:text-cyan-200 transition-colors whitespace-nowrap disabled:opacity-50"
+                          className="h-10 md:h-8 inline-flex items-center gap-1.5 px-3 md:px-2.5 text-xs font-semibold rounded-xl md:rounded-lg border border-cyan-500/35 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-800 dark:text-cyan-200 transition-colors whitespace-nowrap disabled:opacity-50"
                         >
                           {repairingWaterPeriods ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -6360,7 +6285,7 @@ export function DocumentsView({
                           onClick={handleToggleGroupBillsByType}
                           aria-pressed={groupBillsByType}
                           title="Raggruppa per tipologia (Luce, Acqua, TARI, GSE)"
-                          className={`h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                          className={`h-10 md:h-8 inline-flex items-center gap-1.5 px-3 md:px-2.5 text-xs font-semibold rounded-xl md:rounded-lg border transition-colors whitespace-nowrap ${
                             groupBillsByType
                               ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
                               : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -6391,7 +6316,7 @@ export function DocumentsView({
                               : ''
                           }
                         >
-                          <div className="px-4 py-2.5 bg-slate-50/85 dark:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+                          <div className="px-3.5 py-2.5 bg-slate-50/85 dark:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${getBillIconBg(bucket.kind)}`}>
                                 {renderBillIcon(bucket.kind, 'w-3.5 h-3.5')}
@@ -6552,14 +6477,14 @@ export function DocumentsView({
         );
 
         const renderSectionSortControl = () => (
-          <div className="inline-flex items-center h-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-lg overflow-hidden">
-            <div className="inline-flex items-center gap-1.5 pl-2 pr-1 h-full">
+          <div className="inline-flex items-center h-10 md:h-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl md:rounded-lg overflow-hidden max-w-full">
+            <div className="inline-flex items-center gap-1.5 pl-2.5 md:pl-2 pr-1 h-full min-w-0">
               <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <select
                 aria-label="Ordina documenti"
                 value={sortBy}
                 onChange={(e) => handleChangeSortBy(e.target.value as DocumentSortBy)}
-                className="text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
+                className="text-base md:text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1 min-w-0"
               >
                 <option value="pinned_name">Preferiti e Nome</option>
                 <option value="name_asc">Nome ({sortDirection === 'asc' ? 'A → Z' : 'Z → A'})</option>
@@ -6572,7 +6497,7 @@ export function DocumentsView({
               onClick={handleToggleSortDirection}
               aria-label={sortDirection === 'asc' ? 'Ordine crescente (clicca per decrescente)' : 'Ordine decrescente (clicca per crescente)'}
               title={sortDirection === 'asc' ? 'Ordine crescente · Clicca per invertire' : 'Ordine decrescente · Clicca per invertire'}
-              className="w-8 h-full inline-flex items-center justify-center border-l border-slate-200 dark:border-slate-700/80 text-brand-600 dark:text-brand-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shrink-0"
+              className="w-10 md:w-8 h-full inline-flex items-center justify-center border-l border-slate-200 dark:border-slate-700/80 text-brand-600 dark:text-brand-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shrink-0"
             >
               {sortDirection === 'asc' ? (
                 <ArrowUp className="w-3.5 h-3.5" />
@@ -6625,14 +6550,14 @@ export function DocumentsView({
             })}
             {!isSectionCollapsed('casa') && (
               <div id="documents-domain-section-casa">
-                <div className="px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="px-3.5 md:px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
                     {houseRows.length} {houseRows.length === 1 ? 'documento' : 'documenti'}
                   </span>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
                     {houseCategoryOptions.length > 0 && (
                       <div
-                        className={`inline-flex items-center h-8 rounded-lg border px-2 gap-1.5 transition-colors ${
+                        className={`inline-flex items-center h-10 md:h-8 rounded-xl md:rounded-lg border px-2.5 md:px-2 gap-1.5 transition-colors max-w-full ${
                           houseCategoryFilter !== 'all'
                             ? 'bg-brand-50/70 dark:bg-brand-500/15 border-brand-400/70 dark:border-brand-500/45 text-brand-800 dark:text-brand-200'
                             : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-200'
@@ -6649,7 +6574,7 @@ export function DocumentsView({
                           onChange={(e) =>
                             setHouseCategoryFilter(e.target.value as 'all' | HomeDocumentCategory)
                           }
-                          className="text-xs font-medium bg-transparent [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
+                          className="text-base md:text-xs font-medium bg-transparent [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1 min-w-0"
                         >
                           <option value="all">Categorie</option>
                           {houseCategoryOptions.map((cat) => (
@@ -6705,16 +6630,16 @@ export function DocumentsView({
 
             {!isSectionCollapsed('prodotti') && (
               <div id="documents-domain-section-prodotti">
-                <div className="px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="px-3.5 md:px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
                     {useGroupedProductLayout
                       ? `${productGroups.length} prodotti · ${productRows.length} allegati`
                       : `${productRows.length} allegati`}
                   </span>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
                     {productCategoryOptions.length > 0 && (
                       <div
-                        className={`inline-flex items-center h-8 rounded-lg border px-2 gap-1.5 transition-colors ${
+                        className={`inline-flex items-center h-10 md:h-8 rounded-xl md:rounded-lg border px-2.5 md:px-2 gap-1.5 transition-colors max-w-full ${
                           productCategoryFilter !== 'all'
                             ? 'bg-brand-50/70 dark:bg-brand-500/15 border-brand-400/70 dark:border-brand-500/45 text-brand-800 dark:text-brand-200'
                             : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-200'
@@ -6731,7 +6656,7 @@ export function DocumentsView({
                           onChange={(e) =>
                             setProductCategoryFilter(e.target.value as 'all' | HomeDocumentCategory)
                           }
-                          className="text-xs font-medium bg-transparent [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1"
+                          className="text-base md:text-xs font-medium bg-transparent [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1 min-w-0"
                         >
                           <option value="all">Categorie</option>
                           {productCategoryOptions.map((cat) => (
@@ -6751,7 +6676,7 @@ export function DocumentsView({
                         onClick={handleToggleGroupByProduct}
                         aria-pressed={groupByProduct}
                         title="Raggruppa gli allegati per prodotto / elettrodomestico"
-                        className={`h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                        className={`h-10 md:h-8 inline-flex items-center gap-1.5 px-3 md:px-2.5 text-xs font-semibold rounded-xl md:rounded-lg border transition-colors whitespace-nowrap ${
                           groupByProduct
                             ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
                             : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -6788,21 +6713,21 @@ export function DocumentsView({
                               : ''
                           }`}
                         >
-                          <div className="px-4 py-3 bg-slate-50/75 dark:bg-slate-800/35 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
+                          <div className="px-3.5 py-2.5 bg-slate-50/85 dark:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
                               {group.imageUrl ? (
                                 <img
                                   src={group.imageUrl}
                                   alt=""
-                                  className="w-10 h-10 rounded-xl object-cover border border-slate-200/80 dark:border-slate-700/70 bg-white shrink-0"
+                                  className="w-9 h-9 rounded-lg object-cover border border-slate-200/80 dark:border-slate-700/70 bg-white shrink-0"
                                 />
                               ) : (
-                                <div className="w-10 h-10 rounded-xl bg-violet-500/10 dark:bg-violet-400/10 flex items-center justify-center shrink-0">
+                                <div className="w-9 h-9 rounded-lg bg-violet-500/10 dark:bg-violet-400/10 flex items-center justify-center shrink-0">
                                   <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />
                                 </div>
                               )}
                               <div className="min-w-0">
-                                <h3 className="text-[14px] font-bold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2">
+                                <h3 className="text-[13px] font-bold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2">
                                   {group.title}
                                 </h3>
                                 {group.subtitle && (
@@ -6934,11 +6859,11 @@ export function DocumentsView({
             {!isSectionCollapsed('auto') && (
               <div id="documents-domain-section-auto">
                 {carRows.length > 1 && (
-                  <div className="px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="px-3.5 md:px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
                       {carRows.length} documenti
                     </span>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
                       {renderSectionSortControl()}
                     </div>
                   </div>
@@ -6999,7 +6924,7 @@ export function DocumentsView({
 
         return (
           <>
-            <div className="space-y-6">
+            <div className="space-y-4 md:space-y-6">
               {orderedVisibleSectionIds.map((secId) => (
                 <React.Fragment key={secId}>{sectionMetaMap[secId].element}</React.Fragment>
               ))}
@@ -7504,7 +7429,7 @@ export function DocumentsView({
                             aria-label="Tipo allegato prodotto"
                             value={linkedDocType}
                             onChange={(e) => setLinkedDocType(e.target.value as ArticleAttachmentType)}
-                            className="h-9 px-2.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                            className="h-11 md:h-9 px-2.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
                           >
                             {PRODUCT_LINK_TYPE_OPTIONS.map((opt) => (
                               <option key={opt.value} value={opt.value}>
@@ -7515,7 +7440,7 @@ export function DocumentsView({
                           <button
                             type="button"
                             onClick={() => setProductPickerOpen((prev) => !prev)}
-                            className="h-9 px-2.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            className="h-11 md:h-9 px-3 md:px-2.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                           >
                             Cambia
                           </button>
@@ -7526,7 +7451,7 @@ export function DocumentsView({
                               setProductPickerOpen(false);
                               setProductPickerQuery('');
                             }}
-                            className="h-9 px-2.5 text-xs font-medium rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+                            className="h-11 md:h-9 px-3 md:px-2.5 text-xs font-medium rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
                           >
                             Scollega
                           </button>
@@ -7638,7 +7563,7 @@ export function DocumentsView({
                 )}
               </div>
 
-              <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2 shrink-0">
+              <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -7670,7 +7595,7 @@ export function DocumentsView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-5 space-y-4 shadow-2xl"
+            className="w-full max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
           >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
 
@@ -7782,7 +7707,7 @@ export function DocumentsView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 space-y-1.5 shadow-2xl"
+            className="w-full max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl"
           >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
 
