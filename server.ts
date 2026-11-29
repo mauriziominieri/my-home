@@ -7699,11 +7699,15 @@ async function startServer() {
   const httpServer = http.createServer(app);
 
   if (!isProd) {
+    const disableHmr =
+      process.env.DISABLE_HMR === 'true' ||
+      Boolean(process.env.K_SERVICE || process.env.APP_URL);
     const vitePromise = import('vite').then(({ createServer: createViteServer }) =>
       createViteServer({
         server: {
           middlewareMode: true,
-          hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+          hmr: disableHmr ? false : { server: httpServer },
+          ws: disableHmr ? false : { server: httpServer },
         },
         appType: 'spa',
       })
@@ -7713,7 +7717,68 @@ async function startServer() {
     });
     app.use((req, res, next) => {
       vitePromise
-        .then((vite) => vite.middlewares(req, res, next))
+        .then((vite) => {
+          if (disableHmr && req.path === '/@vite/client') {
+            const chunks: Buffer[] = [];
+            const origWrite = res.write.bind(res);
+            const origEnd = res.end.bind(res);
+            res.write = ((chunk: unknown, encoding?: unknown, cb?: unknown) => {
+              if (chunk) {
+                chunks.push(
+                  Buffer.isBuffer(chunk)
+                    ? chunk
+                    : Buffer.from(String(chunk), typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8')
+                );
+              }
+              if (typeof encoding === 'function') (encoding as () => void)();
+              else if (typeof cb === 'function') (cb as () => void)();
+              return true;
+            }) as typeof res.write;
+            res.end = ((chunk?: unknown, encoding?: unknown, cb?: unknown) => {
+              if (chunk && typeof chunk !== 'function') {
+                chunks.push(
+                  Buffer.isBuffer(chunk)
+                    ? chunk
+                    : Buffer.from(String(chunk), typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8')
+                );
+              }
+              if (res.statusCode === 304 || chunks.length === 0) {
+                res.write = origWrite;
+                res.end = origEnd;
+                const callback =
+                  typeof chunk === 'function'
+                    ? (chunk as () => void)
+                    : typeof encoding === 'function'
+                      ? (encoding as () => void)
+                      : typeof cb === 'function'
+                        ? (cb as () => void)
+                        : undefined;
+                return origEnd(undefined, callback);
+              }
+              const rawCode = Buffer.concat(chunks).toString('utf8');
+              const patched = rawCode.replace(
+                /transport\.connect\(createHMRHandler\(handleMessage\)\);?/g,
+                '/* HMR WebSocket disabled */'
+              );
+              const patchedBuf = Buffer.from(patched, 'utf8');
+              if (!res.headersSent) {
+                res.setHeader('Content-Length', String(patchedBuf.length));
+              }
+              res.write = origWrite;
+              res.end = origEnd;
+              const callback =
+                typeof chunk === 'function'
+                  ? (chunk as () => void)
+                  : typeof encoding === 'function'
+                    ? (encoding as () => void)
+                    : typeof cb === 'function'
+                      ? (cb as () => void)
+                      : undefined;
+              return origEnd(patchedBuf, callback);
+            }) as typeof res.end;
+          }
+          return vite.middlewares(req, res, next);
+        })
         .catch(next);
     });
   } else {

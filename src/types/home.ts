@@ -366,6 +366,7 @@ export interface GroceryProduct {
   priceConad: number | null;
   inShoppingList: boolean;
   notes?: string;
+  photoDataUrl?: string;
 }
 
 export type HomeDocumentCategory =

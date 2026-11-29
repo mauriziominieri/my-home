@@ -494,6 +494,10 @@ function diffHomeArticleFields(
     changedFields.push('manualFileKey');
     changedDetails.push(next.manualFileName ? `Manuale: ${truncateDetailVal(next.manualFileName, 24)}` : 'Manuale aggiornato');
   }
+  if (isSpesaRecord && (prev.manualExtractText || '').trim() !== (next.manualExtractText || '').trim()) {
+    changedFields.push('manualExtractText');
+    changedDetails.push(next.manualExtractText?.trim() ? 'Foto prodotto aggiornata' : 'Foto prodotto rimossa');
+  }
 
   return { changedFields, changedDetails };
 }
@@ -634,6 +638,7 @@ import {
   SimulatedQueueContext,
 } from './components/SimulatedOpsQueueList';
 import { VaultCloudNotice } from './components/VaultCloudNotice';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallPrompt';
 
 const EXTENDED_ROOM_OVERRIDES_KEY = 'myhome_research_terrace_rooms_v1';
 
@@ -6506,7 +6511,7 @@ export default function App() {
             onClick={() => setMobileMenuOpen(false)}
           />
           <div className="relative w-64 max-w-[80vw] bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-50">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
+            <div className="min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
               <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">my-home</span>
               <button
                 type="button"
@@ -6558,6 +6563,10 @@ export default function App() {
                 );
               })}
             </nav>
+            <PWAInstallButton
+              variant="drawer"
+              containerClassName="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-800"
+            />
           </div>
         </div>
       )}
@@ -6568,7 +6577,7 @@ export default function App() {
           sidebarPinned ? 'md:pl-60' : 'md:pl-14'
         }`}
       >
-        <header className="h-14 bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
+        <header className="min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -6589,10 +6598,12 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <div className="hidden md:block text-xs font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
               POD <span className="text-brand-600 dark:text-brand-400">{effectiveHomeConfig.podCode}</span> · 6 kW
             </div>
+
+            <PWAInstallButton variant="compact" />
 
             {!canEdit && (
               <button
@@ -6634,7 +6645,7 @@ export default function App() {
           flushState.lastResult ||
           firestoreQuotaExceeded ||
           (hasWhatsappBotAlert && activeNav !== 'promemoria')) && (
-          <div className="sticky top-14 z-30 shadow-xs">
+          <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 shadow-xs">
             {hasWhatsappBotAlert && activeNav !== 'promemoria' && (
               <div className="px-4 sm:px-6 py-1.5 sm:py-2 bg-rose-100/95 border-b border-rose-300 dark:border-rose-500/45 text-xs text-rose-950 dark:bg-rose-950/95 backdrop-blur-md dark:text-rose-100 flex items-center justify-between gap-2 sm:gap-3 flex-nowrap transition-colors">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -7476,6 +7487,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <OfflineIndicator />
     </div>
   );
 }

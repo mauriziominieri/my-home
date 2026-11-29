@@ -7,34 +7,70 @@ export type GroceryArtKey =
   | 'orange'
   | 'lemon'
   | 'strawberry'
+  | 'cherry'
+  | 'grape'
+  | 'peach'
+  | 'melon'
+  | 'kiwi'
+  | 'pineapple'
   | 'pear'
   | 'avocado'
   | 'tomato'
   | 'carrot'
+  | 'spinach'
   | 'greens'
+  | 'zucchini'
+  | 'eggplant'
+  | 'pepper'
+  | 'broccoli'
+  | 'pumpkin'
   | 'potato'
   | 'onion'
+  | 'garlic'
   | 'mushroom'
+  | 'olive'
+  | 'legumes'
   | 'milk'
   | 'eggs'
+  | 'mozzarella'
   | 'cheese'
   | 'yogurt'
   | 'butter'
-  | 'bread'
+  | 'tortelloni'
+  | 'gnocchi'
   | 'pasta'
   | 'rice'
+  | 'pizza'
+  | 'bread'
+  | 'cracker'
+  | 'flour'
   | 'cookie'
   | 'croissant'
+  | 'cereal'
   | 'chocolate'
+  | 'honey'
   | 'coffee'
+  | 'tea'
   | 'poultry'
+  | 'cured_meat'
   | 'meat'
+  | 'shrimp'
+  | 'canned'
   | 'fish'
+  | 'salt'
   | 'oil'
+  | 'sauce'
+  | 'nuts'
   | 'water'
+  | 'beer'
+  | 'wine'
+  | 'soda'
   | 'juice'
   | 'frozen'
   | 'paper'
+  | 'hygiene'
+  | 'sponge'
+  | 'trash_bag'
   | 'cleaning'
   | 'pantry';
 
@@ -46,56 +82,154 @@ interface GroceryProductArtProps {
 }
 
 const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
-  // Specific fruits
-  { pattern: /\b(mela|mele|renett|fuji|golden|stark)\b/, key: 'apple' },
-  { pattern: /\b(banana|banane)\b/, key: 'banana' },
-  { pattern: /\b(limone|limoni)\b/, key: 'lemon' },
-  { pattern: /\b(arancia|arance|mandarin|clementin|pompelm)\b/, key: 'orange' },
-  { pattern: /\b(fragol|lampon|mirtill|cilieg|frutti di bosco)\b/, key: 'strawberry' },
-  { pattern: /\b(avocado)\b/, key: 'avocado' },
-  { pattern: /\b(pera|pere|pesca|pesche|albicocc|uva|kiwi|melone|anguria|ananas|frutta)\b/, key: 'pear' },
-
-  // Specific vegetables
-  { pattern: /\b(pomodor|passata|pelati|polpa|sugo|ragu|pesto|ketchup)\b/, key: 'tomato' },
-  { pattern: /\b(carota|carote)\b/, key: 'carrot' },
-  { pattern: /\b(patat|patatin)\b/, key: 'potato' },
-  { pattern: /\b(cipoll|scalogn|aglio)\b/, key: 'onion' },
-  { pattern: /\b(fungh|champignon|porcin)\b/, key: 'mushroom' },
+  // Specific multi-word & override rules first
   {
-    pattern: /\b(insalat|lattuga|rucola|spinac|zucchin|cetriol|fagiolin|broccol|cavol|finocch|sedan|verdur|basilico|prezzemolo)\b/,
+    pattern: /\b(carta\s+(?:igienica|da\s+forno|forno)|scottex|rotolon[ie]?|tovagliol[io]?|fazzolett[io]?|pellicol[ae]?|alluminio|stagnola)\b/,
+    key: 'paper',
+  },
+  {
+    pattern: /\b(sacch[io]|sacchett[io]|spazzatur[ae]|immondizi[ae]|patum[ei])\b/,
+    key: 'trash_bag',
+  },
+  {
+    pattern: /\b(spugn[ae]?|pagliett[ae]?|panno\s+microfibra)\b/,
+    key: 'sponge',
+  },
+  {
+    pattern: /\b(burro\s+(?:di|d)\s*arachid[ie]|nutella|crema\s+spalmabile|miele|marmellat[ae]?|confettur[ae]?|sciropp[io]?)\b/,
+    key: 'honey',
+  },
+  {
+    pattern: /\b(cornetto\s+(?:algida|gelato)|gelat[io]?|ghiacciol[io]?|surgelat[io]?|sofficin[io]?|minestrone)\b/,
+    key: 'frozen',
+  },
+  {
+    pattern: /\b(pan\s+di\s+stelle|fette\s+biscottat[ae]|biscott\w*|gocciol\w*|macin[ae]|oro\s+saiwa|abbracc[io]|digestive|togo|pavesin[io]|savoiard[io]|wafer\w*|novellin[io]|tarallucc[io]|baiocch[io]|grisbi|campagnol[ae]|ritornell[io]|petit|misura)\b/,
+    key: 'cookie',
+  },
+  {
+    pattern: /\b(olio(?:\s+(?:di|d|evo)\s*\w+)*|aceto(?:\s+balsamico)?)\b/,
+    key: 'oil',
+  },
+  {
+    pattern: /\b(latte(?:\s+(?:di|d)\s*\w+)*|bevanda\s+vegetale)\b/,
+    key: 'milk',
+  },
+  {
+    pattern: /\b(farina(?:\s+(?:di|d)\s*\w+)*|semola|amido|maizena|lievito|zucchero|polenta|vanillina)\b/,
+    key: 'flour',
+  },
+  {
+    pattern: /\b(tonno(?:\s+in\s+scatola)?|sgombro|acciug\w*|alici|sardin\w*|simmenthal|carne\s+in\s+scatola)\b/,
+    key: 'canned',
+  },
+  {
+    pattern: /\b(succo|spremut[ae]|nettare)\b/,
+    key: 'juice',
+  },
+  {
+    pattern: /\b(the|te|tea|camomill[ae]|tisan[ae]|infus[io]|matcha)\b/,
+    key: 'tea',
+  },
+
+  // Specific fruits
+  { pattern: /\b(mel[ae]|renett[ae]?|fuji|golden|stark|melinda)\b/, key: 'apple' },
+  { pattern: /\b(banan[ae])\b/, key: 'banana' },
+  { pattern: /\b(limon[ei]|lime|cedro)\b/, key: 'lemon' },
+  { pattern: /\b(aranci[ae]|mandarin[io]|clementin[ae]|pompelm[io])\b/, key: 'orange' },
+  { pattern: /\b(ciliegi[ae]|amaren[ae]|visciol[ae])\b/, key: 'cherry' },
+  { pattern: /\b(fragol\w*|lampon\w*|mirtill\w*|frutti\s+di\s+bosco|ribes|mor[ae])\b/, key: 'strawberry' },
+  { pattern: /\b(uva|uvetta)\b/, key: 'grape' },
+  { pattern: /\b(pesc[ae]|pesche|nettarin[ae]|albicocc\w*|susin[ae]|prugn[ae])\b/, key: 'peach' },
+  { pattern: /\b(melon[ei]|anguri[ae]|cocomer[io]|cantalupo)\b/, key: 'melon' },
+  { pattern: /\b(kiwi)\b/, key: 'kiwi' },
+  { pattern: /\b(ananas)\b/, key: 'pineapple' },
+  { pattern: /\b(avocado)\b/, key: 'avocado' },
+  { pattern: /\b(per[ae]|fic[ohi]+|cachi|melogran[io]|frutta)\b/, key: 'pear' },
+
+  // Specific vegetables, herbs & legumes
+  { pattern: /\b(pomodor\w*|passat[ae]|pelat[io]|polpa|concentrato|sugo|ragu|ketchup)\b/, key: 'tomato' },
+  { pattern: /\b(carot[ae])\b/, key: 'carrot' },
+  { pattern: /\b(spinac\w*|biet\w*|erbette|cime\s+di\s+rapa|cicori[ae])\b/, key: 'spinach' },
+  { pattern: /\b(zucchin\w*|cetriol\w*)\b/, key: 'zucchini' },
+  { pattern: /\b(melanzan\w*)\b/, key: 'eggplant' },
+  { pattern: /\b(peperon\w*)\b/, key: 'pepper' },
+  { pattern: /\b(broccol\w*|cavolfior\w*|cavol\w*|verza)\b/, key: 'broccoli' },
+  { pattern: /\b(zucca)\b/, key: 'pumpkin' },
+  { pattern: /\b(patat[ae])\b/, key: 'potato' },
+  { pattern: /\b(aglio|aglietto)\b/, key: 'garlic' },
+  { pattern: /\b(cipoll\w*|scalogn\w*|porr[io])\b/, key: 'onion' },
+  { pattern: /\b(fungh\w*|champignon|porcin\w*|finferl\w*)\b/, key: 'mushroom' },
+  { pattern: /\b(oliv[ae]|capper[io]|sottacet[io])\b/, key: 'olive' },
+  { pattern: /\b(ceci|fagiol\w*|pisell\w*|lenticchi\w*|fav[ae]|edamame|mais|legum[ei])\b/, key: 'legumes' },
+  {
+    pattern: /\b(insalat\w*|lattug[ae]|rucol[ae]|valerian[ae]|iceberg|radicchi\w*|scarol[ae]|finocch\w*|sedan\w*|asparag\w*|carciof\w*|verdur\w*|ortagg\w*|basilico|prezzemolo|menta)\b/,
     key: 'greens',
   },
 
   // Dairy & Eggs
-  { pattern: /\b(uova|uovo)\b/, key: 'eggs' },
-  { pattern: /\b(latte|soia|bevanda vegetale|avena)\b/, key: 'milk' },
-  { pattern: /\b(burro|margarina)\b/, key: 'butter' },
-  { pattern: /\b(yogurt|kefir|mozzarell|ricotta|mascarpone|philadelphia|stracchino|crescenza|panna|besciamella)\b/, key: 'yogurt' },
-  { pattern: /\b(formagg|parmigian|grana|pecorin|provola|provolone|scamorza|sottilett|brie|feta|gorgonzola|asiago|emmental|fontina)\b/, key: 'cheese' },
+  { pattern: /\b(uov[ao]|albume)\b/, key: 'eggs' },
+  { pattern: /\b(burro|margarin[ae])\b/, key: 'butter' },
+  { pattern: /\b(mozzarell\w*|burrat[ae]|stracciatell[ae]|ricott[ae]|fiordilatte|primo\s+sale|tomino)\b/, key: 'mozzarella' },
+  { pattern: /\b(yogurt|kefir|panna|besciamell[ae]|budino)\b/, key: 'yogurt' },
+  {
+    pattern: /\b(formagg\w*|parmigian\w*|grana|pecorin\w*|provol\w*|scamorz\w*|sottilett\w*|brie|feta|gorgonzol\w*|asiago|emmental|fontin[ae]|mascarpon\w*|philadelphia|stracchino|crescenza|spalmabile|caciott[ae]|taleggio|cheddar)\b/,
+    key: 'cheese',
+  },
 
-  // Bakery, Pasta & Breakfast
-  { pattern: /\b(pasta|spaghett|penne|fusilli|rigatoni|farfalle|maccheroni|tortell|ravioli|gnocchi|lasagn|tagliatell|bucatini|trofie|orecchiette)\b/, key: 'pasta' },
-  { pattern: /\b(riso|risotto|carnaroli|basmati|venere|farro|orzo|cous)\b/, key: 'rice' },
-  { pattern: /\b(biscott|fette biscottate|gocciole|macine|pan di stelle|oro saiwa|abbracci|digestive|togo|pavesini|savoiardi|wafer|novellini|tarallucci)\b/, key: 'cookie' },
-  { pattern: /\b(brioche|cornett|croissant|merendin|plumcake|torta|cereali|muesli)\b/, key: 'croissant' },
-  { pattern: /\b(cioccolat|cacao|nutella|crema spalmabile|marmellat|confettur|miele|zucchero)\b/, key: 'chocolate' },
-  { pattern: /\b(caffe|espresso|camomilla|tisana)\b/, key: 'coffee' },
-  { pattern: /\b(pane|panin|saltimbocca|bauletto|pancarre|focaccia|piadina|pizza|cracker|grissini|taralli|gallette|pangrattato|sfoglia|brise)\b/, key: 'bread' },
+  // Stuffed pasta, Gnocchi, Pasta, Rice, Bakery & Breakfast
+  { pattern: /\b(tortell\w*|raviol\w*|cappellett\w*|agnolott\w*|fagottin\w*|pansot\w*|cannellon\w*)\b/, key: 'tortelloni' },
+  { pattern: /\b(gnocch\w*|chicche)\b/, key: 'gnocchi' },
+  {
+    pattern: /\b(pasta|spaghett\w*|penne|fusill\w*|rigaton\w*|farfall\w*|maccheron\w*|lasagn\w*|tagliatell\w*|bucatini|linguine|trofie|orecchiette|mezze\s+maniche|sfoglia|brise\w*)\b/,
+    key: 'pasta',
+  },
+  { pattern: /\b(riso|risott\w*|carnaroli|basmati|jasmin|venere|farro|orzo|quinoa|cous\s*cous|couscous)\b/, key: 'rice' },
+  { pattern: /\b(pizz[ae]|margherita|focacci[ae]|piadin[ae]|pinsa|calzon[ei])\b/, key: 'pizza' },
+  { pattern: /\b(cracker\w*|grissin[io]|tarall[io]|gallett\w*|crostin[io]|pangrattato|pan\s+grattato|patatin\w*|chips)\b/, key: 'cracker' },
+  { pattern: /\b(cereali|muesli|avena|fiocchi|granola|corn\s*flakes)\b/, key: 'cereal' },
+  { pattern: /\b(brioche|cornett\w*|croissant|merendin\w*|plumcake|tort[ae]|muffin|pangoccioli)\b/, key: 'croissant' },
+  { pattern: /\b(cioccolat\w*|cacao)\b/, key: 'chocolate' },
+  { pattern: /\b(caffe|espresso|decaffeinat\w*|ciald\w*|capsul\w*)\b/, key: 'coffee' },
+  { pattern: /\b(pane|panin\w*|saltimbocca|bauletto|pancarr\w*|baguette|ciabatt[ae]|rosett[ae]|panettone|pandoro)\b/, key: 'bread' },
 
-  // Meat & Fish
-  { pattern: /\b(pollo|petto|coscia|tacchino|fesa)\b/, key: 'poultry' },
-  { pattern: /\b(pesce|tonno|salmone|merluzzo|orata|branzino|gamber|calamar|acciug|alici|sgombro|trota|bastoncini|surimi)\b/, key: 'fish' },
-  { pattern: /\b(carne|manzo|vitello|maiale|suino|bistecca|macinato|hamburger|svizzera|salsicc|wurstel|prosciutto|salame|speck|bresaola|pancetta|mortadella|bacon|guanciale)\b/, key: 'meat' },
+  // Meat, Deli & Fish
+  { pattern: /\b(pollo|petto|coscia|tacchino|fesa|alette)\b/, key: 'poultry' },
+  {
+    pattern: /\b(prosciutt\w*|salam\w*|speck|bresaol\w*|mortadell\w*|pancett\w*|bacon|guanciale|coppa|culatello|affettat\w*|salum[ei])\b/,
+    key: 'cured_meat',
+  },
+  { pattern: /\b(gamber\w*|scampi|mazzancoll\w*|calamar\w*|polpo|cozze|vongole|seppie)\b/, key: 'shrimp' },
+  { pattern: /\b(pesce|salmon\w*|merluzz\w*|orat[ae]|branzin\w*|spigol[ae]|trot[ae]|bastoncini|surimi|baccala)\b/, key: 'fish' },
+  {
+    pattern: /\b(carne|manzo|vitello|maiale|suino|bistecc\w*|macinato|hamburger|svizzer\w*|salsicc\w*|wurstel|polpett\w*|arrosticin\w*|fettin\w*|costin\w*)\b/,
+    key: 'meat',
+  },
 
-  // Pantry & Drinks
-  { pattern: /\b(olio|aceto)\b/, key: 'oil' },
+  // Salt, Spices, Sauces, Nuts & Drinks
+  {
+    pattern: /\b(sale|salino|salgemma|pepe|spezi[ae]|origano|rosmarino|salvia|timo|paprika|curry|curcuma|cannella|noce\s+moscata|zafferano|bicarbonato)\b/,
+    key: 'salt',
+  },
+  { pattern: /\b(pesto|maionese|senape|sals[ae]|dado|brodo)\b/, key: 'sauce' },
+  {
+    pattern: /\b(mandorl\w*|nocciol\w*|noc[ei]|pistacch\w*|pinol[io]|arachid\w*|anacard\w*|frutta\s+secca|semi|chia|sesamo|granell\w*)\b/,
+    key: 'nuts',
+  },
   { pattern: /\b(acqua)\b/, key: 'water' },
-  { pattern: /\b(succo|spremuta|the|te|cola|aranciata|gassosa|tonica|limonata|bibita|birra|vino|prosecco|aperitivo)\b/, key: 'juice' },
-  { pattern: /\b(gelat|ghiacciol|surgelat|sofficini|minestrone)\b/, key: 'frozen' },
+  { pattern: /\b(birr[ae]|ipa|lager|pils)\b/, key: 'beer' },
+  { pattern: /\b(vino|prosecco|spumante|champagne|spritz|aperitiv\w*)\b/, key: 'wine' },
+  { pattern: /\b(cola|coca|pepsi|aranciata|fanta|gassosa|sprite|tonica|limonata|chinotto|bibit\w*)\b/, key: 'soda' },
 
-  // Household
-  { pattern: /\b(carta igienica|scottex|rotoloni|tovaglioli|fazzoletti|carta forno)\b/, key: 'paper' },
-  { pattern: /\b(detersiv|candeggina|ammorbidente|sgrassatore|lavastoviglie|brillantante|spugn|sapone|shampoo|bagnoschiuma|dentifricio|spazzolin|deodorante|sacch)\b/, key: 'cleaning' },
+  // Personal care & Cleaning
+  {
+    pattern: /\b(sapon\w*|shampoo|balsamo|bagnoschiuma|docciaschiuma|dentifricio|spazzolin\w*|deodorante|assorbent\w*|crema\s+(?:corpo|viso|mani)|rasoio)\b/,
+    key: 'hygiene',
+  },
+  {
+    pattern: /\b(detersiv\w*|candeggina|ammorbidente|sgrassatore|lavastoviglie|brillantante|anticalcare|disinfettante|pastiglie)\b/,
+    key: 'cleaning',
+  },
 ];
 
 export function resolveGroceryArtKey(name: string, category?: string): GroceryArtKey {
@@ -117,6 +251,8 @@ export function resolveGroceryArtKey(name: string, category?: string): GroceryAr
       return 'greens';
     case 'Colazione & Dolci':
       return 'cookie';
+    case 'Condimenti & Dispensa':
+      return 'salt';
     case 'Bevande & Acqua':
       return 'juice';
     case 'Surgelati':
@@ -187,6 +323,85 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
         </>
       );
 
+    case 'cherry':
+      return (
+        <>
+          <path d="M13 22 C14.5 14.5 18 10 21.5 7.5 C22 12 24 16 27 22" stroke="#16a34a" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <path d="M21.5 7.5 C25 6 29 7 29.5 10.2 C26.5 11.2 23.2 10 21.5 7.5 Z" fill="#22c55e" />
+          <circle cx="13" cy="26.5" r="6.3" fill="#dc2626" />
+          <circle cx="27" cy="27.5" r="6.3" fill="#ef4444" />
+          <path d="M10.2 24.5 C9.8 25.8 10 27 10.8 28" stroke="#fca5a5" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+          <path d="M24.2 25.5 C23.8 26.8 24 28 24.8 29" stroke="#fecaca" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'grape':
+      return (
+        <>
+          <path d="M20 7 L20 11.5" stroke="#78350f" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M20.5 9.5 C24 7 27.5 8 27 11 C24.5 12 22 11 20.5 9.5 Z" fill="#22c55e" />
+          <circle cx="15" cy="15.5" r="4.3" fill="#7e22ce" />
+          <circle cx="21" cy="15" r="4.3" fill="#9333ea" />
+          <circle cx="26" cy="16.5" r="4" fill="#a855f7" />
+          <circle cx="14" cy="22" r="4.2" fill="#9333ea" />
+          <circle cx="20.5" cy="21.5" r="4.4" fill="#a855f7" />
+          <circle cx="25.5" cy="23" r="3.9" fill="#7e22ce" />
+          <circle cx="17" cy="28" r="4" fill="#7e22ce" />
+          <circle cx="22.8" cy="28.5" r="3.9" fill="#9333ea" />
+          <circle cx="20" cy="33" r="3.6" fill="#a855f7" />
+          <circle cx="19" cy="20" r="1.1" fill="#e9d5ff" />
+          <circle cx="13.5" cy="14" r="1" fill="#e9d5ff" />
+        </>
+      );
+
+    case 'peach':
+      return (
+        <>
+          <path d="M20 10 L20.5 7" stroke="#78350f" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M20.5 9.5 C24.5 6.8 28.5 7.5 28 11 C25 12 22 11.2 20.5 9.5 Z" fill="#22c55e" />
+          <path d="M20 11.5 C13.5 10.5 9 15 9 22 C9 29 14.5 34 20 34 C25.5 34 31 29 31 22 C31 15 26.5 10.5 20 11.5 Z" fill="#fb923c" />
+          <path d="M21 12.5 C26.5 13 29.5 17 29.5 22 C29.5 27.5 25 32.5 20 33 C23 28.5 24 20.5 21 12.5 Z" fill="#f43f5e" opacity="0.55" />
+          <path d="M20 13.5 C18.8 18 19 23.5 20.5 28.5" stroke="#ea580c" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+          <path d="M13 17 C12 19.5 12 22 13 24" stroke="#fed7aa" strokeWidth="2" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'melon':
+      return (
+        <>
+          <path d="M6.5 19.5 C7.5 29.5 13.5 34 20.5 34 C27.5 34 33 29 33.5 19.5 Z" fill="#16a34a" />
+          <path d="M8.8 19.5 C9.8 27.2 14.8 31 20.5 31 C26.2 31 30.8 27 31.2 19.5 Z" fill="#dcfce7" />
+          <path d="M10.5 19.5 C11.5 25.5 15.5 29 20.5 29 C25.5 29 29.2 25.5 29.6 19.5 Z" fill="#ef4444" />
+          <circle cx="15.5" cy="22.5" r="1.2" fill="#1e293b" />
+          <circle cx="20.5" cy="24.5" r="1.2" fill="#1e293b" />
+          <circle cx="25" cy="22.5" r="1.2" fill="#1e293b" />
+        </>
+      );
+
+    case 'kiwi':
+      return (
+        <>
+          <ellipse cx="20" cy="21" rx="12.5" ry="10.5" transform="rotate(-15 20 21)" fill="#92400e" />
+          <ellipse cx="20" cy="21" rx="10.5" ry="8.6" transform="rotate(-15 20 21)" fill="#84cc16" />
+          <ellipse cx="20" cy="21" rx="4.5" ry="3.4" transform="rotate(-15 20 21)" fill="#ecfccb" />
+          <circle cx="14.5" cy="18" r="0.9" fill="#1e293b" />
+          <circle cx="19" cy="15.5" r="0.9" fill="#1e293b" />
+          <circle cx="24" cy="17" r="0.9" fill="#1e293b" />
+          <circle cx="25.5" cy="22" r="0.9" fill="#1e293b" />
+          <circle cx="21" cy="26" r="0.9" fill="#1e293b" />
+          <circle cx="15.5" cy="24.5" r="0.9" fill="#1e293b" />
+        </>
+      );
+
+    case 'pineapple':
+      return (
+        <>
+          <path d="M14.5 14 L13 7.5 L18 11.5 L20 5.5 L22 11.5 L27 7.5 L25.5 14 Z" fill="#16a34a" />
+          <ellipse cx="20" cy="24.5" rx="9.5" ry="10.5" fill="#f59e0b" />
+          <path d="M13 19.5 L27 29.5 M13 29.5 L27 19.5 M16.5 15.5 L28 24 M12 24 L23.5 33" stroke="#b45309" strokeWidth="1.5" strokeLinecap="round" opacity="0.65" />
+        </>
+      );
+
     case 'avocado':
       return (
         <>
@@ -226,6 +441,73 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
         </>
       );
 
+    case 'spinach':
+      return (
+        <>
+          <path d="M16 29 L14.5 34.5 M21.5 28.5 L21.5 34.5 M25.5 29.5 L27 34" stroke="#166534" strokeWidth="2" strokeLinecap="round" />
+          <path d="M14 29.5 C8.5 27 7 18.5 12 12.5 C15 9 18.5 10.5 19.5 15.5 C20.2 21 17.8 28 14 29.5 Z" fill="#15803d" />
+          <path d="M26.5 30 C32 27.5 33 19 28.5 13 C25.5 9.5 22 11 21 16 C20.2 21.5 22.8 28.5 26.5 30 Z" fill="#16a34a" />
+          <path d="M20 28.5 C14 25.5 13.5 14.5 20 8 C26.5 14.5 26 25.5 20 28.5 Z" fill="#22c55e" />
+          <path d="M20 11.5 L20 27.5 M14.2 16 L15.5 25 M26 16.5 L24.5 25.5" stroke="#bbf7d0" strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      );
+
+    case 'zucchini':
+      return (
+        <>
+          <rect x="11" y="9" width="8.5" height="23" rx="4.2" transform="rotate(-24 15.2 20.5)" fill="#15803d" />
+          <rect x="19" y="10" width="8.5" height="22" rx="4.2" transform="rotate(24 23.2 21)" fill="#16a34a" />
+          <path d="M12.5 14 L18 27 M24.5 15 L20 26.5" stroke="#4ade80" strokeWidth="1.6" strokeLinecap="round" opacity="0.8" />
+          <circle cx="10.2" cy="10.5" r="2" fill="#84cc16" />
+          <circle cx="27.8" cy="11.2" r="2" fill="#84cc16" />
+        </>
+      );
+
+    case 'eggplant':
+      return (
+        <>
+          <path d="M20 9.5 L20 6.5" stroke="#15803d" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M14 14.5 C12 20 11.5 27 15.5 31.5 C19.5 35.5 26 34 28.5 29 C30.8 24.5 28 16.5 24 12.5 Z" fill="#7e22ce" />
+          <path d="M15.5 19 C14.8 23.5 15.2 27 17.5 29.5" stroke="#d8b4fe" strokeWidth="2" strokeLinecap="round" fill="none" />
+          <path d="M14 14.5 L17.5 9.5 L20.5 12 L23.5 9.5 L25.5 14.5 L22 15.5 L19.5 13.5 L17 15.5 Z" fill="#22c55e" />
+        </>
+      );
+
+    case 'pepper':
+      return (
+        <>
+          <path d="M20 12 C20 8.5 22 6.5 24 6.5" stroke="#15803d" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+          <ellipse cx="14.5" cy="22.5" rx="5.5" ry="10.5" fill="#dc2626" />
+          <ellipse cx="25.5" cy="22.5" rx="5.5" ry="10.5" fill="#ef4444" />
+          <ellipse cx="20" cy="22" rx="6" ry="11.5" fill="#f87171" />
+          <path d="M13 17.5 C12.2 20 12.2 23 13 25" stroke="#fecaca" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+          <path d="M16 12.5 L20 14.5 L24 12.5" stroke="#16a34a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        </>
+      );
+
+    case 'broccoli':
+      return (
+        <>
+          <path d="M16.5 21 L18 33.5 C18 34.2 22 34.2 22 33.5 L23.5 21 Z" fill="#84cc16" />
+          <circle cx="13.5" cy="18" r="6" fill="#15803d" />
+          <circle cx="26.5" cy="18" r="6" fill="#16a34a" />
+          <circle cx="20" cy="13.5" r="6.8" fill="#22c55e" />
+          <circle cx="17.5" cy="11.5" r="1.4" fill="#86efac" />
+          <circle cx="24.5" cy="16" r="1.2" fill="#86efac" />
+        </>
+      );
+
+    case 'pumpkin':
+      return (
+        <>
+          <path d="M20 11 C20 8 22 6 24 6.5" stroke="#15803d" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+          <ellipse cx="13.5" cy="22.5" rx="6" ry="9.5" fill="#ea580c" />
+          <ellipse cx="26.5" cy="22.5" rx="6" ry="9.5" fill="#ea580c" />
+          <ellipse cx="20" cy="22.5" rx="6.5" ry="10.5" fill="#f97316" />
+          <path d="M17 17 C16.4 20 16.4 24 17 27" stroke="#fed7aa" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
     case 'potato':
       return (
         <>
@@ -248,6 +530,15 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
         </>
       );
 
+    case 'garlic':
+      return (
+        <>
+          <path d="M20 7 C18.5 11.5 11 16 11 24 C11 30 15 33.5 20 33.5 C25 33.5 29 30 29 24 C29 16 21.5 11.5 20 7 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.4" />
+          <path d="M20 8.5 C16.5 15 16 24 17.5 33 M20 8.5 C23.5 15 24 24 22.5 33" stroke="#cbd5e1" strokeWidth="1.3" fill="none" />
+          <path d="M17.5 33.5 L22.5 33.5 L21 35.5 L19 35.5 Z" fill="#a8a29e" />
+        </>
+      );
+
     case 'mushroom':
       return (
         <>
@@ -256,6 +547,30 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
           <circle cx="15" cy="15.5" r="2" fill="#fde68a" opacity="0.85" />
           <circle cx="24" cy="14" r="1.5" fill="#fde68a" opacity="0.85" />
           <circle cx="25.5" cy="18.5" r="1.2" fill="#fde68a" opacity="0.85" />
+        </>
+      );
+
+    case 'olive':
+      return (
+        <>
+          <path d="M12 13 L28 9.5" stroke="#78350f" strokeWidth="2" strokeLinecap="round" />
+          <path d="M16 12 C18 8 22 7.5 24 10 C21.5 12 18.5 12.5 16 12 Z" fill="#84cc16" />
+          <ellipse cx="14" cy="23.5" rx="5.5" ry="7.2" transform="rotate(-15 14 23.5)" fill="#65a30d" />
+          <circle cx="12.5" cy="18.5" r="1.7" fill="#ef4444" />
+          <ellipse cx="25" cy="23" rx="5.5" ry="7.2" transform="rotate(15 25 23)" fill="#334155" />
+          <path d="M23.5 18.5 C22.5 20.5 22.5 22.5 23.5 24" stroke="#94a3b8" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'legumes':
+      return (
+        <>
+          <path d="M7.5 25 C10 13 20 8.5 32.5 11.5 C31.5 23.5 21 31.5 7.5 25 Z" fill="#16a34a" />
+          <path d="M9.5 24 C12 15.5 20 12 30 13.5" stroke="#22c55e" strokeWidth="2" fill="none" />
+          <circle cx="14" cy="22.5" r="3" fill="#bef264" />
+          <circle cx="19.5" cy="19.5" r="3.2" fill="#a3e635" />
+          <circle cx="25" cy="16.5" r="3" fill="#bef264" />
+          <circle cx="29" cy="13.5" r="2.2" fill="#a3e635" />
         </>
       );
 
@@ -290,6 +605,16 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
         </>
       );
 
+    case 'mozzarella':
+      return (
+        <>
+          <ellipse cx="23.5" cy="26" rx="9.5" ry="6.5" fill="#ef4444" />
+          <path d="M8 21 C8 14.5 12.5 11 18.5 11 C24.5 11 29 14.5 29 21 C29 27.5 24.5 31 18.5 31 C12.5 31 8 27.5 8 21 Z" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.4" />
+          <path d="M12 16 C11 18 11 21 12 23" stroke="#e2e8f0" strokeWidth="2" strokeLinecap="round" fill="none" />
+          <path d="M24 10 C27.5 7 32.5 8 31.5 12 C28.5 13 25.5 12 24 10 Z" fill="#16a34a" />
+        </>
+      );
+
     case 'cheese':
       return (
         <>
@@ -320,12 +645,27 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
         </>
       );
 
-    case 'bread':
+    case 'tortelloni':
       return (
         <>
-          <path d="M7.5 23.5 C7.5 16 12.8 11.5 20 11.5 C27.2 11.5 32.5 16 32.5 23.5 L32.5 27.5 C32.5 29.8 30.8 31 28.5 31 L11.5 31 C9.2 31 7.5 29.8 7.5 27.5 Z" fill="#d97706" />
-          <path d="M9.5 23 C9.5 17 14 13.5 20 13.5 C26 13.5 30.5 17 30.5 23 L9.5 23 Z" fill="#f59e0b" />
-          <path d="M14.5 14.5 L17 18.5 M20 13.8 L22.5 18 M25.5 15 L27.5 18.8" stroke="#fef3c7" strokeWidth="2" strokeLinecap="round" />
+          <path d="M9.5 24 C8.5 15.5 14 10 20 10 C26 10 31.5 15.5 30.5 24 C32 26.5 30 29.5 27.5 28.5 C25 26 22.5 25 20 25 C17.5 25 15 26 12.5 28.5 C10 29.5 8 26.5 9.5 24 Z" fill="#f59e0b" />
+          <path d="M12 21.5 C12 15.5 15.5 12.5 20 12.5 C24.5 12.5 28 15.5 28 21.5 C25.5 20 22.5 19.5 20 19.5 C17.5 19.5 14.5 20 12 21.5 Z" fill="#fde68a" />
+          <path d="M13.5 25.5 C15.5 23 17.8 22.2 20 22.2 C22.2 22.2 24.5 23 26.5 25.5" stroke="#b45309" strokeWidth="2" strokeLinecap="round" fill="none" />
+          <path d="M14.5 14 L16 17 M20 13 L20 16.5 M25.5 14 L24 17" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M18.5 9.5 C21 6.5 25.5 7 25 10.5 C22.5 11.2 20 10.8 18.5 9.5 Z" fill="#22c55e" />
+          <path d="M10 32.5 C14.5 30.5 25.5 30.5 30 32.5" stroke="#ef4444" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'gnocchi':
+      return (
+        <>
+          <ellipse cx="14.5" cy="18" rx="6.5" ry="4.8" transform="rotate(-18 14.5 18)" fill="#fde68a" stroke="#d97706" strokeWidth="1.1" />
+          <ellipse cx="25.5" cy="18.5" rx="6.5" ry="4.8" transform="rotate(15 25.5 18.5)" fill="#fcd34d" stroke="#d97706" strokeWidth="1.1" />
+          <ellipse cx="20" cy="26.5" rx="7" ry="5" fill="#fde68a" stroke="#d97706" strokeWidth="1.1" />
+          <path d="M17.5 23.5 L17.5 29.5 M20 23 L20 30 M22.5 23.5 L22.5 29.5" stroke="#b45309" strokeWidth="1.3" strokeLinecap="round" />
+          <path d="M12.5 16 L14 19.8 M15.5 15.5 L17 19.3" stroke="#b45309" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M23.5 12 C26.5 9.5 30 10.5 29 13.5 C26.5 14.2 24.5 13.5 23.5 12 Z" fill="#16a34a" />
         </>
       );
 
@@ -346,6 +686,67 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
           <path d="M10.5 21 C10.5 14.5 14.5 11.5 20 11.5 C25.5 11.5 29.5 14.5 29.5 21 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.2" />
           <path d="M8 21 L32 21 C31.5 28.5 26.5 33 20 33 C13.5 33 8.5 28.5 8 21 Z" fill="#0ea5e9" />
           <path d="M14 17.5 L16 16 M20 15.5 L22.2 16.5 M24.5 18 L26 16.5" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      );
+
+    case 'pizza':
+      return (
+        <>
+          <path d="M8.5 13 C15.5 9.5 24.5 9.5 31.5 13 L20 34 Z" fill="#fde047" stroke="#f59e0b" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M8 12.5 C15.5 8.5 24.5 8.5 32 12.5 L30.2 16 C23.8 13 16.2 13 9.8 16 Z" fill="#d97706" />
+          <circle cx="17" cy="19.5" r="2.3" fill="#dc2626" />
+          <circle cx="23.5" cy="21" r="2.2" fill="#dc2626" />
+          <circle cx="20" cy="27" r="2" fill="#dc2626" />
+          <path d="M19.5 17 C21 15.5 23 16 22.5 17.8 C21 18.2 19.8 18 19.5 17 Z" fill="#16a34a" />
+        </>
+      );
+
+    case 'bread':
+      return (
+        <>
+          <path d="M7.5 23.5 C7.5 16 12.8 11.5 20 11.5 C27.2 11.5 32.5 16 32.5 23.5 L32.5 27.5 C32.5 29.8 30.8 31 28.5 31 L11.5 31 C9.2 31 7.5 29.8 7.5 27.5 Z" fill="#d97706" />
+          <path d="M9.5 23 C9.5 17 14 13.5 20 13.5 C26 13.5 30.5 17 30.5 23 L9.5 23 Z" fill="#f59e0b" />
+          <path d="M14.5 14.5 L17 18.5 M20 13.8 L22.5 18 M25.5 15 L27.5 18.8" stroke="#fef3c7" strokeWidth="2" strokeLinecap="round" />
+        </>
+      );
+
+    case 'cracker':
+      return (
+        <>
+          <rect x="9" y="9" width="22" height="22" rx="4" fill="#f59e0b" />
+          <rect x="11" y="11" width="18" height="18" rx="2.5" fill="#fbbf24" />
+          <circle cx="15" cy="15" r="1.1" fill="#92400e" />
+          <circle cx="20" cy="15" r="1.1" fill="#92400e" />
+          <circle cx="25" cy="15" r="1.1" fill="#92400e" />
+          <circle cx="15" cy="20" r="1.1" fill="#92400e" />
+          <circle cx="20" cy="20" r="1.1" fill="#92400e" />
+          <circle cx="25" cy="20" r="1.1" fill="#92400e" />
+          <circle cx="15" cy="25" r="1.1" fill="#92400e" />
+          <circle cx="20" cy="25" r="1.1" fill="#92400e" />
+          <circle cx="25" cy="25" r="1.1" fill="#92400e" />
+        </>
+      );
+
+    case 'flour':
+      return (
+        <>
+          <path d="M13 8 L27 8 L25.5 12 L14.5 12 Z" fill="#d97706" />
+          <path d="M13.5 12 L26.5 12 L29 31.5 C29 33 27.8 34 26.2 34 L13.8 34 C12.2 34 11 33 11 31.5 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.3" />
+          <rect x="13" y="18.5" width="14" height="9.5" rx="2" fill="#fde68a" />
+          <path d="M20 20.5 L20 26.5 M18 22.5 L20 21 M22 22.5 L20 21 M18 25 L20 23.5 M22 25 L20 23.5" stroke="#b45309" strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      );
+
+    case 'cereal':
+      return (
+        <>
+          <circle cx="15" cy="18.5" r="3" fill="#f59e0b" />
+          <circle cx="20.5" cy="16.5" r="3.2" fill="#fbbf24" />
+          <circle cx="25.5" cy="19" r="3" fill="#f59e0b" />
+          <circle cx="17.5" cy="20" r="1.5" fill="#ef4444" />
+          <circle cx="23" cy="19.5" r="1.4" fill="#ef4444" />
+          <path d="M8 21 L32 21 C31.2 28.5 26.2 33 20 33 C13.8 33 8.8 28.5 8 21 Z" fill="#0ea5e9" />
+          <rect x="7.5" y="19.5" width="25" height="3" rx="1.5" fill="#38bdf8" />
         </>
       );
 
@@ -383,6 +784,17 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
         </>
       );
 
+    case 'honey':
+      return (
+        <>
+          <rect x="12.5" y="7.5" width="15" height="4.5" rx="1.8" fill="#dc2626" />
+          <path d="M11 14 C11 12.5 12.5 12 14 12 L26 12 C27.5 12 29 12.5 29 14 L29.5 31 C29.5 32.8 28 34 26 34 L14 34 C12 34 10.5 32.8 10.5 31 Z" fill="#f59e0b" />
+          <rect x="12.5" y="19" width="15" height="9" rx="1.5" fill="#fef3c7" />
+          <circle cx="20" cy="23.5" r="2.2" fill="#d97706" />
+          <path d="M13 15 L27 15" stroke="#fde68a" strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      );
+
     case 'coffee':
       return (
         <>
@@ -391,6 +803,18 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
           <path d="M26.5 17.5 C30 17.5 31.5 19.5 31.5 22 C31.5 24.5 29.5 26 26 26" stroke="#92400e" strokeWidth="2.4" fill="none" />
           <ellipse cx="18.5" cy="15.5" rx="8.5" ry="2.2" fill="#d97706" />
           <rect x="8.5" y="32.5" width="20" height="2.6" rx="1.3" fill="#cbd5e1" />
+        </>
+      );
+
+    case 'tea':
+      return (
+        <>
+          <path d="M15 11 C14 9 15.5 7.5 15 6 M21 11 C20 9 21.5 7.5 21 6" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+          <path d="M9.5 15.5 L26.5 15.5 L24.5 28.5 C24 31.5 21.5 33 18 33 C14.5 33 12 31.5 11.5 28.5 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.3" />
+          <path d="M26 17.5 C29.5 17.5 31 19.5 31 22 C31 24.5 29 26 25.5 26" stroke="#cbd5e1" strokeWidth="2.2" fill="none" />
+          <ellipse cx="18" cy="15.5" rx="8.5" ry="2.2" fill="#f59e0b" />
+          <path d="M21 15.5 L21 22" stroke="#94a3b8" strokeWidth="1.2" />
+          <rect x="19" y="21.5" width="4.2" height="5" rx="1" fill="#22c55e" />
         </>
       );
 
@@ -405,6 +829,16 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
         </>
       );
 
+    case 'cured_meat':
+      return (
+        <>
+          <path d="M8.5 24 C8.5 15 15.5 10.5 24 11.5 C29.5 12.2 32 16 31.5 21 C31 26.5 25.5 30.5 17.5 30.5 C11.5 30.5 8.5 27.5 8.5 24 Z" fill="#fb7185" />
+          <path d="M11.5 22.5 C13 16 18 13.5 24.5 14 C27.5 14.3 29 17 28.5 20.5 C28 24 23.5 27 17.5 27 C13.5 27 11.5 25 11.5 22.5 Z" fill="#f43f5e" />
+          <path d="M14 17.5 C17 16.5 20.5 17 23.5 18.5 M15.5 22.5 C18.5 21.5 22 22 25 23.5" stroke="#ffe4e6" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+          <path d="M8.5 25.5 C10 29 14.5 31.5 21 31" stroke="#fecdd3" strokeWidth="2" strokeLinecap="round" fill="none" />
+        </>
+      );
+
     case 'meat':
       return (
         <>
@@ -412,6 +846,28 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
           <path d="M11 21.5 C11 15.5 15.8 12.2 23 13 C27.5 13.5 29.8 16.8 29.8 20.8 C29.8 25.5 26 28.5 19 28.5 C13.5 28.5 11 25.5 11 21.5 Z" fill="#fb7185" />
           <circle cx="16.5" cy="19.5" r="2.8" fill="#ffe4e6" />
           <path d="M22.5 20.5 C24.5 19.5 26.5 20.5 27 22.5" stroke="#ffe4e6" strokeWidth="2" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'shrimp':
+      return (
+        <>
+          <path d="M27 13 C31 16 32 23 28 28 C25 31.5 20 32.5 16 30.5 C14 29.5 14.5 26.5 17 26.5 C20 26.5 23 25 24 22 C25 19 23.5 16.5 20 16.5 C16.5 16.5 14 18.5 12 20 L8.5 17 C11 11.5 21.5 9 27 13 Z" fill="#f97316" />
+          <path d="M12.5 15.5 C10 13 8 11 7 8.5 M14.5 13.5 C13 10.5 12.5 8.5 13 6.5" stroke="#ea580c" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+          <circle cx="14.5" cy="15.5" r="1.2" fill="#0f172a" />
+          <path d="M25.5 16.5 L29.5 18 M25.5 21.5 L30.5 22" stroke="#fed7aa" strokeWidth="1.4" strokeLinecap="round" />
+        </>
+      );
+
+    case 'canned':
+      return (
+        <>
+          <path d="M8.5 15 L31.5 15 L31.5 28.5 C31.5 31.2 26.4 33 20 33 C13.6 33 8.5 31.2 8.5 28.5 Z" fill="#0284c7" />
+          <ellipse cx="20" cy="15" rx="11.5" ry="3.8" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.3" />
+          <ellipse cx="20" cy="15" rx="7.5" ry="2.2" fill="#cbd5e1" />
+          <circle cx="25.5" cy="15" r="1.3" fill="#64748b" />
+          <path d="M14 23.5 C16.5 20.5 21 20.5 24.5 23.5 C21 26.5 16.5 26.5 14 23.5 Z" fill="#facc15" />
+          <path d="M24 23.5 L27 21.5 L27 25.5 Z" fill="#facc15" />
         </>
       );
 
@@ -426,6 +882,22 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
         </>
       );
 
+    case 'salt':
+      return (
+        <>
+          <path d="M13 13 C13 9 16 6.5 20 6.5 C24 6.5 27 9 27 13 Z" fill="#94a3b8" />
+          <rect x="12" y="12.5" width="16" height="2.8" rx="1.2" fill="#64748b" />
+          <circle cx="17.5" cy="9.5" r="0.9" fill="#334155" />
+          <circle cx="20" cy="8.5" r="0.9" fill="#334155" />
+          <circle cx="22.5" cy="9.5" r="0.9" fill="#334155" />
+          <path d="M13 15.5 L27 15.5 L28.5 31.5 C28.5 33 27.3 34 25.8 34 L14.2 34 C12.7 34 11.5 33 11.5 31.5 Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.3" />
+          <path d="M12.3 24.5 L27.7 24.5 L28 31.5 C28 32.5 27 33.2 25.8 33.2 L14.2 33.2 C13 33.2 12 32.5 12 31.5 Z" fill="#ffffff" />
+          <path d="M15.5 17.5 L15 22.5" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="31.5" cy="12" r="1" fill="#cbd5e1" />
+          <circle cx="33" cy="15.5" r="0.9" fill="#94a3b8" />
+        </>
+      );
+
     case 'oil':
       return (
         <>
@@ -436,6 +908,26 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
         </>
       );
 
+    case 'sauce':
+      return (
+        <>
+          <rect x="13" y="7.5" width="14" height="4.5" rx="1.5" fill="#16a34a" />
+          <path d="M11.5 14 C11.5 12.5 13 12 14.5 12 L25.5 12 C27 12 28.5 12.5 28.5 14 L29 31.5 C29 33 27.5 34 25.5 34 L14.5 34 C12.5 34 11 33 11 31.5 Z" fill="#84cc16" />
+          <rect x="13" y="19" width="14" height="9" rx="1.5" fill="#f8fafc" />
+          <path d="M16 23.5 L24 23.5" stroke="#16a34a" strokeWidth="2.2" strokeLinecap="round" />
+        </>
+      );
+
+    case 'nuts':
+      return (
+        <>
+          <ellipse cx="14.5" cy="22.5" rx="6" ry="8" transform="rotate(-22 14.5 22.5)" fill="#b45309" />
+          <ellipse cx="25.5" cy="21" rx="6" ry="7.5" transform="rotate(18 25.5 21)" fill="#d97706" />
+          <circle cx="20" cy="26" r="5.5" fill="#f59e0b" />
+          <path d="M13 18.5 C12.5 21 13 23.5 14 25.5 M20 22 L20 30" stroke="#92400e" strokeWidth="1.4" strokeLinecap="round" />
+        </>
+      );
+
     case 'water':
       return (
         <>
@@ -443,6 +935,39 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
           <path d="M16.5 9.5 L23.5 9.5 L24.5 13.5 L26.5 16 L26.5 33 C26.5 34 25.6 34.5 24.5 34.5 L15.5 34.5 C14.4 34.5 13.5 34 13.5 33 L13.5 16 L15.5 13.5 Z" fill="#bae6fd" stroke="#38bdf8" strokeWidth="1.3" />
           <rect x="13.8" y="19.5" width="12.4" height="7" fill="#0ea5e9" />
           <path d="M15.5 23 Q17.8 21.5 20 23 T24.5 23" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'beer':
+      return (
+        <>
+          <path d="M26.5 17.5 C30 17.5 31.5 19.5 31.5 22.5 C31.5 25.5 30 27.5 26.5 27.5" stroke="#cbd5e1" strokeWidth="2.4" fill="none" />
+          <rect x="11" y="14" width="15.5" height="20" rx="2.5" fill="#f59e0b" />
+          <path d="M14.5 19.5 L14.5 30 M18.5 19.5 L18.5 30 M22.5 19.5 L22.5 30" stroke="#fbbf24" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M9.5 14 C9.5 11.5 11.5 10 14 10 C15.2 8 18 7.5 20 9 C22 7.5 25.5 8.5 26.5 11 C28 11.5 28 14.5 26 15.5 L11.5 15.5 C10 15.5 9.5 14.8 9.5 14 Z" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
+        </>
+      );
+
+    case 'wine':
+      return (
+        <>
+          <rect x="13" y="6" width="4" height="4" rx="1" fill="#dc2626" />
+          <path d="M13 10 L17 10 L17.8 14 L20.5 17.5 L20.5 33 C20.5 34 19.8 34.5 18.8 34.5 L11.2 34.5 C10.2 34.5 9.5 34 9.5 33 L9.5 17.5 L12.2 14 Z" fill="#166534" />
+          <rect x="10.8" y="21" width="8.4" height="6.5" rx="1" fill="#fef3c7" />
+          <path d="M23 18 L31.5 18 L30.8 22.5 C30.5 24.8 29 26.2 27.2 26.2 C25.5 26.2 24 24.8 23.7 22.5 Z" fill="#be123c" />
+          <path d="M27.2 26.2 L27.2 33.5 M24 33.5 L30.5 33.5" stroke="#cbd5e1" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      );
+
+    case 'soda':
+      return (
+        <>
+          <rect x="12.5" y="9" width="15" height="24" rx="3" fill="#ef4444" />
+          <rect x="13" y="7.5" width="14" height="3" rx="1.4" fill="#cbd5e1" />
+          <rect x="13" y="31.5" width="14" height="2.5" rx="1.2" fill="#cbd5e1" />
+          <path d="M12.5 22 L27.5 17.5 L27.5 21 L12.5 25.5 Z" fill="#ffffff" opacity="0.92" />
+          <circle cx="17" cy="14" r="1.2" fill="#fca5a5" />
+          <circle cx="22.5" cy="27.5" r="1.3" fill="#fca5a5" />
         </>
       );
 
@@ -473,6 +998,40 @@ function renderArtVector(artKey: GroceryArtKey): React.ReactNode {
           <ellipse cx="20" cy="13" rx="9.5" ry="3.6" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.3" />
           <ellipse cx="20" cy="13" rx="3.4" ry="1.4" fill="#94a3b8" />
           <path d="M25.5 16.5 L25.5 29" stroke="#e2e8f0" strokeWidth="1.6" strokeDasharray="3 2" />
+        </>
+      );
+
+    case 'hygiene':
+      return (
+        <>
+          <path d="M16 8 L25 8 M20 8 L20 12.5" stroke="#94a3b8" strokeWidth="2.2" strokeLinecap="round" />
+          <rect x="17" y="11" width="6" height="3.5" rx="1" fill="#0d9488" />
+          <path d="M12.5 16.5 C12.5 14.8 14 14 16 14 L24 14 C26 14 27.5 14.8 27.5 16.5 L27.5 32 C27.5 33.5 26.2 34.5 24.5 34.5 L15.5 34.5 C13.8 34.5 12.5 33.5 12.5 32 Z" fill="#14b8a6" />
+          <rect x="14.5" y="20" width="11" height="8" rx="1.5" fill="#ffffff" />
+          <path d="M20 21.5 C20 21.5 21.8 23.6 21.8 24.8 C21.8 25.8 21 26.5 20 26.5 C19 26.5 18.2 25.8 18.2 24.8 C18.2 23.6 20 21.5 20 21.5 Z" fill="#2dd4bf" />
+        </>
+      );
+
+    case 'sponge':
+      return (
+        <>
+          <rect x="9" y="13" width="22" height="6" rx="2.5" fill="#16a34a" />
+          <rect x="9" y="17.5" width="22" height="12.5" rx="3" fill="#facc15" />
+          <circle cx="14.5" cy="22" r="1.2" fill="#ca8a04" opacity="0.55" />
+          <circle cx="21" cy="25.5" r="1.4" fill="#ca8a04" opacity="0.55" />
+          <circle cx="25.5" cy="22" r="1.1" fill="#ca8a04" opacity="0.55" />
+          <circle cx="28" cy="10.5" r="2.2" fill="#bae6fd" />
+          <circle cx="13" cy="10" r="1.5" fill="#e0f2fe" />
+        </>
+      );
+
+    case 'trash_bag':
+      return (
+        <>
+          <path d="M16 12 L14 8 L20 10 L26 8 L24 12 Z" fill="#475569" />
+          <rect x="16" y="11" width="8" height="2.8" rx="1.4" fill="#0ea5e9" />
+          <path d="M15.5 13.5 L24.5 13.5 C28.5 18 30.5 23.5 29.5 30 C29 32.8 26.5 34.2 20 34.2 C13.5 34.2 11 32.8 10.5 30 C9.5 23.5 11.5 18 15.5 13.5 Z" fill="#334155" />
+          <path d="M14.5 19 C13.8 22.5 13.8 26 14.8 29" stroke="#64748b" strokeWidth="1.8" strokeLinecap="round" fill="none" />
         </>
       );
 
@@ -511,7 +1070,7 @@ export function GroceryProductArt({
     <svg
       viewBox="0 0 40 40"
       aria-hidden="true"
-      className={`${className} shrink-0 select-none transition-opacity ${
+      className={`${className} shrink-0 select-none pointer-events-none transition-opacity ${
         muted ? 'opacity-80' : 'opacity-100'
       }`}
     >

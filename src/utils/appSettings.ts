@@ -168,6 +168,10 @@ export function applyThemeToDocument(
     root.style.colorScheme = 'light';
   }
   root.setAttribute('data-accent', accentPalette);
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', theme === 'dark' ? '#020617' : '#f8fafc');
+  }
 }
 
 function persistLocalAndApplySideEffects(next: AppSettings): void {

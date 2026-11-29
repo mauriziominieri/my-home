@@ -520,8 +520,16 @@ function parsePriceVal(raw: string | undefined): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
 }
 
+function sanitizeGroceryPhotoDataUrl(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('data:image/')) return undefined;
+  return trimmed.slice(0, 12_000);
+}
+
 export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProduct {
   const kv = parseKvString(article.specs);
+  const photoDataUrl = sanitizeGroceryPhotoDataUrl(article.manualExtractText);
   return {
     id: article.id,
     name: article.name,
@@ -532,6 +540,7 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
     priceConad: parsePriceVal(kv.CONAD),
     inShoppingList: Boolean(article.familyWarranty),
     notes: article.notes || undefined,
+    photoDataUrl,
   };
 }
 
@@ -541,6 +550,7 @@ export function groceryProductToArticlePayload(
   const ins = item.priceIns !== null ? item.priceIns.toFixed(2) : '-';
   const md = item.priceMd !== null ? item.priceMd.toFixed(2) : '-';
   const conad = item.priceConad !== null ? item.priceConad.toFixed(2) : '-';
+  const photoDataUrl = sanitizeGroceryPhotoDataUrl(item.photoDataUrl);
   return {
     name: item.name.trim().slice(0, 80),
     brand: (item.category || 'Condimenti & Dispensa').trim().slice(0, 60),
@@ -550,6 +560,7 @@ export function groceryProductToArticlePayload(
     familyWarranty: Boolean(item.inShoppingList),
     specs: `INS:${ins}|MD:${md}|CONAD:${conad}`.slice(0, 240),
     notes: item.notes ? item.notes.trim().slice(0, 240) : undefined,
+    manualExtractText: photoDataUrl,
   };
 }
 
@@ -564,6 +575,41 @@ export interface GroceryShoppingListCloudState {
   ids: string[];
   quickItems: QuickGroceryItem[];
   updatedAt: number;
+  purchaseCounts?: Record<string, number>;
+  lastBoughtAt?: Record<string, number>;
+}
+
+export function sanitizeGroceryStatMap(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [rawKey, rawVal] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = rawKey.trim().slice(0, 80);
+    if (!cleanKey) continue;
+    if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
+    const rounded = Math.round(rawVal);
+    if (rounded > 0) {
+      out[cleanKey] = rounded;
+    }
+  }
+  return out;
+}
+
+export function mergeGroceryStatMaps(
+  a?: Record<string, number>,
+  b?: Record<string, number>
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const src of [a, b]) {
+    if (!src) continue;
+    for (const [k, v] of Object.entries(src)) {
+      if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue;
+      const clean = Math.round(v);
+      if (!out[k] || clean > out[k]) {
+        out[k] = clean;
+      }
+    }
+  }
+  return out;
 }
 
 export function sanitizeShoppingListIds(raw: unknown): string[] {
@@ -615,10 +661,14 @@ export function parseGroceryShoppingListDoc(
       parsed.updatedAt > 0
         ? Math.round(parsed.updatedAt)
         : 0;
+    const purchaseCounts = sanitizeGroceryStatMap(parsed.purchaseCounts);
+    const lastBoughtAt = sanitizeGroceryStatMap(parsed.lastBoughtAt);
     return {
       ids: sanitizeShoppingListIds(parsed.ids),
       quickItems: sanitizeQuickGroceryItems(parsed.quickItems),
       updatedAt,
+      ...(Object.keys(purchaseCounts).length > 0 ? { purchaseCounts } : {}),
+      ...(Object.keys(lastBoughtAt).length > 0 ? { lastBoughtAt } : {}),
     };
   } catch {
     return null;
@@ -639,14 +689,39 @@ export function buildGroceryShoppingListFirestorePayload(
 
   const idsToSave = [...cleanIds];
   const quickToSave = [...cleanQuick];
-  let serialized = JSON.stringify({ ids: idsToSave, quickItems: quickToSave, updatedAt });
+  const countsToSave = sanitizeGroceryStatMap(state.purchaseCounts);
+  let lastToSave: Record<string, number> | undefined = sanitizeGroceryStatMap(state.lastBoughtAt);
+  if (Object.keys(lastToSave).length === 0) lastToSave = undefined;
+
+  const serializeCurrent = () =>
+    JSON.stringify({
+      ids: idsToSave,
+      quickItems: quickToSave,
+      updatedAt,
+      ...(Object.keys(countsToSave).length > 0 ? { purchaseCounts: countsToSave } : {}),
+      ...(lastToSave && Object.keys(lastToSave).length > 0 ? { lastBoughtAt: lastToSave } : {}),
+    });
+
+  let serialized = serializeCurrent();
+  if (serialized.length > 12_000 && lastToSave) {
+    lastToSave = undefined;
+    serialized = serializeCurrent();
+  }
+  if (serialized.length > 12_000 && Object.keys(countsToSave).length > 0) {
+    const ascendingByCount = Object.entries(countsToSave).sort((a, b) => a[1] - b[1]);
+    for (const [k] of ascendingByCount) {
+      if (serialized.length <= 12_000) break;
+      delete countsToSave[k];
+      serialized = serializeCurrent();
+    }
+  }
   while (serialized.length > 12_000 && quickToSave.length > 0) {
     quickToSave.pop();
-    serialized = JSON.stringify({ ids: idsToSave, quickItems: quickToSave, updatedAt });
+    serialized = serializeCurrent();
   }
   while (serialized.length > 12_000 && idsToSave.length > 0) {
     idsToSave.pop();
-    serialized = JSON.stringify({ ids: idsToSave, quickItems: quickToSave, updatedAt });
+    serialized = serializeCurrent();
   }
 
   return {
