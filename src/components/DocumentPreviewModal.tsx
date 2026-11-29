@@ -7,6 +7,8 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  Maximize2,
+  Minimize2,
   X,
   ZoomIn,
   ZoomOut,
@@ -182,7 +184,7 @@ const PdfCanvasPage: React.FC<PdfCanvasPageProps> = ({
   return (
     <div
       ref={wrapperRef}
-      className="relative flex flex-col items-center bg-white rounded-xl border border-slate-200 dark:border-slate-700 shadow-xs overflow-hidden mx-auto"
+      className="relative flex flex-col items-center bg-white sm:rounded-lg border-y sm:border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden mx-auto"
       style={{
         width: `${targetRenderWidth}px`,
         minHeight: renderedKey === currentKey ? undefined : `${aspectHeight}px`,
@@ -215,6 +217,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   const [content, setContent] = useState<PreviewContent | null>(null);
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState(true);
   const [containerWidth, setContainerWidth] = useState(340);
   const bodyScrollRef = useRef<HTMLDivElement>(null);
 
@@ -231,14 +234,16 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     const el = bodyScrollRef.current;
     if (!el) return;
     const updateWidth = () => {
-      const inner = Math.max(260, el.clientWidth - 24);
-      setContainerWidth(Math.min(inner, 840));
+      const paddingAllowance = isFullscreen ? 8 : 24;
+      const maxTarget = isFullscreen ? 1400 : 840;
+      const inner = Math.max(260, el.clientWidth - paddingAllowance);
+      setContainerWidth(Math.min(inner, maxTarget));
     };
     updateWidth();
     const ro = new ResizeObserver(updateWidth);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [target]);
+  }, [target, isFullscreen]);
 
   useEffect(() => {
     if (!target) {
@@ -246,6 +251,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       setError(null);
       setLoading(false);
       setZoom(1);
+      setIsFullscreen(true);
       return;
     }
 
@@ -256,6 +262,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     setError(null);
     setContent(null);
     setZoom(1);
+    setIsFullscreen(true);
 
     const resolveFromBlob = async (
       blob: Blob,
@@ -479,15 +486,23 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/75 backdrop-blur-xs md:p-4"
-      onClick={onClose}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 flex flex-col bg-slate-100 dark:bg-slate-950'
+          : 'fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/75 backdrop-blur-xs md:p-4'
+      }
+      onClick={isFullscreen ? undefined : onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full h-[92dvh] md:h-[88vh] md:max-w-4xl flex flex-col bg-slate-100 dark:bg-slate-950 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden"
+        className={
+          isFullscreen
+            ? 'w-full h-dvh flex flex-col bg-slate-100 dark:bg-slate-950 overflow-hidden'
+            : 'w-full h-[92dvh] md:h-[88vh] md:max-w-4xl flex flex-col bg-slate-100 dark:bg-slate-950 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden'
+        }
       >
         {/* Top bar */}
-        <div className="px-4 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3 sm:px-4 py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
               {target.title}
@@ -516,7 +531,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setZoom((z) => Math.min(2, Number((z + 0.25).toFixed(2))))}
+                  onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
                   aria-label="Aumenta zoom"
                   title="Aumenta zoom"
                   className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded"
@@ -526,14 +541,30 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               </div>
             )}
 
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((prev) => !prev)}
+              aria-label={isFullscreen ? 'Riduci in finestra' : 'Schermo intero'}
+              title={isFullscreen ? 'Riduci in finestra' : 'Schermo intero'}
+              className="hidden md:inline-flex min-w-[36px] min-h-[36px] items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
+
             {content && (
               <button
                 type="button"
                 onClick={handleDownloadCurrent}
-                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors"
+                aria-label="Scarica"
+                title="Scarica"
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Scarica</span>
+                <span className="hidden sm:inline">Scarica</span>
               </button>
             )}
 
@@ -551,7 +582,11 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         {/* Viewer Body */}
         <div
           ref={bodyScrollRef}
-          className="flex-1 overflow-auto p-3 sm:p-4 space-y-3"
+          className={
+            isFullscreen
+              ? 'flex-1 overflow-auto p-1 sm:p-2 space-y-2'
+              : 'flex-1 overflow-auto p-3 sm:p-4 space-y-3'
+          }
         >
           {loading ? (
             <div className="h-full min-h-[260px] flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
@@ -568,7 +603,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             </div>
           ) : content?.kind === 'pdf' ? (
             pdfDoc ? (
-              <div className="space-y-3 pb-4">
+              <div className={isFullscreen ? 'space-y-2 pb-2' : 'space-y-3 pb-4'}>
                 {Array.from({ length: pdfDoc.numPages }, (_, idx) => idx + 1).map((pageNum) => (
                   <PdfCanvasPage
                     key={pageNum}
@@ -590,7 +625,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               <img
                 src={content.url}
                 alt={target.title}
-                className="max-w-full max-h-full object-contain rounded-xl shadow-sm bg-white"
+                className="max-w-full max-h-full object-contain rounded-lg shadow-sm bg-white"
               />
             </div>
           ) : content?.kind === 'html' ? (
@@ -598,7 +633,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               title={target.title}
               sandbox=""
               srcDoc={content.html}
-              className="w-full h-full min-h-[65vh] bg-white rounded-xl border border-slate-200 dark:border-slate-800"
+              className="w-full h-full min-h-[75vh] bg-white rounded-lg border border-slate-200 dark:border-slate-800"
             />
           ) : content?.kind === 'text' ? (
             <pre className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-mono text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words">

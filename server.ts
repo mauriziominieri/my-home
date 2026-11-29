@@ -7580,6 +7580,122 @@ async function startServer() {
     res.json({ ok: true, deletedCount });
   });
 
+  app.post('/api/whatsapp/callmebot', async (req, res) => {
+    const { projectId } = readAppletFirebaseConfig();
+    try {
+      await verifyFirebaseIdToken(req.headers.authorization, projectId);
+    } catch (authErr) {
+      const code = authErr instanceof Error ? authErr.message : 'unauthorized';
+      res.status(code === 'forbidden_email' ? 403 : 401).json({ ok: false, errorCode: code });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const phoneDigits = String(body.phone || '').replace(/[^\d]/g, '');
+    const apiKey = String(body.apiKey || '').trim();
+    const mode = body.mode === 'test' ? 'test' : 'send';
+    const rawText = String(body.text || '').trim();
+    const text = (
+      rawText ||
+      (mode === 'test'
+        ? '[My Home] Test connessione WhatsApp CallMeBot OK — bot attivo!'
+        : '[My Home] Promemoria scadenze attivo.')
+    ).slice(0, 1400);
+
+    if (phoneDigits.length < 8 || phoneDigits.length > 16) {
+      res.status(400).json({
+        ok: false,
+        status: 'error',
+        message: 'Numero WhatsApp non valido (inserisci prefisso + numero, es. 39333...).',
+      });
+      return;
+    }
+    if (!apiKey || apiKey.length > 128) {
+      res.status(400).json({
+        ok: false,
+        status: 'error',
+        message: 'CallMeBot API Key mancante o non valida.',
+      });
+      return;
+    }
+
+    const waUrl =
+      'https://api.callmebot.com/whatsapp.php?phone=' +
+      encodeURIComponent(phoneDigits) +
+      '&text=' +
+      encodeURIComponent(text) +
+      '&apikey=' +
+      encodeURIComponent(apiKey);
+
+    try {
+      const upstream = await fetch(waUrl, {
+        method: 'GET',
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(15_000),
+      });
+      const httpStatus = upstream.status;
+      const rawBody = await upstream.text().catch(() => '');
+      const plainText = rawBody
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const isPaused =
+        httpStatus === 208 ||
+        /account\s+is\s*(?:<b>)?\s*paused|send\s+the\s+word\s*["'<>b]*\s*resume/i.test(rawBody);
+
+      if (isPaused) {
+        const urlMatch = rawBody.match(/https:\/\/wa\.me\/[^\s"'<>]+/i);
+        const phoneMatch = rawBody.match(/to\s+your\s+bot\s*\(?\s*(\+[\d\s]{6,22})\s*\)?/i);
+        const resumeUrl = urlMatch ? urlMatch[0] : 'https://wa.me/34644992698?text=Resume';
+        const resumePhone = phoneMatch ? phoneMatch[1].trim() : '+34 644 99 26 98';
+        res.json({
+          ok: false,
+          status: 'paused',
+          httpStatus,
+          resumeUrl,
+          resumePhone,
+          message: `Account CallMeBot in pausa (HTTP ${httpStatus}). Invia "resume" al bot WhatsApp (${resumePhone}) e poi clicca Verifica.`,
+        });
+        return;
+      }
+
+      const isBodyError =
+        /apikey\s+is\s+invalid|phone\s+number\s+is\s+not\s+valid|not\s+activated|cannot\s+send/i.test(
+          plainText
+        );
+      if (!upstream.ok || isBodyError) {
+        res.json({
+          ok: false,
+          status: 'error',
+          httpStatus,
+          message: `Errore CallMeBot HTTP ${httpStatus}${plainText ? `: ${plainText.slice(0, 180)}` : '.'}`,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        status: 'ok',
+        httpStatus,
+        message:
+          mode === 'test'
+            ? 'Bot WhatsApp CallMeBot attivo: messaggio di test inviato!'
+            : 'Messaggio WhatsApp inviato tramite CallMeBot!',
+      });
+    } catch (err) {
+      res.json({
+        ok: false,
+        status: 'error',
+        httpStatus: 0,
+        message:
+          err instanceof Error
+            ? `Impossibile contattare CallMeBot: ${err.message}`
+            : 'Impossibile contattare CallMeBot.',
+      });
+    }
+  });
+
   const httpServer = http.createServer(app);
 
   if (!isProd) {

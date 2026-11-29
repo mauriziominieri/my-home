@@ -264,12 +264,39 @@ export function articleToReminderConfig(
   if (!article?.manualExtractText) return base;
   try {
     const parsed = JSON.parse(article.manualExtractText) as Partial<ReminderNotificationConfig>;
+    const rawStatus = parsed.whatsappBotStatus;
+    const whatsappBotStatus =
+      rawStatus === 'ok' || rawStatus === 'paused' || rawStatus === 'error' ? rawStatus : undefined;
     return {
       defaultEmail: parsed.defaultEmail?.trim() || base.defaultEmail,
       whatsappPhone: (parsed.whatsappPhone || '').trim(),
       callmebotApiKey: (parsed.callmebotApiKey || '').trim(),
       autoEmailOnOpen: Boolean(parsed.autoEmailOnOpen),
       lastAutoDigestDate: parsed.lastAutoDigestDate || undefined,
+      whatsappBotStatus,
+      whatsappBotStatusMessage:
+        typeof parsed.whatsappBotStatusMessage === 'string'
+          ? parsed.whatsappBotStatusMessage.trim().slice(0, 300) || undefined
+          : undefined,
+      whatsappBotResumeUrl:
+        typeof parsed.whatsappBotResumeUrl === 'string' &&
+        /^https:\/\/wa\.me\//i.test(parsed.whatsappBotResumeUrl.trim())
+          ? parsed.whatsappBotResumeUrl.trim().slice(0, 200)
+          : undefined,
+      whatsappBotResumePhone:
+        typeof parsed.whatsappBotResumePhone === 'string'
+          ? parsed.whatsappBotResumePhone.trim().slice(0, 40) || undefined
+          : undefined,
+      whatsappBotLastCheckedAt:
+        typeof parsed.whatsappBotLastCheckedAt === 'number' &&
+        Number.isFinite(parsed.whatsappBotLastCheckedAt)
+          ? parsed.whatsappBotLastCheckedAt
+          : undefined,
+      whatsappBotLastErrorHttp:
+        typeof parsed.whatsappBotLastErrorHttp === 'number' &&
+        Number.isFinite(parsed.whatsappBotLastErrorHttp)
+          ? parsed.whatsappBotLastErrorHttp
+          : undefined,
     };
   } catch {
     return base;

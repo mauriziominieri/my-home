@@ -115,6 +115,9 @@ function checkMyHomeRemindersDaily() {
   var liveReminders = [];
   var firestoreEmail = '';
   var firestorePhone = '';
+  var firestoreCallmebotKey = '';
+  var notifyConfigDocName = BASE_DOCS_URL + '/users/' + encodeURIComponent(ownerUid) + '/homeArticles/rem_notify_config';
+  var notifyConfigObj = {};
   var carCurrentKm = 0;
   var carBatteryCapacityPct = null;
 
@@ -129,10 +132,13 @@ function checkMyHomeRemindersDaily() {
     var rawJson = (fields.manualExtractText && fields.manualExtractText.stringValue) || '';
 
     if (docId === 'rem_notify_config') {
+      if (doc.name) notifyConfigDocName = doc.name;
       try {
         var cfg = JSON.parse(rawJson || '{}');
+        if (cfg && typeof cfg === 'object') notifyConfigObj = cfg;
         if (cfg.defaultEmail) firestoreEmail = String(cfg.defaultEmail).trim();
         if (cfg.whatsappPhone) firestorePhone = String(cfg.whatsappPhone).replace(/[^\d]/g, '');
+        if (cfg.callmebotApiKey) firestoreCallmebotKey = String(cfg.callmebotApiKey).trim();
       } catch (e) {}
       return;
     }
@@ -177,7 +183,7 @@ function checkMyHomeRemindersDaily() {
 
   var EMAIL_TO = (props.getProperty('REMINDERS_EMAIL_TO') || firestoreEmail || sessionEmail || '').trim();
   var WA_PHONE = (props.getProperty('CALLMEBOT_PHONE') || firestorePhone || '').replace(/[^\d]/g, '');
-  var CALLMEBOT_KEY = (props.getProperty('CALLMEBOT_API_KEY') || '').trim();
+  var CALLMEBOT_KEY = (props.getProperty('CALLMEBOT_API_KEY') || firestoreCallmebotKey || '').trim();
 
   var todayIso = Utilities.formatDate(new Date(), 'Europe/Rome', 'yyyy-MM-dd');
   var todayParts = todayIso.split('-');
@@ -277,26 +283,17 @@ function checkMyHomeRemindersDaily() {
     if (r.notifyWhatsapp === true) whatsappAlerts.push(line);
   });
 
-  if (emailAlerts.length > 0) {
-    if (!EMAIL_TO) {
-      Logger.log('Avviso Email NON inviato: REMINDERS_EMAIL_TO e email Firestore assenti.');
-    } else {
-      var emailBody =
-        'Promemoria giornalieri My Home (' +
-        todayIso +
-        '):\n\n' +
-        emailAlerts.join('\n') +
-        '\n\nApri https://mauriziominieri.github.io/my-home/ per rinnovare o completare.';
-      MailApp.sendEmail(EMAIL_TO, '[My Home] ' + emailAlerts.length + ' scadenze in corso', emailBody);
-      Logger.log('Email promemoria inviata con successo (' + emailAlerts.length + ' voci).');
-    }
-  } else {
-    Logger.log('Nessun promemoria in finestra di avviso per Email oggi.');
-  }
-
+  var whatsappFailureWarning = '';
   if (whatsappAlerts.length > 0) {
     if (!WA_PHONE || !CALLMEBOT_KEY) {
-      Logger.log('Avviso WhatsApp NON inviato: CALLMEBOT_PHONE o CALLMEBOT_API_KEY mancanti in Proprietà script.');
+      Logger.log('Avviso WhatsApp NON inviato: CALLMEBOT_PHONE o CALLMEBOT_API_KEY mancanti.');
+      whatsappFailureWarning =
+        'WhatsApp non inviato: numero o API Key CallMeBot mancanti (configurali in Canali Avviso o Proprietà script).';
+      saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
+        status: 'error',
+        httpCode: 0,
+        message: whatsappFailureWarning
+      });
     } else {
       var waBody =
         '*My Home — Promemoria (' +
@@ -316,10 +313,128 @@ function checkMyHomeRemindersDaily() {
         encodeURIComponent(CALLMEBOT_KEY);
       var resp = UrlFetchApp.fetch(waUrl, { muteHttpExceptions: true });
       var code = resp.getResponseCode();
-      Logger.log('Risposta CallMeBot HTTP ' + code + ': ' + resp.getContentText());
+      var respText = resp.getContentText() || '';
+      Logger.log('Risposta CallMeBot HTTP ' + code + ': ' + respText);
+
+      var isPaused =
+        code === 208 ||
+        /account\s+is\s*(?:<b>)?\s*paused|send\s+the\s+word\s*["'<>b]*\s*resume/i.test(respText);
+      var isErr =
+        !isPaused &&
+        (code < 200 ||
+          code >= 300 ||
+          /apikey\s+is\s+invalid|phone\s+number\s+is\s+not\s+valid|not\s+activated|cannot\s+send/i.test(respText));
+
+      if (isPaused) {
+        var urlMatch = respText.match(/https:\/\/wa\.me\/[^\s"'<>]+/i);
+        var phoneMatch = respText.match(/to\s+your\s+bot\s*\(?\s*(\+[\d\s]{6,22})\s*\)?/i);
+        var resumeUrl = urlMatch ? urlMatch[0] : 'https://wa.me/34644992698?text=Resume';
+        var resumePhone = phoneMatch ? phoneMatch[1].trim() : '+34 644 99 26 98';
+        var pauseMsg =
+          'Account CallMeBot in pausa (HTTP ' +
+          code +
+          '). Invia "resume" al bot WhatsApp (' +
+          resumePhone +
+          ') e verifica da My Home.';
+        whatsappFailureWarning =
+          'ATTENZIONE WHATSAPP IN PAUSA (HTTP ' +
+          code +
+          '): CallMeBot richiede di inviare "resume" al bot ' +
+          resumePhone +
+          ' -> ' +
+          resumeUrl;
+        saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
+          status: 'paused',
+          httpCode: code,
+          message: pauseMsg,
+          resumeUrl: resumeUrl,
+          resumePhone: resumePhone
+        });
+      } else if (isErr) {
+        var cleanErr = respText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+        var errMsg = 'Errore CallMeBot HTTP ' + code + (cleanErr ? ': ' + cleanErr : '.');
+        whatsappFailureWarning = 'ATTENZIONE WHATSAPP NON INVIATO (' + errMsg + ')';
+        saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
+          status: 'error',
+          httpCode: code,
+          message: errMsg
+        });
+      } else {
+        saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
+          status: 'ok',
+          httpCode: code,
+          message: 'Bot WhatsApp CallMeBot attivo.'
+        });
+      }
     }
   } else {
     Logger.log('Nessun promemoria in finestra di avviso per WhatsApp oggi.');
+  }
+
+  if (emailAlerts.length > 0 || whatsappFailureWarning) {
+    if (!EMAIL_TO) {
+      Logger.log('Avviso Email NON inviato: REMINDERS_EMAIL_TO e email Firestore assenti.');
+    } else {
+      var emailSections = [];
+      if (emailAlerts.length > 0) {
+        emailSections.push('Promemoria giornalieri My Home (' + todayIso + '):\n\n' + emailAlerts.join('\n'));
+      }
+      if (whatsappFailureWarning) {
+        emailSections.push('⚠️ ' + whatsappFailureWarning);
+      }
+      emailSections.push('Apri https://mauriziominieri.github.io/my-home/ per gestire o verificare lo stato WhatsApp.');
+      var emailSubject =
+        emailAlerts.length > 0
+          ? '[My Home] ' + emailAlerts.length + ' scadenze in corso' + (whatsappFailureWarning ? ' (WhatsApp in pausa)' : '')
+          : '[My Home] Azione richiesta: bot WhatsApp CallMeBot da riattivare';
+      MailApp.sendEmail(EMAIL_TO, emailSubject, emailSections.join('\n\n'));
+      Logger.log('Email promemoria inviata con successo (' + emailAlerts.length + ' voci).');
+    }
+  } else {
+    Logger.log('Nessun promemoria in finestra di avviso per Email oggi.');
+  }
+}
+
+function saveCallMeBotStatusToFirestore_(docUrl, currentCfg, oauthToken, info) {
+  try {
+    if (!docUrl || !oauthToken) return;
+    var nextCfg = {};
+    if (currentCfg && typeof currentCfg === 'object') {
+      for (var k in currentCfg) {
+        if (Object.prototype.hasOwnProperty.call(currentCfg, k)) {
+          nextCfg[k] = currentCfg[k];
+        }
+      }
+    }
+    nextCfg.whatsappBotStatus = info.status;
+    nextCfg.whatsappBotStatusMessage = String(info.message || '').slice(0, 300);
+    nextCfg.whatsappBotLastCheckedAt = Date.now();
+    if (info.status === 'ok') {
+      delete nextCfg.whatsappBotResumeUrl;
+      delete nextCfg.whatsappBotResumePhone;
+      delete nextCfg.whatsappBotLastErrorHttp;
+    } else {
+      if (info.resumeUrl) nextCfg.whatsappBotResumeUrl = info.resumeUrl;
+      if (info.resumePhone) nextCfg.whatsappBotResumePhone = info.resumePhone;
+      if (typeof info.httpCode === 'number') nextCfg.whatsappBotLastErrorHttp = info.httpCode;
+    }
+    var patchUrl = docUrl + '?updateMask.fieldPaths=manualExtractText';
+    var patchResp = UrlFetchApp.fetch(patchUrl, {
+      method: 'patch',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + oauthToken },
+      payload: JSON.stringify({
+        fields: {
+          manualExtractText: {
+            stringValue: JSON.stringify(nextCfg).slice(0, 12000)
+          }
+        }
+      }),
+      muteHttpExceptions: true
+    });
+    Logger.log('Stato WhatsApp salvato su Firestore (HTTP ' + patchResp.getResponseCode() + '): ' + info.status);
+  } catch (err) {
+    Logger.log('Errore salvataggio stato WhatsApp su Firestore: ' + err);
   }
 }
 

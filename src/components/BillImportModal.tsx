@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Droplets,
   FileText,
@@ -15,9 +16,10 @@ import { BillRecord, TariBillRecord, WaterBillRecord } from '../types/home';
 import {
   BillImportIdentityCandidate,
   ImportedBillDraft,
+  RejectedBillFile,
   getBillImportIdentityKeys,
   parseBillText,
-  parseImportedBillFiles,
+  parseImportedBillFilesDetailed,
 } from '../utils/billImporter';
 import { MAX_CLOUD_FILE_BYTES } from '../utils/documentVault';
 
@@ -48,6 +50,7 @@ export function BillImportModal({
   const [savedCount, setSavedCount] = useState(0);
   const [duplicateCount, setDuplicateCount] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [rejectedFiles, setRejectedFiles] = useState<RejectedBillFile[]>([]);
   const [drafts, setDrafts] = useState<ImportedBillDraft[]>([]);
   const [expandedRawId, setExpandedRawId] = useState<string | null>(null);
   const [forceTypeOnUpload, setForceTypeOnUpload] = useState<'auto' | 'luce' | 'acqua' | 'tari'>(
@@ -83,22 +86,41 @@ export function BillImportModal({
 
   async function handleFilesSelected(files: FileList | null) {
     if (!files || files.length === 0) return;
-    if (Array.from(files).some((file) => !isPdfFile(file))) {
-      setErrorMsg('Sono accettati solo PDF originali di bollette reali.');
+    const allFiles = Array.from(files);
+    const pdfFiles = allFiles.filter(isPdfFile);
+    const nonPdfRejected: RejectedBillFile[] = allFiles
+      .filter((file) => !isPdfFile(file))
+      .map((file) => ({
+        fileName: file.name,
+        reason: 'Formato non valido: sono accettati solo PDF originali di bollette (file ignorato).',
+      }));
+
+    if (pdfFiles.length === 0) {
+      setErrorMsg(null);
+      setRejectedFiles(nonPdfRejected);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
     setParsing(true);
     setErrorMsg(null);
+    setRejectedFiles([]);
     setSavedCount(0);
     setDuplicateCount(0);
     try {
       const forced = forceTypeOnUpload === 'auto' ? undefined : forceTypeOnUpload;
-      const parsed = await parseImportedBillFiles(files, forced);
+      const { drafts: parsed, rejected } = await parseImportedBillFilesDetailed(pdfFiles, forced);
+      const combinedRejected = [...nonPdfRejected, ...rejected];
+      if (combinedRejected.length > 0) {
+        setRejectedFiles(combinedRejected);
+      }
+
       if (parsed.length === 0) {
-        setErrorMsg(
-          'Nessuna bolletta riconosciuta. Verifica che il file contenga periodo e importi: i contratti non vengono importati come bollette.'
-        );
+        if (combinedRejected.length === 0) {
+          setErrorMsg(
+            'Nessuna bolletta riconosciuta. Carica il PDF originale di una bolletta Luce, Acqua o TARI.'
+          );
+        }
       } else {
         const existingCandidates: BillImportIdentityCandidate[] = [
           ...existingElectricityBills.map((data) => ({ kind: 'luce' as const, data })),
@@ -365,6 +387,34 @@ export function BillImportModal({
               </button>
             </div>
           </div>
+
+          {rejectedFiles.length > 0 && (
+            <div className="px-3.5 py-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/35 text-xs text-amber-900 dark:text-amber-200 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  {rejectedFiles.length === 1
+                    ? '1 file ignorato perché non riconosciuto come bolletta'
+                    : `${rejectedFiles.length} file ignorati perché non riconosciuti come bollette`}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Chiudi avviso file ignorati"
+                  onClick={() => setRejectedFiles([])}
+                  className="p-0.5 text-amber-700/70 hover:text-amber-900 dark:text-amber-300/70 dark:hover:text-amber-100"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <ul className="space-y-1 pl-5 list-disc text-[11px]">
+                {rejectedFiles.map((item, idx) => (
+                  <li key={`${item.fileName}-${idx}`}>
+                    <span className="font-mono font-semibold">{item.fileName}</span>: {item.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {errorMsg && (
             <div className="px-3.5 py-2.5 rounded-lg bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/35 text-xs text-rose-800 dark:text-rose-200">

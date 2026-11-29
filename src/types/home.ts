@@ -491,6 +491,12 @@ export interface ReminderNotificationConfig {
   callmebotApiKey?: string;
   autoEmailOnOpen: boolean;
   lastAutoDigestDate?: string; // YYYY-MM-DD
+  whatsappBotStatus?: 'ok' | 'paused' | 'error';
+  whatsappBotStatusMessage?: string;
+  whatsappBotResumeUrl?: string;
+  whatsappBotResumePhone?: string;
+  whatsappBotLastCheckedAt?: number;
+  whatsappBotLastErrorHttp?: number;
 }
 
 export type VintedItemCategory =

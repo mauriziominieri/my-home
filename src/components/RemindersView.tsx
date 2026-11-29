@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
   Gauge,
   LayoutGrid,
   List,
@@ -21,6 +22,7 @@ import {
   Search,
   Send,
   Settings,
+  ShieldAlert,
   Sparkles,
   Trash2,
   X,
@@ -31,6 +33,8 @@ import {
   ReminderCategory,
   ReminderNotificationConfig,
 } from '../types/home';
+import { auth } from '../firebase';
+import { resolveApiUrl } from '../utils/apiBase';
 import {
   buildDailyReminderDigestText,
   computeReminderLifecycle,
@@ -252,6 +256,7 @@ export function RemindersView({
   const [cfgAutoEmail, setCfgAutoEmail] = useState(notifyConfig.autoEmailOnOpen);
   const [savingCfg, setSavingCfg] = useState(false);
   const [sendingWhatsappBot, setSendingWhatsappBot] = useState(false);
+  const [verifyingWhatsappBot, setVerifyingWhatsappBot] = useState(false);
 
   // Form states
   const [fTitle, setFTitle] = useState('');
@@ -548,12 +553,27 @@ export function RemindersView({
     if (readOnly) return;
     setSavingCfg(true);
     try {
+      const nextPhone = cfgPhone.trim();
+      const nextKey = cfgCallmebotKey.trim() || undefined;
+      const phoneChanged =
+        nextPhone.replace(/[^\d]/g, '') !== notifyConfig.whatsappPhone.replace(/[^\d]/g, '');
+      const keyChanged = (nextKey || '') !== (notifyConfig.callmebotApiKey || '').trim();
       await onSaveNotifyConfig({
         ...notifyConfig,
         defaultEmail: cfgEmail.trim() || 'mauminieri@gmail.com',
-        whatsappPhone: cfgPhone.trim(),
-        callmebotApiKey: cfgCallmebotKey.trim() || undefined,
+        whatsappPhone: nextPhone,
+        callmebotApiKey: nextKey,
         autoEmailOnOpen: cfgAutoEmail,
+        ...(phoneChanged || keyChanged
+          ? {
+              whatsappBotStatus: undefined,
+              whatsappBotStatusMessage: undefined,
+              whatsappBotResumeUrl: undefined,
+              whatsappBotResumePhone: undefined,
+              whatsappBotLastCheckedAt: undefined,
+              whatsappBotLastErrorHttp: undefined,
+            }
+          : {}),
       });
       setNotice({
         tone: 'ok',
@@ -585,6 +605,143 @@ export function RemindersView({
     }
   }
 
+  async function callCallMeBotEndpoint(params: {
+    phoneRaw: string;
+    apiKeyRaw: string;
+    mode: 'send' | 'test';
+    text?: string;
+  }): Promise<{
+    ok: boolean;
+    status: 'ok' | 'paused' | 'error';
+    httpStatus?: number;
+    resumeUrl?: string;
+    resumePhone?: string;
+    message: string;
+    usedFallbackNoCors?: boolean;
+  }> {
+    const phoneDigits = params.phoneRaw.replace(/[^\d]/g, '');
+    const apiKey = params.apiKeyRaw.trim();
+    const apiUrl = resolveApiUrl('/api/whatsapp/callmebot');
+
+    if (apiUrl && auth.currentUser) {
+      try {
+        const token = await auth.currentUser.getIdToken();
+        const resp = await fetch(apiUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            phone: phoneDigits,
+            apiKey,
+            mode: params.mode,
+            text: params.text,
+          }),
+        });
+        const data = (await resp.json().catch(() => null)) as {
+          ok?: boolean;
+          status?: 'ok' | 'paused' | 'error';
+          httpStatus?: number;
+          resumeUrl?: string;
+          resumePhone?: string;
+          message?: string;
+        } | null;
+
+        if (resp.ok && data) {
+          const status =
+            data.status === 'ok' || data.status === 'paused' || data.status === 'error'
+              ? data.status
+              : data.ok
+                ? 'ok'
+                : 'error';
+          return {
+            ok: Boolean(data.ok) && status === 'ok',
+            status,
+            httpStatus: data.httpStatus,
+            resumeUrl: data.resumeUrl,
+            resumePhone: data.resumePhone,
+            message:
+              data.message ||
+              (status === 'ok'
+                ? 'Bot WhatsApp CallMeBot attivo.'
+                : 'Errore risposta CallMeBot.'),
+          };
+        }
+        if (resp.status === 400 && data?.message) {
+          return {
+            ok: false,
+            status: 'error',
+            httpStatus: resp.status,
+            message: String(data.message),
+          };
+        }
+        if (resp.status === 401 || resp.status === 403) {
+          return {
+            ok: false,
+            status: 'error',
+            httpStatus: resp.status,
+            message: 'Sessione Google non autorizzata per verificare CallMeBot dal server.',
+          };
+        }
+      } catch {
+        // Fallback below if backend is unreachable
+      }
+    }
+
+    if (params.mode === 'test') {
+      return {
+        ok: false,
+        status: 'error',
+        httpStatus: 0,
+        message:
+          'Verifica automatica HTTP 208 non disponibile senza server backend collegato. Dopo aver inviato "resume" su WhatsApp puoi premere "Segna già risolto".',
+      };
+    }
+
+    const fallbackText = (params.text || '').slice(0, 1400);
+    const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(
+      phoneDigits
+    )}&text=${encodeURIComponent(fallbackText)}&apikey=${encodeURIComponent(apiKey)}`;
+    await fetch(url, { mode: 'no-cors' });
+    return {
+      ok: true,
+      status: 'ok',
+      message: `Richiesta WhatsApp inviata al bot CallMeBot (+${phoneDigits}).`,
+      usedFallbackNoCors: true,
+    };
+  }
+
+  async function persistCallMeBotCheckResult(
+    result: {
+      status: 'ok' | 'paused' | 'error';
+      httpStatus?: number;
+      resumeUrl?: string;
+      resumePhone?: string;
+      message: string;
+    },
+    overridePhone?: string,
+    overrideKey?: string
+  ) {
+    if (readOnly) return;
+    await onSaveNotifyConfig({
+      ...notifyConfig,
+      ...(overridePhone !== undefined ? { whatsappPhone: overridePhone.trim() } : {}),
+      ...(overrideKey !== undefined ? { callmebotApiKey: overrideKey.trim() || undefined } : {}),
+      whatsappBotStatus: result.status,
+      whatsappBotStatusMessage: result.message.slice(0, 300),
+      whatsappBotLastCheckedAt: Date.now(),
+      whatsappBotResumeUrl: result.status === 'ok' ? undefined : result.resumeUrl,
+      whatsappBotResumePhone: result.status === 'ok' ? undefined : result.resumePhone,
+      whatsappBotLastErrorHttp:
+        result.status === 'ok'
+          ? undefined
+          : typeof result.httpStatus === 'number'
+            ? result.httpStatus
+            : undefined,
+    });
+  }
+
   async function handleSendCallMeBotWhatsapp() {
     const phoneDigits = notifyConfig.whatsappPhone.replace(/[^\d]/g, '');
     const apiKey = (notifyConfig.callmebotApiKey || '').trim();
@@ -593,17 +750,27 @@ export function RemindersView({
     setSendingWhatsappBot(true);
     setNotice(null);
     try {
-      const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(
-        phoneDigits
-      )}&text=${encodeURIComponent(digestPayload.body.slice(0, 1400))}&apikey=${encodeURIComponent(
-        apiKey
-      )}`;
-      await fetch(url, { mode: 'no-cors' });
-      await onMarkNotifiedToday(targets.map((t) => t.reminder.id));
-      setNotice({
-        tone: 'ok',
-        text: `Richiesta WhatsApp inviata al bot CallMeBot (+${phoneDigits}) e avvisi segnati per oggi.`,
+      const result = await callCallMeBotEndpoint({
+        phoneRaw: phoneDigits,
+        apiKeyRaw: apiKey,
+        mode: 'send',
+        text: digestPayload.body.slice(0, 1400),
       });
+      if (!result.usedFallbackNoCors) {
+        await persistCallMeBotCheckResult(result);
+      }
+      if (result.ok) {
+        await onMarkNotifiedToday(targets.map((t) => t.reminder.id));
+        setNotice({
+          tone: 'ok',
+          text: `${result.message} Avvisi segnati per oggi.`,
+        });
+      } else {
+        setNotice({
+          tone: 'err',
+          text: result.message,
+        });
+      }
     } catch (err) {
       setNotice({
         tone: 'err',
@@ -614,6 +781,63 @@ export function RemindersView({
     }
   }
 
+  async function handleVerifyWhatsappBot(overridePhone?: string, overrideKey?: string) {
+    const rawPhone = overridePhone !== undefined ? overridePhone : notifyConfig.whatsappPhone;
+    const rawKey = overrideKey !== undefined ? overrideKey : notifyConfig.callmebotApiKey || '';
+    if (!rawPhone.replace(/[^\d]/g, '') || !rawKey.trim()) {
+      setNotice({
+        tone: 'err',
+        text: 'Inserisci prima numero WhatsApp e API Key CallMeBot in Canali Avviso.',
+      });
+      return;
+    }
+    setVerifyingWhatsappBot(true);
+    setNotice(null);
+    try {
+      const result = await callCallMeBotEndpoint({
+        phoneRaw: rawPhone,
+        apiKeyRaw: rawKey,
+        mode: 'test',
+      });
+      if (result.httpStatus !== 0 || result.status === 'ok' || result.status === 'paused') {
+        await persistCallMeBotCheckResult(result, overridePhone, overrideKey);
+      }
+      setNotice({
+        tone: result.ok ? 'ok' : 'err',
+        text: result.message,
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Errore durante la verifica di CallMeBot.',
+      });
+    } finally {
+      setVerifyingWhatsappBot(false);
+    }
+  }
+
+  async function handleClearWhatsappBotAlert() {
+    if (readOnly) return;
+    setSavingCfg(true);
+    try {
+      await onSaveNotifyConfig({
+        ...notifyConfig,
+        whatsappBotStatus: 'ok',
+        whatsappBotStatusMessage: 'Segnato come riattivato manualmente.',
+        whatsappBotLastCheckedAt: Date.now(),
+        whatsappBotResumeUrl: undefined,
+        whatsappBotResumePhone: undefined,
+        whatsappBotLastErrorHttp: undefined,
+      });
+      setNotice({
+        tone: 'ok',
+        text: 'Avviso pausa WhatsApp rimosso.',
+      });
+    } finally {
+      setSavingCfg(false);
+    }
+  }
+
   const appsScriptSnippet = useMemo(() => {
     const uidHint = ownerUid || '';
     return `/**
@@ -621,6 +845,7 @@ export function RemindersView({
  * LEGGE LIVE i promemoria direttamente da Firestore (gen-lang-client-0721850501):
  * qualsiasi modifica fatta su My Home (es. "Avvisa quanti mesi prima" da 3 a 1,
  * durata, capacità batteria, completato o rinnovo) viene applicata AUTOMATICAMENTE.
+ * Rileva anche HTTP 208 (Account CallMeBot in pausa), salva lo stato su Firestore e avvisa via email.
  *
  * Configurazione su script.google.com -> Impostazioni progetto:
  * 1) Proprietà script:
@@ -717,6 +942,9 @@ function checkMyHomeRemindersDaily() {
   var liveReminders = [];
   var firestoreEmail = '';
   var firestorePhone = '';
+  var firestoreCallmebotKey = '';
+  var notifyConfigDocName = BASE_DOCS_URL + '/users/' + encodeURIComponent(ownerUid) + '/homeArticles/rem_notify_config';
+  var notifyConfigObj = {};
   var carCurrentKm = 0;
   var carBatteryCapacityPct = null;
 
@@ -731,10 +959,13 @@ function checkMyHomeRemindersDaily() {
     var rawJson = (fields.manualExtractText && fields.manualExtractText.stringValue) || '';
 
     if (docId === 'rem_notify_config') {
+      if (doc.name) notifyConfigDocName = doc.name;
       try {
         var cfg = JSON.parse(rawJson || '{}');
+        if (cfg && typeof cfg === 'object') notifyConfigObj = cfg;
         if (cfg.defaultEmail) firestoreEmail = String(cfg.defaultEmail).trim();
         if (cfg.whatsappPhone) firestorePhone = String(cfg.whatsappPhone).replace(/[^\\d]/g, '');
+        if (cfg.callmebotApiKey) firestoreCallmebotKey = String(cfg.callmebotApiKey).trim();
       } catch (e) {}
       return;
     }
@@ -779,7 +1010,7 @@ function checkMyHomeRemindersDaily() {
 
   var EMAIL_TO = (props.getProperty('REMINDERS_EMAIL_TO') || firestoreEmail || sessionEmail || '').trim();
   var WA_PHONE = (props.getProperty('CALLMEBOT_PHONE') || firestorePhone || '').replace(/[^\\d]/g, '');
-  var CALLMEBOT_KEY = (props.getProperty('CALLMEBOT_API_KEY') || '').trim();
+  var CALLMEBOT_KEY = (props.getProperty('CALLMEBOT_API_KEY') || firestoreCallmebotKey || '').trim();
 
   var todayIso = Utilities.formatDate(new Date(), 'Europe/Rome', 'yyyy-MM-dd');
   var todayParts = todayIso.split('-');
@@ -845,35 +1076,146 @@ function checkMyHomeRemindersDaily() {
     if (r.notifyWhatsapp === true) whatsappAlerts.push(line);
   });
 
-  if (emailAlerts.length > 0 && EMAIL_TO) {
-    var emailBody =
-      'Promemoria giornalieri My Home (' +
-      todayIso +
-      '):\\n\\n' +
-      emailAlerts.join('\\n') +
-      '\\n\\nApri https://mauriziominieri.github.io/my-home/ per rinnovare o completare.';
-    MailApp.sendEmail(EMAIL_TO, '[My Home] ' + emailAlerts.length + ' scadenze in corso', emailBody);
+  var whatsappFailureWarning = '';
+  if (whatsappAlerts.length > 0) {
+    if (!WA_PHONE || !CALLMEBOT_KEY) {
+      whatsappFailureWarning =
+        'WhatsApp non inviato: numero o API Key CallMeBot mancanti.';
+      saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
+        status: 'error',
+        httpCode: 0,
+        message: whatsappFailureWarning
+      });
+    } else {
+      var waBody =
+        '*My Home — Promemoria (' +
+        todayIso +
+        ')*\\n\\n' +
+        whatsappAlerts.join('\\n') +
+        '\\n\\nhttps://mauriziominieri.github.io/my-home/';
+      if (waBody.length > 1400) {
+        waBody = waBody.slice(0, 1397) + '...';
+      }
+      var waUrl =
+        'https://api.callmebot.com/whatsapp.php?phone=' +
+        encodeURIComponent(WA_PHONE) +
+        '&text=' +
+        encodeURIComponent(waBody) +
+        '&apikey=' +
+        encodeURIComponent(CALLMEBOT_KEY);
+      var resp = UrlFetchApp.fetch(waUrl, { muteHttpExceptions: true });
+      var code = resp.getResponseCode();
+      var respText = resp.getContentText() || '';
+      Logger.log('Risposta CallMeBot HTTP ' + code + ': ' + respText);
+
+      var isPaused =
+        code === 208 ||
+        /account\\s+is\\s*(?:<b>)?\\s*paused|send\\s+the\\s+word\\s*["'<>b]*\\s*resume/i.test(respText);
+      var isErr =
+        !isPaused &&
+        (code < 200 ||
+          code >= 300 ||
+          /apikey\\s+is\\s+invalid|phone\\s+number\\s+is\\s+not\\s+valid|not\\s+activated|cannot\\s+send/i.test(respText));
+
+      if (isPaused) {
+        var urlMatch = respText.match(/https:\\/\\/wa\\.me\\/[^\\s"'<>]+/i);
+        var phoneMatch = respText.match(/to\\s+your\\s+bot\\s*\\(?\\s*(\\+[\\d\\s]{6,22})\\s*\\)?/i);
+        var resumeUrl = urlMatch ? urlMatch[0] : 'https://wa.me/34644992698?text=Resume';
+        var resumePhone = phoneMatch ? phoneMatch[1].trim() : '+34 644 99 26 98';
+        var pauseMsg =
+          'Account CallMeBot in pausa (HTTP ' +
+          code +
+          '). Invia "resume" al bot WhatsApp (' +
+          resumePhone +
+          ') e verifica da My Home.';
+        whatsappFailureWarning =
+          'ATTENZIONE WHATSAPP IN PAUSA (HTTP ' +
+          code +
+          '): invia "resume" al bot ' +
+          resumePhone +
+          ' -> ' +
+          resumeUrl;
+        saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
+          status: 'paused',
+          httpCode: code,
+          message: pauseMsg,
+          resumeUrl: resumeUrl,
+          resumePhone: resumePhone
+        });
+      } else if (isErr) {
+        var cleanErr = respText.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 180);
+        var errMsg = 'Errore CallMeBot HTTP ' + code + (cleanErr ? ': ' + cleanErr : '.');
+        whatsappFailureWarning = 'ATTENZIONE WHATSAPP NON INVIATO (' + errMsg + ')';
+        saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
+          status: 'error',
+          httpCode: code,
+          message: errMsg
+        });
+      } else {
+        saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
+          status: 'ok',
+          httpCode: code,
+          message: 'Bot WhatsApp CallMeBot attivo.'
+        });
+      }
+    }
   }
 
-  if (whatsappAlerts.length > 0 && WA_PHONE && CALLMEBOT_KEY) {
-    var waBody =
-      '*My Home — Promemoria (' +
-      todayIso +
-      ')*\\n\\n' +
-      whatsappAlerts.join('\\n') +
-      '\\n\\nhttps://mauriziominieri.github.io/my-home/';
-    if (waBody.length > 1400) {
-      waBody = waBody.slice(0, 1397) + '...';
+  if ((emailAlerts.length > 0 || whatsappFailureWarning) && EMAIL_TO) {
+    var emailSections = [];
+    if (emailAlerts.length > 0) {
+      emailSections.push('Promemoria giornalieri My Home (' + todayIso + '):\\n\\n' + emailAlerts.join('\\n'));
     }
-    var waUrl =
-      'https://api.callmebot.com/whatsapp.php?phone=' +
-      encodeURIComponent(WA_PHONE) +
-      '&text=' +
-      encodeURIComponent(waBody) +
-      '&apikey=' +
-      encodeURIComponent(CALLMEBOT_KEY);
-    var resp = UrlFetchApp.fetch(waUrl, { muteHttpExceptions: true });
-    Logger.log('Risposta CallMeBot HTTP ' + resp.getResponseCode() + ': ' + resp.getContentText());
+    if (whatsappFailureWarning) {
+      emailSections.push('⚠️ ' + whatsappFailureWarning);
+    }
+    emailSections.push('Apri https://mauriziominieri.github.io/my-home/ per gestire o verificare lo stato WhatsApp.');
+    var emailSubject =
+      emailAlerts.length > 0
+        ? '[My Home] ' + emailAlerts.length + ' scadenze in corso' + (whatsappFailureWarning ? ' (WhatsApp in pausa)' : '')
+        : '[My Home] Azione richiesta: bot WhatsApp CallMeBot da riattivare';
+    MailApp.sendEmail(EMAIL_TO, emailSubject, emailSections.join('\\n\\n'));
+  }
+}
+
+function saveCallMeBotStatusToFirestore_(docUrl, currentCfg, oauthToken, info) {
+  try {
+    if (!docUrl || !oauthToken) return;
+    var nextCfg = {};
+    if (currentCfg && typeof currentCfg === 'object') {
+      for (var k in currentCfg) {
+        if (Object.prototype.hasOwnProperty.call(currentCfg, k)) {
+          nextCfg[k] = currentCfg[k];
+        }
+      }
+    }
+    nextCfg.whatsappBotStatus = info.status;
+    nextCfg.whatsappBotStatusMessage = String(info.message || '').slice(0, 300);
+    nextCfg.whatsappBotLastCheckedAt = Date.now();
+    if (info.status === 'ok') {
+      delete nextCfg.whatsappBotResumeUrl;
+      delete nextCfg.whatsappBotResumePhone;
+      delete nextCfg.whatsappBotLastErrorHttp;
+    } else {
+      if (info.resumeUrl) nextCfg.whatsappBotResumeUrl = info.resumeUrl;
+      if (info.resumePhone) nextCfg.whatsappBotResumePhone = info.resumePhone;
+      if (typeof info.httpCode === 'number') nextCfg.whatsappBotLastErrorHttp = info.httpCode;
+    }
+    UrlFetchApp.fetch(docUrl + '?updateMask.fieldPaths=manualExtractText', {
+      method: 'patch',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + oauthToken },
+      payload: JSON.stringify({
+        fields: {
+          manualExtractText: {
+            stringValue: JSON.stringify(nextCfg).slice(0, 12000)
+          }
+        }
+      }),
+      muteHttpExceptions: true
+    });
+  } catch (err) {
+    Logger.log('Errore salvataggio stato WhatsApp su Firestore: ' + err);
   }
 }
 
@@ -1076,6 +1418,104 @@ function addDurationToIso_(iso, years, months, days) {
             <X className="w-4 h-4" />
           </button>
         </div>
+      )}
+
+      {/* ==================== CALLMEBOT WHATSAPP PAUSED / ERROR RECOVERY BANNER ==================== */}
+      {(notifyConfig.whatsappBotStatus === 'paused' ||
+        notifyConfig.whatsappBotStatus === 'error') && (
+        <section
+          role="alert"
+          className="rounded-2xl border border-rose-300 dark:border-rose-500/45 bg-rose-50/95 dark:bg-rose-950/35 p-4 space-y-3"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-start sm:items-center gap-2 text-xs font-bold text-rose-900 dark:text-rose-100">
+                <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
+                <span>
+                  {notifyConfig.whatsappBotStatus === 'paused'
+                    ? `Bot WhatsApp CallMeBot in pausa (HTTP ${notifyConfig.whatsappBotLastErrorHttp || 208})`
+                    : 'Problema invio notifiche WhatsApp (CallMeBot)'}
+                </span>
+              </div>
+              <p className="text-xs text-rose-800/95 dark:text-rose-200/90 leading-relaxed">
+                {notifyConfig.whatsappBotStatus === 'paused'
+                  ? `CallMeBot ha sospeso temporaneamente l'invio verso il tuo numero (${notifyConfig.whatsappBotResumePhone || '+34 644 99 26 98'}). Prima invia "resume" nella chat WhatsApp del bot, poi verifica qui sotto per riattivare e togliere l'avviso.`
+                  : notifyConfig.whatsappBotStatusMessage ||
+                    'Controlla numero WhatsApp e API Key CallMeBot in Canali Avviso.'}
+              </p>
+              {notifyConfig.whatsappBotLastCheckedAt && (
+                <div className="text-[11px] font-mono text-rose-700/80 dark:text-rose-300/80">
+                  Ultimo rilevamento:{' '}
+                  {new Date(notifyConfig.whatsappBotLastCheckedAt).toLocaleString('it-IT')}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {notifyConfig.whatsappBotStatus === 'paused' && (
+                <a
+                  href={notifyConfig.whatsappBotResumeUrl || 'https://wa.me/34644992698?text=Resume'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[42px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors whitespace-nowrap"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>1. Invia &quot;resume&quot; su WA</span>
+                  <ExternalLink className="w-3 h-3 opacity-85 shrink-0" />
+                </a>
+              )}
+
+              {!readOnly && (
+                <button
+                  type="button"
+                  disabled={verifyingWhatsappBot}
+                  onClick={() => void handleVerifyWhatsappBot()}
+                  className="min-h-[42px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-400 dark:text-slate-950 rounded-xl transition-colors disabled:opacity-50 whitespace-nowrap"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 shrink-0 ${verifyingWhatsappBot ? 'animate-spin' : ''}`}
+                  />
+                  <span>
+                    {verifyingWhatsappBot
+                      ? 'Verifica in corso...'
+                      : notifyConfig.whatsappBotStatus === 'paused'
+                        ? '2. Verifica e riattiva'
+                        : 'Verifica bot WA'}
+                  </span>
+                </button>
+              )}
+
+              {!readOnly && notifyConfig.whatsappBotStatus === 'error' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCfgEmail(notifyConfig.defaultEmail);
+                    setCfgPhone(notifyConfig.whatsappPhone);
+                    setCfgCallmebotKey(notifyConfig.callmebotApiKey || '');
+                    setCfgAutoEmail(notifyConfig.autoEmailOnOpen);
+                    setShowNotifySettings(true);
+                  }}
+                  className="min-h-[42px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-900 dark:text-rose-100 bg-white/90 dark:bg-slate-900 border border-rose-300 dark:border-rose-500/40 hover:bg-rose-100 dark:hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap"
+                >
+                  <Settings className="w-3.5 h-3.5 shrink-0" />
+                  <span>Canali Avviso</span>
+                </button>
+              )}
+
+              {!readOnly && (
+                <button
+                  type="button"
+                  disabled={savingCfg}
+                  onClick={() => void handleClearWhatsappBotAlert()}
+                  className="min-h-[42px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-800 dark:text-rose-200 bg-white/80 dark:bg-slate-900/80 border border-rose-200 dark:border-rose-500/35 hover:bg-white dark:hover:bg-slate-800 rounded-xl transition-colors disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>Segna già risolto</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
       )}
 
       {/* ==================== DAILY NOTIFICATIONS BANNER ==================== */}
@@ -2614,6 +3054,57 @@ function addDurationToIso_(iso, years, months, days) {
                   className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
                 />
               </label>
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    <span>Stato Bot CallMeBot:</span>
+                    {notifyConfig.whatsappBotStatus === 'paused' ? (
+                      <span className="text-rose-600 dark:text-rose-400">
+                        In pausa (HTTP {notifyConfig.whatsappBotLastErrorHttp || 208})
+                      </span>
+                    ) : notifyConfig.whatsappBotStatus === 'error' ? (
+                      <span className="text-rose-600 dark:text-rose-400">Errore</span>
+                    ) : notifyConfig.whatsappBotStatus === 'ok' ? (
+                      <span className="text-emerald-600 dark:text-emerald-400">Attivo</span>
+                    ) : (
+                      <span className="text-slate-500 dark:text-slate-400">Da verificare</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {notifyConfig.whatsappBotStatus === 'paused' && (
+                      <a
+                        href={
+                          notifyConfig.whatsappBotResumeUrl ||
+                          'https://wa.me/34644992698?text=Resume'
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
+                      >
+                        <span>Invia resume</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      disabled={verifyingWhatsappBot || !cfgPhone.trim() || !cfgCallmebotKey.trim()}
+                      onClick={() => void handleVerifyWhatsappBot(cfgPhone, cfgCallmebotKey)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`w-3 h-3 ${verifyingWhatsappBot ? 'animate-spin' : ''}`}
+                      />
+                      <span>{verifyingWhatsappBot ? 'Test...' : 'Testa Bot WhatsApp'}</span>
+                    </button>
+                  </div>
+                </div>
+                {notifyConfig.whatsappBotStatusMessage && (
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {notifyConfig.whatsappBotStatusMessage}
+                  </p>
+                )}
+              </div>
 
               <label className="flex items-start gap-2.5 min-h-[44px] cursor-pointer pt-1">
                 <input

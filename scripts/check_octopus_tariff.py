@@ -302,12 +302,13 @@ def send_alert_email(best_offer: Dict[str, Any], my_annual: float) -> None:
     print(f"Email di avviso inviata a {gmail_user} per {best_offer['supplier']}.")
 
 
-def _resolve_whatsapp_phone(db_client: Any) -> str:
+def _resolve_whatsapp_credentials(db_client: Any) -> tuple[str, str, str]:
     env_phone = re.sub(r"[^\d]", "", os.environ.get("CALLMEBOT_PHONE", "").strip())
-    if env_phone:
-        return env_phone
+    env_key = os.environ.get("CALLMEBOT_API_KEY", "").strip()
+    if env_phone and env_key:
+        return env_phone, env_key, ""
     if db_client is None:
-        return ""
+        return env_phone, env_key, ""
     try:
         owner_snap = db_client.collection("appMeta").document("owner").get()
         owner_uid = (
@@ -316,7 +317,7 @@ def _resolve_whatsapp_phone(db_client: Any) -> str:
             else ""
         )
         if not owner_uid:
-            return ""
+            return env_phone, env_key, ""
         cfg_snap = (
             db_client.collection("users")
             .document(owner_uid)
@@ -327,17 +328,61 @@ def _resolve_whatsapp_phone(db_client: Any) -> str:
         if cfg_snap.exists:
             raw_json = str((cfg_snap.to_dict() or {}).get("manualExtractText", "") or "{}")
             cfg = json.loads(raw_json)
-            return re.sub(r"[^\d]", "", str(cfg.get("whatsappPhone", "")).strip())
+            phone = env_phone or re.sub(r"[^\d]", "", str(cfg.get("whatsappPhone", "")).strip())
+            api_key = env_key or str(cfg.get("callmebotApiKey", "")).strip()
+            return phone, api_key, owner_uid
     except Exception as exc:
-        print(f"Nota lettura numero WhatsApp da Firestore: {exc}")
-    return ""
+        print(f"Nota lettura credenziali WhatsApp da Firestore: {exc}")
+    return env_phone, env_key, ""
+
+
+def _save_whatsapp_bot_status(
+    db_client: Any,
+    owner_uid: str,
+    status: str,
+    http_code: int,
+    message: str,
+    resume_url: str = "",
+    resume_phone: str = "",
+) -> None:
+    if db_client is None or not owner_uid:
+        return
+    try:
+        import time as _time
+        doc_ref = (
+            db_client.collection("users")
+            .document(owner_uid)
+            .collection("homeArticles")
+            .document("rem_notify_config")
+        )
+        snap = doc_ref.get()
+        if not snap.exists:
+            return
+        cfg = json.loads(str((snap.to_dict() or {}).get("manualExtractText", "") or "{}"))
+        if not isinstance(cfg, dict):
+            cfg = {}
+        cfg["whatsappBotStatus"] = status
+        cfg["whatsappBotStatusMessage"] = message[:300]
+        cfg["whatsappBotLastCheckedAt"] = int(_time.time() * 1000)
+        if status == "ok":
+            cfg.pop("whatsappBotResumeUrl", None)
+            cfg.pop("whatsappBotResumePhone", None)
+            cfg.pop("whatsappBotLastErrorHttp", None)
+        else:
+            cfg["whatsappBotLastErrorHttp"] = http_code
+            if resume_url:
+                cfg["whatsappBotResumeUrl"] = resume_url[:200]
+            if resume_phone:
+                cfg["whatsappBotResumePhone"] = resume_phone[:40]
+        doc_ref.update({"manualExtractText": json.dumps(cfg, ensure_ascii=False)[:12000]})
+    except Exception as exc:
+        print(f"Nota salvataggio stato CallMeBot: {exc}")
 
 
 def send_alert_whatsapp(
     best_offer: Dict[str, Any], my_annual: float, db_client: Any = None
 ) -> bool:
-    api_key = os.environ.get("CALLMEBOT_API_KEY", "").strip()
-    phone = _resolve_whatsapp_phone(db_client)
+    phone, api_key, owner_uid = _resolve_whatsapp_credentials(db_client)
     if not api_key or not phone:
         print(
             "Avviso WhatsApp saltato: imposta CALLMEBOT_API_KEY e CALLMEBOT_PHONE su GitHub Secrets "
@@ -370,13 +415,36 @@ def send_alert_whatsapp(
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
             status = getattr(resp, "status", 200)
+            body_text = resp.read().decode("utf-8", errors="replace")
+            is_paused = status == 208 or bool(
+                re.search(r"account\s+is\s*(?:<b>)?\s*paused|send\s+the\s+word.*resume", body_text, re.I)
+            )
+            if is_paused:
+                url_m = re.search(r"https://wa\.me/[^\s\"'<>]+", body_text, re.I)
+                phone_m = re.search(r"to\s+your\s+bot\s*\(?\s*(\+[\d\s]{6,22})\s*\)?", body_text, re.I)
+                resume_url = url_m.group(0) if url_m else "https://wa.me/34644992698?text=Resume"
+                resume_phone = phone_m.group(1).strip() if phone_m else "+34 644 99 26 98"
+                msg = f"Account CallMeBot in pausa (HTTP {status}). Invia 'resume' a {resume_phone}."
+                print(f"Avviso CallMeBot in pausa (HTTP {status}): {resume_url}")
+                _save_whatsapp_bot_status(
+                    db_client, owner_uid, "paused", status, msg, resume_url, resume_phone
+                )
+                return False
             if 200 <= status < 300:
                 print(f"Messaggio WhatsApp inviato per {best_offer['supplier']}.")
+                _save_whatsapp_bot_status(
+                    db_client, owner_uid, "ok", status, "Bot WhatsApp CallMeBot attivo."
+                )
                 return True
-            print(f"Errore CallMeBot HTTP {status} durante invio WhatsApp.")
+            msg = f"Errore CallMeBot HTTP {status} durante invio WhatsApp."
+            print(msg)
+            _save_whatsapp_bot_status(db_client, owner_uid, "error", status, msg)
             return False
     except Exception as exc:
         print(f"Errore invio WhatsApp CallMeBot: {exc}")
+        _save_whatsapp_bot_status(
+            db_client, owner_uid, "error", 0, f"Errore invio WhatsApp: {exc}"
+        )
         return False
 
 

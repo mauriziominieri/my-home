@@ -76,7 +76,7 @@ IT_MONTHS_SHORT: Dict[str, str] = {
     "GIU": "06", "GIUGNO": "06",
     "LUG": "07", "LUGLIO": "07",
     "AGO": "08", "AGOSTO": "08",
-    "SET": "09", "SETTEMBRE": "09",
+    "SET": "09", "SETT": "09", "SETTEMBRE": "09",
     "OTT": "10", "OTTOBRE": "10",
     "NOV": "11", "NOVEMBRE": "11",
     "DIC": "12", "DICEMBRE": "12",
@@ -739,142 +739,275 @@ def _parse_any_it_date_to_ymd(raw: str) -> Optional[Tuple[int, int, int]]:
     return None
 
 
-def extract_sort_key_and_year(text: str, issue_date: str) -> Tuple[int, str, str]:
+def _month_end_dt(yr: int, mo: int) -> datetime:
+    if mo == 12:
+        return datetime(yr, 12, 31)
+    next_first = datetime(yr, mo + 1, 1)
+    return datetime.fromordinal(next_first.toordinal() - 1)
+
+
+def extract_sort_key_and_year(text: str, issue_date: str, kind: str = "") -> Tuple[int, str, str]:
     dm = re.match(r"^(\d{2})/(\d{2})/(\d{4})$", issue_date.strip())
     im = re.match(r"^(20\d{2})[-/](\d{2})[-/]\d{2}$", issue_date.strip())
     year = int(dm.group(3)) if dm else (int(im.group(1)) if im else datetime.now(timezone.utc).year)
     month = dm.group(2) if dm else (im.group(2) if im else datetime.now(timezone.utc).strftime("%m"))
+    issue_dt: Optional[datetime] = None
+    if dm:
+        try:
+            issue_dt = datetime(int(dm.group(3)), int(dm.group(2)), int(dm.group(1)))
+        except ValueError:
+            issue_dt = None
+    elif im:
+        try:
+            issue_dt = datetime(int(im.group(1)), int(im.group(2)), int(issue_date.strip()[-2:]))
+        except ValueError:
+            issue_dt = None
 
-    filtered_lines = [
-        ln
-        for ln in text.splitlines()
-        if not re.search(
-            r"\b(autolettura|comunicazione\s+lettura|prossima\s+(?:fattura|bolletta)|orario\s+sportello|sportello\s+aperto|rateizzazion)\b",
-            ln,
-            re.IGNORECASE,
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines() if ln.strip()]
+
+    explicit_label_re = re.compile(
+        r"\b(?:periodo(?:\s+(?:di\s+)?(?:fatturazione|competenza|riferimento|consumi|erogazione|bolletta|addebito|stima))?|"
+        r"periodo\s+fatturato|periodo\s+contabilizzato|periodo\s+addebitato|consumi\s+fatturati|"
+        r"fattura\s+relativa\s+al\s+periodo|bolletta\s+relativa\s+al\s+periodo)\b",
+        re.IGNORECASE,
+    )
+    est_water_re = re.compile(
+        r"\b(?:consum[oi]\s+stimat[oi]|stima(?:\s+(?:dei\s+)?consumi)?|lettur[ae]\s+stimat[ae]|"
+        r"fatturazion[ae]\s+stimat[ae]|stimat[oaie]|in\s+acconto|acconto\s+consumi)\b",
+        re.IGNORECASE,
+    )
+    meas_water_re = re.compile(
+        r"\b(?:consum[oi]\s+rilevat[oi]|consum[oi]\s+effettiv[oi]|lettur[ae]\s+rilevat[ae]|"
+        r"lettur[ae]\s+effettiv[ae]|lettura\s+reale|consumo\s+reale|rilevat[oaie]|effettiv[oaie]|conguaglio|ricalcolo)\b",
+        re.IGNORECASE,
+    )
+    service_label_re = re.compile(
+        r"\b(?:servizio\s+idrico|acquedotto|fognatura|depurazione|quota\s+fissa|energia\s+attiva|"
+        r"materia\s+energia|trasporto|consum[oi]|lettur[ae]|competenza|riferimento)\b",
+        re.IGNORECASE,
+    )
+    noise_re = re.compile(
+        r"\b(?:autolettura|comunicazione\s+lettura|prossima\s+(?:fattura|bolletta|lettura|rilevazione|emissione)|"
+        r"passaggio\s+letturista|orario\s+sportello|sportello\s+aperto|rateizzazion|piano\s+di\s+rientro|"
+        r"domiciliazione|mandato\s+sepa|sdd|delibera|arera|bonus\s+(?:sociale|idrico|elettrico)|agevolazion|"
+        r"scaglione|fascia|deposito\s+cauzionale|stipul[ao]|attivazione|decorrenza|subentro|voltura|"
+        r"andamento\s+(?:dei\s+)?consumi|storico\s+consumi|ultimi\s+12\s+mesi|consumo\s+annuo|media\s+consumi|"
+        r"confronto\s+consumi|informativa|privacy|verifica\s+contatore|scadenza(?:\s+unica)?|pagare\s+entro)\b",
+        re.IGNORECASE,
+    )
+
+    def _fmt_range(s_mm: int, s_yy: int, e_mm: int, e_yy: int) -> str:
+        s_lbl = f"{IT_MONTHS_DISPLAY[s_mm - 1]} {s_yy}"
+        e_lbl = f"{IT_MONTHS_DISPLAY[e_mm - 1]} {e_yy}"
+        if s_lbl == e_lbl:
+            return e_lbl
+        if s_yy == e_yy:
+            return f"{IT_MONTHS_DISPLAY[s_mm - 1]} – {e_lbl}"
+        return f"{s_lbl} – {e_lbl}"
+
+    def _temporal_check(end_dt: datetime, s_mm: int, e_mm: int, e_yy: int, has_explicit: bool) -> Tuple[bool, int]:
+        if issue_dt is None:
+            return True, 0
+        days_after = (end_dt - issue_dt).days
+        is_annual_same = s_mm == 1 and e_mm == 12 and issue_dt.year == e_yy
+        if kind == "tari" or (is_annual_same and has_explicit):
+            if days_after > 370:
+                return False, 0
+            return True, (25 if days_after >= -60 else 0)
+        if days_after > 35:
+            return False, 0
+        if days_after >= -75:
+            return True, 42
+        if days_after >= -140:
+            return True, 15
+        if days_after >= -210:
+            return True, -25
+        return True, -70
+
+    candidates: List[Dict[str, Any]] = []
+
+    def _push(
+        s_dt: datetime,
+        e_dt: datetime,
+        s_mm: int,
+        s_yy: int,
+        e_mm: int,
+        e_yy: int,
+        base_score: int,
+        ctx: str,
+        line_idx: int,
+        is_summary: bool,
+        is_service: bool,
+    ) -> None:
+        has_explicit = bool(explicit_label_re.search(ctx))
+        has_noise = bool(noise_re.search(ctx)) and not has_explicit
+        is_est = bool(est_water_re.search(ctx))
+        is_meas = bool(meas_water_re.search(ctx))
+
+        ok, t_bonus = _temporal_check(e_dt, s_mm, e_mm, e_yy, has_explicit)
+        if not ok:
+            return
+
+        score = base_score + t_bonus
+        if line_idx < 35:
+            score += 25
+        elif line_idx < 80:
+            score += 10
+        if has_noise:
+            score -= 120
+        if kind == "acqua":
+            if is_est:
+                score += 75
+            if is_meas and not is_est:
+                score -= 95
+        span_days = (e_dt - s_dt).days
+        if 20 <= span_days <= 165 and not has_explicit:
+            score += 10
+
+        candidates.append(
+            {
+                "year": e_yy,
+                "sort_key": f"{e_yy}-{e_mm:02d}",
+                "period": _fmt_range(s_mm, s_yy, e_mm, e_yy),
+                "start_dt": s_dt,
+                "end_dt": e_dt,
+                "score": score,
+                "is_summary": is_summary or (kind == "acqua" and is_est),
+                "is_water_ok": is_service and not has_noise and (not is_meas or is_est),
+            }
         )
-    ]
-    scan_text = "\n".join(filtered_lines).strip() or text
 
-    m_range = re.search(
-        r"(?:dal?\s+)?(?:\d{1,2}\s+)?"
-        r"(GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|"
+    month_word = (
+        r"(?:GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|"
         r"LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE|T)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)"
-        r"\s+(20\d{2})\s*(?:al?|[-–/])\s*(?:\d{1,2}\s+)?"
-        r"(GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|"
-        r"LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE|T)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)"
-        r"\s+(20\d{2})\b",
-        scan_text,
+    )
+    two_yr_re = re.compile(
+        rf"\b(?:dal?\s+)?(?:\d{{1,2}}\s+)?({month_word})\b\s+(20\d{{2}})\s*(?:al?|fino\s+al?|[-–/])\s*(?:\d{{1,2}}\s+)?\b({month_word})\b\s+(20\d{{2}})\b",
         re.IGNORECASE,
     )
-    if m_range:
-        s_mm = int(IT_MONTHS_SHORT.get(m_range.group(1).upper(), month))
-        s_yy = int(m_range.group(2))
-        e_mm_str = IT_MONTHS_SHORT.get(m_range.group(3).upper(), month)
-        e_mm = int(e_mm_str)
-        e_yy = int(m_range.group(4))
-        s_lbl = f"{IT_MONTHS_DISPLAY[s_mm - 1]} {s_yy}"
-        e_lbl = f"{IT_MONTHS_DISPLAY[e_mm - 1]} {e_yy}"
-        lbl = e_lbl if s_lbl == e_lbl else (f"{IT_MONTHS_DISPLAY[s_mm - 1]} – {e_lbl}" if s_yy == e_yy else f"{s_lbl} – {e_lbl}")
-        return e_yy, f"{e_yy}-{e_mm_str}", lbl
-
-    m_single_yr = re.search(
-        r"(?:dal?\s+)?(?:\d{1,2}\s+)?"
-        r"(GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|"
-        r"LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE|T)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)"
-        r"\s*(?:ad?|al|[-–/])\s*(?:\d{1,2}\s+)?"
-        r"(GEN(?:NAIO)?|FEB(?:BRAIO)?|MAR(?:ZO)?|APR(?:ILE)?|MAG(?:GIO)?|GIU(?:GNO)?|"
-        r"LUG(?:LIO)?|AGO(?:STO)?|SET(?:TEMBRE|T)?|OTT(?:OBRE)?|NOV(?:EMBRE)?|DIC(?:EMBRE)?)"
-        r"\s+(20\d{2})\b",
-        scan_text,
+    one_yr_re = re.compile(
+        rf"\b(?:dal?\s+)?(?:\d{{1,2}}\s+)?({month_word})\b\s*(?:ad?|al|fino\s+al?|[-–/])\s*(?:\d{{1,2}}\s+)?\b({month_word})\b\s+(20\d{{2}})\b",
         re.IGNORECASE,
     )
-    if m_single_yr:
-        s_mm = int(IT_MONTHS_SHORT.get(m_single_yr.group(1).upper(), month))
-        e_mm_str = IT_MONTHS_SHORT.get(m_single_yr.group(2).upper(), month)
-        e_mm = int(e_mm_str)
-        e_yy = int(m_single_yr.group(3))
-        s_yy = e_yy - 1 if s_mm > e_mm else e_yy
-        s_lbl = f"{IT_MONTHS_DISPLAY[s_mm - 1]} {s_yy}"
-        e_lbl = f"{IT_MONTHS_DISPLAY[e_mm - 1]} {e_yy}"
-        lbl = e_lbl if s_lbl == e_lbl else (f"{IT_MONTHS_DISPLAY[s_mm - 1]} – {e_lbl}" if s_yy == e_yy else f"{s_lbl} – {e_lbl}")
-        return e_yy, f"{e_yy}-{e_mm_str}", lbl
-
-    labeled_dr_pat = (
-        r"(?:periodo(?:\s+(?:di\s+)?(?:fatturazione|competenza|riferimento|consumi|erogazione))?|consumi(?:\s+fatturati)?|servizio\s+idrico|acquedotto|fognatura|depurazione|letture(?:\s+(?:effettive|stimate))?|competenza)"
-        r"\s*[:.]?\s*(?:dal|da)?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})\s*(?:al|a|-|–)\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})"
-    )
-    bare_dr_pat = r"(?:dal|da)?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})\s*(?:al|-|–)\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})"
-    for pat in (labeled_dr_pat, bare_dr_pat):
-        for d_range in re.finditer(pat, scan_text, re.IGNORECASE):
-            d1 = _parse_any_it_date_to_ymd(d_range.group(1))
-            d2 = _parse_any_it_date_to_ymd(d_range.group(2))
-            if d1 and d2 and _is_plausible_billing_span(f"{d1[0]:04d}-{d1[1]:02d}-{d1[2]:02d}", f"{d2[0]:04d}-{d2[1]:02d}-{d2[2]:02d}"):
-                s_lbl = f"{IT_MONTHS_DISPLAY[d1[1] - 1]} {d1[0]}"
-                e_lbl = f"{IT_MONTHS_DISPLAY[d2[1] - 1]} {d2[0]}"
-                lbl = e_lbl if s_lbl == e_lbl else (f"{IT_MONTHS_DISPLAY[d1[1] - 1]} – {e_lbl}" if d1[0] == d2[0] else f"{s_lbl} – {e_lbl}")
-                return d2[0], f"{d2[0]}-{d2[1]:02d}", lbl
-
-    prev_r = re.search(
-        r"lettura\s+(?:precedente|iniziale)[^\n\r]{0,70}?(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})",
-        scan_text,
+    num_dr_re = re.compile(
+        r"(?:dal|da)?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})\s*(?:fino\s+al|al|a|-|–)\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})",
         re.IGNORECASE,
     )
-    curr_r = re.search(
-        r"lettura\s+(?:attuale|finale|rilevata|stimata|nuova)[^\n\r]{0,70}?(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})",
-        scan_text,
-        re.IGNORECASE,
-    )
-    if prev_r and curr_r:
-        d1 = _parse_any_it_date_to_ymd(prev_r.group(1))
-        d2 = _parse_any_it_date_to_ymd(curr_r.group(1))
-        if d1 and d2 and _is_plausible_billing_span(f"{d1[0]:04d}-{d1[1]:02d}-{d1[2]:02d}", f"{d2[0]:04d}-{d2[1]:02d}-{d2[2]:02d}"):
-            s_lbl = f"{IT_MONTHS_DISPLAY[d1[1] - 1]} {d1[0]}"
-            e_lbl = f"{IT_MONTHS_DISPLAY[d2[1] - 1]} {d2[0]}"
-            lbl = e_lbl if s_lbl == e_lbl else (f"{IT_MONTHS_DISPLAY[d1[1] - 1]} – {e_lbl}" if d1[0] == d2[0] else f"{s_lbl} – {e_lbl}")
-            return d2[0], f"{d2[0]}-{d2[1]:02d}", lbl
-
-    q_m = re.search(
+    q_re = re.compile(
         r"\b([1-4]|primo|secondo|terzo|quarto)[°ºª]?\s*(trimestre|quadrimestre|bimestre|semestre)\s*(?:anno\s*)?(20\d{2})\b",
-        scan_text,
         re.IGNORECASE,
     )
-    if q_m:
-        word_map = {"primo": 1, "secondo": 2, "terzo": 3, "quarto": 4}
-        n = word_map.get(q_m.group(1).lower()) or int(q_m.group(1))
-        unit = q_m.group(2).lower()
-        q_year = int(q_m.group(3))
-        span = 2 if unit == "bimestre" else (3 if unit == "trimestre" else (4 if unit == "quadrimestre" else 6))
-        start_mm = min(12, max(1, (n - 1) * span + 1))
-        end_mm = min(12, max(1, n * span))
-        end_str = f"{end_mm:02d}"
-        s_short = IT_MONTHS_DISPLAY[start_mm - 1]
-        e_short = IT_MONTHS_DISPLAY[end_mm - 1]
-        label = f"{e_short} {q_year}" if start_mm == end_mm else f"{s_short} – {e_short} {q_year}"
-        return q_year, f"{q_year}-{end_str}", label
-
-    num_m = re.search(
+    num_m_re = re.compile(
         r"(?:mese\s+di|competenza|periodo|riferimento)\s*[:.]?\s*(0?[1-9]|1[0-2])[./-](20\d{2})\b",
-        scan_text,
         re.IGNORECASE,
     )
-    if num_m:
-        n_mm = int(num_m.group(1))
-        n_year = int(num_m.group(2))
-        return n_year, f"{n_year}-{n_mm:02d}", f"{IT_MONTHS_DISPLAY[n_mm - 1]} {n_year}"
+    single_m_re = re.compile(
+        rf"(?:mese\s+di|competenza|periodo|riferimento)\s*[:.]?\s*\b({month_word})\b\s+(20\d{{2}})\b",
+        re.IGNORECASE,
+    )
 
-    single_m = re.search(
-        r"(?:mese\s+di|competenza|periodo|riferimento)\s*[:.]?\s*"
-        r"(gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|"
-        r"lug(?:lio)?|ago(?:sto)?|set(?:tembre|t)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?)\s+(20\d{2})",
-        scan_text,
-        re.IGNORECASE,
-    )
-    if single_m:
-        year = int(single_m.group(2))
-        month = IT_MONTHS_SHORT.get(single_m.group(1).upper(), month)
-        m_idx = max(0, min(11, int(month) - 1))
-        return year, f"{year}-{month}", f"{IT_MONTHS_DISPLAY[m_idx]} {year}"
+    for idx, ln in enumerate(lines):
+        prev_ln = lines[idx - 1] if idx > 0 else ""
+        ctx = f"{prev_ln} {ln}" if not re.search(r"\d{1,2}[./-]\d{1,2}[./-](?:20)?\d{2}", prev_ln) else ln
+        is_exp = bool(explicit_label_re.search(ctx))
+        is_srv = bool(service_label_re.search(ctx))
+
+        for m in num_dr_re.finditer(ln):
+            d1 = _parse_any_it_date_to_ymd(m.group(1))
+            d2 = _parse_any_it_date_to_ymd(m.group(2))
+            if d1 and d2 and _is_plausible_billing_span(f"{d1[0]:04d}-{d1[1]:02d}-{d1[2]:02d}", f"{d2[0]:04d}-{d2[1]:02d}-{d2[2]:02d}"):
+                _push(
+                    datetime(d1[0], d1[1], d1[2]),
+                    datetime(d2[0], d2[1], d2[2]),
+                    d1[1], d1[0], d2[1], d2[0],
+                    135 if is_exp else (88 if is_srv else 42),
+                    ctx, idx, is_exp, is_exp or is_srv,
+                )
+
+        for m in two_yr_re.finditer(ln):
+            s_mm = int(IT_MONTHS_SHORT.get(m.group(1).upper(), month))
+            s_yy = int(m.group(2))
+            e_mm = int(IT_MONTHS_SHORT.get(m.group(3).upper(), month))
+            e_yy = int(m.group(4))
+            s_dt = datetime(s_yy, s_mm, 1)
+            e_dt = _month_end_dt(e_yy, e_mm)
+            if e_dt >= s_dt:
+                _push(s_dt, e_dt, s_mm, s_yy, e_mm, e_yy, 132 if is_exp else (85 if is_srv else 62), ctx, idx, is_exp, is_exp or is_srv)
+
+        for m in one_yr_re.finditer(ln):
+            s_mm = int(IT_MONTHS_SHORT.get(m.group(1).upper(), month))
+            e_mm = int(IT_MONTHS_SHORT.get(m.group(2).upper(), month))
+            e_yy = int(m.group(3))
+            s_yy = e_yy - 1 if s_mm > e_mm else e_yy
+            s_dt = datetime(s_yy, s_mm, 1)
+            e_dt = _month_end_dt(e_yy, e_mm)
+            _push(s_dt, e_dt, s_mm, s_yy, e_mm, e_yy, 132 if is_exp else (85 if is_srv else 62), ctx, idx, is_exp, is_exp or is_srv)
+
+        for m in q_re.finditer(ln):
+            word_map = {"primo": 1, "secondo": 2, "terzo": 3, "quarto": 4}
+            n = word_map.get(m.group(1).lower()) or int(m.group(1))
+            unit = m.group(2).lower()
+            q_year = int(m.group(3))
+            span = 2 if unit == "bimestre" else (3 if unit == "trimestre" else (4 if unit == "quadrimestre" else 6))
+            s_mm = min(12, max(1, (n - 1) * span + 1))
+            e_mm = min(12, max(1, n * span))
+            _push(datetime(q_year, s_mm, 1), _month_end_dt(q_year, e_mm), s_mm, q_year, e_mm, q_year, 120 if is_exp else 75, ctx, idx, is_exp, False)
+
+        for m in num_m_re.finditer(ln):
+            n_mm = int(m.group(1))
+            n_yy = int(m.group(2))
+            _push(datetime(n_yy, n_mm, 1), _month_end_dt(n_yy, n_mm), n_mm, n_yy, n_mm, n_yy, 45 if is_exp else 22, ctx, idx, False, False)
+
+        for m in single_m_re.finditer(ln):
+            s_mm = int(IT_MONTHS_SHORT.get(m.group(1).upper(), month))
+            s_yy = int(m.group(2))
+            _push(datetime(s_yy, s_mm, 1), _month_end_dt(s_yy, s_mm), s_mm, s_yy, s_mm, s_yy, 45 if is_exp else 22, ctx, idx, False, False)
+
+    prev_re = re.compile(r"lettura\s+(?:precedente|iniziale)[^\n\r]{0,70}?(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})", re.IGNORECASE)
+    curr_re = re.compile(r"lettura\s+(?:attuale|finale|rilevata|stimata|nuova)[^\n\r]{0,70}?(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})", re.IGNORECASE)
+    for idx, ln in enumerate(lines):
+        pm = prev_re.search(ln)
+        if not pm:
+            continue
+        d1 = _parse_any_it_date_to_ymd(pm.group(1))
+        if not d1:
+            continue
+        for j in range(idx, min(len(lines), idx + 18)):
+            cm = curr_re.search(lines[j])
+            if not cm:
+                continue
+            d2 = _parse_any_it_date_to_ymd(cm.group(1))
+            if d2 and _is_plausible_billing_span(f"{d1[0]:04d}-{d1[1]:02d}-{d1[2]:02d}", f"{d2[0]:04d}-{d2[1]:02d}-{d2[2]:02d}"):
+                pair_ctx = f"{ln} {lines[j]}"
+                pair_est = bool(est_water_re.search(pair_ctx))
+                pair_meas = bool(meas_water_re.search(pair_ctx))
+                _push(
+                    datetime(d1[0], d1[1], d1[2]),
+                    datetime(d2[0], d2[1], d2[2]),
+                    d1[1], d1[0], d2[1], d2[0],
+                    115 if pair_est else (30 if pair_meas else 58),
+                    pair_ctx, idx, pair_est, not pair_meas or pair_est,
+                )
+
+    has_tier_s = any(c["is_summary"] and c["score"] >= 120 for c in candidates)
+    if kind == "acqua" and not has_tier_s:
+        srv_ranges = [
+            c for c in candidates
+            if c["is_water_ok"] and c["score"] >= 40 and (issue_dt is None or (c["end_dt"] - issue_dt).days >= -160)
+        ]
+        if len(srv_ranges) >= 2:
+            min_s = min(c["start_dt"] for c in srv_ranges)
+            max_e = max(c["end_dt"] for c in srv_ranges)
+            if 20 <= (max_e - min_s).days <= 195:
+                merged_lbl = _fmt_range(min_s.month, min_s.year, max_e.month, max_e.year)
+                if merged_lbl != srv_ranges[0]["period"]:
+                    return max_e.year, f"{max_e.year}-{max_e.month:02d}", merged_lbl
+
+    if candidates:
+        candidates.sort(key=lambda c: (c["score"], c["end_dt"]), reverse=True)
+        best = candidates[0]
+        if best["score"] > 0:
+            return best["year"], best["sort_key"], best["period"]
 
     if dm or im:
         m_idx = max(0, min(11, int(month) - 1))
@@ -961,7 +1094,7 @@ def parse_structured_csv_bill_text(
         issue_date = _col(i_date) or datetime.now(timezone.utc).strftime("%d/%m/%Y")
         period_val = _col(i_period)
         year, sort_key, derived_period = extract_sort_key_and_year(
-            f"periodo {period_val}\n{' '.join(cols)}", issue_date
+            f"periodo {period_val}\n{' '.join(cols)}", issue_date, kind=forced_kind or "luce"
         )
         if i_year >= 0 and _col(i_year).isdigit():
             year = int(_col(i_year))
@@ -1255,7 +1388,7 @@ def parse_electricity_bill_text(
     if not invoice_number and kwh <= 0:
         return None
 
-    year, sort_key, period = extract_sort_key_and_year(combined, issue_date)
+    year, sort_key, period = extract_sort_key_and_year(combined, issue_date, kind="luce")
     if not invoice_number:
         supp_tag = normalize_bill_identity(supplier)[:6].upper() or "LUCE"
         invoice_number = f"{supp_tag}_{sort_key.replace('-', '')}_{int(round(total_paid * 100))}"
@@ -1304,6 +1437,76 @@ def parse_electricity_bill_text(
     }
 
 
+def _extract_tari_total_amount(text: str) -> float:
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines() if ln.strip()]
+    excluded_re = re.compile(
+        r"\b(?:bollo|marca\s+da\s+bollo|imposta\s+di\s+bollo|spese\s+(?:di\s+)?(?:spedizione|postali|notifica|incasso)|"
+        r"arrotondament|quota\s+fissa|quota\s+variabile|1[°ºª]?\s*rata|2[°ºª]?\s*rata|rata\s+[1-4])\b",
+        re.IGNORECASE,
+    )
+    tier1_re = re.compile(
+        r"\b(?:TOTALE\s+(?:COMPLESSIVO\s+)?DA\s+PAGARE|IMPORTO\s+(?:TOTALE\s+)?DA\s+PAGARE|TOTALE\s+AVVISO|TOTALE\s+DOVUTO|ImportoTotaleDocumento)\b",
+        re.IGNORECASE,
+    )
+
+    def _find_amounts(seg: str, allow_bare_int: bool) -> List[Tuple[int, float]]:
+        cands: List[Tuple[int, float]] = []
+        for pat, bonus, is_int in (
+            (r"(?:€|EUR)\s*(\d{1,4}(?:\.\d{3})*(?:,\d{1,2})?|\d{1,4}(?:\.\d{2})?)(?!\d)", 45, False),
+            (r"(\d{1,4}(?:\.\d{3})*,\d{2})(?:\s*(?:€|EUR))?(?!\d)", 35, False),
+            (r"(\d{1,4}(?:\.\d{3})*)\s*(?:€|EUR)\b", 32, False),
+        ):
+            for m in re.finditer(pat, seg, re.IGNORECASE):
+                val = round(parse_it_float(m.group(1)), 2)
+                if 0 < val < 50000:
+                    cands.append((bonus, val))
+        if allow_bare_int and not cands:
+            for m in re.finditer(r"\b(\d{1,5})\b", seg):
+                val = float(int(m.group(1)))
+                if 2015 <= val <= 2099:
+                    continue
+                before = seg[max(0, m.start() - 24):m.start()].lower()
+                after = seg[m.end():min(len(seg), m.end() + 24)].lower()
+                if re.search(r"\b(?:pag\.?|pagina|rate|rata|n\.?|n°|codice|avviso|componenti)\s*[:.]?\s*$", before):
+                    continue
+                if re.match(r"^\s*(?:rate|rata|componenti|occupanti|mq|m2|gg|giorni|%)\b", after):
+                    continue
+                if 0 < val < 50000:
+                    cands.append((8, val))
+        return cands
+
+    tier1_cands: List[Tuple[int, float]] = []
+    for i, ln in enumerate(lines):
+        m = tier1_re.search(ln)
+        if not m:
+            continue
+        after = ln[m.end():]
+        c = _find_amounts(after, True) or _find_amounts(ln, True)
+        if not c and i + 1 < len(lines) and not excluded_re.search(lines[i + 1]):
+            c = _find_amounts(lines[i + 1], True)
+        rata_pen = -15 if re.search(r"\b(?:rata\s+[1-4]|1[°ºª]?\s*rata|2[°ºª]?\s*rata)\b", f"{lines[i-1] if i>0 else ''} {ln}", re.IGNORECASE) else 0
+        for score, val in c:
+            tier1_cands.append((score + rata_pen, val))
+
+    if tier1_cands:
+        tier1_cands.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        return tier1_cands[0][1]
+
+    for pat in (
+        r"(?:Importo\s+totale|Totale\s+documento|Totale|Importo)\s*[:\s]*€?\s*(\d{1,4}(?:\.\d{3})*,\d{2})\s*€?",
+        r"(?:€|EUR)\s*(\d{1,4}(?:\.\d{3})*,\d{2})",
+    ):
+        for ln in lines:
+            if excluded_re.search(ln):
+                continue
+            m = re.search(pat, ln, re.IGNORECASE)
+            if m:
+                cand = round(parse_it_float(m.group(1)), 2)
+                if 3 <= cand < 50000:
+                    return cand
+    return 0.0
+
+
 def parse_tari_bill_text(
     text: str,
     file_name: str,
@@ -1325,34 +1528,26 @@ def parse_tari_bill_text(
 
     notice_number = _extract_doc_number(combined, (r"avviso(?:\s+di\s+pagamento)?", "documento", r"codice\s+avviso"))
 
-    issue_date = _extract_issue_date(combined)
-    due_m = re.search(r"(?:scadenza|entro\s+il|pagare\s+entro\s+il)\s*[:.]?\s*(\d{2}/\d{2}/\d{4})", combined, re.IGNORECASE)
+    issue_date = _extract_issue_date(combined, file_name, msg_date)
+    due_m = re.search(r"(?:scadenza(?:\s+unica)?|entro\s+il|pagare\s+entro\s+il)\s*[:.]?\s*(\d{2}/\d{2}/\d{4})", combined, re.IGNORECASE)
     all_dates = re.findall(r"\b(\d{2}/\d{2}/\d{4})\b", combined)
     due_date = due_m.group(1) if due_m else (all_dates[-1] if all_dates else issue_date)
+
+    p_year, _, derived_period = extract_sort_key_and_year(combined, issue_date, kind="tari")
 
     year_m = re.search(r"TARI\s+(20\d{2})", combined, re.IGNORECASE) or re.search(
         r"Anno(?:\s+d['’]imposta)?\s*[:.]?\s*(20\d{2})", combined, re.IGNORECASE
     )
     if year_m:
         year = int(year_m.group(1))
+    elif "–" in derived_period and p_year >= 2015:
+        year = p_year
     elif "/" in due_date:
         year = int(due_date.split("/")[-1])
     else:
         year = datetime.now(timezone.utc).year
 
-    amount_patterns = (
-        r"(?:TOTALE\s+DA\s+PAGARE|IMPORTO\s+DA\s+PAGARE|TOTALE\s+AVVISO|TOTALE\s+DOVUTO|ImportoTotaleDocumento)\s*[:€\s]*([\d.,]+)",
-        r"(?:Importo|Totale)\s*[:\s]*€?\s*([\d.,]+)\s*€?",
-        r"€\s*([\d]{1,4}[.,]\d{2})",
-    )
-    total_paid = 0.0
-    for pat in amount_patterns:
-        m = re.search(pat, combined, re.IGNORECASE)
-        if m:
-            cand = round(parse_it_float(m.group(1)), 2)
-            if 0 < cand < 50000:
-                total_paid = cand
-                break
+    total_paid = _extract_tari_total_amount(combined)
 
     if total_paid <= 0 and not notice_number:
         return None
@@ -1362,6 +1557,7 @@ def parse_tari_bill_text(
 
     rata_m = re.search(r"(Rata\s+\d+|Unica\s+Soluzione|Saldo|Acconto)", combined, re.IGNORECASE)
     rata_label = rata_m.group(1).title() if rata_m else "Avviso di pagamento"
+    period_label = derived_period if "–" in derived_period else f"TARI {year} – {rata_label}"
     supplier = (
         "AcegasApsAmga (TARI)"
         if "acegas" in low
@@ -1376,7 +1572,7 @@ def parse_tari_bill_text(
         "issueDate": issue_date[:20],
         "dueDate": due_date[:20],
         "year": year,
-        "period": f"TARI {year} – {rata_label}"[:80],
+        "period": period_label[:80],
         "supplier": supplier[:80],
         "totalPaid": total_paid,
         "paid": False,
@@ -1408,7 +1604,7 @@ def parse_water_bill_text(
 
     invoice_number = _extract_doc_number(combined, ("fattura", "bolletta", "documento"))
     issue_date = _extract_issue_date(combined, file_name, msg_date)
-    year, _, derived_period = extract_sort_key_and_year(combined, issue_date)
+    year, _, derived_period = extract_sort_key_and_year(combined, issue_date, kind="acqua")
 
     tot_m = re.search(
         r"(?:TOTALE\s+DA\s+PAGARE|TOTALE\s+FATTURA|TOTALE\s+BOLLETTA|IMPORTO\s+TOTALE|ImportoTotaleDocumento)\s*[:€\s]*([\d.,]+)",
@@ -1421,8 +1617,74 @@ def parse_water_bill_text(
     if total_paid <= 0:
         return None
 
-    mc_m = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:mc|m3|m³|metri\s+cubi)\b", combined, re.IGNORECASE)
-    cubic_meters = round(parse_it_float(mc_m.group(1)), 1) if mc_m else 0.0
+    water_rate_line = re.compile(
+        r"\b(fascia|scaglione|agevolat[ao]|fino\s+a|oltre\s+\d|pro[\s-]?capite|tariffa|prezzo|corrispettivo|aliquota|minimo\s+contrattuale|componenti)\b|€\s*/\s*(?:mc|m3|m³)",
+        re.IGNORECASE,
+    )
+    est_mc_re = re.compile(
+        r"(?:consum[oi]\s+stimat[oi]|stima(?:\s+(?:dei\s+)?consumi)?|lettur[ae]\s+stimat[ae]|fatturazion[ae]\s+stimat[ae]|consumo\s+in\s+acconto|mc\s+stimati|m[³3]\s+stimati)\s*[:=]?\s*([\d.,]+)(?![./-]\d)\s*(?:m³|m3|mc|metri\s+cubi)?\b",
+        re.IGNORECASE,
+    )
+    neutral_mc_re = re.compile(
+        r"(?:consumo\s+fatturato|consumi\s+fatturati|consumo\s+totale|totale\s+consum[oi]|totale\s+mc|mc\s+fatturati|m[³3]\s+fatturati|acqua\s+fatturata|consumo\s+nel\s+periodo)\s*[:=]?\s*([\d.,]+)(?![./-]\d)\s*(?:m³|m3|mc|metri\s+cubi)?\b",
+        re.IGNORECASE,
+    )
+    meas_mc_re = re.compile(
+        r"(?:consum[oi]\s+(?:effettiv[oi]|rilevat[oi])|lettur[ae]\s+(?:effettiv[ae]|rilevat[ae])|differenza\s+letture)\s*[:=]?\s*([\d.,]+)(?![./-]\d)\s*(?:m³|m3|mc|metri\s+cubi)?\b",
+        re.IGNORECASE,
+    )
+    unit_mc_re = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(?:mc|m3|m³|metri\s+cubi)\b", re.IGNORECASE)
+    cubic_meters = 0.0
+    non_tier_lines = [ln.strip() for ln in combined.splitlines() if ln.strip() and not water_rate_line.search(ln)]
+    is_meas_line_re = re.compile(r"\b(?:rilevat[oaie]|effettiv[oaie]|conguaglio|storico|annuo|media)\b", re.IGNORECASE)
+    is_est_line_re = re.compile(r"\b(?:stimat[oaie]|stima|acconto)\b", re.IGNORECASE)
+
+    # 1. Explicit estimated cubic meters first (acqua bills follow consumo stimato)
+    for idx, ln in enumerate(non_tier_lines):
+        m = est_mc_re.search(ln)
+        if m:
+            cand = round(parse_it_float(m.group(1)), 1)
+            if 0 < cand < 10000:
+                cubic_meters = cand
+                break
+        if is_est_line_re.search(ln) or (idx > 0 and is_est_line_re.search(non_tier_lines[idx - 1])):
+            u = unit_mc_re.search(ln)
+            if u:
+                cand = round(parse_it_float(u.group(1)), 1)
+                if 0 < cand < 10000:
+                    cubic_meters = cand
+                    break
+    # 2. Neutral billed cubic meters on non-measured lines
+    if cubic_meters <= 0:
+        for ln in non_tier_lines:
+            if is_meas_line_re.search(ln):
+                continue
+            m = neutral_mc_re.search(ln)
+            if m:
+                cand = round(parse_it_float(m.group(1)), 1)
+                if 0 < cand < 10000:
+                    cubic_meters = cand
+                    break
+    # 3. Any explicit unit m³/mc on non-measured lines
+    if cubic_meters <= 0:
+        for ln in non_tier_lines:
+            if is_meas_line_re.search(ln):
+                continue
+            m = unit_mc_re.search(ln)
+            if m:
+                cand = round(parse_it_float(m.group(1)), 1)
+                if 0 < cand < 10000:
+                    cubic_meters = cand
+                    break
+    # 4. Measured consumption only as last resort
+    if cubic_meters <= 0:
+        for ln in non_tier_lines:
+            m = meas_mc_re.search(ln) or unit_mc_re.search(ln)
+            if m:
+                cand = round(parse_it_float(m.group(1)), 1)
+                if 0 < cand < 10000:
+                    cubic_meters = cand
+                    break
 
     if not invoice_number:
         invoice_number = f"H2O_{year}_{issue_date.replace('/', '')}_{int(total_paid * 100)}"
@@ -1924,10 +2186,11 @@ def save_pdf_to_vault_firestore(
     return True
 
 
-def _resolve_notify_channels(db_client: Any, owner_id: str) -> Tuple[str, str]:
+def _resolve_notify_channels(db_client: Any, owner_id: str) -> Tuple[str, str, str]:
     email_to = os.environ.get("REMINDERS_EMAIL_TO", "").strip()
     phone = re.sub(r"[^\d]", "", os.environ.get("CALLMEBOT_PHONE", "").strip())
-    if not email_to or not phone:
+    api_key = os.environ.get("CALLMEBOT_API_KEY", "").strip()
+    if not email_to or not phone or not api_key:
         try:
             snap = (
                 db_client.collection("users")
@@ -1942,11 +2205,55 @@ def _resolve_notify_channels(db_client: Any, owner_id: str) -> Tuple[str, str]:
                     email_to = str(cfg["defaultEmail"]).strip()
                 if not phone and cfg.get("whatsappPhone"):
                     phone = re.sub(r"[^\d]", "", str(cfg["whatsappPhone"]).strip())
+                if not api_key and cfg.get("callmebotApiKey"):
+                    api_key = str(cfg["callmebotApiKey"]).strip()
         except Exception as exc:
             print(f"Nota lettura canali notifica da Firestore: {exc}")
     if not email_to:
         email_to = os.environ.get("GMAIL_USER", "").strip()
-    return email_to, phone
+    return email_to, phone, api_key
+
+
+def _persist_whatsapp_bot_status(
+    db_client: Any,
+    owner_id: str,
+    status: str,
+    http_code: int,
+    message: str,
+    resume_url: str = "",
+    resume_phone: str = "",
+) -> None:
+    if db_client is None or not owner_id:
+        return
+    try:
+        doc_ref = (
+            db_client.collection("users")
+            .document(owner_id)
+            .collection("homeArticles")
+            .document("rem_notify_config")
+        )
+        snap = doc_ref.get()
+        if not snap.exists:
+            return
+        cfg = json.loads(str((snap.to_dict() or {}).get("manualExtractText", "") or "{}"))
+        if not isinstance(cfg, dict):
+            cfg = {}
+        cfg["whatsappBotStatus"] = status
+        cfg["whatsappBotStatusMessage"] = message[:300]
+        cfg["whatsappBotLastCheckedAt"] = int(time.time() * 1000)
+        if status == "ok":
+            cfg.pop("whatsappBotResumeUrl", None)
+            cfg.pop("whatsappBotResumePhone", None)
+            cfg.pop("whatsappBotLastErrorHttp", None)
+        else:
+            cfg["whatsappBotLastErrorHttp"] = http_code
+            if resume_url:
+                cfg["whatsappBotResumeUrl"] = resume_url[:200]
+            if resume_phone:
+                cfg["whatsappBotResumePhone"] = resume_phone[:40]
+        doc_ref.update({"manualExtractText": json.dumps(cfg, ensure_ascii=False)[:12000]})
+    except Exception as exc:
+        print(f"Nota salvataggio stato CallMeBot su Firestore: {exc}")
 
 
 def notify_newly_imported_bills(
@@ -1957,10 +2264,9 @@ def notify_newly_imported_bills(
     if not imported_bills:
         return
 
-    email_to, phone = _resolve_notify_channels(db_client, owner_id)
+    email_to, phone, callmebot_key = _resolve_notify_channels(db_client, owner_id)
     gmail_user = os.environ.get("GMAIL_USER", "").strip()
     gmail_pass = os.environ.get("GMAIL_APP_PASSWORD", "").strip().replace(" ", "")
-    callmebot_key = os.environ.get("CALLMEBOT_API_KEY", "").strip()
 
     lines_plain = [f"- [{b['kind']}] {b['summary']}" for b in imported_bills]
 
@@ -2008,12 +2314,34 @@ def notify_newly_imported_bills(
             req = urllib.request.Request(wa_url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=20) as resp:
                 status = getattr(resp, "status", 200)
-                if 200 <= status < 300:
+                body_text = resp.read().decode("utf-8", errors="replace")
+                is_paused = status == 208 or bool(
+                    re.search(r"account\s+is\s*(?:<b>)?\s*paused|send\s+the\s+word.*resume", body_text, re.I)
+                )
+                if is_paused:
+                    url_m = re.search(r"https://wa\.me/[^\s\"'<>]+", body_text, re.I)
+                    phone_m = re.search(r"to\s+your\s+bot\s*\(?\s*(\+[\d\s]{6,22})\s*\)?", body_text, re.I)
+                    resume_url = url_m.group(0) if url_m else "https://wa.me/34644992698?text=Resume"
+                    resume_phone = phone_m.group(1).strip() if phone_m else "+34 644 99 26 98"
+                    msg = f"Account CallMeBot in pausa (HTTP {status}). Invia 'resume' a {resume_phone}."
+                    print(f"Avviso CallMeBot in pausa (HTTP {status}): {resume_url}")
+                    _persist_whatsapp_bot_status(
+                        db_client, owner_id, "paused", status, msg, resume_url, resume_phone
+                    )
+                elif 200 <= status < 300:
                     print("Notifica WhatsApp nuove bollette inviata con successo.")
+                    _persist_whatsapp_bot_status(
+                        db_client, owner_id, "ok", status, "Bot WhatsApp CallMeBot attivo."
+                    )
                 else:
-                    print(f"Errore CallMeBot HTTP {status} su notifica bollette.")
+                    msg = f"Errore CallMeBot HTTP {status} su notifica bollette."
+                    print(msg)
+                    _persist_whatsapp_bot_status(db_client, owner_id, "error", status, msg)
         except Exception as exc:
             print(f"Avviso invio WhatsApp nuove bollette fallito: {exc}")
+            _persist_whatsapp_bot_status(
+                db_client, owner_id, "error", 0, f"Errore invio WhatsApp: {exc}"
+            )
     else:
         print("Notifica WhatsApp saltata: CALLMEBOT_API_KEY o CALLMEBOT_PHONE non configurati.")
 

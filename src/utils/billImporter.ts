@@ -141,34 +141,281 @@ export function parseItNumber(raw: string | undefined): number {
   return Number.isFinite(val) && val >= 0 ? val : 0;
 }
 
+interface PdfTextChunkItem {
+  str: string;
+  x: number;
+  y: number;
+}
+
 export async function extractPdfTextFromBytes(
   pdfBytes: Uint8Array,
-  maxPages = 5
+  maxPages = 10
 ): Promise<string> {
   // Clone bytes because pdfjs transfers the underlying ArrayBuffer to its worker (detaching it).
   const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
   const pdf = await loadingTask.promise;
-  const pageLimit = Math.min(maxPages, pdf.numPages);
-  const pageTexts: string[] = [];
+  try {
+    const pageLimit = Math.min(maxPages, pdf.numPages);
+    const pageTexts: string[] = [];
 
-  for (let p = 1; p <= pageLimit; p++) {
-    const page = await pdf.getPage(p);
-    const content = await page.getTextContent();
-    let line = '';
-    const lines: string[] = [];
-    for (const item of content.items) {
-      if (!('str' in item)) continue;
-      line += (line ? ' ' : '') + item.str;
-      if ('hasEOL' in item && item.hasEOL) {
-        lines.push(line.trim());
-        line = '';
+    for (let p = 1; p <= pageLimit; p++) {
+      const page = await pdf.getPage(p);
+      const content = await page.getTextContent();
+      const chunks: PdfTextChunkItem[] = [];
+      for (const item of content.items) {
+        if (!('str' in item)) continue;
+        const str = (item.str || '').replace(/\s+/g, ' ').trim();
+        if (!str) continue;
+        const tr = item.transform || [1, 0, 0, 1, 0, 0];
+        chunks.push({
+          str,
+          x: Number(tr[4] || 0),
+          y: Number(tr[5] || 0),
+        });
+      }
+
+      // Group chunks sharing the same horizontal baseline (within 4.5pt) so multi-column tables stay aligned.
+      chunks.sort((a, b) => b.y - a.y || a.x - b.x);
+      const rows: PdfTextChunkItem[][] = [];
+      for (const chunk of chunks) {
+        const existingRow = rows.find((r) => Math.abs(r[0].y - chunk.y) <= 4.5);
+        if (existingRow) {
+          existingRow.push(chunk);
+        } else {
+          rows.push([chunk]);
+        }
+      }
+
+      const lines = rows
+        .map((row) => {
+          row.sort((a, b) => a.x - b.x);
+          return row.map((r) => r.str).join(' ').replace(/\s+/g, ' ').trim();
+        })
+        .filter(Boolean);
+
+      if (lines.length > 0) {
+        pageTexts.push(lines.join('\n'));
       }
     }
-    if (line.trim()) lines.push(line.trim());
-    pageTexts.push(lines.join('\n'));
+
+    return pageTexts.join('\n');
+  } finally {
+    await loadingTask.destroy();
+  }
+}
+
+interface MoneyCandidate {
+  value: number;
+  score: number;
+  index: number;
+}
+
+function isDisqualifiedAmountContext(
+  segment: string,
+  matchStart: number,
+  matchEnd: number,
+  isBareInteger: boolean,
+  val: number
+): boolean {
+  const before = segment.slice(Math.max(0, matchStart - 28), matchStart).toLowerCase();
+  const after = segment.slice(matchEnd, Math.min(segment.length, matchEnd + 28)).toLowerCase();
+
+  if (/^\s*\/(?:kwh|smc|mc|m3|m³|mese|anno|giorn)/i.test(after)) return true;
+  if (/^\s*(?:€\/kwh|€\/smc|€\/mc|€\/m3|€\/m³)/i.test(after)) return true;
+  if (/^\s*(?:%|kwh|smc|m³|m3|mq|m²|m2)\b/i.test(after)) return true;
+  if (/^\s*[./-]\s*\d{2,4}\b/.test(after) || /\b\d{1,2}\s*[./-]\s*$/.test(before)) return true;
+
+  if (isBareInteger) {
+    if (val >= 2015 && val <= 2099) return true;
+    if (
+      /\b(?:pag\.?|pagina|rate|rata|n\.?|n°|nr\.?|cod\.?|codice|avviso|art\.?|comma|componenti|occupanti|persone|anno|dal|al)\s*[:.]?\s*$/.test(
+        before
+      )
+    ) {
+      return true;
+    }
+    if (
+      /^\s*(?:rate|rata|componenti|occupanti|persone|mq|m2|m³|mc|kwh|gg|giorni|mesi|anni|°|º|ª|di\s+\d+)\b/.test(
+        after
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function collectMoneyCandidates(
+  segment: string,
+  allowBareInteger: boolean,
+  baseScore: number
+): MoneyCandidate[] {
+  const out: MoneyCandidate[] = [];
+  const seenOffsets = new Set<string>();
+
+  const pushCandidate = (
+    rawNum: string,
+    startIdx: number,
+    endIdx: number,
+    bonus: number,
+    isBareInteger: boolean
+  ) => {
+    const val = Math.round(parseItNumber(rawNum) * 100) / 100;
+    if (!(val > 0 && val < 50000)) return;
+    if (isDisqualifiedAmountContext(segment, startIdx, endIdx, isBareInteger, val)) return;
+    const key = `${startIdx}:${val}`;
+    if (seenOffsets.has(key)) return;
+    seenOffsets.add(key);
+    out.push({ value: val, score: baseScore + bonus, index: startIdx });
+  };
+
+  // 1. Prefix currency symbol: € 260,00 or EUR 260
+  for (const m of segment.matchAll(
+    /(?:€|eur)\s*(\d{1,4}(?:\.\d{3})*(?:,\d{1,2})?|\d{1,4}(?:\.\d{2})?)(?!\d)/gi
+  )) {
+    const idx = m.index ?? 0;
+    const hasDecimals = /[.,]\d{2}$/.test(m[1]);
+    pushCandidate(m[1], idx, idx + m[0].length, hasDecimals ? 45 : 35, false);
   }
 
-  return pageTexts.join('\n');
+  // 2. Italian decimal format (e.g. 260,00 or 1.260,00) optionally followed by €
+  for (const m of segment.matchAll(/(\d{1,4}(?:\.\d{3})*,\d{2})(?:\s*(?:€|eur))?(?!\d)/gi)) {
+    const idx = m.index ?? 0;
+    const hasEur = /€|eur/i.test(m[0]);
+    pushCandidate(m[1], idx, idx + m[0].length, hasEur ? 45 : 30, false);
+  }
+
+  // 3. Explicit trailing currency symbol on integer/dot amount (e.g. 260 €)
+  for (const m of segment.matchAll(/(\d{1,4}(?:\.\d{3})*(?:[.,]\d{1,2})?)\s*(?:€|eur)\b/gi)) {
+    const idx = m.index ?? 0;
+    const hasDecimals = /[.,]\d{2}$/.test(m[1]);
+    pushCandidate(m[1], idx, idx + m[0].length, hasDecimals ? 42 : 34, false);
+  }
+
+  // 4. Bare integers ONLY on strict summary lines when no currency/decimal match exists
+  if (allowBareInteger && out.length === 0) {
+    for (const m of segment.matchAll(/\b(\d{1,5})\b/g)) {
+      const idx = m.index ?? 0;
+      pushCandidate(m[1], idx, idx + m[0].length, 8, true);
+    }
+  }
+
+  return out;
+}
+
+function isExcludedTotalLine(line: string): boolean {
+  const hasStrongTotalHeader =
+    /\b(?:totale\s+(?:complessivo\s+)?da\s+pagare|importo\s+(?:totale\s+)?da\s+pagare|totale\s+avviso|totale\s+dovuto|totale\s+fattura|totale\s+bolletta|netto\s+a\s+pagare|importototaledocumento)\b/i.test(
+      line
+    );
+  if (hasStrongTotalHeader) return false;
+  return /\b(?:bollo|marca\s+da\s+bollo|imposta\s+di\s+bollo|spese\s+(?:di\s+)?(?:spedizione|postali|notifica|incasso)|arrotondament|canone\s+(?:tv|rai)|addebito\s+canone|quota\s+fissa|quota\s+variabile|1[°ºª]?\s*rata|2[°ºª]?\s*rata|3[°ºª]?\s*rata|4[°ºª]?\s*rata|rata\s+[1-4]|prima\s+rata|seconda\s+rata)\b/i.test(
+    line
+  );
+}
+
+export function extractBillMonetaryAmount(
+  text: string,
+  options?: { allowSmallAmounts?: boolean }
+): number {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  if (lines.length === 0) return 0;
+
+  const tier1Regex =
+    /\b(?:totale\s+(?:complessivo\s+)?da\s+pagare|importo\s+(?:totale\s+)?da\s+pagare|totale\s+avviso|totale\s+dovuto|totale\s+fattura|totale\s+bolletta|netto\s+a\s+pagare|importototaledocumento)\b/i;
+  const tier2Regex =
+    /\b(?:importo\s+totale|totale\s+documento|totale\s+addebito|totale\s+utenza|importo\s+avviso|da\s+pagare(?:\s+entro)?|saldo\s+da\s+pagare|unica\s+soluzione)\b/i;
+  const tier3Regex = /\b(?:importo|totale|dovuto|pagare)\b/i;
+
+  const tier1Candidates: MoneyCandidate[] = [];
+  const tier2Candidates: MoneyCandidate[] = [];
+  const tier3Candidates: MoneyCandidate[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const t1Match = line.match(tier1Regex);
+    if (t1Match) {
+      const matchStart = t1Match.index ?? 0;
+      const afterLabel = line.slice(matchStart + t1Match[0].length);
+      const isRataContext = /\b(?:rata\s+[1-4]|1[°ºª]?\s*rata|2[°ºª]?\s*rata)\b/i.test(
+        `${lines[i - 1] || ''} ${line}`
+      );
+      const rataPenalty = isRataContext ? -18 : 0;
+
+      // Prefer values immediately after the label on the same line, then anywhere on the same line
+      const afterCands = collectMoneyCandidates(afterLabel, true, 120 + rataPenalty);
+      const sameLineCands =
+        afterCands.length > 0 ? afterCands : collectMoneyCandidates(line, true, 105 + rataPenalty);
+      if (sameLineCands.length > 0) {
+        tier1Candidates.push(...sameLineCands);
+      } else {
+        // Boxed layout where the label sits above the amount on the next 1-2 visual lines
+        for (let offset = 1; offset <= 2 && i + offset < lines.length; offset++) {
+          const nextLine = lines[i + offset];
+          if (isExcludedTotalLine(nextLine)) break;
+          const nextCands = collectMoneyCandidates(nextLine, offset === 1, 100 - offset * 5 + rataPenalty);
+          if (nextCands.length > 0) {
+            tier1Candidates.push(...nextCands);
+            break;
+          }
+        }
+      }
+      continue;
+    }
+
+    if (isExcludedTotalLine(line)) continue;
+
+    const t2Match = line.match(tier2Regex);
+    if (t2Match) {
+      const matchStart = t2Match.index ?? 0;
+      const afterLabel = line.slice(matchStart + t2Match[0].length);
+      const cands =
+        collectMoneyCandidates(afterLabel, false, 80).length > 0
+          ? collectMoneyCandidates(afterLabel, false, 80)
+          : collectMoneyCandidates(line, false, 70);
+      if (cands.length > 0) {
+        tier2Candidates.push(...cands);
+      } else if (i + 1 < lines.length && !isExcludedTotalLine(lines[i + 1])) {
+        tier2Candidates.push(...collectMoneyCandidates(lines[i + 1], false, 64));
+      }
+      continue;
+    }
+
+    if (tier3Regex.test(line)) {
+      const cands = collectMoneyCandidates(line, false, 45).filter(
+        (c) => options?.allowSmallAmounts || c.value >= 3
+      );
+      tier3Candidates.push(...cands);
+    }
+  }
+
+  const pickBest = (list: MoneyCandidate[]): number => {
+    if (list.length === 0) return 0;
+    const sorted = [...list].sort((a, b) => b.score - a.score || b.value - a.value);
+    return sorted[0].value;
+  };
+
+  const t1 = pickBest(tier1Candidates);
+  if (t1 > 0) return t1;
+  const t2 = pickBest(tier2Candidates);
+  if (t2 > 0) return t2;
+  const t3 = pickBest(tier3Candidates);
+  if (t3 > 0) return t3;
+
+  // Last resort: explicit € / EUR decimal amount >= 5€ on a non-excluded line
+  const fallbackCandidates: MoneyCandidate[] = [];
+  for (const line of lines) {
+    if (isExcludedTotalLine(line)) continue;
+    for (const c of collectMoneyCandidates(line, false, 20)) {
+      if (options?.allowSmallAmounts || c.value >= 5) {
+        fallbackCandidates.push(c);
+      }
+    }
+  }
+  return pickBest(fallbackCandidates);
 }
 
 export function extractPodCodeFromText(text: string): string | null {
@@ -268,7 +515,10 @@ function extractNormalizedDatesFromText(text: string): string[] {
   return out;
 }
 
-function extractPreferredIssueDate(text: string, fileName = ''): string {
+function extractPreferredIssueDateInfo(
+  text: string,
+  fileName = ''
+): { formatted: string; isExplicit: boolean } {
   const labeledPatterns = [
     /(?:data\s+(?:di\s+)?emissione|data\s+fattura|data\s+documento|data\s+bolletta|emess[ao]\s+il)\s*[:.]?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i,
     /(?:data\s+(?:di\s+)?emissione|data\s+fattura|data\s+documento|data\s+bolletta|emess[ao]\s+il)\s*[:.]?\s*(20\d{2}[-/]\d{1,2}[-/]\d{1,2})/i,
@@ -282,25 +532,29 @@ function extractPreferredIssueDate(text: string, fileName = ''): string {
     const m = text.match(pat);
     if (m?.[1]) {
       const parsed = parseItalianDateParts(normalizeCompactDateString(m[1]));
-      if (parsed) return parsed.formatted;
+      if (parsed) return { formatted: parsed.formatted, isExplicit: true };
     }
   }
   const filteredLines = text
     .split(/\r?\n/)
     .filter(
       (ln) =>
-        !/\b(scadenz|autolettura|prossima\s+(?:fattura|bolletta)|attivazione|stipulato|nascita)\b/i.test(
+        !/\b(scadenz|autolettura|prossima\s+(?:fattura|bolletta|lettura)|attivazione|stipulato|nascita|decorrenz|validit[àa]|delibera|arera|bonus|tariff|andamento|storico)\b/i.test(
           ln
         )
     )
     .join('\n');
   const preferredDates = extractNormalizedDatesFromText(filteredLines);
-  if (preferredDates.length > 0) return preferredDates[0];
+  if (preferredDates.length > 0) return { formatted: preferredDates[0], isExplicit: false };
   const allDates = extractNormalizedDatesFromText(text);
-  if (allDates.length > 0) return allDates[0];
+  if (allDates.length > 0) return { formatted: allDates[0], isExplicit: false };
   const fileHint = inferBillDateHintFromFileName(fileName);
-  if (fileHint.issueDate) return fileHint.issueDate;
-  return new Date().toLocaleDateString('it-IT');
+  if (fileHint.issueDate) return { formatted: fileHint.issueDate, isExplicit: false };
+  return { formatted: new Date().toLocaleDateString('it-IT'), isExplicit: false };
+}
+
+function extractPreferredIssueDate(text: string, fileName = ''): string {
+  return extractPreferredIssueDateInfo(text, fileName).formatted;
 }
 
 export function parseEdisonPdfText(text: string): BillRecord | null {
@@ -348,7 +602,9 @@ export function parseEdisonPdfText(text: string): BillRecord | null {
     varNet > 0 ? Math.round((varNet + 0.0227) * 1.1 * 1000) / 1000 : 0;
 
   const totMatch = text.match(/TOTALE\s+DA\s+PAGARE\s+([\d.,]+)\s*€/i);
-  const totalPaid = totMatch ? Math.round(parseItNumber(totMatch[1]) * 100) / 100 : 0;
+  const totalPaid = totMatch
+    ? Math.round(parseItNumber(totMatch[1]) * 100) / 100
+    : extractBillMonetaryAmount(text);
 
   const tvMatch = text.match(
     /Canone\s+di\s+abbonamento\s+alla\s+televisione[^\n]*?([\d.,]+)\s*€/i
@@ -391,67 +647,81 @@ export function parseEdisonPdfText(text: string): BillRecord | null {
 export function parseTariPdfText(
   text: string,
   msgSubject = '',
-  msgDate = ''
+  msgDate = '',
+  fileName = ''
 ): Omit<TariBillRecord, 'id'> | null {
   if (!text.trim()) return null;
 
-  const noticeMatch = text.match(
-    /(?:Avviso(?:\s+di\s+pagamento)?|Documento|N°|Numero|Codice\s+Avviso)\s*(?:n\.?|numero)?\s*[:#]?\s*([A-Z0-9/-]{5,30})/i
-  );
-  let noticeNumber = noticeMatch ? noticeMatch[1].trim() : '';
-
-  const issueMatch = text.match(
-    /(?:data\s+emissione|emesso\s+il|del)\s*[:.]?\s*(\d{2}\/\d{2}\/\d{4})/i
-  );
-  const dueMatch = text.match(
-    /(?:scadenza|entro\s+il|pagare\s+entro\s+il)\s*[:.]?\s*(\d{2}\/\d{2}\/\d{4})/i
-  );
-  const allDates = [...text.matchAll(/\b(\d{2}\/\d{2}\/\d{4})\b/g)].map((m) => m[1]);
-  const issueDate = issueMatch ? issueMatch[1] : allDates[0] || '—';
-  const dueDate = dueMatch ? dueMatch[1] : allDates[allDates.length - 1] || issueDate;
-
-  let yearMatch = `${text} ${msgSubject}`.match(/TARI\s+(20\d{2})/i);
-  if (!yearMatch) {
-    yearMatch = text.match(/Anno(?:\s+d['’]imposta)?\s*[:.]?\s*(20\d{2})/i);
-  }
-  const year = yearMatch
-    ? Number(yearMatch[1])
-    : dueDate.includes('/')
-      ? Number(dueDate.split('/').pop()) || new Date().getFullYear()
-      : new Date().getFullYear();
-
-  const amountPatterns = [
-    /(?:TOTALE\s+DA\s+PAGARE|IMPORTO\s+DA\s+PAGARE|TOTALE\s+AVVISO|TOTALE\s+DOVUTO)\s*[:€\s]*([\d.,]+)/i,
-    /(?:Importo|Totale)\s*[:\s]*€?\s*([\d.,]+)\s*€/i,
-    /€\s*([\d]{1,4}[.,]\d{2})/,
+  const noticePatterns = [
+    /(?:Avviso(?:\s+di\s+pagamento)?|Documento|Codice\s+Avviso)[ \t]*(?:(?:n\.?|numero|n°)[ \t]*[:#]?|[:#])[ \t]*([A-Z0-9][A-Z0-9 \t/-]{3,32})/i,
+    /\bN°?[ \t]*(?:Avviso|Documento)[ \t]*[:#]?[ \t]*([A-Z0-9][A-Z0-9/-]{3,30})/i,
   ];
-  let totalPaid = 0;
-  for (const pat of amountPatterns) {
+  let matchedNotice = '';
+  for (const pat of noticePatterns) {
     const m = text.match(pat);
-    if (m) {
-      const cand = Math.round(parseItNumber(m[1]) * 100) / 100;
-      if (cand > 0) {
-        totalPaid = cand;
+    if (m?.[1]) {
+      const candidate = m[1].trim().replace(/\s+/g, '');
+      if (/\d/.test(candidate) && candidate.length >= 4 && candidate.length <= 32) {
+        matchedNotice = candidate;
         break;
       }
     }
   }
 
-  if (totalPaid <= 0 && !noticeNumber) return null;
+  const issueMatch = text.match(
+    /(?:data\s+(?:di\s+)?emissione|emess[ao]\s+il|data\s+documento|del)\s*[:.]?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i
+  );
+  const dueMatch = text.match(
+    /(?:scadenza(?:\s+unica)?|entro\s+il|pagare\s+entro\s+il)\s*[:.]?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i
+  );
+  const allDates = extractNormalizedDatesFromText(text);
+  const issueDate =
+    (issueMatch?.[1] && parseItalianDateParts(normalizeCompactDateString(issueMatch[1]))?.formatted) ||
+    allDates[0] ||
+    '—';
+  const dueDate =
+    (dueMatch?.[1] && parseItalianDateParts(normalizeCompactDateString(dueMatch[1]))?.formatted) ||
+    allDates[allDates.length - 1] ||
+    issueDate;
 
-  if (!noticeNumber) {
-    const cleanDue = dueDate.replace(/\//g, '');
-    noticeNumber = `TARI_${year}_${cleanDue || Math.round(totalPaid * 100)}`;
+  const periodInfo = extractSortKeyAndYear(
+    text,
+    issueDate !== '—' ? issueDate : dueDate,
+    fileName,
+    'tari'
+  );
+
+  let yearMatch = `${text} ${msgSubject}`.match(/TARI\s+(20\d{2})/i);
+  if (!yearMatch) {
+    yearMatch = text.match(/Anno(?:\s+d['’]imposta)?\s*[:.]?\s*(20\d{2})/i);
   }
+  const parsedDueYear = parseItalianDateParts(dueDate)?.year;
+  const year = yearMatch
+    ? Number(yearMatch[1])
+    : periodInfo.hasExplicitRange
+      ? periodInfo.year
+      : parsedDueYear || new Date().getFullYear();
+
+  const totalPaid = extractBillMonetaryAmount(text);
+
+  if (totalPaid <= 0 && !matchedNotice) return null;
+
+  const cleanDue = dueDate.replace(/\D/g, '');
+  const noticeNumber = matchedNotice || `TARI_${year}_${cleanDue || Math.round(totalPaid * 100)}`;
 
   const rataMatch = text.match(/(Rata\s+\d+|Unica\s+Soluzione|Saldo|Acconto)/i);
   const rataLabel = rataMatch
     ? rataMatch[1].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
     : 'Avviso di pagamento';
 
-  const supplier = text.toLowerCase().includes('acegas')
+  const period = periodInfo.hasExplicitRange
+    ? normalizeCleanPeriodLabel(periodInfo.period, issueDate, periodInfo.year, fileName)
+    : `TARI ${year} – ${rataLabel}`;
+
+  const lowerHay = `${text}\n${msgSubject}\n${fileName}`.toLowerCase();
+  const supplier = lowerHay.includes('acegas')
     ? 'AcegasApsAmga (TARI)'
-    : text.toLowerCase().includes('comune di padova')
+    : lowerHay.includes('comune di padova')
       ? 'Comune di Padova (TARI)'
       : 'Ente / TARI';
 
@@ -460,7 +730,7 @@ export function parseTariPdfText(
     issueDate: issueDate.slice(0, 20),
     dueDate: dueDate.slice(0, 20),
     year,
-    period: `TARI ${year} – ${rataLabel}`.slice(0, 80),
+    period: period.slice(0, 80),
     supplier,
     totalPaid,
     paid: false,
@@ -520,180 +790,417 @@ function isPlausibleBillingSpan(
   const ms1 = new Date(d1.year, d1.month - 1, d1.day).getTime();
   const ms2 = new Date(d2.year, d2.month - 1, d2.day).getTime();
   const diffDays = (ms2 - ms1) / (1000 * 60 * 60 * 24);
-  return diffDays >= 20 && diffDays <= 410;
+  return diffDays >= 15 && diffDays <= 410;
+}
+
+interface PeriodCandidate {
+  year: number;
+  sortKey: string;
+  period: string;
+  startMs: number;
+  endMs: number;
+  score: number;
+  isSummaryTier: boolean;
+  isWaterServiceNeutralOrEst: boolean;
 }
 
 function extractSortKeyAndYear(
   text: string,
   issueDate: string,
-  fileName = ''
-): { year: number; sortKey: string; period: string } {
+  fileName = '',
+  utilityKind: 'luce' | 'acqua' | 'tari' = 'luce'
+): { year: number; sortKey: string; period: string; hasExplicitRange: boolean } {
   const parsedIssue = parseItalianDateParts(issueDate);
-  let year = parsedIssue?.year || new Date().getFullYear();
-  let month = parsedIssue
+  const year = parsedIssue?.year || new Date().getFullYear();
+  const month = parsedIssue
     ? String(parsedIssue.month).padStart(2, '0')
     : String(new Date().getMonth() + 1).padStart(2, '0');
+  const issueMs = parsedIssue
+    ? new Date(parsedIssue.year, parsedIssue.month - 1, parsedIssue.day).getTime()
+    : null;
 
-  const filteredPeriodText = text
+  const lines = text
     .split(/\r?\n/)
-    .filter(
-      (ln) =>
-        !/\b(autolettura|comunicazione\s+lettura|prossima\s+(?:fattura|bolletta)|orario\s+sportello|sportello\s+aperto|rateizzazion)\b/i.test(
-          ln
-        )
-    )
-    .join('\n');
-  const scanText = filteredPeriodText.trim() || text;
+    .map((ln) => ln.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
 
-  // 1. Two-year textual month range (supports optional day & "da ... a ...")
-  const monthRangeTwoYears = scanText.match(
-    new RegExp(
-      `(?:dal?\\s+)?(?:\\d{1,2}\\s+)?(${IT_MONTH_NAME_PATTERN})\\s+(20\\d{2})\\s*(?:al?|[-–/])\\s*(?:\\d{1,2}\\s+)?(${IT_MONTH_NAME_PATTERN})\\s+(20\\d{2})\\b`,
-      'i'
-    )
-  );
-  if (monthRangeTwoYears) {
-    const startMm = Number(IT_MONTHS_SHORT[monthRangeTwoYears[1].toUpperCase()] || month);
-    const startYear = Number(monthRangeTwoYears[2]);
-    const endMmStr = IT_MONTHS_SHORT[monthRangeTwoYears[3].toUpperCase()] || month;
-    const endMm = Number(endMmStr);
-    const endYear = Number(monthRangeTwoYears[4]);
-    return {
+  const explicitPeriodLabelRegex =
+    /\b(?:periodo(?:\s+(?:di\s+)?(?:fatturazione|competenza|riferimento|consumi|erogazione|bolletta|addebito|stima))?|periodo\s+fatturato|periodo\s+contabilizzato|periodo\s+addebitato|consumi\s+fatturati|fattura\s+relativa\s+al\s+periodo|bolletta\s+relativa\s+al\s+periodo)\b/i;
+  const estimatedWaterLabelRegex =
+    /\b(?:consum[oi]\s+stimat[oi]|stima(?:\s+(?:dei\s+)?consumi)?|lettur[ae]\s+stimat[ae]|fatturazion[ae]\s+stimat[ae]|stimat[oaie]|in\s+acconto|acconto\s+consumi)\b/i;
+  const measuredWaterLabelRegex =
+    /\b(?:consum[oi]\s+rilevat[oi]|consum[oi]\s+effettiv[oi]|lettur[ae]\s+rilevat[ae]|lettur[ae]\s+effettiv[ae]|lettura\s+reale|consumo\s+reale|rilevat[oaie]|effettiv[oaie]|conguaglio|ricalcolo)\b/i;
+  const serviceLabelRegex =
+    /\b(?:servizio\s+idrico|acquedotto|fognatura|depurazione|quota\s+fissa|energia\s+attiva|materia\s+energia|trasporto|consum[oi]|lettur[ae]|competenza|riferimento)\b/i;
+  const noiseLineRegex =
+    /\b(?:autolettura|comunicazione\s+lettura|prossima\s+(?:fattura|bolletta|lettura|rilevazione|emissione)|passaggio\s+letturista|orario\s+sportello|sportello\s+aperto|rateizzazion|piano\s+di\s+rientro|domiciliazione|mandato\s+sepa|sdd|delibera|arera|bonus\s+(?:sociale|idrico|elettrico)|agevolazion|scaglione|fascia|deposito\s+cauzionale|stipul[ao]|attivazione|decorrenza|subentro|voltura|andamento\s+(?:dei\s+)?consumi|storico\s+consumi|ultimi\s+12\s+mesi|consumo\s+annuo|media\s+consumi|confronto\s+consumi|informativa|privacy|verifica\s+contatore|scadenza(?:\s+unica)?|pagare\s+entro)\b/i;
+
+  const candidates: PeriodCandidate[] = [];
+
+  const isTemporallyPlausible = (
+    endMs: number,
+    startMonth: number,
+    endMonth: number,
+    endYear: number,
+    hasExplicitLabel: boolean
+  ): { ok: boolean; bonus: number } => {
+    if (issueMs === null) return { ok: true, bonus: 0 };
+    const daysAfterIssue = (endMs - issueMs) / 86400000;
+    const isAnnualSameYear =
+      startMonth === 1 && endMonth === 12 && parsedIssue?.year === endYear;
+
+    if (utilityKind === 'tari' || (isAnnualSameYear && hasExplicitLabel)) {
+      if (daysAfterIssue > 370) return { ok: false, bonus: 0 };
+      return { ok: true, bonus: daysAfterIssue >= -60 ? 25 : 0 };
+    }
+
+    // Metered bills (acqua / luce) cannot bill a consumption period ending months after issueDate
+    if (daysAfterIssue > 35) return { ok: false, bonus: 0 };
+    if (daysAfterIssue >= -75) return { ok: true, bonus: 42 };
+    if (daysAfterIssue >= -140) return { ok: true, bonus: 15 };
+    if (daysAfterIssue >= -210) return { ok: true, bonus: -25 };
+    return { ok: true, bonus: -70 };
+  };
+
+  const pushCandidate = (params: {
+    startMs: number;
+    endMs: number;
+    startMonth: number;
+    startYear: number;
+    endMonth: number;
+    endYear: number;
+    baseScore: number;
+    contextText: string;
+    lineIdx: number;
+    isSummaryTier: boolean;
+    isServiceDateRange: boolean;
+  }) => {
+    const {
+      startMs,
+      endMs,
+      startMonth,
+      startYear,
+      endMonth,
+      endYear,
+      baseScore,
+      contextText,
+      lineIdx,
+      isSummaryTier,
+      isServiceDateRange,
+    } = params;
+
+    const hasExplicitLabel = explicitPeriodLabelRegex.test(contextText);
+    const hasNoise = noiseLineRegex.test(contextText) && !hasExplicitLabel;
+    const isEstimated = estimatedWaterLabelRegex.test(contextText);
+    const isMeasured = measuredWaterLabelRegex.test(contextText);
+
+    const temporal = isTemporallyPlausible(
+      endMs,
+      startMonth,
+      endMonth,
+      endYear,
+      hasExplicitLabel
+    );
+    if (!temporal.ok) return;
+
+    let score = baseScore + temporal.bonus;
+    if (lineIdx < 35) score += 25;
+    else if (lineIdx < 80) score += 10;
+
+    if (hasNoise) score -= 120;
+
+    if (utilityKind === 'acqua') {
+      if (isEstimated) score += 75;
+      if (isMeasured && !isEstimated) score -= 95;
+    }
+
+    const spanDays = (endMs - startMs) / 86400000;
+    if (spanDays >= 20 && spanDays <= 165 && !hasExplicitLabel) {
+      score += 10;
+    }
+
+    const period = formatMonthRangeLabel(startMonth, startYear, endMonth, endYear);
+    candidates.push({
       year: endYear,
-      sortKey: `${endYear}-${endMmStr}`,
-      period: formatMonthRangeLabel(startMm, startYear, endMm, endYear),
-    };
-  }
+      sortKey: `${endYear}-${String(endMonth).padStart(2, '0')}`,
+      period,
+      startMs,
+      endMs,
+      score,
+      isSummaryTier: isSummaryTier || (utilityKind === 'acqua' && isEstimated),
+      isWaterServiceNeutralOrEst:
+        isServiceDateRange && !hasNoise && (!isMeasured || isEstimated),
+    });
+  };
 
-  // 2. Single-year textual month range (e.g. "Gen - Apr 2025", "da Maggio ad Agosto 2025")
-  const monthRangeSingleYear = scanText.match(
-    new RegExp(
-      `(?:dal?\\s+)?(?:\\d{1,2}\\s+)?(${IT_MONTH_NAME_PATTERN})\\s*(?:ad?|al|[-–/])\\s*(?:\\d{1,2}\\s+)?(${IT_MONTH_NAME_PATTERN})\\s+(20\\d{2})\\b`,
-      'i'
-    )
+  const monthWordPattern = `(?:${IT_MONTH_NAME_PATTERN})`;
+  const twoYearMonthRangeRegex = new RegExp(
+    `\\b(?:dal?\\s+)?(?:\\d{1,2}\\s+)?(${monthWordPattern})\\b\\s+(20\\d{2})\\s*(?:al?|fino\\s+al?|[-–/])\\s*(?:\\d{1,2}\\s+)?\\b(${monthWordPattern})\\b\\s+(20\\d{2})\\b`,
+    'gi'
   );
-  if (monthRangeSingleYear) {
-    const startMm = Number(IT_MONTHS_SHORT[monthRangeSingleYear[1].toUpperCase()] || month);
-    const endMmStr = IT_MONTHS_SHORT[monthRangeSingleYear[2].toUpperCase()] || month;
-    const endMm = Number(endMmStr);
-    const rangeYear = Number(monthRangeSingleYear[3]);
-    const startYear = startMm > endMm ? rangeYear - 1 : rangeYear;
-    return {
-      year: rangeYear,
-      sortKey: `${rangeYear}-${endMmStr}`,
-      period: formatMonthRangeLabel(startMm, startYear, endMm, rangeYear),
-    };
-  }
+  const singleYearMonthRangeRegex = new RegExp(
+    `\\b(?:dal?\\s+)?(?:\\d{1,2}\\s+)?(${monthWordPattern})\\b\\s*(?:ad?|al|fino\\s+al?|[-–/])\\s*(?:\\d{1,2}\\s+)?\\b(${monthWordPattern})\\b\\s+(20\\d{2})\\b`,
+    'gi'
+  );
+  const numericDateRangeRegex =
+    /(?:dal|da)?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})\s*(?:fino\s+al|al|a|-|–)\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/gi;
+  const quarterLineRegex =
+    /\b([1-4]|primo|secondo|terzo|quarto)[°ºª]?\s*(trimestre|quadrimestre|bimestre|semestre)\s*(?:anno\s*)?(20\d{2})\b/gi;
+  const numericMonthRegex = new RegExp(
+    `(?:mese\\s+di|competenza|periodo|riferimento)\\s*[:.]?\\s*(0?[1-9]|1[0-2])[./-](20\\d{2})\\b`,
+    'gi'
+  );
+  const singleMonthRegex = new RegExp(
+    `(?:mese\\s+di|competenza|periodo|riferimento)\\s*[:.]?\\s*\\b(${monthWordPattern})\\b\\s+(20\\d{2})\\b`,
+    'gi'
+  );
+  const isoMonthRegex =
+    /(?:mese\s+di|competenza|periodo)\s*[:.]?\s*(20\d{2})[-/](0?[1-9]|1[0-2])\b/gi;
 
-  // 3. Explicit labeled numeric date range (with spaces/dots/slashes/2-digit years)
-  const labeledDateRangeRegex =
-    /(?:periodo(?:\s+(?:di\s+)?(?:fatturazione|competenza|riferimento|consumi|erogazione))?|consumi(?:\s+fatturati)?|servizio\s+idrico|acquedotto|fognatura|depurazione|letture(?:\s+(?:effettive|stimate))?|competenza)\s*[:.]?\s*(?:dal|da)?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})\s*(?:al|a|-|–)\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/gi;
-  for (const m of scanText.matchAll(labeledDateRangeRegex)) {
-    const d1 = parseItalianDateParts(normalizeCompactDateString(m[1]));
-    const d2 = parseItalianDateParts(normalizeCompactDateString(m[2]));
-    if (d1 && d2 && isPlausibleBillingSpan(d1, d2)) {
-      return {
-        year: d2.year,
-        sortKey: d2.sortKey,
-        period: formatMonthRangeLabel(d1.month, d1.year, d2.month, d2.year),
-      };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const prevLine = i > 0 ? lines[i - 1] : '';
+    const lineHasNoDates = !/\d{1,2}[./-]\d{1,2}[./-](?:20)?\d{2}/.test(prevLine);
+    const context = lineHasNoDates ? `${prevLine} ${line}` : line;
+
+    const isExplicit = explicitPeriodLabelRegex.test(context);
+    const isService = serviceLabelRegex.test(context);
+
+    // 1. Numeric date ranges (highest structural precision when labeled)
+    for (const m of line.matchAll(numericDateRangeRegex)) {
+      const d1 = parseItalianDateParts(normalizeCompactDateString(m[1]));
+      const d2 = parseItalianDateParts(normalizeCompactDateString(m[2]));
+      if (!d1 || !d2 || !isPlausibleBillingSpan(d1, d2)) continue;
+      const startMs = new Date(d1.year, d1.month - 1, d1.day).getTime();
+      const endMs = new Date(d2.year, d2.month - 1, d2.day).getTime();
+      const baseScore = isExplicit ? 135 : isService ? 88 : 42;
+      pushCandidate({
+        startMs,
+        endMs,
+        startMonth: d1.month,
+        startYear: d1.year,
+        endMonth: d2.month,
+        endYear: d2.year,
+        baseScore,
+        contextText: context,
+        lineIdx: i,
+        isSummaryTier: isExplicit,
+        isServiceDateRange: isExplicit || isService,
+      });
+    }
+
+    // 2. Two-year textual month ranges
+    for (const m of line.matchAll(twoYearMonthRangeRegex)) {
+      const startMm = Number(IT_MONTHS_SHORT[m[1].toUpperCase()] || month);
+      const startYr = Number(m[2]);
+      const endMm = Number(IT_MONTHS_SHORT[m[3].toUpperCase()] || month);
+      const endYr = Number(m[4]);
+      const startMs = new Date(startYr, startMm - 1, 1).getTime();
+      const endMs = new Date(endYr, endMm, 0).getTime();
+      if (endMs < startMs) continue;
+      const baseScore = isExplicit ? 132 : isService ? 85 : 62;
+      pushCandidate({
+        startMs,
+        endMs,
+        startMonth: startMm,
+        startYear: startYr,
+        endMonth: endMm,
+        endYear: endYr,
+        baseScore,
+        contextText: context,
+        lineIdx: i,
+        isSummaryTier: isExplicit,
+        isServiceDateRange: isExplicit || isService,
+      });
+    }
+
+    // 3. Single-year textual month ranges
+    for (const m of line.matchAll(singleYearMonthRangeRegex)) {
+      const startMm = Number(IT_MONTHS_SHORT[m[1].toUpperCase()] || month);
+      const endMm = Number(IT_MONTHS_SHORT[m[2].toUpperCase()] || month);
+      const rangeYear = Number(m[3]);
+      const startYr = startMm > endMm ? rangeYear - 1 : rangeYear;
+      const startMs = new Date(startYr, startMm - 1, 1).getTime();
+      const endMs = new Date(rangeYear, endMm, 0).getTime();
+      const baseScore = isExplicit ? 132 : isService ? 85 : 62;
+      pushCandidate({
+        startMs,
+        endMs,
+        startMonth: startMm,
+        startYear: startYr,
+        endMonth: endMm,
+        endYear: rangeYear,
+        baseScore,
+        contextText: context,
+        lineIdx: i,
+        isSummaryTier: isExplicit,
+        isServiceDateRange: isExplicit || isService,
+      });
+    }
+
+    // 4. Quarter / Quadrimestre / Bimestre / Semestre
+    for (const m of line.matchAll(quarterLineRegex)) {
+      const wordToNum: Record<string, number> = { primo: 1, secondo: 2, terzo: 3, quarto: 4 };
+      const n = wordToNum[m[1].toLowerCase()] || Number(m[1]);
+      const unit = m[2].toLowerCase();
+      const qYear = Number(m[3]);
+      const span =
+        unit === 'bimestre' ? 2 : unit === 'trimestre' ? 3 : unit === 'quadrimestre' ? 4 : 6;
+      const startMm = Math.min(12, Math.max(1, (n - 1) * span + 1));
+      const endMm = Math.min(12, Math.max(1, n * span));
+      const startMs = new Date(qYear, startMm - 1, 1).getTime();
+      const endMs = new Date(qYear, endMm, 0).getTime();
+      pushCandidate({
+        startMs,
+        endMs,
+        startMonth: startMm,
+        startYear: qYear,
+        endMonth: endMm,
+        endYear: qYear,
+        baseScore: isExplicit ? 120 : 75,
+        contextText: context,
+        lineIdx: i,
+        isSummaryTier: isExplicit,
+        isServiceDateRange: false,
+      });
+    }
+
+    // 5. Single-month expressions (lowest priority fallback, never beats a valid range)
+    for (const m of line.matchAll(numericMonthRegex)) {
+      const nMm = Number(m[1]);
+      const nYr = Number(m[2]);
+      pushCandidate({
+        startMs: new Date(nYr, nMm - 1, 1).getTime(),
+        endMs: new Date(nYr, nMm, 0).getTime(),
+        startMonth: nMm,
+        startYear: nYr,
+        endMonth: nMm,
+        endYear: nYr,
+        baseScore: isExplicit ? 45 : 22,
+        contextText: context,
+        lineIdx: i,
+        isSummaryTier: false,
+        isServiceDateRange: false,
+      });
+    }
+    for (const m of line.matchAll(singleMonthRegex)) {
+      const sMm = Number(IT_MONTHS_SHORT[m[1].toUpperCase()] || month);
+      const sYr = Number(m[2]);
+      pushCandidate({
+        startMs: new Date(sYr, sMm - 1, 1).getTime(),
+        endMs: new Date(sYr, sMm, 0).getTime(),
+        startMonth: sMm,
+        startYear: sYr,
+        endMonth: sMm,
+        endYear: sYr,
+        baseScore: isExplicit ? 45 : 22,
+        contextText: context,
+        lineIdx: i,
+        isSummaryTier: false,
+        isServiceDateRange: false,
+      });
+    }
+    for (const m of line.matchAll(isoMonthRegex)) {
+      const iYr = Number(m[1]);
+      const iMm = Number(m[2]);
+      pushCandidate({
+        startMs: new Date(iYr, iMm - 1, 1).getTime(),
+        endMs: new Date(iYr, iMm, 0).getTime(),
+        startMonth: iMm,
+        startYear: iYr,
+        endMonth: iMm,
+        endYear: iYr,
+        baseScore: isExplicit ? 45 : 22,
+        contextText: context,
+        lineIdx: i,
+        isSummaryTier: false,
+        isServiceDateRange: false,
+      });
     }
   }
 
-  // 4. Bare numeric date range (require plausible billing span 20..410 days)
-  const bareDateRangeRegex =
-    /(?:dal|da)?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})\s*(?:al|-|–)\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/gi;
-  for (const m of scanText.matchAll(bareDateRangeRegex)) {
-    const d1 = parseItalianDateParts(normalizeCompactDateString(m[1]));
-    const d2 = parseItalianDateParts(normalizeCompactDateString(m[2]));
-    if (d1 && d2 && isPlausibleBillingSpan(d1, d2)) {
-      return {
-        year: d2.year,
-        sortKey: d2.sortKey,
-        period: formatMonthRangeLabel(d1.month, d1.year, d2.month, d2.year),
-      };
+  // 6. Meter reading pairs ("Lettura precedente ... <date>" + "Lettura attuale/stimata/rilevata ... <date>" within 18 lines)
+  const prevReadingRegex =
+    /lettura\s+(?:precedente|iniziale)[^\n\r]{0,70}?(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i;
+  const currReadingRegex =
+    /lettura\s+(?:attuale|finale|stimata|rilevata|nuova)[^\n\r]{0,70}?(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i;
+
+  for (let i = 0; i < lines.length; i++) {
+    const pm = lines[i].match(prevReadingRegex);
+    if (!pm?.[1]) continue;
+    const d1 = parseItalianDateParts(normalizeCompactDateString(pm[1]));
+    if (!d1) continue;
+
+    for (let j = i; j < Math.min(lines.length, i + 18); j++) {
+      const cm = lines[j].match(currReadingRegex);
+      if (!cm?.[1]) continue;
+      const d2 = parseItalianDateParts(normalizeCompactDateString(cm[1]));
+      if (!d2 || !isPlausibleBillingSpan(d1, d2)) continue;
+      const pairContext = `${lines[i]} ${lines[j]}`;
+      const startMs = new Date(d1.year, d1.month - 1, d1.day).getTime();
+      const endMs = new Date(d2.year, d2.month - 1, d2.day).getTime();
+      const pairIsEst = estimatedWaterLabelRegex.test(pairContext);
+      const pairIsMeas = measuredWaterLabelRegex.test(pairContext);
+      pushCandidate({
+        startMs,
+        endMs,
+        startMonth: d1.month,
+        startYear: d1.year,
+        endMonth: d2.month,
+        endYear: d2.year,
+        baseScore: pairIsEst ? 115 : pairIsMeas ? 30 : 58,
+        contextText: pairContext,
+        lineIdx: i,
+        isSummaryTier: pairIsEst,
+        isServiceDateRange: !pairIsMeas || pairIsEst,
+      });
     }
   }
 
-  // 5. Meter reading pair ("Lettura precedente ... <date>" + "Lettura attuale/finale/stimata/rilevata ... <date>")
-  const prevReadingMatch = scanText.match(
-    /lettura\s+(?:precedente|iniziale)[^\n\r]{0,70}?(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i
-  );
-  const currReadingMatch = scanText.match(
-    /lettura\s+(?:attuale|finale|rilevata|stimata|nuova)[^\n\r]{0,70}?(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i
-  );
-  if (prevReadingMatch?.[1] && currReadingMatch?.[1]) {
-    const d1 = parseItalianDateParts(normalizeCompactDateString(prevReadingMatch[1]));
-    const d2 = parseItalianDateParts(normalizeCompactDateString(currReadingMatch[1]));
-    if (d1 && d2 && isPlausibleBillingSpan(d1, d2)) {
-      return {
-        year: d2.year,
-        sortKey: d2.sortKey,
-        period: formatMonthRangeLabel(d1.month, d1.year, d2.month, d2.year),
-      };
+  // Merge split tariff sub-periods on water bills when no Tier-S summary period exists
+  const hasTierSSummary = candidates.some((c) => c.isSummaryTier && c.score >= 120);
+  if (utilityKind === 'acqua' && !hasTierSSummary) {
+    const serviceRanges = candidates.filter(
+      (c) =>
+        c.isWaterServiceNeutralOrEst &&
+        c.score >= 40 &&
+        (issueMs === null || (c.endMs - issueMs) / 86400000 >= -160)
+    );
+    if (serviceRanges.length >= 2) {
+      const minStart = Math.min(...serviceRanges.map((c) => c.startMs));
+      const maxEnd = Math.max(...serviceRanges.map((c) => c.endMs));
+      const mergedDays = (maxEnd - minStart) / 86400000;
+      if (mergedDays >= 20 && mergedDays <= 195) {
+        const sDate = new Date(minStart);
+        const eDate = new Date(maxEnd);
+        const sMm = sDate.getMonth() + 1;
+        const sYr = sDate.getFullYear();
+        const eMm = eDate.getMonth() + 1;
+        const eYr = eDate.getFullYear();
+        const mergedLabel = formatMonthRangeLabel(sMm, sYr, eMm, eYr);
+        if (mergedLabel !== serviceRanges[0].period) {
+          return {
+            year: eYr,
+            sortKey: `${eYr}-${String(eMm).padStart(2, '0')}`,
+            period: mergedLabel,
+            hasExplicitRange: true,
+          };
+        }
+      }
     }
   }
 
-  // 6. Quarter / Quadrimestre / Bimestre / Semestre (numeric or word ordinal)
-  const quarterMatch = scanText.match(
-    /\b([1-4]|primo|secondo|terzo|quarto)[°ºª]?\s*(trimestre|quadrimestre|bimestre|semestre)\s*(?:anno\s*)?(20\d{2})\b/i
-  );
-  if (quarterMatch) {
-    const wordToNum: Record<string, number> = { primo: 1, secondo: 2, terzo: 3, quarto: 4 };
-    const n = wordToNum[quarterMatch[1].toLowerCase()] || Number(quarterMatch[1]);
-    const unit = quarterMatch[2].toLowerCase();
-    const qYear = Number(quarterMatch[3]);
-    const span =
-      unit === 'bimestre' ? 2 : unit === 'trimestre' ? 3 : unit === 'quadrimestre' ? 4 : 6;
-    const startMm = Math.min(12, Math.max(1, (n - 1) * span + 1));
-    const endMm = Math.min(12, Math.max(1, n * span));
-    return {
-      year: qYear,
-      sortKey: `${qYear}-${String(endMm).padStart(2, '0')}`,
-      period: formatMonthRangeLabel(startMm, qYear, endMm, qYear),
-    };
-  }
-
-  const numericMonth = scanText.match(
-    /(?:mese\s+di|competenza|periodo|riferimento)\s*[:.]?\s*(0?[1-9]|1[0-2])[./-](20\d{2})\b/i
-  );
-  if (numericMonth) {
-    const nYear = Number(numericMonth[2]);
-    const nMonth = numericMonth[1].padStart(2, '0');
-    return {
-      year: nYear,
-      sortKey: `${nYear}-${nMonth}`,
-      period: formatMonthRangeLabel(Number(nMonth), nYear, Number(nMonth), nYear),
-    };
-  }
-
-  const singleMonth = scanText.match(
-    new RegExp(
-      `(?:mese\\s+di|competenza|periodo|riferimento)\\s*[:.]?\\s*(${IT_MONTH_NAME_PATTERN})\\s+(20\\d{2})`,
-      'i'
-    )
-  );
-  if (singleMonth) {
-    const sYear = Number(singleMonth[2]);
-    const sMonth = IT_MONTHS_SHORT[singleMonth[1].toUpperCase()] || month;
-    return {
-      year: sYear,
-      sortKey: `${sYear}-${sMonth}`,
-      period: formatMonthRangeLabel(Number(sMonth), sYear, Number(sMonth), sYear),
-    };
-  }
-
-  const isoMonth = scanText.match(
-    /(?:mese\s+di|competenza|periodo)\s*[:.]?\s*(20\d{2})[-/](0?[1-9]|1[0-2])\b/i
-  );
-  if (isoMonth) {
-    const iYear = Number(isoMonth[1]);
-    const iMonth = isoMonth[2].padStart(2, '0');
-    return {
-      year: iYear,
-      sortKey: `${iYear}-${iMonth}`,
-      period: formatMonthRangeLabel(Number(iMonth), iYear, Number(iMonth), iYear),
-    };
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => b.score - a.score || b.endMs - a.endMs);
+    const best = candidates[0];
+    if (best.score > 0) {
+      return {
+        year: best.year,
+        sortKey: best.sortKey,
+        period: best.period,
+        hasExplicitRange: true,
+      };
+    }
   }
 
   const fileHint = inferBillDateHintFromFileName(fileName);
@@ -706,6 +1213,7 @@ function extractSortKeyAndYear(
     year: parsedIssue?.year || fileHint.year || year,
     sortKey: parsedIssue?.sortKey || `${fileHint.year || year}-${month}`,
     period: cleanMonthYear,
+    hasExplicitRange: false,
   };
 }
 
@@ -741,24 +1249,9 @@ export function parseGenericElectricityPdfText(
     invoiceNumber = baseName.slice(0, 24) || `IMP_${Date.now().toString().slice(-6)}`;
   }
 
-  const { year, sortKey, period } = extractSortKeyAndYear(text, issueDate, fileName);
+  const { year, sortKey, period } = extractSortKeyAndYear(text, issueDate, fileName, 'luce');
 
-  // Total paid
-  const totPatterns = [
-    /(?:totale\s+da\s+pagare|importo\s+totale\s+da\s+pagare|totale\s+fattura|importo\s+fattura|totale\s+addebito)\s*[:€\s]*([\d.,]+)/i,
-    /totale\s*[:€\s]+([\d]{1,4}[.,]\d{2})\s*€?/i,
-  ];
-  let totalPaid = 0;
-  for (const pat of totPatterns) {
-    const m = text.match(pat);
-    if (m) {
-      const cand = Math.round(parseItNumber(m[1]) * 100) / 100;
-      if (cand > 0 && cand < 20000) {
-        totalPaid = cand;
-        break;
-      }
-    }
-  }
+  const totalPaid = extractBillMonetaryAmount(text);
 
   // Canone TV
   const tvMatch = text.match(
@@ -826,10 +1319,16 @@ export function parseGenericElectricityPdfText(
   };
 }
 
-export function parseGenericWaterPdfText(
+function parseGenericWaterPdfTextDetailed(
   text: string,
-  fileName: string
-): { bill: Omit<WaterBillRecord, 'id'>; confidence: 'alta' | 'media' | 'manuale' } {
+  fileName: string,
+  preferredExistingIssueDate?: string
+): {
+  bill: Omit<WaterBillRecord, 'id'>;
+  confidence: 'alta' | 'media' | 'manuale';
+  issueIsExplicit: boolean;
+  usedEstimatedMc: boolean;
+} {
   const invPatterns = [
     /(?:fattura|bolletta|documento)\s*(?:elettronica)?\s*(?:n\.?|numero|n°)\s*[:#]?\s*([A-Z0-9/_-]{4,35})/i,
     /(?:n\.?|numero|n°)\s*(?:fattura|bolletta|documento)\s*[:#]?\s*([A-Z0-9/_-]{4,35})/i,
@@ -844,44 +1343,120 @@ export function parseGenericWaterPdfText(
     }
   }
 
-  const issueDate = extractPreferredIssueDate(text, fileName);
-  const { year, period } = extractSortKeyAndYear(text, issueDate, fileName);
+  const issueInfo = extractPreferredIssueDateInfo(text, fileName);
+  const effectiveIssueDate =
+    !issueInfo.isExplicit && preferredExistingIssueDate && parseItalianDateParts(preferredExistingIssueDate)
+      ? preferredExistingIssueDate
+      : issueInfo.formatted;
 
-  const mcPatterns = [
-    /(?:consumo\s+fatturato|consumo\s+totale|acqua\s+fatturata|totale\s+consumo)\s*[:\s]*([\d.,]+)\s*(?:m³|m3|mc|metri\s+cubi)\b/i,
-    /\b([\d.,]+)\s*(?:m³|m3|mc|metri\s+cubi)\b/i,
-    /\bmc\s*[:\s]*([\d.,]+)\b/i,
-  ];
-  let cubicMeters = 0;
-  for (const pat of mcPatterns) {
-    const m = text.match(pat);
-    if (m?.[1]) {
-      const cand = Math.round(parseItNumber(m[1]) * 10) / 10;
-      if (cand > 0 && cand < 10000) {
-        cubicMeters = cand;
-        break;
+  const { year, period } = extractSortKeyAndYear(
+    text,
+    effectiveIssueDate,
+    fileName,
+    'acqua'
+  );
+
+  const waterRateOrTierLine =
+    /\b(fascia|scaglione|agevolat[ao]|fino\s+a|oltre\s+\d|pro[\s-]?capite|tariffa|prezzo|corrispettivo|aliquota|minimo\s+contrattuale|componenti)\b|€\s*\/\s*(?:mc|m3|m³)/i;
+  const waterMeasuredOnlyLine =
+    /\b(?:consum[oi]\s+rilevat[oi]|consum[oi]\s+effettiv[oi]|consumo\s+reale|lettur[ae]\s+rilevat[ae]|lettur[ae]\s+effettiv[ae]|lettura\s+reale|storico|annuo|ultimi\s+12\s+mesi|media)\b/i;
+  const waterEstimatedLine =
+    /\b(?:consum[oi]\s+stimat[oi]|stima(?:\s+(?:dei\s+)?consumi)?|lettur[ae]\s+stimat[ae]|fatturazion[ae]\s+stimat[ae]|mc\s+stimati|m[³3]\s+stimati|consumo\s+in\s+acconto|stimat[oaie])\b/i;
+
+  const extractWaterCubicMeters = (
+    rawText: string
+  ): { cubicMeters: number; usedEstimatedMc: boolean } => {
+    const rawLines = rawText
+      .split(/\r?\n/)
+      .map((ln) => ln.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+
+    const estimatedMcRegex =
+      /(?:consum[oi]\s+stimat[oi]|stima(?:\s+(?:dei\s+)?consumi)?|lettur[ae]\s+stimat[ae]|fatturazion[ae]\s+stimat[ae]|consumo\s+in\s+acconto|mc\s+stimati|m[³3]\s+stimati)\s*[:=]?\s*([\d.,]+)(?![./-]\d)\s*(?:m³|m3|mc|metri\s+cubi)?\b/i;
+    const explicitNeutralRegex =
+      /(?:consumo\s+fatturato|consumi\s+fatturati|consumo\s+totale|totale\s+consum[oi]|totale\s+mc|mc\s+fatturati|m[³3]\s+fatturati|acqua\s+fatturata|consumo\s+nel\s+periodo)\s*[:=]?\s*([\d.,]+)(?![./-]\d)\s*(?:m³|m3|mc|metri\s+cubi)?\b/i;
+    const summaryContextRegex =
+      /\b(consum[oi]|acquedotto|fognatura|depurazione|lettur[ae]|totale|fatturat[oi]|stima)\b/i;
+    const unitMatchRegex = /\b([\d.,]+)\s*(?:m³|m3|mc|metri\s+cubi)\b/i;
+
+    // 1. Prioritize ESTIMATED consumption explicitly
+    for (let i = 0; i < rawLines.length; i++) {
+      const ln = rawLines[i];
+      if (waterRateOrTierLine.test(ln)) continue;
+      const m = ln.match(estimatedMcRegex);
+      if (m?.[1]) {
+        const cand = Math.round(parseItNumber(m[1]) * 10) / 10;
+        if (cand > 0 && cand < 10000) return { cubicMeters: cand, usedEstimatedMc: true };
+      }
+      if (waterEstimatedLine.test(ln) || (i > 0 && waterEstimatedLine.test(rawLines[i - 1]))) {
+        const u = ln.match(unitMatchRegex);
+        if (u?.[1]) {
+          const cand = Math.round(parseItNumber(u[1]) * 10) / 10;
+          if (cand > 0 && cand < 10000) return { cubicMeters: cand, usedEstimatedMc: true };
+        }
       }
     }
-  }
+
+    // 2. Neutral billed consumption lines (skipping measured-only / storico lines)
+    for (const ln of rawLines) {
+      if (waterRateOrTierLine.test(ln) || waterMeasuredOnlyLine.test(ln)) continue;
+      const m = ln.match(explicitNeutralRegex);
+      if (m?.[1]) {
+        const cand = Math.round(parseItNumber(m[1]) * 10) / 10;
+        if (cand > 0 && cand < 10000) return { cubicMeters: cand, usedEstimatedMc: false };
+      }
+    }
+
+    // 3. Summary lines with m³/mc units (excluding measured-only)
+    for (const ln of rawLines) {
+      if (
+        waterRateOrTierLine.test(ln) ||
+        waterMeasuredOnlyLine.test(ln) ||
+        !summaryContextRegex.test(ln)
+      ) {
+        continue;
+      }
+      const m = ln.match(unitMatchRegex);
+      if (m?.[1]) {
+        const cand = Math.round(parseItNumber(m[1]) * 10) / 10;
+        if (cand > 0 && cand < 10000) return { cubicMeters: cand, usedEstimatedMc: false };
+      }
+    }
+
+    // 4. Any non-rate, non-measured line with m³/mc units
+    for (const ln of rawLines) {
+      if (waterRateOrTierLine.test(ln) || waterMeasuredOnlyLine.test(ln)) continue;
+      const m = ln.match(unitMatchRegex);
+      if (m?.[1]) {
+        const cand = Math.round(parseItNumber(m[1]) * 10) / 10;
+        if (cand > 0 && cand < 10000) return { cubicMeters: cand, usedEstimatedMc: false };
+      }
+    }
+
+    // 5. Last resort fallback (including measured if no estimated/neutral exists)
+    for (const ln of rawLines) {
+      if (waterRateOrTierLine.test(ln)) continue;
+      const m = ln.match(unitMatchRegex);
+      if (m?.[1]) {
+        const cand = Math.round(parseItNumber(m[1]) * 10) / 10;
+        if (cand > 0 && cand < 10000) return { cubicMeters: cand, usedEstimatedMc: false };
+      }
+    }
+
+    const fallback = rawText.match(/\bmc\s*[:\s]*([\d.,]+)\b/i);
+    if (fallback?.[1]) {
+      const cand = Math.round(parseItNumber(fallback[1]) * 10) / 10;
+      if (cand > 0 && cand < 10000) return { cubicMeters: cand, usedEstimatedMc: false };
+    }
+    return { cubicMeters: 0, usedEstimatedMc: false };
+  };
+
+  const { cubicMeters, usedEstimatedMc } = extractWaterCubicMeters(text);
 
   const fixedMatch = text.match(/quota\s+fissa[^\n\r]{0,50}?([\d.,]+)\s*€?/i);
   const fixedCostEur = fixedMatch ? Math.round(parseItNumber(fixedMatch[1]) * 100) / 100 : 0;
 
-  const totPatterns = [
-    /(?:totale\s+da\s+pagare|importo\s+totale\s+da\s+pagare|totale\s+fattura|totale\s+bolletta|totale\s+documento|importo\s+da\s+pagare|importo\s+addebitato|netto\s+a\s+pagare|importo\s+totale)\s*[:€\s]*([\d.,]+)/i,
-    /totale\s*[:€\s]+([\d]{1,4}[.,]\d{2})\s*€?/i,
-  ];
-  let totalPaid = 0;
-  for (const pat of totPatterns) {
-    const m = text.match(pat);
-    if (m?.[1]) {
-      const cand = Math.round(parseItNumber(m[1]) * 100) / 100;
-      if (cand > 0 && cand < 20000) {
-        totalPaid = cand;
-        break;
-      }
-    }
-  }
+  const totalPaid = extractBillMonetaryAmount(text);
 
   const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '');
   const invoiceNumber = matchedInvoice
@@ -892,16 +1467,26 @@ export function parseGenericWaterPdfText(
   return {
     bill: {
       invoiceNumber,
-      issueDate: issueDate.slice(0, 20),
+      issueDate: effectiveIssueDate.slice(0, 20),
       year,
-      period: normalizeCleanPeriodLabel(period, issueDate, year, fileName).slice(0, 80),
+      period: normalizeCleanPeriodLabel(period, effectiveIssueDate, year, fileName).slice(0, 80),
       cubicMeters,
       fixedCostEur,
       totalPaid,
       note: `Importata da ${fileName}`.slice(0, 240),
     },
     confidence: hits >= 2 ? 'alta' : hits === 1 ? 'media' : 'manuale',
+    issueIsExplicit: issueInfo.isExplicit,
+    usedEstimatedMc,
   };
+}
+
+export function parseGenericWaterPdfText(
+  text: string,
+  fileName: string
+): { bill: Omit<WaterBillRecord, 'id'>; confidence: 'alta' | 'media' | 'manuale' } {
+  const detailed = parseGenericWaterPdfTextDetailed(text, fileName);
+  return { bill: detailed.bill, confidence: detailed.confidence };
 }
 
 export function analyzeWaterBillPdfText(
@@ -909,16 +1494,21 @@ export function analyzeWaterBillPdfText(
   fileName: string,
   existing: WaterBillRecord
 ): { changed: boolean; updated: Omit<WaterBillRecord, 'id'> } {
-  const parsed = parseGenericWaterPdfText(text, fileName).bill;
-  const parsedIssueValid = parseItalianDateParts(parsed.issueDate);
   const existingIssueValid = parseItalianDateParts(existing.issueDate);
+  const preferredExistingIssue =
+    existingIssueValid && existingIssueValid.formatted !== '24/11/2026'
+      ? existingIssueValid.formatted
+      : undefined;
 
-  // Prefer newly parsed issue date if existing looks like a bulk import fallback (e.g. 24/11/2026) or missing
+  const parsedInfo = parseGenericWaterPdfTextDetailed(text, fileName, preferredExistingIssue);
+  const parsed = parsedInfo.bill;
+  const parsedIssueValid = parseItalianDateParts(parsed.issueDate);
+
   const useParsedIssue =
     Boolean(parsedIssueValid) &&
     (!existingIssueValid ||
       existing.issueDate === '24/11/2026' ||
-      parsed.issueDate !== new Date().toLocaleDateString('it-IT'));
+      (parsedInfo.issueIsExplicit && parsed.issueDate !== new Date().toLocaleDateString('it-IT')));
 
   const nextIssueDate = (
     useParsedIssue && parsedIssueValid
@@ -942,13 +1532,19 @@ export function analyzeWaterBillPdfText(
         : existing.year;
   const nextYear = Math.min(2100, Math.max(2020, rawNextYear));
 
+  const shouldUpdateCubicMeters =
+    parsed.cubicMeters > 0 &&
+    (existing.cubicMeters <= 0 ||
+      existing.cubicMeters === 4 ||
+      (parsedInfo.usedEstimatedMc && Math.abs(parsed.cubicMeters - existing.cubicMeters) > 0.09));
+
   const updated: Omit<WaterBillRecord, 'id'> = {
     invoiceNumber: existing.invoiceNumber || parsed.invoiceNumber,
     pdfFileKey: existing.pdfFileKey,
     issueDate: nextIssueDate,
     year: nextYear,
     period: nextPeriod || existing.period,
-    cubicMeters: existing.cubicMeters > 0 ? existing.cubicMeters : parsed.cubicMeters,
+    cubicMeters: shouldUpdateCubicMeters ? parsed.cubicMeters : existing.cubicMeters,
     fixedCostEur: existing.fixedCostEur > 0 ? existing.fixedCostEur : parsed.fixedCostEur,
     totalPaid: existing.totalPaid > 0 ? existing.totalPaid : parsed.totalPaid,
     note: existing.note,
@@ -958,46 +1554,205 @@ export function analyzeWaterBillPdfText(
     updated.period !== existing.period ||
     updated.issueDate !== existing.issueDate ||
     updated.year !== existing.year ||
-    (existing.cubicMeters === 0 && updated.cubicMeters > 0) ||
+    updated.cubicMeters !== existing.cubicMeters ||
     (existing.fixedCostEur === 0 && updated.fixedCostEur > 0);
 
   return { changed, updated };
 }
 
+export function analyzeTariBillPdfText(
+  text: string,
+  fileName: string,
+  existing: TariBillRecord
+): { changed: boolean; updated: Omit<TariBillRecord, 'id'> } {
+  const parsed = parseTariPdfText(text, '', '', fileName);
+  if (!parsed) {
+    return {
+      changed: false,
+      updated: {
+        noticeNumber: existing.noticeNumber,
+        pdfFileKey: existing.pdfFileKey,
+        issueDate: existing.issueDate,
+        dueDate: existing.dueDate,
+        year: existing.year,
+        period: existing.period,
+        supplier: existing.supplier,
+        totalPaid: existing.totalPaid,
+        paid: existing.paid,
+        source: existing.source,
+        note: existing.note,
+      },
+    };
+  }
+
+  const parsedHasRichPeriod =
+    Boolean(parsed.period) &&
+    !/avviso\s+di\s+pagamento/i.test(parsed.period) &&
+    !/^TARI\s+\d{4}\b/i.test(parsed.period);
+  const existingNeedsPeriod =
+    !existing.period ||
+    /avviso\s+di\s+pagamento/i.test(existing.period) ||
+    /^(?:avviso\s+)?tari\b/i.test(existing.period) ||
+    !/[a-z]{3}/i.test(existing.period);
+
+  const nextPeriod = (
+    parsedHasRichPeriod && existingNeedsPeriod
+      ? parsed.period
+      : parsedHasRichPeriod
+        ? parsed.period
+        : existing.period || parsed.period
+  ).slice(0, 80);
+
+  const nextTotalPaid =
+    parsed.totalPaid > 0 &&
+    (existing.totalPaid <= 0 || (existing.totalPaid < 15 && parsed.totalPaid >= 15))
+      ? parsed.totalPaid
+      : existing.totalPaid;
+
+  const parsedIssueValid = parseItalianDateParts(parsed.issueDate);
+  const existingIssueValid = parseItalianDateParts(existing.issueDate);
+  const nextIssueDate = (
+    !existingIssueValid && parsedIssueValid
+      ? parsedIssueValid.formatted
+      : existing.issueDate || parsed.issueDate || '—'
+  ).slice(0, 20);
+
+  const parsedDueValid = parseItalianDateParts(parsed.dueDate);
+  const existingDueValid = parseItalianDateParts(existing.dueDate);
+  const nextDueDate = (
+    !existingDueValid && parsedDueValid
+      ? parsedDueValid.formatted
+      : existing.dueDate || parsed.dueDate || nextIssueDate
+  ).slice(0, 20);
+
+  const nextYear =
+    parsed.year >= 2020 && parsed.year <= 2100 ? parsed.year : existing.year;
+
+  const updated: Omit<TariBillRecord, 'id'> = {
+    noticeNumber: existing.noticeNumber || parsed.noticeNumber,
+    pdfFileKey: existing.pdfFileKey,
+    issueDate: nextIssueDate,
+    dueDate: nextDueDate,
+    year: nextYear,
+    period: nextPeriod,
+    supplier:
+      existing.supplier && existing.supplier !== 'Ente / TARI'
+        ? existing.supplier
+        : parsed.supplier,
+    totalPaid: nextTotalPaid,
+    paid: existing.paid,
+    source: existing.source,
+    note: existing.note,
+  };
+
+  const changed =
+    updated.period !== existing.period ||
+    Math.abs(updated.totalPaid - existing.totalPaid) > 0.009 ||
+    updated.issueDate !== existing.issueDate ||
+    updated.dueDate !== existing.dueDate ||
+    updated.year !== existing.year ||
+    updated.supplier !== existing.supplier;
+
+  return { changed, updated };
+}
+
+function detectBillDomainSignals(text: string, fileName: string) {
+  const hay = `${fileName}\n${text.slice(0, 12000)}`.toLowerCase();
+  const hasTariSignal =
+    /\b(tari|tassa\s+(?:sui\s+)?rifiuti|tributo\s+rifiuti|tefa|superficie\s+tassabile|rifiuti\s+urbani|servizio\s+gestione\s+rifiuti)\b/.test(
+      hay
+    ) ||
+    (/\b(avviso\s+di\s+pagamento|pagopa)\b/.test(hay) &&
+      /\b(rifiuti|tributo|comune\s+di|acegas|hera|iren|veritas|alia|ama)\b/.test(hay));
+
+  const hasWaterSignal =
+    /\b(servizio\s+idrico|acquedotto|fognatura|depurazione|acqua\s+potabile|bolletta\s+acqua|metri\s+cubi|m³|m3)\b/.test(
+      hay
+    ) || (/\bmc\b/.test(hay) && /\b(acqua|idrico|lettura)\b/.test(hay));
+
+  const hasElectricitySignal =
+    /\b(energia\s+elettrica|fornitura\s+(?:di\s+)?energia|fornitura\s+luce|bolletta\s+luce|kwh|pod|oneri\s+di\s+sistema|canone\s+tv|materia\s+energia|trasporto\s+e\s+gestione\s+contatore|pun|potenza\s+impegnata|octopus|edison|enel|plenitude|engie|sorgenia|illumia|acea|a2a|servizio\s+elettrico)\b/.test(
+      hay
+    );
+
+  const hasBillingSignal =
+    /\b(bolletta|fattura|avviso\s+di\s+pagamento|totale\s+da\s+pagare|importo\s+da\s+pagare|totale\s+avviso|totale\s+fattura|totale\s+bolletta|totale\s+dovuto|scadenza|pagopa|codice\s+avviso|n°?\s*fattura)\b/.test(
+      hay
+    );
+
+  return {
+    hasTariSignal,
+    hasWaterSignal,
+    hasElectricitySignal,
+    hasBillingSignal,
+  };
+}
+
 function detectUtilityKind(text: string, fileName: string): 'luce' | 'acqua' | 'tari' {
-  const hay = `${fileName}\n${text.slice(0, 3500)}`.toLowerCase();
-  if (
-    hay.includes('tari') ||
-    hay.includes('tassa rifiuti') ||
-    hay.includes('tassa sui rifiuti') ||
-    hay.includes('f24')
-  ) {
+  const { hasTariSignal, hasWaterSignal } = detectBillDomainSignals(text, fileName);
+  const hay = `${fileName}\n${text.slice(0, 5000)}`.toLowerCase();
+  if (hasTariSignal || (hay.includes('f24') && /\b(rifiuti|tari|3944)\b/.test(hay))) {
     return 'tari';
   }
-  if (
-    hay.includes('servizio idrico') ||
-    hay.includes('acquedotto') ||
-    hay.includes('fognatura') ||
-    hay.includes('depurazione') ||
-    hay.includes('metri cubi') ||
-    hay.includes('m³') ||
-    (hay.includes('acqua') && !hay.includes('kwh'))
-  ) {
+  if (hasWaterSignal || (hay.includes('acqua') && !hay.includes('kwh'))) {
     return 'acqua';
   }
   return 'luce';
 }
 
 function isContractDocument(text: string, fileName: string): boolean {
-  const hay = `${fileName}\n${text.slice(0, 5000)}`.toLowerCase();
+  const hay = `${fileName}\n${text.slice(0, 6000)}`.toLowerCase();
   const contractSignal =
     fileName.toLowerCase().includes('contratt') ||
-    /\b(proposta\s+di\s+contratto|contratto\s+di\s+fornitura|modulo\s+di\s+adesione|contract)\b/.test(hay);
+    /\b(proposta\s+di\s+contratto|contratto\s+di\s+(?:fornitura|locazione|mutuo)|condizioni\s+generali\s+di\s+(?:contratto|fornitura)|modulo\s+di\s+adesione|scheda\s+di\s+confrontabilit[àa]|modulo\s+ripensamento|contract)\b/.test(
+      hay
+    );
   const billSignal =
-    /\b(bolletta|fattura|totale\s+da\s+pagare|importo\s+da\s+pagare|consumo\s+fatturato)\b/.test(
+    /\b(bolletta\s+n|fattura\s+n|avviso\s+di\s+pagamento|totale\s+da\s+pagare|importo\s+da\s+pagare|totale\s+avviso|totale\s+fattura|consumo\s+fatturato)\b/.test(
       hay
     );
   return contractSignal && !billSignal;
+}
+
+function detectNonBillDocumentReason(text: string, fileName: string): string | null {
+  if (text.trim().length < 25) {
+    return 'Il PDF non contiene testo leggibile (file vuoto o scansione immagine senza OCR): ignorato.';
+  }
+  if (isContractDocument(text, fileName)) {
+    return 'Il documento sembra un contratto o un modulo informativo, non una bolletta: ignorato.';
+  }
+
+  const hay = `${fileName}\n${text.slice(0, 6000)}`.toLowerCase();
+  const signals = detectBillDomainSignals(text, fileName);
+  const hasStrongUtilityAndBill =
+    signals.hasBillingSignal &&
+    (signals.hasTariSignal || signals.hasWaterSignal || signals.hasElectricitySignal);
+
+  if (!hasStrongUtilityAndBill) {
+    if (
+      /\b(manuale\s+d['’]?uso|istruzioni\s+per\s+l['’]?uso|libretto\s+di\s+istruzioni|user\s+manual|avvertenze\s+di\s+sicurezza|scheda\s+tecnica|installazione\s+e\s+manutenzione)\b/.test(
+        hay
+      )
+    ) {
+      return 'Il file sembra un manuale o una scheda tecnica, non una bolletta: ignorato.';
+    }
+    if (
+      /\b(polizza\s+assicurativa|rc\s+auto|certificato\s+di\s+assicurazione|attestato\s+di\s+rischio|quietanza\s+assicurativa|sinistro)\b/.test(
+        hay
+      )
+    ) {
+      return 'Il file sembra una polizza o un documento assicurativo, non una bolletta: ignorato.';
+    }
+    if (
+      /\b(carta\s+d['’]?identit[àa]|passaporto|patente\s+di\s+guida|estratto\s+conto|modello\s+730|certificazione\s+unica|busta\s+paga|cedolino|visura\s+catastale|atto\s+notarile|rogito|conferma\s+d['’]?ordine|lettera\s+di\s+vettura|ricevuta\s+di\s+spedizione|libretto\s+di\s+circolazione)\b/.test(
+        hay
+      )
+    ) {
+      return 'Il file non è una bolletta (documento personale, fiscale, bancario o d’acquisto): ignorato.';
+    }
+  }
+
+  return null;
 }
 
 function parseCsvOrJsonText(
@@ -1282,19 +2037,50 @@ function parseCsvOrJsonText(
   return parseBillText(trimmed, fileName);
 }
 
-export function parseBillText(
+export interface RejectedBillFile {
+  fileName: string;
+  reason: string;
+}
+
+export interface ParsedBillFilesResult {
+  drafts: ImportedBillDraft[];
+  rejected: RejectedBillFile[];
+}
+
+export function evaluateBillText(
   text: string,
   fileName: string,
   forcedKind?: 'luce' | 'acqua' | 'tari'
-): ImportedBillDraft[] {
-  if (!forcedKind && isContractDocument(text, fileName)) return [];
+): { drafts: ImportedBillDraft[]; rejectionReason?: string } {
+  const nonBillReason = detectNonBillDocumentReason(text, fileName);
+  if (nonBillReason) {
+    return { drafts: [], rejectionReason: nonBillReason };
+  }
+
+  const signals = detectBillDomainSignals(text, fileName);
+  if (!forcedKind && !signals.hasTariSignal && !signals.hasWaterSignal && !signals.hasElectricitySignal) {
+    return {
+      drafts: [],
+      rejectionReason:
+        'Il documento non è riconosciuto come bolletta Luce, Acqua o TARI: ignorato.',
+    };
+  }
+
   const kind = forcedKind || detectUtilityKind(text, fileName);
   const rawPreview = text.trim().slice(0, 1800);
 
   if (kind === 'tari') {
-    const parsed = parseTariPdfText(text);
-    if (parsed) {
-      return [
+    const parsed = parseTariPdfText(text, '', '', fileName);
+    const hasTariContext = signals.hasTariSignal || (Boolean(forcedKind) && signals.hasBillingSignal);
+    if (!parsed || !hasTariContext || (parsed.totalPaid <= 0 && /^TARI_/.test(parsed.noticeNumber))) {
+      return {
+        drafts: [],
+        rejectionReason:
+          'Il documento non è riconosciuto come avviso TARI valido (mancano riferimenti TARI, importo o numero avviso): ignorato.',
+      };
+    }
+    return {
+      drafts: [
         {
           id: `imp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           kind: 'tari',
@@ -1307,57 +2093,66 @@ export function parseBillText(
             note: `Importata da ${fileName}`.slice(0, 240),
           },
         },
-      ];
-    }
-    const year = new Date().getFullYear();
-    return [
-      {
-        id: `imp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        kind: 'tari',
-        fileName,
-        confidence: 'manuale',
-        rawPreview,
-        data: {
-          noticeNumber: `TARI_${year}_${Date.now().toString().slice(-4)}`,
-          issueDate: new Date().toLocaleDateString('it-IT'),
-          dueDate: new Date().toLocaleDateString('it-IT'),
-          year,
-          period: `TARI ${year} – Avviso importato`,
-          supplier: 'AcegasApsAmga / TARI',
-          totalPaid: 0,
-          paid: false,
-          source: 'manuale',
-          note: `Importata da ${fileName}`.slice(0, 240),
-        },
-      },
-    ];
+      ],
+    };
   }
 
   if (kind === 'acqua') {
     const { bill, confidence } = parseGenericWaterPdfText(text, fileName);
-    return [
+    const hasWaterContext =
+      signals.hasWaterSignal || (Boolean(forcedKind) && signals.hasBillingSignal && bill.totalPaid > 0);
+    if (!hasWaterContext || confidence === 'manuale' || (bill.totalPaid <= 0 && bill.cubicMeters <= 0)) {
+      return {
+        drafts: [],
+        rejectionReason:
+          'Il documento non è riconosciuto come bolletta Acqua valida (mancano consumo, importo o estremi fattura): ignorato.',
+      };
+    }
+    return {
+      drafts: [
+        {
+          id: `imp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'acqua',
+          fileName,
+          confidence,
+          rawPreview,
+          data: bill,
+        },
+      ],
+    };
+  }
+
+  const { bill, confidence } = parseGenericElectricityPdfText(text, fileName);
+  const hasElectricityContext =
+    signals.hasElectricitySignal || (Boolean(forcedKind) && signals.hasBillingSignal && bill.totalPaid > 0);
+  if (!hasElectricityContext || confidence === 'manuale' || (bill.totalPaid <= 0 && bill.kwh <= 0)) {
+    return {
+      drafts: [],
+      rejectionReason:
+        'Il documento non è riconosciuto come bolletta Luce valida (mancano riferimenti fornitura, consumo o importo): ignorato.',
+    };
+  }
+
+  return {
+    drafts: [
       {
         id: `imp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        kind: 'acqua',
+        kind: 'luce',
         fileName,
         confidence,
         rawPreview,
         data: bill,
       },
-    ];
-  }
+    ],
+  };
+}
 
-  const { bill, confidence } = parseGenericElectricityPdfText(text, fileName);
-  return [
-    {
-      id: `imp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      kind: 'luce',
-      fileName,
-      confidence,
-      rawPreview,
-      data: bill,
-    },
-  ];
+export function parseBillText(
+  text: string,
+  fileName: string,
+  forcedKind?: 'luce' | 'acqua' | 'tari'
+): ImportedBillDraft[] {
+  return evaluateBillText(text, fileName, forcedKind).drafts;
 }
 
 async function fingerprintBytes(bytes: ArrayBuffer): Promise<string | undefined> {
@@ -1366,36 +2161,64 @@ async function fingerprintBytes(bytes: ArrayBuffer): Promise<string | undefined>
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export async function parseImportedBillFiles(
+export async function parseImportedBillFilesDetailed(
   files: FileList | File[],
   forcedKind?: 'luce' | 'acqua' | 'tari'
-): Promise<ImportedBillDraft[]> {
-  const results: ImportedBillDraft[] = [];
+): Promise<ParsedBillFilesResult> {
+  const drafts: ImportedBillDraft[] = [];
+  const rejected: RejectedBillFile[] = [];
   const fileArr = Array.from(files);
 
   for (const file of fileArr) {
     const lower = file.name.toLowerCase();
     let draftsForFile: ImportedBillDraft[] = [];
+    let rejectionReason: string | undefined;
     let sourceFileFingerprint: string | undefined;
+
     if (lower.endsWith('.pdf') || file.type === 'application/pdf') {
       try {
         const buffer = await file.arrayBuffer();
         sourceFileFingerprint = await fingerprintBytes(buffer);
-        const text = await extractPdfTextFromBytes(new Uint8Array(buffer), 5);
-        draftsForFile = parseBillText(text, file.name, forcedKind);
+        const text = await extractPdfTextFromBytes(new Uint8Array(buffer), 10);
+        const evaluated = evaluateBillText(text, file.name, forcedKind);
+        draftsForFile = evaluated.drafts;
+        rejectionReason = evaluated.rejectionReason;
       } catch (err) {
         console.warn('Errore lettura PDF bolletta:', err);
         draftsForFile = [];
+        rejectionReason = 'Impossibile leggere il file PDF (potrebbe essere danneggiato o protetto): ignorato.';
       }
     } else {
       const content = await file.text();
       sourceFileFingerprint = await fingerprintBytes(new TextEncoder().encode(content).buffer);
       draftsForFile = parseCsvOrJsonText(content, file.name, forcedKind);
+      if (draftsForFile.length === 0) {
+        rejectionReason = 'Il file non contiene dati di bolletta riconosciuti: ignorato.';
+      }
     }
+
+    if (draftsForFile.length === 0) {
+      rejected.push({
+        fileName: file.name,
+        reason:
+          rejectionReason ||
+          'Il documento non è riconosciuto come una bolletta Luce, Acqua o TARI valida: ignorato.',
+      });
+      continue;
+    }
+
     for (const d of draftsForFile) {
-      results.push({ ...d, sourceFile: file, sourceFileFingerprint });
+      drafts.push({ ...d, sourceFile: file, sourceFileFingerprint });
     }
   }
 
-  return results;
+  return { drafts, rejected };
+}
+
+export async function parseImportedBillFiles(
+  files: FileList | File[],
+  forcedKind?: 'luce' | 'acqua' | 'tari'
+): Promise<ImportedBillDraft[]> {
+  const { drafts } = await parseImportedBillFilesDetailed(files, forcedKind);
+  return drafts;
 }

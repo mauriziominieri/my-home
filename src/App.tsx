@@ -18,6 +18,7 @@ import {
   Clock,
   CloudUpload,
   Database,
+  ExternalLink,
   FlaskConical,
   FolderOpen,
   Home,
@@ -25,6 +26,7 @@ import {
   Loader2,
   LogOut,
   Menu,
+  MessageCircle,
   Receipt,
   RefreshCw,
   Settings,
@@ -119,7 +121,9 @@ import {
 } from './utils/documentVault';
 import { autoTrimMultilingualManualPdf } from './utils/pdfItalianExtractor';
 import {
+  needsTariBillRepair,
   needsWaterBillPeriodRepair,
+  repairTariBillsFromVault,
   repairWaterBillsFromVault,
 } from './utils/waterBillRepair';
 
@@ -1076,20 +1080,11 @@ export default function App() {
     return subscribeFirestoreWriteStats(setWriteStats);
   }, []);
 
-  const prevSimulatedQueueMetaRef = useRef<{ count: number; latestAt: number }>({
-    count: 0,
-    latestAt: 0,
-  });
   useEffect(() => {
     return subscribeSimulatedFirestoreOps((ops) => {
       setSimulatedOps(ops);
-      const latestAt = ops.reduce((maxTs, op) => Math.max(maxTs, op.createdAt || 0), 0);
-      const prevMeta = prevSimulatedQueueMetaRef.current;
-      prevSimulatedQueueMetaRef.current = { count: ops.length, latestAt };
       if (ops.length === 0) {
         setShowSimulatedQueuePanel(false);
-      } else if (ops.length > prevMeta.count || latestAt > prevMeta.latestAt) {
-        setShowSimulatedQueuePanel(true);
       }
     });
   }, []);
@@ -1296,6 +1291,32 @@ export default function App() {
       waterBillRepairInFlightRef.current = false;
     });
   }, [authReady, user, canEdit, waterBills, vaultRevision, appSettings.firestoreWritesDisabled]);
+
+  const tariBillRepairInFlightRef = useRef(false);
+  useEffect(() => {
+    if (
+      !authReady ||
+      !user ||
+      !canEdit ||
+      tariBills.length === 0 ||
+      appSettings.firestoreWritesDisabled ||
+      isFirestoreWritesDisabled() ||
+      isFirestoreQuotaExceededActive()
+    ) {
+      return;
+    }
+    if (!tariBills.some(needsTariBillRepair) || tariBillRepairInFlightRef.current) {
+      return;
+    }
+    tariBillRepairInFlightRef.current = true;
+    void repairTariBillsFromVault({
+      bills: tariBills,
+      onUpdateTariBill: handleUpdateTariBill,
+      ownerUid: user.uid,
+    }).finally(() => {
+      tariBillRepairInFlightRef.current = false;
+    });
+  }, [authReady, user, canEdit, tariBills, vaultRevision, appSettings.firestoreWritesDisabled]);
 
   useEffect(() => {
     if (!activeUid) {
@@ -5444,6 +5465,10 @@ export default function App() {
     [homeArticles, user?.email]
   );
 
+  const hasWhatsappBotAlert =
+    reminderNotifyConfig.whatsappBotStatus === 'paused' ||
+    reminderNotifyConfig.whatsappBotStatus === 'error';
+
   const reminders = useMemo<HomeReminderRecord[]>(
     () =>
       homeArticles
@@ -6330,6 +6355,7 @@ export default function App() {
             const Icon = item.icon;
             const active = activeNav === item.id;
             const badgeCount = item.id === 'promemoria' ? dueRemindersToday.length : 0;
+            const showWaAlert = item.id === 'promemoria' && hasWhatsappBotAlert;
             return (
               <button
                 key={item.id}
@@ -6344,8 +6370,12 @@ export default function App() {
               >
                 <span className="relative shrink-0">
                   <Icon className="w-4 h-4" />
-                  {badgeCount > 0 && !sidebarPinned && (
-                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-slate-900 group-hover:hidden" />
+                  {(badgeCount > 0 || showWaAlert) && !sidebarPinned && (
+                    <span
+                      className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ring-2 ring-white dark:ring-slate-900 group-hover:hidden ${
+                        showWaAlert ? 'bg-rose-500' : 'bg-amber-500'
+                      }`}
+                    />
                   )}
                 </span>
                 <span
@@ -6354,15 +6384,17 @@ export default function App() {
                   }`}
                 >
                   <span className="truncate">{item.label}</span>
-                  {badgeCount > 0 && (
+                  {(badgeCount > 0 || showWaAlert) && (
                     <span
                       className={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded-full tabular-nums ${
                         active
                           ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950'
-                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : showWaAlert
+                            ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                       }`}
                     >
-                      {badgeCount}
+                      {showWaAlert && badgeCount === 0 ? 'WA!' : badgeCount}
                     </span>
                   )}
                 </span>
@@ -6437,6 +6469,7 @@ export default function App() {
                 const Icon = item.icon;
                 const active = activeNav === item.id;
                 const badgeCount = item.id === 'promemoria' ? dueRemindersToday.length : 0;
+                const showWaAlert = item.id === 'promemoria' && hasWhatsappBotAlert;
                 return (
                   <button
                     key={item.id}
@@ -6455,15 +6488,17 @@ export default function App() {
                       <Icon className="w-4 h-4 shrink-0" />
                       <span className="truncate">{item.label}</span>
                     </span>
-                    {badgeCount > 0 && (
+                    {(badgeCount > 0 || showWaAlert) && (
                       <span
                         className={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded-full tabular-nums ${
                           active
                             ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950'
-                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            : showWaAlert
+                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                              : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                         }`}
                       >
-                        {badgeCount}
+                        {showWaAlert && badgeCount === 0 ? 'WA!' : badgeCount}
                       </span>
                     )}
                   </button>
@@ -6544,8 +6579,54 @@ export default function App() {
           simulatedOps.length > 0 ||
           flushState.flushing ||
           flushState.lastResult ||
-          firestoreQuotaExceeded) && (
+          firestoreQuotaExceeded ||
+          (hasWhatsappBotAlert && activeNav !== 'promemoria')) && (
           <div className="sticky top-14 z-30 shadow-xs">
+            {hasWhatsappBotAlert && activeNav !== 'promemoria' && (
+              <div className="px-4 sm:px-6 py-1.5 sm:py-2 bg-rose-100/95 border-b border-rose-300 dark:border-rose-500/45 text-xs text-rose-950 dark:bg-rose-950/95 backdrop-blur-md dark:text-rose-100 flex items-center justify-between gap-2 sm:gap-3 flex-nowrap transition-colors">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-300 shrink-0" />
+                  <span className="truncate">
+                    <strong>
+                      {reminderNotifyConfig.whatsappBotStatus === 'paused'
+                        ? `Bot WhatsApp CallMeBot in pausa (HTTP ${reminderNotifyConfig.whatsappBotLastErrorHttp || 208}):`
+                        : 'Avvisi WhatsApp (CallMeBot) in errore:'}
+                    </strong>{' '}
+                    <span className="hidden md:inline">
+                      {reminderNotifyConfig.whatsappBotStatus === 'paused'
+                        ? 'invia "resume" al bot e poi verifica in Promemoria.'
+                        : reminderNotifyConfig.whatsappBotStatusMessage ||
+                          'controlla Canali Avviso in Promemoria.'}
+                    </span>
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap">
+                  {reminderNotifyConfig.whatsappBotStatus === 'paused' && (
+                    <a
+                      href={
+                        reminderNotifyConfig.whatsappBotResumeUrl ||
+                        'https://wa.me/34644992698?text=Resume'
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-600 hover:bg-emerald-700 text-white transition-colors whitespace-nowrap"
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      <span>Invia resume</span>
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => navigateToSection('promemoria')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-rose-600 hover:bg-rose-700 text-white dark:bg-rose-400 dark:hover:bg-rose-300 dark:text-slate-950 transition-colors whitespace-nowrap"
+                  >
+                    <span>Apri Promemoria</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {!appSettings.firestoreWritesDisabled && (
               <div className="px-4 sm:px-6 py-1.5 sm:py-2 bg-amber-100/95 border-b border-amber-300 dark:border-amber-500/45 text-xs text-amber-950 dark:bg-amber-950/95 backdrop-blur-md dark:text-amber-100 flex items-center justify-between gap-2 sm:gap-3 flex-nowrap transition-colors">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -7036,6 +7117,7 @@ export default function App() {
               onUpdateWaterBill={handleUpdateWaterBill}
               onDeleteWaterBill={handleDeleteWaterBill}
               onAddTariBill={handleAddTariBill}
+              onUpdateTariBill={handleUpdateTariBill}
               onToggleTariPaid={handleToggleTariPaid}
               onDeleteTariBill={handleDeleteTariBill}
               onAddGsePayment={handleAddGsePayment}

@@ -63,14 +63,19 @@ import {
 } from '../types/home';
 import {
   buildCanonicalGseStoredPeriod,
+  formatCleanGsePeriod,
   formatElectricityBillDisplay,
   formatGsePaymentDisplay,
+  formatGsePaymentTypeLabel,
   formatTariBillDisplay,
   formatWaterBillDisplay,
   normalizeCleanPeriodLabel,
   parseItalianDateMs,
 } from '../utils/billNaming';
-import { repairWaterBillsFromVault } from '../utils/waterBillRepair';
+import {
+  repairTariBillsFromVault,
+  repairWaterBillsFromVault,
+} from '../utils/waterBillRepair';
 import {
   compareSortValues,
   parseFirstPunNumber,
@@ -99,6 +104,7 @@ interface BillsViewProps {
   onUpdateWaterBill?: (id: string, bill: Omit<WaterBillRecord, 'id'>) => Promise<void>;
   onDeleteWaterBill?: (bill: WaterBillRecord) => Promise<void>;
   onAddTariBill?: (bill: Omit<TariBillRecord, 'id'>, pdfFile?: File) => Promise<void>;
+  onUpdateTariBill?: (id: string, bill: Omit<TariBillRecord, 'id'>) => Promise<void>;
   onToggleTariPaid?: (bill: TariBillRecord) => Promise<void>;
   onDeleteTariBill?: (id: string) => Promise<void>;
   onAddGsePayment?: (payment: Omit<GsePaymentRecord, 'id'>) => Promise<void>;
@@ -215,11 +221,11 @@ export function BillsView({
   onConnectGmail,
   onAddElectricityBill,
   onDeleteElectricityBill,
-  onClearAllBills,
   onAddWaterBill,
   onUpdateWaterBill,
   onDeleteWaterBill,
   onAddTariBill,
+  onUpdateTariBill,
   onToggleTariPaid,
   onDeleteTariBill,
   onAddGsePayment,
@@ -227,7 +233,8 @@ export function BillsView({
   onUpdateGsePayment,
 }: BillsViewProps) {
   const [repairingWaterPeriods, setRepairingWaterPeriods] = useState(false);
-  const [utilityTab, setUtilityTab] = useState<UtilityTab>('luce');
+  const [repairingTariNotices, setRepairingTariNotices] = useState(false);
+  const [utilityTab, setUtilityTab] = useState<UtilityTab>('tutte');
   const [searchQuery, setSearchQuery] = useState('');
   const [groupAllBills, setGroupAllBills] = useState(true);
   const [allBillsSort, setAllBillsSort] = useState<
@@ -253,6 +260,7 @@ export function BillsView({
   }, [viewMode]);
 
   const [vaultMeta, setVaultMeta] = useState<Record<string, VaultFileMeta>>({});
+  const [vaultMetaLoaded, setVaultMetaLoaded] = useState(false);
 
   const allElectricityRecords = useMemo(() => {
     return propElectricityBills ?? [];
@@ -438,8 +446,6 @@ export function BillsView({
   const [attachingGsePaymentId, setAttachingGsePaymentId] = useState<string | null>(null);
 
   const [attachNotice, setAttachNotice] = useState<string | null>(null);
-  const [clearingAllBills, setClearingAllBills] = useState(false);
-  const [confirmClearAllBills, setConfirmClearAllBills] = useState(false);
   const [confirmDeleteOctopus, setConfirmDeleteOctopus] = useState(false);
   const [confirmDeleteGseId, setConfirmDeleteGseId] = useState<string | null>(null);
   const [openingAttachmentKey, setOpeningAttachmentKey] = useState<string | null>(null);
@@ -459,6 +465,23 @@ export function BillsView({
   const [gType, setGType] = useState<GsePaymentType>('altro');
   const [gReference, setGReference] = useState('');
   const [editingGsePayment, setEditingGsePayment] = useState<GsePaymentRecord | null>(null);
+
+  const [editingTariBill, setEditingTariBill] = useState<TariBillRecord | null>(null);
+  const [tPeriod, setTPeriod] = useState('');
+  const [tTotalPaid, setTTotalPaid] = useState('');
+  const [tDueDate, setTDueDate] = useState('');
+  const [tYear, setTYear] = useState('');
+  const [tPaid, setTPaid] = useState(false);
+  const [tariSaving, setTariSaving] = useState(false);
+
+  const [editingWaterBill, setEditingWaterBill] = useState<WaterBillRecord | null>(null);
+  const [wPeriod, setWPeriod] = useState('');
+  const [wIssueDate, setWIssueDate] = useState('');
+  const [wYear, setWYear] = useState('');
+  const [wCubicMeters, setWCubicMeters] = useState('');
+  const [wFixedCostEur, setWFixedCostEur] = useState('');
+  const [wTotalPaid, setWTotalPaid] = useState('');
+  const [waterSaving, setWaterSaving] = useState(false);
 
   async function handleOpenAttachment(fileKey?: string, fallbackName?: string) {
     if (!fileKey || readOnly) return;
@@ -525,12 +548,24 @@ export function BillsView({
   }
 
   useEffect(() => {
+    let active = true;
     const refresh = () => {
-      void listVaultFileMetadata().then(setVaultMeta);
+      void listVaultFileMetadata()
+        .then((meta) => {
+          if (!active) return;
+          setVaultMeta(meta);
+          setVaultMetaLoaded(true);
+        })
+        .catch(() => {
+          if (active) setVaultMetaLoaded(true);
+        });
     };
     refresh();
     window.addEventListener(VAULT_UPDATED_EVENT, refresh);
-    return () => window.removeEventListener(VAULT_UPDATED_EVENT, refresh);
+    return () => {
+      active = false;
+      window.removeEventListener(VAULT_UPDATED_EVENT, refresh);
+    };
   }, [importModalKind, bills.length, waterBills.length, tariBills.length, gsePayments.length]);
 
   async function handleAttachPdfToBill(files: FileList | null) {
@@ -629,25 +664,6 @@ export function BillsView({
     }
   }
 
-  async function handleClearAllBills() {
-    if (!onClearAllBills || clearingAllBills) return;
-    setConfirmClearAllBills(false);
-    setClearingAllBills(true);
-    setAttachNotice(null);
-    try {
-      await onClearAllBills();
-      setAttachNotice(
-        'Archivio svuotato: bollette, PDF e bonifici GSE sono stati eliminati da Firebase.'
-      );
-    } catch (error) {
-      setAttachNotice(
-        error instanceof Error ? error.message : 'Errore durante l’eliminazione delle bollette.'
-      );
-    } finally {
-      setClearingAllBills(false);
-    }
-  }
-
   async function handleRepairWaterPeriods() {
     if (!onUpdateWaterBill || repairingWaterPeriods || waterBills.length === 0) return;
     setRepairingWaterPeriods(true);
@@ -676,6 +692,37 @@ export function BillsView({
       );
     } finally {
       setRepairingWaterPeriods(false);
+    }
+  }
+
+  async function handleRepairTariNotices() {
+    if (!onUpdateTariBill || repairingTariNotices || tariBills.length === 0) return;
+    setRepairingTariNotices(true);
+    setAttachNotice(null);
+    try {
+      const summary = await repairTariBillsFromVault({
+        bills: tariBills,
+        onUpdateTariBill,
+        forceAll: true,
+        ownerUid: auth.currentUser?.uid,
+      });
+      if (summary.updatedCount > 0) {
+        setAttachNotice(
+          `Analisi completata su ${summary.inspectedCount} PDF TARI: aggiornati ${summary.updatedCount} avvisi.`
+        );
+      } else if (summary.inspectedCount > 0) {
+        setAttachNotice(
+          `Controllati ${summary.inspectedCount} PDF TARI: titolo e importo risultano già aggiornati.`
+        );
+      } else {
+        setAttachNotice('Nessun PDF TARI trovato nell’archivio da analizzare.');
+      }
+    } catch (err) {
+      setAttachNotice(
+        err instanceof Error ? err.message : 'Errore durante l’analisi dei PDF TARI.'
+      );
+    } finally {
+      setRepairingTariNotices(false);
     }
   }
 
@@ -1087,6 +1134,12 @@ export function BillsView({
             vaultMeta[fk]?.fileName,
             billPeriodDuplicates.elec.get(rawP) || 1
           );
+          const mobileTitle = formatElectricityBillDisplay(
+            b,
+            false,
+            vaultMeta[fk]?.fileName,
+            1
+          ).cleanPeriod;
           const canDelete = Boolean(
             onDeleteElectricityBill &&
               propElectricityBills?.some(
@@ -1109,8 +1162,11 @@ export function BillsView({
           return {
             id: `elec-${b.invoiceNumber}`,
             kind: 'luce' as const,
+            kindLabel: display.kindLabel,
             title: display.title,
+            mobileTitle,
             subtitle: display.subtitleParts.join(' · '),
+            mobileMeta: `${b.supplier} · ${b.issueDate}`,
             dateStr: b.issueDate,
             dateMs: parseItalianDateMs(b.issueDate, b.year, b.sortKey) ?? 0,
             amount: b.totalPaid,
@@ -1135,11 +1191,23 @@ export function BillsView({
             vaultMeta[fk]?.fileName,
             billPeriodDuplicates.water.get(rawP) || 1
           );
+          const mobileTitle = formatWaterBillDisplay(
+            w,
+            vaultMeta[fk]?.fileName,
+            1
+          ).cleanPeriod;
           const payload = buildWaterBillSharePayload(w);
+          const waterMetaParts = [
+            `#${w.invoiceNumber}`,
+            w.issueDate,
+            w.fixedCostEur > 0
+              ? `Quota fissa incl. ${w.fixedCostEur.toFixed(2).replace('.', ',')} €`
+              : '',
+          ].filter(Boolean);
           const actionTarget: MobileBillActionTarget = {
             kind: 'acqua',
             title: display.title,
-            subtitle: display.subtitleParts.join(' · '),
+            subtitle: waterMetaParts.join(' · '),
             amountLabel: `${w.totalPaid.toFixed(2).replace('.', ',')} €`,
             fileKey: fk,
             hasPdf: Boolean(vaultMeta[fk]),
@@ -1150,8 +1218,11 @@ export function BillsView({
           return {
             id: `water-${w.id || w.invoiceNumber}`,
             kind: 'acqua' as const,
+            kindLabel: display.kindLabel,
             title: display.title,
+            mobileTitle,
             subtitle: display.subtitleParts.join(' · '),
+            mobileMeta: w.issueDate,
             dateStr: w.issueDate,
             dateMs: parseItalianDateMs(w.issueDate, w.year) ?? 0,
             amount: w.totalPaid,
@@ -1167,6 +1238,7 @@ export function BillsView({
           const fk = t.pdfFileKey || getTariBillFileKey(t.noticeNumber);
           const rawP = formatTariBillDisplay(t, 1).cleanPeriod;
           const display = formatTariBillDisplay(t, billPeriodDuplicates.tari.get(rawP) || 1);
+          const mobileTitle = rawP;
           const payload = buildTariBillSharePayload(t);
           const actionTarget: MobileBillActionTarget = {
             kind: 'tari',
@@ -1182,8 +1254,11 @@ export function BillsView({
           return {
             id: `tari-${t.id || t.noticeNumber}`,
             kind: 'tari' as const,
+            kindLabel: display.kindLabel,
             title: display.title,
+            mobileTitle,
             subtitle: display.subtitleParts.join(' · '),
+            mobileMeta: `Scad. ${t.dueDate}`,
             dateStr: t.issueDate || t.dueDate,
             dateMs: parseItalianDateMs(t.issueDate || t.dueDate, t.year) ?? 0,
             amount: t.totalPaid,
@@ -1199,6 +1274,13 @@ export function BillsView({
         .map((g) => {
           const mk = g.paymentDate.slice(3) || String(g.year);
           const display = formatGsePaymentDisplay(g, billPeriodDuplicates.gse.get(mk) || 1);
+          const gsePeriodBody = formatCleanGsePeriod(g, false)
+            .replace(/^(?:Acconto|Conguaglio|Bonifico)\s+/i, '')
+            .trim();
+          const gseTypeShort = formatGsePaymentTypeLabel(g.paymentType).replace(' GSE', '');
+          const mobileTitle = gsePeriodBody
+            ? `${gseTypeShort} ${gsePeriodBody}`
+            : formatGsePaymentTypeLabel(g.paymentType);
           const amountText = g.amountEur.toFixed(2).replace('.', ',');
           const payload = buildGseSharePayload(g, display.title);
           const hasAtt = Boolean(g.attachmentFileKey && vaultMeta[g.attachmentFileKey]);
@@ -1216,8 +1298,11 @@ export function BillsView({
           return {
             id: `gse-${g.id}`,
             kind: 'gse' as const,
+            kindLabel: display.kindLabel,
             title: display.title,
+            mobileTitle,
             subtitle: display.subtitleParts.join(' · '),
+            mobileMeta: g.paymentDate,
             dateStr: g.paymentDate,
             dateMs: parseItalianDateMs(g.paymentDate, g.year) ?? 0,
             amount: g.amountEur,
@@ -1342,6 +1427,121 @@ export function BillsView({
     setShowGseForm(true);
   }
 
+  function openTariEditor(bill: TariBillRecord) {
+    setEditingTariBill(bill);
+    setTPeriod(bill.period || '');
+    setTTotalPaid(bill.totalPaid > 0 ? String(bill.totalPaid) : '');
+    setTDueDate(parseItDateToIso(bill.dueDate) ?? '');
+    setTYear(String(bill.year || new Date().getFullYear()));
+    setTPaid(Boolean(bill.paid));
+  }
+
+  async function handleSubmitTariEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingTariBill || !onUpdateTariBill || !tPeriod.trim()) return;
+    const totalPaid = Number(tTotalPaid.replace(',', '.'));
+    if (!Number.isFinite(totalPaid) || totalPaid < 0) {
+      setAttachNotice('Inserisci un importo TARI valido.');
+      return;
+    }
+    const parsedYear = Number(tYear);
+    const year =
+      Number.isFinite(parsedYear) && parsedYear >= 2020 && parsedYear <= 2100
+        ? parsedYear
+        : editingTariBill.year;
+    let dueDate = editingTariBill.dueDate;
+    if (tDueDate) {
+      const [yy, mm, dd] = tDueDate.split('-');
+      if (yy && mm && dd) dueDate = `${dd}/${mm}/${yy}`;
+    }
+    setTariSaving(true);
+    try {
+      await onUpdateTariBill(editingTariBill.id, {
+        noticeNumber: editingTariBill.noticeNumber,
+        pdfFileKey: editingTariBill.pdfFileKey,
+        issueDate: editingTariBill.issueDate,
+        dueDate,
+        year,
+        period: tPeriod.trim().slice(0, 80),
+        supplier: editingTariBill.supplier,
+        totalPaid: Math.round(totalPaid * 100) / 100,
+        paid: tPaid,
+        source: editingTariBill.source,
+        note: editingTariBill.note,
+      });
+      setEditingTariBill(null);
+      setAttachNotice('Avviso TARI aggiornato.');
+    } catch (error) {
+      setAttachNotice(
+        error instanceof Error ? error.message : 'Errore nel salvataggio dell’avviso TARI.'
+      );
+    } finally {
+      setTariSaving(false);
+    }
+  }
+
+  function openWaterEditor(bill: WaterBillRecord) {
+    setEditingWaterBill(bill);
+    setWPeriod(bill.period || '');
+    setWIssueDate(parseItDateToIso(bill.issueDate) ?? '');
+    setWYear(String(bill.year || new Date().getFullYear()));
+    setWCubicMeters(bill.cubicMeters > 0 ? String(bill.cubicMeters) : '');
+    setWFixedCostEur(bill.fixedCostEur > 0 ? String(bill.fixedCostEur) : '0');
+    setWTotalPaid(bill.totalPaid > 0 ? String(bill.totalPaid) : '');
+  }
+
+  async function handleSubmitWaterEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingWaterBill || !onUpdateWaterBill || !wPeriod.trim()) return;
+    const totalPaid = Number(wTotalPaid.replace(',', '.'));
+    if (!Number.isFinite(totalPaid) || totalPaid < 0) {
+      setAttachNotice('Inserisci un importo bolletta acqua valido.');
+      return;
+    }
+    const cubicMeters = wCubicMeters.trim() ? Number(wCubicMeters.replace(',', '.')) : 0;
+    if (!Number.isFinite(cubicMeters) || cubicMeters < 0) {
+      setAttachNotice('Inserisci un consumo stimato in m³ valido.');
+      return;
+    }
+    const fixedCostEur = wFixedCostEur.trim() ? Number(wFixedCostEur.replace(',', '.')) : 0;
+    if (!Number.isFinite(fixedCostEur) || fixedCostEur < 0) {
+      setAttachNotice('Inserisci una quota fissa valida.');
+      return;
+    }
+    const parsedYear = Number(wYear);
+    const year =
+      Number.isFinite(parsedYear) && parsedYear >= 2020 && parsedYear <= 2100
+        ? parsedYear
+        : editingWaterBill.year;
+    let issueDate = editingWaterBill.issueDate;
+    if (wIssueDate) {
+      const [yy, mm, dd] = wIssueDate.split('-');
+      if (yy && mm && dd) issueDate = `${dd}/${mm}/${yy}`;
+    }
+    setWaterSaving(true);
+    try {
+      await onUpdateWaterBill(editingWaterBill.id, {
+        invoiceNumber: editingWaterBill.invoiceNumber,
+        pdfFileKey: editingWaterBill.pdfFileKey,
+        issueDate,
+        year,
+        period: wPeriod.trim().slice(0, 80),
+        cubicMeters: Math.round(cubicMeters * 10) / 10,
+        fixedCostEur: Math.round(fixedCostEur * 100) / 100,
+        totalPaid: Math.round(totalPaid * 100) / 100,
+        note: editingWaterBill.note,
+      });
+      setEditingWaterBill(null);
+      setAttachNotice('Bolletta acqua aggiornata.');
+    } catch (error) {
+      setAttachNotice(
+        error instanceof Error ? error.message : 'Errore nel salvataggio della bolletta acqua.'
+      );
+    } finally {
+      setWaterSaving(false);
+    }
+  }
+
   function triggerMobileRowTap(target: MobileBillActionTarget) {
     if (!readOnly && target.hasPdf && target.fileKey) {
       openBillPreview({
@@ -1359,26 +1559,26 @@ export function BillsView({
     switch (kind) {
       case 'luce':
         return (
-          <div className="w-10 h-10 rounded-xl bg-sky-500/10 dark:bg-sky-400/10 flex items-center justify-center shrink-0">
-            <Zap className="w-4.5 h-4.5 text-sky-600 dark:text-sky-400" />
+          <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-sky-500/10 dark:bg-sky-400/10 flex items-center justify-center shrink-0">
+            <Zap className="w-4 h-4 md:w-4.5 md:h-4.5 text-sky-600 dark:text-sky-400" />
           </div>
         );
       case 'acqua':
         return (
-          <div className="w-10 h-10 rounded-xl bg-cyan-500/10 dark:bg-cyan-400/10 flex items-center justify-center shrink-0">
-            <Droplets className="w-4.5 h-4.5 text-cyan-600 dark:text-cyan-400" />
+          <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-cyan-500/10 dark:bg-cyan-400/10 flex items-center justify-center shrink-0">
+            <Droplets className="w-4 h-4 md:w-4.5 md:h-4.5 text-cyan-600 dark:text-cyan-400" />
           </div>
         );
       case 'tari':
         return (
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/10 dark:bg-indigo-400/10 flex items-center justify-center shrink-0">
-            <Receipt className="w-4.5 h-4.5 text-indigo-600 dark:text-indigo-400" />
+          <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-indigo-500/10 dark:bg-indigo-400/10 flex items-center justify-center shrink-0">
+            <Receipt className="w-4 h-4 md:w-4.5 md:h-4.5 text-indigo-600 dark:text-indigo-400" />
           </div>
         );
       case 'gse':
         return (
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 dark:bg-emerald-400/10 flex items-center justify-center shrink-0">
-            <Sun className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400" />
+          <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-emerald-500/10 dark:bg-emerald-400/10 flex items-center justify-center shrink-0">
+            <Sun className="w-4 h-4 md:w-4.5 md:h-4.5 text-emerald-600 dark:text-emerald-400" />
           </div>
         );
     }
@@ -1414,63 +1614,13 @@ export function BillsView({
               : (onAddElectricityBill || onAddWaterBill || onAddTariBill) && (
                   <button
                     type="button"
-                    onClick={() =>
-                      setImportModalKind(
-                        utilityTab === 'luce' || utilityTab === 'acqua' || utilityTab === 'tari'
-                          ? utilityTab
-                          : 'auto'
-                      )
-                    }
+                    onClick={() => setImportModalKind('auto')}
                     className="flex-1 sm:flex-initial min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors whitespace-nowrap"
                   >
                     <FileUp className="w-4 h-4 shrink-0" />
-                    <span>
-                      {utilityTab === 'acqua'
-                        ? 'Importa PDF Acqua'
-                        : utilityTab === 'tari'
-                          ? 'Importa PDF TARI'
-                          : 'Importa bolletta'}
-                    </span>
+                    <span>Importa bolletta</span>
                   </button>
                 ))}
-
-          {!readOnly && onClearAllBills && totalArchiveCount > 0 && (
-            confirmClearAllBills ? (
-              <div className="w-full sm:w-auto inline-flex items-center justify-between gap-2 px-3 py-1.5 min-h-[44px] md:min-h-[38px] text-xs bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/40 rounded-xl">
-                <span className="text-rose-700 dark:text-rose-200 font-medium">
-                  Svuotare tutto (mantiene Octopus)?
-                </span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void handleClearAllBills()}
-                    disabled={clearingAllBills}
-                    className="min-h-[32px] px-2.5 py-1 font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg transition-colors disabled:opacity-50"
-                  >
-                    Sì, svuota
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmClearAllBills(false)}
-                    className="min-h-[32px] px-2 py-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg"
-                  >
-                    No
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmClearAllBills(true)}
-                disabled={clearingAllBills}
-                title="Elimina bollette Luce, Acqua, TARI, bonifici GSE e relativi PDF; mantiene il contratto Octopus"
-                className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-200 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 border border-rose-200 dark:border-rose-500/30 rounded-xl transition-colors disabled:opacity-50 whitespace-nowrap"
-              >
-                <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{clearingAllBills ? 'Eliminazione...' : 'Svuota'}</span>
-              </button>
-            )
-          )}
         </div>
       </div>
 
@@ -1509,6 +1659,19 @@ export function BillsView({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
           {/* Horizontal swipeable utility tabs (single row on mobile & desktop) */}
           <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5 md:p-1 md:rounded-xl md:bg-slate-100/90 md:dark:bg-slate-900 md:border md:border-slate-200/80 md:dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => setUtilityTab('tutte')}
+              className={`min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3.5 md:px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl md:rounded-lg transition-colors tabular-nums ${
+                utilityTab === 'tutte'
+                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 md:bg-white md:text-slate-900 md:dark:bg-slate-800 md:dark:text-slate-100 md:shadow-xs'
+                  : 'bg-white dark:bg-slate-900 md:bg-transparent md:dark:bg-transparent text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 md:border-0 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
+              <span>Tutte · {totalArchiveCount}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setUtilityTab('luce')}
@@ -1562,19 +1725,6 @@ export function BillsView({
             >
               <Sun className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400 shrink-0" />
               <span>GSE · {gsePayments.length}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setUtilityTab('tutte')}
-              className={`min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3.5 md:px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl md:rounded-lg transition-colors tabular-nums ${
-                utilityTab === 'tutte'
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 md:bg-white md:text-slate-900 md:dark:bg-slate-800 md:dark:text-slate-100 md:shadow-xs'
-                  : 'bg-white dark:bg-slate-900 md:bg-transparent md:dark:bg-transparent text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 md:border-0 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
-              <span>Tutte · {totalArchiveCount}</span>
             </button>
           </div>
 
@@ -1847,25 +1997,30 @@ export function BillsView({
                             triggerMobileRowTap(item.actionTarget);
                           }
                         }}
-                        className="px-4 py-3.5 flex items-center gap-3 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer"
+                        className="px-3.5 py-3 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer"
                       >
                         {renderKindIconTile(item.kind)}
 
                         <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug truncate">
-                            {item.title}
+                          <div className="text-[14px] sm:text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                            {item.mobileTitle}
                           </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                            {item.subtitle}
-                          </div>
-                          <div className="text-[11px] flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                            {item.hasFile ? (
-                              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-medium">
-                                <FileCheck2 className="w-3 h-3" />
-                                PDF pronto
-                              </span>
-                            ) : (
-                              <span>Riepilogo</span>
+                          <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-slate-400 tabular-nums">
+                            <span>
+                              {!groupAllBills ? `${item.kindLabel} · ` : ''}
+                              {item.mobileMeta}
+                            </span>
+                            {!readOnly && vaultMetaLoaded && !item.hasFile && item.kind !== 'gse' && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span
+                                  title="PDF mancante"
+                                  className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold shrink-0"
+                                >
+                                  <AlertTriangle className="w-3 h-3" />
+                                  <span>No PDF</span>
+                                </span>
+                              </>
                             )}
                             {item.kind === 'tari' && 'paid' in item && (
                               <>
@@ -1873,8 +2028,8 @@ export function BillsView({
                                 <span
                                   className={
                                     item.paid
-                                      ? 'text-emerald-700 dark:text-emerald-300 font-medium'
-                                      : 'text-rose-600 dark:text-rose-400 font-semibold'
+                                      ? 'text-emerald-700 dark:text-emerald-300 font-medium shrink-0'
+                                      : 'text-rose-600 dark:text-rose-400 font-semibold shrink-0'
                                   }
                                 >
                                   {item.paid ? 'Pagato' : 'Da pagare'}
@@ -1884,9 +2039,9 @@ export function BillsView({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center gap-0.5 shrink-0">
                           <span
-                            className={`font-mono text-[15px] font-bold tabular-nums ${
+                            className={`font-mono text-[14px] sm:text-[15px] font-bold tabular-nums ${
                               item.kind === 'gse'
                                 ? 'text-emerald-700 dark:text-emerald-300'
                                 : 'text-slate-900 dark:text-slate-100'
@@ -1902,7 +2057,7 @@ export function BillsView({
                               e.stopPropagation();
                               setMobileActionTarget(item.actionTarget);
                             }}
-                            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
+                            className="min-w-[38px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
                           >
                             <MoreHorizontal className="w-5 h-5" />
                           </button>
@@ -2151,12 +2306,25 @@ export function BillsView({
                     vaultMeta[fileKey]?.fileName,
                     billPeriodDuplicates.water.get(rawP) || 1
                   );
+                  const mobileTitle = formatWaterBillDisplay(
+                    w,
+                    vaultMeta[fileKey]?.fileName,
+                    1
+                  ).cleanPeriod;
                   const sharePayload = buildWaterBillSharePayload(w);
-                  const subtitle = `${w.cubicMeters.toFixed(1).replace('.', ',')} m³ · Fisso ${w.fixedCostEur.toFixed(2).replace('.', ',')} € · #${w.invoiceNumber} · ${w.issueDate}`;
+                  const sheetSubtitle = [
+                    `#${w.invoiceNumber}`,
+                    w.issueDate,
+                    w.fixedCostEur > 0
+                      ? `Quota fissa incl. ${w.fixedCostEur.toFixed(2).replace('.', ',')} €`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
                   const actionTarget: MobileBillActionTarget = {
                     kind: 'acqua',
                     title: display.title,
-                    subtitle,
+                    subtitle: sheetSubtitle,
                     amountLabel: `${w.totalPaid.toFixed(2).replace('.', ',')} €`,
                     fileKey,
                     hasPdf,
@@ -2176,31 +2344,31 @@ export function BillsView({
                           triggerMobileRowTap(actionTarget);
                         }
                       }}
-                      className="px-4 py-3.5 flex items-center gap-3 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer"
+                      className="px-3.5 py-3 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer"
                     >
                       {renderKindIconTile('acqua')}
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug truncate">
-                          {display.title}
+                        <div className="text-[14px] sm:text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                          {mobileTitle}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                          {w.cubicMeters.toFixed(1).replace('.', ',')} m³ · #{w.invoiceNumber} · {w.issueDate}
-                        </div>
-                        <div className="text-[11px] flex items-center gap-1.5 text-slate-500 dark:text-slate-400 tabular-nums">
-                          <span>Fisso {w.fixedCostEur.toFixed(2).replace('.', ',')} €</span>
-                          {hasPdf && (
+                        <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-slate-400 tabular-nums">
+                          <span>{w.issueDate}</span>
+                          {!readOnly && vaultMetaLoaded && !hasPdf && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-medium">
-                                <FileCheck2 className="w-3 h-3" />
-                                PDF
+                              <span
+                                title="PDF mancante"
+                                className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold shrink-0"
+                              >
+                                <AlertTriangle className="w-3 h-3" />
+                                <span>No PDF</span>
                               </span>
                             </>
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="font-mono text-[15px] font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <span className="font-mono text-[14px] sm:text-[15px] font-bold tabular-nums text-slate-900 dark:text-slate-100">
                           {w.totalPaid.toFixed(2).replace('.', ',')} €
                         </span>
                         <button
@@ -2210,7 +2378,7 @@ export function BillsView({
                             e.stopPropagation();
                             setMobileActionTarget(actionTarget);
                           }}
-                          className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
+                          className="min-w-[38px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
                         >
                           <MoreHorizontal className="w-5 h-5" />
                         </button>
@@ -2259,7 +2427,7 @@ export function BillsView({
                             align="right"
                             className="px-3 py-2.5 font-medium text-right"
                           >
-                            Quota Fissa
+                            Quota Fissa (incl.)
                           </SortableTh>
                           <SortableTh
                             sortKey="total"
@@ -2376,6 +2544,16 @@ export function BillsView({
                                   >
                                     <Share2 className="w-3.5 h-3.5" />
                                   </button>
+                                  {!readOnly && onUpdateWaterBill && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openWaterEditor(w)}
+                                      title="Modifica periodo o dati"
+                                      className="p-1.5 text-slate-500 hover:text-cyan-700 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-cyan-300 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                   {!readOnly && onDeleteWaterBill && (
                                     <button
                                       type="button"
@@ -2427,9 +2605,10 @@ export function BillsView({
                               <span className="text-[11px] font-semibold text-cyan-700 dark:text-cyan-300">
                                 Acqua · AcegasApsAmga
                               </span>
-                              {hasPdf && (
-                                <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                                  PDF
+                              {!readOnly && vaultMetaLoaded && !hasPdf && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                                  <AlertTriangle className="w-3 h-3" />
+                                  PDF mancante
                                 </span>
                               )}
                             </div>
@@ -2449,7 +2628,7 @@ export function BillsView({
                                 </div>
                               </div>
                               <div>
-                                <div className="text-slate-500">Fisso</div>
+                                <div className="text-slate-500">Quota fissa (incl.)</div>
                                 <div className="font-mono text-slate-800 dark:text-slate-200">
                                   {w.fixedCostEur.toFixed(2).replace('.', ',')} €
                                 </div>
@@ -2506,21 +2685,33 @@ export function BillsView({
                                 <Share2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
-                            {!readOnly && onDeleteWaterBill && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPendingBillDelete({
-                                    kind: 'water',
-                                    label: `${w.period} (#${w.invoiceNumber})`,
-                                    bill: w,
-                                  })
-                                }
-                                className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-md"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                            <div className="flex items-center gap-1">
+                              {!readOnly && onUpdateWaterBill && (
+                                <button
+                                  type="button"
+                                  onClick={() => openWaterEditor(w)}
+                                  title="Modifica periodo o dati"
+                                  className="p-1.5 text-slate-500 hover:text-cyan-700 dark:text-slate-400 dark:hover:text-cyan-300 rounded-md"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {!readOnly && onDeleteWaterBill && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPendingBillDelete({
+                                      kind: 'water',
+                                      label: `${w.period} (#${w.invoiceNumber})`,
+                                      bill: w,
+                                    })
+                                  }
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-md"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </article>
                       );
@@ -2600,42 +2791,70 @@ export function BillsView({
           )}
 
           {tariBills.length > 0 && (
-            <div className="grid grid-cols-2 sm:flex items-center justify-end gap-2">
-              <div className="relative h-11 md:h-9 inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 gap-1.5">
-                <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <select
-                  aria-label="Ordina TARI"
-                  value={`${tariSort.key}:${tariSort.dir}`}
-                  onChange={(e) => {
-                    const [key, dir] = e.target.value.split(':') as [TariSortKey, 'asc' | 'desc'];
-                    setTariSort({ key, dir });
-                  }}
-                  className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
-                >
-                  <option value="date:desc">Data: più recenti</option>
-                  <option value="date:asc">Data: meno recenti</option>
-                  <option value="due:desc">Scadenza: più lontana</option>
-                  <option value="total:desc">Importo: più alto</option>
-                </select>
-              </div>
-
-              {tariYears.length > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-2">
+              <div className="grid grid-cols-2 sm:flex items-center gap-2">
                 <div className="relative h-11 md:h-9 inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                   <select
-                    aria-label="Filtra anno TARI"
-                    value={selectedTariYear}
-                    onChange={(e) => setSelectedTariYear(e.target.value)}
+                    aria-label="Ordina TARI"
+                    value={`${tariSort.key}:${tariSort.dir}`}
+                    onChange={(e) => {
+                      const [key, dir] = e.target.value.split(':') as [TariSortKey, 'asc' | 'desc'];
+                      setTariSort({ key, dir });
+                    }}
                     className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
                   >
-                    <option value="all">Tutti gli anni</option>
-                    {tariYears.map((y) => (
-                      <option key={y} value={y}>
-                        {y}
-                      </option>
-                    ))}
+                    <option value="date:desc">Data: più recenti</option>
+                    <option value="date:asc">Data: meno recenti</option>
+                    <option value="due:desc">Scadenza: più lontana</option>
+                    <option value="total:desc">Importo: più alto</option>
                   </select>
                 </div>
+
+                {tariYears.length > 0 && (
+                  <div className="relative h-11 md:h-9 inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <select
+                      aria-label="Filtra anno TARI"
+                      value={selectedTariYear}
+                      onChange={(e) => setSelectedTariYear(e.target.value)}
+                      className="w-full h-full text-sm md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                    >
+                      <option value="all">Tutti gli anni</option>
+                      {tariYears.map((y) => (
+                        <option key={y} value={y}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {onUpdateTariBill && (
+                <button
+                  type="button"
+                  disabled={repairingTariNotices}
+                  onClick={() => {
+                    if (readOnly) {
+                      if (onSignIn) onSignIn();
+                      else
+                        setAttachNotice(
+                          'Accedi con il tuo account per analizzare i PDF e aggiornare gli avvisi TARI.'
+                        );
+                      return;
+                    }
+                    void handleRepairTariNotices();
+                  }}
+                  className="min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-indigo-800 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-500/15 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 border border-indigo-200 dark:border-indigo-500/30 rounded-xl transition-colors disabled:opacity-50 whitespace-nowrap"
+                >
+                  {repairingTariNotices ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  <span>Analizza avvisi da PDF</span>
+                </button>
               )}
             </div>
           )}
@@ -2677,17 +2896,15 @@ export function BillsView({
                           triggerMobileRowTap(actionTarget);
                         }
                       }}
-                      className="px-4 py-3.5 flex items-center gap-3 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer"
+                      className="px-3.5 py-3 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer"
                     >
                       {renderKindIconTile('tari')}
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug truncate">
-                          {display.title}
+                        <div className="text-[14px] sm:text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                          {rawP}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                          {subtitle}
-                        </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                          <span>Scad. {t.dueDate}</span>
                           <button
                             type="button"
                             disabled={readOnly || !onToggleTariPaid}
@@ -2695,25 +2912,28 @@ export function BillsView({
                               e.stopPropagation();
                               if (onToggleTariPaid) void onToggleTariPaid(t);
                             }}
-                            className={`min-h-[30px] inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors ${
                               t.paid
                                 ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                                 : 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
                             }`}
                           >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{t.paid ? 'Pagato' : 'Segna pagato'}</span>
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>{t.paid ? 'Pagato' : 'Da pagare'}</span>
                           </button>
-                          {hasPdf && (
-                            <span className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium inline-flex items-center gap-1">
-                              <FileCheck2 className="w-3 h-3" />
-                              PDF
+                          {!readOnly && vaultMetaLoaded && !hasPdf && (
+                            <span
+                              title="PDF mancante"
+                              className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold inline-flex items-center gap-1"
+                            >
+                              <AlertTriangle className="w-3 h-3" />
+                              No PDF
                             </span>
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="font-mono text-[15px] font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <span className="font-mono text-[14px] sm:text-[15px] font-bold tabular-nums text-slate-900 dark:text-slate-100">
                           {t.totalPaid.toFixed(2).replace('.', ',')} €
                         </span>
                         <button
@@ -2723,7 +2943,7 @@ export function BillsView({
                             e.stopPropagation();
                             setMobileActionTarget(actionTarget);
                           }}
-                          className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
+                          className="min-w-[38px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
                         >
                           <MoreHorizontal className="w-5 h-5" />
                         </button>
@@ -2904,6 +3124,16 @@ export function BillsView({
                                   >
                                     <Share2 className="w-3.5 h-3.5" />
                                   </button>
+                                  {!readOnly && onUpdateTariBill && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openTariEditor(t)}
+                                      className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                                      title="Modifica avviso TARI"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                   {!readOnly && onDeleteTariBill && (
                                     <button
                                       type="button"
@@ -3019,21 +3249,33 @@ export function BillsView({
                                 <Share2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
-                            {!readOnly && onDeleteTariBill && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPendingBillDelete({
-                                    kind: 'tari',
-                                    label: `${t.period} (#${t.noticeNumber})`,
-                                    bill: t,
-                                  })
-                                }
-                                className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-md"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                            <div className="flex items-center gap-1">
+                              {!readOnly && onUpdateTariBill && (
+                                <button
+                                  type="button"
+                                  onClick={() => openTariEditor(t)}
+                                  className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 rounded-md"
+                                  title="Modifica avviso TARI"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {!readOnly && onDeleteTariBill && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPendingBillDelete({
+                                      kind: 'tari',
+                                      label: `${t.period} (#${t.noticeNumber})`,
+                                      bill: t,
+                                    })
+                                  }
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-md"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </article>
                       );
@@ -3045,7 +3287,7 @@ export function BillsView({
           ) : (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
               Nessun avviso TARI trovato.
-              {!readOnly && ' Usa "Importa PDF TARI" per aggiungerne uno.'}
+              {!readOnly && ' Usa "Importa bolletta" per aggiungerne uno.'}
             </div>
           )}
 
@@ -3159,6 +3401,13 @@ export function BillsView({
                     p,
                     billPeriodDuplicates.gse.get(mk) || 1
                   );
+                  const gsePeriodBody = formatCleanGsePeriod(p, false)
+                    .replace(/^(?:Acconto|Conguaglio|Bonifico)\s+/i, '')
+                    .trim();
+                  const gseTypeShort = formatGsePaymentTypeLabel(p.paymentType).replace(' GSE', '');
+                  const mobileTitle = gsePeriodBody
+                    ? `${gseTypeShort} ${gsePeriodBody}`
+                    : formatGsePaymentTypeLabel(p.paymentType);
                   const sharePayload = buildGseSharePayload(p, display.title);
                   const subtitle = `${p.paymentDate}${p.reference ? ` · #${p.reference}` : ''}`;
                   const actionTarget: MobileBillActionTarget = {
@@ -3184,29 +3433,28 @@ export function BillsView({
                           triggerMobileRowTap(actionTarget);
                         }
                       }}
-                      className="px-4 py-3.5 flex items-center gap-3 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer"
+                      className="px-3.5 py-3 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer"
                     >
                       {renderKindIconTile('gse')}
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug truncate">
-                          {display.title}
+                        <div className="text-[14px] sm:text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                          {mobileTitle}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                          {subtitle}
-                        </div>
-                        <div className="text-[11px] flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                        <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-slate-400 tabular-nums">
+                          <span>{p.paymentDate}</span>
+                          <span aria-hidden="true">·</span>
                           {hasAtt ? (
                             <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-medium">
                               <FileCheck2 className="w-3 h-3" />
-                              Contabile allegata
+                              Contabile
                             </span>
                           ) : (
                             <span>Senza allegato</span>
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="font-mono text-[15px] font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <span className="font-mono text-[14px] sm:text-[15px] font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
                           +{p.amountEur.toFixed(2).replace('.', ',')} €
                         </span>
                         <button
@@ -3216,7 +3464,7 @@ export function BillsView({
                             e.stopPropagation();
                             setMobileActionTarget(actionTarget);
                           }}
-                          className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
+                          className="min-w-[38px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
                         >
                           <MoreHorizontal className="w-5 h-5" />
                         </button>
@@ -3666,6 +3914,12 @@ export function BillsView({
                     vaultMeta[fileKey]?.fileName,
                     billPeriodDuplicates.elec.get(rawP) || 1
                   );
+                  const mobileTitle = formatElectricityBillDisplay(
+                    b,
+                    false,
+                    vaultMeta[fileKey]?.fileName,
+                    1
+                  ).cleanPeriod;
                   const canDeleteBill = Boolean(
                     onDeleteElectricityBill &&
                       propElectricityBills?.some(
@@ -3698,33 +3952,33 @@ export function BillsView({
                           triggerMobileRowTap(actionTarget);
                         }
                       }}
-                      className="px-4 py-3.5 flex items-center gap-3 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer"
+                      className="px-3.5 py-3 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors cursor-pointer"
                     >
                       {renderKindIconTile('luce')}
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug truncate">
-                          {display.title}
+                        <div className="text-[14px] sm:text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                          {mobileTitle}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                          {b.supplier} · {b.kwh} kWh · #{b.invoiceNumber}
-                        </div>
-                        <div className="text-[11px] flex flex-wrap items-center gap-x-1.5 text-slate-500 dark:text-slate-400 tabular-nums">
-                          <span>Solo luce {b.electricityOnly.toFixed(2).replace('.', ',')} €</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{b.issueDate}</span>
-                          {hasPdf && (
+                        <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-slate-400 tabular-nums">
+                          <span>
+                            {b.supplier} · {b.issueDate}
+                          </span>
+                          {!readOnly && vaultMetaLoaded && !hasPdf && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-300 font-medium">
-                                <FileCheck2 className="w-3 h-3" />
-                                PDF
+                              <span
+                                title="PDF mancante"
+                                className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold shrink-0"
+                              >
+                                <AlertTriangle className="w-3 h-3" />
+                                <span>No PDF</span>
                               </span>
                             </>
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="font-mono text-[15px] font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <span className="font-mono text-[14px] sm:text-[15px] font-bold tabular-nums text-slate-900 dark:text-slate-100">
                           {b.totalPaid.toFixed(2).replace('.', ',')} €
                         </span>
                         <button
@@ -3734,7 +3988,7 @@ export function BillsView({
                             e.stopPropagation();
                             setMobileActionTarget(actionTarget);
                           }}
-                          className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
+                          className="min-w-[38px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl"
                         >
                           <MoreHorizontal className="w-5 h-5" />
                         </button>
@@ -4008,9 +4262,10 @@ export function BillsView({
                               <span className="font-semibold text-sky-700 dark:text-sky-300">
                                 Luce · {b.supplier}
                               </span>
-                              {hasPdf && (
-                                <span className="font-medium text-emerald-700 dark:text-emerald-300">
-                                  PDF
+                              {!readOnly && vaultMetaLoaded && !hasPdf && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
+                                  <AlertTriangle className="w-3 h-3" />
+                                  PDF mancante
                                 </span>
                               )}
                             </div>
@@ -4426,10 +4681,10 @@ export function BillsView({
 
             <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
                   {mobileActionTarget.title}
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+                <div className="text-xs text-slate-500 dark:text-slate-400 leading-snug break-words mt-0.5 tabular-nums">
                   {mobileActionTarget.subtitle}
                 </div>
               </div>
@@ -4461,21 +4716,6 @@ export function BillsView({
               >
                 <Eye className="w-4 h-4 shrink-0" />
                 <span>Visualizza PDF</span>
-              </button>
-            )}
-
-            {!readOnly && mobileActionTarget.hasPdf && mobileActionTarget.fileKey && (
-              <button
-                type="button"
-                onClick={() => {
-                  const fk = mobileActionTarget.fileKey;
-                  setMobileActionTarget(null);
-                  void handleOpenAttachment(fk, vaultMeta[fk]?.fileName);
-                }}
-                className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <ExternalLink className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
-                <span>Apri in nuova scheda</span>
               </button>
             )}
 
@@ -4532,27 +4772,62 @@ export function BillsView({
                 </button>
               )}
 
-            {!readOnly && mobileActionTarget.kind === 'tari' && onToggleTariPaid && (
-              <button
-                type="button"
-                onClick={() => {
-                  const bill = mobileActionTarget.bill;
-                  setMobileActionTarget(null);
-                  void onToggleTariPaid(bill);
-                }}
-                className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <CheckCircle2
-                  className={`w-4 h-4 shrink-0 ${
-                    mobileActionTarget.bill.paid
-                      ? 'text-amber-500'
-                      : 'text-emerald-600 dark:text-emerald-400'
-                  }`}
-                />
-                <span>
-                  {mobileActionTarget.bill.paid ? 'Segna come Da pagare' : 'Segna come Pagato'}
-                </span>
-              </button>
+            {!readOnly &&
+              mobileActionTarget.kind === 'acqua' &&
+              onUpdateWaterBill && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const bill = mobileActionTarget.bill;
+                    setMobileActionTarget(null);
+                    openWaterEditor(bill);
+                  }}
+                  className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <Pencil className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+                  <span>Modifica periodo o dati</span>
+                </button>
+              )}
+
+            {!readOnly && mobileActionTarget.kind === 'tari' && (
+              <>
+                {onToggleTariPaid && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const bill = mobileActionTarget.bill;
+                      setMobileActionTarget(null);
+                      void onToggleTariPaid(bill);
+                    }}
+                    className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 ${
+                        mobileActionTarget.bill.paid
+                          ? 'text-amber-500'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    />
+                    <span>
+                      {mobileActionTarget.bill.paid ? 'Segna come Da pagare' : 'Segna come Pagato'}
+                    </span>
+                  </button>
+                )}
+                {onUpdateTariBill && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const bill = mobileActionTarget.bill;
+                      setMobileActionTarget(null);
+                      openTariEditor(bill);
+                    }}
+                    className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <Pencil className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+                    <span>Modifica titolo o importo</span>
+                  </button>
+                )}
+              </>
             )}
 
             {!readOnly && mobileActionTarget.kind === 'gse' && (
@@ -4761,6 +5036,264 @@ export function BillsView({
                   : editingGsePayment
                     ? 'Salva modifiche'
                     : 'Salva bonifico'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: MODIFICA AVVISO TARI ==================== */}
+      {editingTariBill && !readOnly && (
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
+          onClick={() => setEditingTariBill(null)}
+        >
+          <form
+            onSubmit={handleSubmitTariEdit}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full md:max-w-lg max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden"
+          >
+            <div className="md:hidden pt-3 pb-1 flex justify-center">
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            </div>
+
+            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Modifica avviso TARI
+              </h3>
+              <button
+                type="button"
+                aria-label="Chiudi"
+                onClick={() => setEditingTariBill(null)}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm md:text-xs">
+              <label className="sm:col-span-2 space-y-1">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Periodo / Titolo *
+                </span>
+                <input
+                  type="text"
+                  required
+                  placeholder="Es. Gen – Dic 2025"
+                  value={tPeriod}
+                  onChange={(e) => setTPeriod(e.target.value)}
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Importo totale (€) *
+                </span>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  step="0.01"
+                  placeholder="Es. 260.00"
+                  value={tTotalPaid}
+                  onChange={(e) => setTTotalPaid(e.target.value)}
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Anno *
+                </span>
+                <input
+                  type="number"
+                  required
+                  min="2020"
+                  max="2100"
+                  value={tYear}
+                  onChange={(e) => setTYear(e.target.value)}
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Scadenza
+                </span>
+                <input
+                  type="date"
+                  value={tDueDate}
+                  onChange={(e) => setTDueDate(e.target.value)}
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-indigo-500"
+                />
+              </label>
+
+              <label className="flex items-center gap-2.5 sm:pt-5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={tPaid}
+                  onChange={(e) => setTPaid(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Avviso già pagato
+                </span>
+              </label>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingTariBill(null)}
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={tariSaving}
+                className="min-h-[44px] md:min-h-[38px] flex-1 md:flex-none px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-400 dark:hover:bg-indigo-300 rounded-xl disabled:opacity-60"
+              >
+                {tariSaving ? 'Salvataggio...' : 'Salva modifiche'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: MODIFICA BOLLETTA ACQUA ==================== */}
+      {editingWaterBill && !readOnly && (
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
+          onClick={() => setEditingWaterBill(null)}
+        >
+          <form
+            onSubmit={handleSubmitWaterEdit}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full md:max-w-lg max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden"
+          >
+            <div className="md:hidden pt-3 pb-1 flex justify-center">
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            </div>
+
+            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Modifica bolletta acqua
+              </h3>
+              <button
+                type="button"
+                aria-label="Chiudi"
+                onClick={() => setEditingWaterBill(null)}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm md:text-xs">
+              <label className="sm:col-span-2 space-y-1">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Periodo stimato *
+                </span>
+                <input
+                  type="text"
+                  required
+                  placeholder="Es. Lug – Nov 2026"
+                  value={wPeriod}
+                  onChange={(e) => setWPeriod(e.target.value)}
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Consumo stimato (m³) *
+                </span>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  step="0.1"
+                  placeholder="Es. 12.0"
+                  value={wCubicMeters}
+                  onChange={(e) => setWCubicMeters(e.target.value)}
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Totale pagato (€) *
+                </span>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  step="0.01"
+                  placeholder="Es. 50.47"
+                  value={wTotalPaid}
+                  onChange={(e) => setWTotalPaid(e.target.value)}
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Data emissione
+                </span>
+                <input
+                  type="date"
+                  value={wIssueDate}
+                  onChange={(e) => setWIssueDate(e.target.value)}
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-cyan-500"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Anno *
+                </span>
+                <input
+                  type="number"
+                  required
+                  min="2020"
+                  max="2100"
+                  value={wYear}
+                  onChange={(e) => setWYear(e.target.value)}
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                />
+              </label>
+
+              <label className="sm:col-span-2 space-y-1">
+                <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Quota fissa inclusa (€)
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={wFixedCostEur}
+                  onChange={(e) => setWFixedCostEur(e.target.value)}
+                  className="w-full min-h-[44px] md:min-h-[38px] px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                />
+              </label>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingWaterBill(null)}
+                className="min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={waterSaving}
+                className="min-h-[44px] md:min-h-[38px] flex-1 md:flex-none px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-cyan-600 hover:bg-cyan-700 dark:bg-cyan-400 dark:hover:bg-cyan-300 rounded-xl disabled:opacity-60"
+              >
+                {waterSaving ? 'Salvataggio...' : 'Salva modifiche'}
               </button>
             </div>
           </form>

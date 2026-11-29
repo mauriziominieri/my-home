@@ -199,7 +199,7 @@ export function inferBillDateHintFromFileName(fileName?: string): {
   }
 
   const monthWord = clean.match(
-    /(gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?)[_.\s-]*(20\d{2})/i
+    /(?:^|[^a-zà])(gen(?:naio)?|feb(?:braio)?|mar(?:zo)?|apr(?:ile)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|nov(?:embre)?|dic(?:embre)?)[_.\s-]*(20\d{2})\b/i
   );
   if (monthWord) {
     const mIdx = IT_MONTH_NAME_TO_INDEX[monthWord[1].toLowerCase()];
@@ -324,9 +324,16 @@ export function normalizeCleanPeriodLabel(
   }
 
   // Fallback for generic/broken periods (e.g., "Fattura 24/11/2026"):
-  const fileHint = inferBillDateHintFromFileName(fileName);
-  if (fileHint.monthYear) return fileHint.monthYear;
   const parsedIssue = parseItalianDateParts(issueDate);
+  const fileHint = inferBillDateHintFromFileName(fileName);
+  if (
+    parsedIssue &&
+    parsedIssue.formatted !== '24/11/2026' &&
+    (!year || year <= 2000 || parsedIssue.year === year)
+  ) {
+    return `${IT_MONTHS_SHORT_LABELS[parsedIssue.month - 1]} ${parsedIssue.year}`;
+  }
+  if (fileHint.monthYear) return fileHint.monthYear;
   if (parsedIssue && (!year || year <= 2000 || parsedIssue.year === year)) {
     return `${IT_MONTHS_SHORT_LABELS[parsedIssue.month - 1]} ${parsedIssue.year}`;
   }
@@ -351,6 +358,13 @@ export function formatCleanTariPeriodBody(
     .trim();
 
   if (stripped && !isGenericOrFallbackBillPeriod(stripped)) {
+    const looksLikeMonthOrDateRange =
+      /(?:gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic)|\d{1,2}[./-]\d{1,2}[./-](?:20)?\d{2}/i.test(
+        stripped
+      );
+    if (looksLikeMonthOrDateRange) {
+      return normalizeCleanPeriodLabel(stripped, issueDate || dueDate, year);
+    }
     return stripped;
   }
   const effectiveYear =
