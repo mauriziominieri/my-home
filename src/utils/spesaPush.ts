@@ -39,7 +39,7 @@ export function inferActorNameFromEmail(email?: string | null): string {
   if (clean === 'mauminieri@gmail.com' || clean === 'maury.mi94@gmail.com') {
     return 'Maurizio';
   }
-  if (clean === 'robertadellangelo@hotmail.it' || clean === 'd0ppia3mmec@gmail.com') {
+  if (clean === 'dellangeloroberta@gmail.com' || clean === 'd0ppia3mmec@gmail.com') {
     return 'Roberta';
   }
   const prefix = clean.split('@')[0] || 'Utente';

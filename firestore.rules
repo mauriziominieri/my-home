@@ -144,7 +144,7 @@ service cloud.firestore {
         && request.auth.token.email.lower() in [
           'mauminieri@gmail.com',
           'maury.mi94@gmail.com',
-          'robertadellangelo@hotmail.it',
+          'dellangeloroberta@gmail.com',
           'd0ppia3mmec@gmail.com'
         ];
     }

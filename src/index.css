@@ -210,18 +210,18 @@
 }
 
 .animate-sheet-backdrop-in {
-  animation: sheet-backdrop-in 220ms ease-out both;
+  animation: sheet-backdrop-in 180ms ease-out both;
 }
 
 .animate-sheet-slide-up {
-  animation: sheet-slide-up 300ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
-  will-change: transform, opacity;
+  animation: sheet-slide-up 260ms cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  will-change: transform;
 }
 
 @keyframes search-drawer-up {
   0% {
-    opacity: 0;
-    transform: translate3d(0, 72px, 0);
+    opacity: 0.7;
+    transform: translate3d(0, 36px, 0);
   }
   100% {
     opacity: 1;
@@ -230,6 +230,22 @@
 }
 
 .animate-search-drawer-up {
-  animation: search-drawer-up 270ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: search-drawer-up 230ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes undo-toast-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-undo-toast-in {
+  animation: undo-toast-in 210ms cubic-bezier(0.32, 0.72, 0, 1) both;
   will-change: transform, opacity;
 }

@@ -803,7 +803,7 @@ const PUBLIC_GROCERY_LIST_CACHE_KEY = 'myhome_spesa_list_cache_public';
 const DEFAULT_SPESA_PARTNER_EMAILS = new Set([
   'mauminieri@gmail.com',
   'maury.mi94@gmail.com',
-  'robertadellangelo@hotmail.it',
+  'dellangeloroberta@gmail.com',
   'd0ppia3mmec@gmail.com',
 ]);
 

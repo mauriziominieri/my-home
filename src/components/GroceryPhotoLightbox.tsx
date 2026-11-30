@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Pencil, X } from 'lucide-react';
 import { GroceryProductArt } from './GroceryProductArt';
 
@@ -42,7 +43,7 @@ export const GroceryPhotoLightbox: React.FC<GroceryPhotoLightboxProps> = ({
 
   if (!target) return null;
 
-  return (
+  const lightboxNode = (
     <div
       onPointerDown={(e) => {
         backdropPressRef.current = e.target === e.currentTarget;
@@ -54,7 +55,7 @@ export const GroceryPhotoLightbox: React.FC<GroceryPhotoLightboxProps> = ({
         backdropPressRef.current = false;
       }}
       style={dragY > 0 ? { opacity: Math.max(0.35, 1 - dragY / 360) } : undefined}
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/88 backdrop-blur-md p-3 sm:p-6"
+      className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/88 backdrop-blur-md p-3 sm:p-6"
     >
       <div
         onTouchStart={(e) => {
@@ -145,4 +146,8 @@ export const GroceryPhotoLightbox: React.FC<GroceryPhotoLightboxProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(lightboxNode, document.body)
+    : lightboxNode;
 };

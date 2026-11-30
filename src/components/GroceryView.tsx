@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Award,
@@ -9,6 +10,7 @@ import {
   CheckCircle2,
   CloudUpload,
   Copy,
+  Euro,
   History,
   Pencil,
   Plus,
@@ -73,6 +75,8 @@ export interface RecentRemovedGroceryEntry {
   category: string;
   removedAt: number;
 }
+
+export type GroceryPriceFilterMode = 'all' | 'no_prices' | 'missing_any';
 
 export interface GroceryUndoBanner {
   actionId: string;
@@ -401,6 +405,17 @@ interface BestSupermarketInfo {
   dealTier: number;
 }
 
+function getStorePrice(item: GroceryProduct, storeId: SupermarketId): number | null {
+  switch (storeId) {
+    case 'ins':
+      return item.priceIns;
+    case 'md':
+      return item.priceMd;
+    case 'conad':
+      return item.priceConad;
+  }
+}
+
 function getBestSupermarkets(item: GroceryProduct): BestSupermarketInfo {
   const entries: { id: SupermarketId; price: number }[] = [];
   if (item.priceIns !== null) entries.push({ id: 'ins', price: item.priceIns });
@@ -566,6 +581,8 @@ export function GroceryView({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [onlyShoppingList, setOnlyShoppingList] = useState(false);
   const [bestStoreFilter, setBestStoreFilter] = useState<'all' | SupermarketId>('all');
+  const [priceFilter, setPriceFilter] = useState<GroceryPriceFilterMode>('all');
+  const [formFocusTarget, setFormFocusTarget] = useState<'notes' | 'price'>('notes');
 
   type SortKey = 'name' | 'category' | 'ins' | 'md' | 'conad' | 'saving';
   const [sort, setSort] = useState<SortState<SortKey>>({ key: 'name', dir: 'asc' });
@@ -600,6 +617,9 @@ export function GroceryView({
   const quickAddInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const notesInputRef = useRef<HTMLInputElement | null>(null);
+  const priceInsInputRef = useRef<HTMLInputElement | null>(null);
+  const priceMdInputRef = useRef<HTMLInputElement | null>(null);
+  const priceConadInputRef = useRef<HTMLInputElement | null>(null);
   const quickFeedbackTimerRef = useRef<number | null>(null);
   const pendingAutoSyncTimerRef = useRef<number | null>(null);
   const lastUserEditAtRef = useRef<number>(0);
@@ -1103,7 +1123,32 @@ export function GroceryView({
 
   useEffect(() => {
     if (!showForm || !editingId || readOnly) return;
-    const focusNotesAtEnd = () => {
+    const focusTargetField = () => {
+      if (formFocusTarget === 'price') {
+        const candidates: Array<{ store: SupermarketId; empty: boolean; ref: React.RefObject<HTMLInputElement | null> }> = [
+          { store: 'ins', empty: !priceIns.trim(), ref: priceInsInputRef },
+          { store: 'md', empty: !priceMd.trim(), ref: priceMdInputRef },
+          { store: 'conad', empty: !priceConad.trim(), ref: priceConadInputRef },
+        ];
+        const preferred =
+          bestStoreFilter !== 'all'
+            ? candidates.find((c) => c.store === bestStoreFilter && c.empty)
+            : undefined;
+        const targetRef =
+          preferred?.ref.current ||
+          candidates.find((c) => c.empty)?.ref.current ||
+          priceInsInputRef.current;
+        if (targetRef) {
+          try {
+            targetRef.focus({ preventScroll: true });
+            targetRef.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          } catch {
+            // ignore
+          }
+        }
+        return;
+      }
+
       const el = notesInputRef.current;
       if (!el) return;
       try {
@@ -1115,14 +1160,16 @@ export function GroceryView({
         // ignore
       }
     };
-    focusNotesAtEnd();
-    const rafId = window.requestAnimationFrame(focusNotesAtEnd);
-    const timerId = window.setTimeout(focusNotesAtEnd, 140);
+    focusTargetField();
+    const rafId = window.requestAnimationFrame(focusTargetField);
+    const timerId = window.setTimeout(focusTargetField, 140);
     return () => {
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(timerId);
     };
-  }, [showForm, editingId, readOnly]);
+    // Focus only when opening edit modal for an item
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showForm, editingId, readOnly, formFocusTarget]);
 
   useEffect(() => {
     if (!showForm && !pendingDelete) return;
@@ -1220,12 +1267,14 @@ export function GroceryView({
 
   function openNewForm() {
     resetForm();
+    setFormFocusTarget('notes');
     setFormPlayEnterAnim(true);
     setShowForm(true);
   }
 
   function openNewFormWithPrefill(prefillName: string, quickId?: string) {
     resetForm();
+    setFormFocusTarget('price');
     if (quickId) setPromotingQuickId(quickId);
     const cleaned = prefillName.trim().slice(0, 80);
     if (cleaned) {
@@ -1235,7 +1284,7 @@ export function GroceryView({
     setShowForm(true);
   }
 
-  function openEditForm(item: GroceryProduct) {
+  function openEditForm(item: GroceryProduct, options?: { focusMissingPrice?: boolean }) {
     setEditingId(item.id);
     setPromotingQuickId(null);
     setName(item.name);
@@ -1260,6 +1309,7 @@ export function GroceryView({
     if (photoInputRef.current) {
       photoInputRef.current.value = '';
     }
+    setFormFocusTarget(options?.focusMissingPrice ? 'price' : 'notes');
     setFormPlayEnterAnim(true);
     setShowForm(true);
   }
@@ -1853,9 +1903,29 @@ export function GroceryView({
     );
   }, [effectiveProducts]);
 
+  const noPricesCount = useMemo(
+    () =>
+      effectiveProducts.filter(
+        (p) => p.priceIns === null && p.priceMd === null && p.priceConad === null
+      ).length,
+    [effectiveProducts]
+  );
+
+  const missingAnyPricesCount = useMemo(
+    () =>
+      effectiveProducts.filter((p) => {
+        if (bestStoreFilter !== 'all') {
+          return getStorePrice(p, bestStoreFilter) === null;
+        }
+        return p.priceIns === null || p.priceMd === null || p.priceConad === null;
+      }).length,
+    [effectiveProducts, bestStoreFilter]
+  );
+
   const hasActiveFilters =
     onlyShoppingList ||
     selectedCategory !== 'all' ||
+    priceFilter !== 'all' ||
     searchQuery.trim().length > 0;
 
   function selectSupermarket(target: 'all' | SupermarketId, forceExact = false) {
@@ -1871,6 +1941,7 @@ export function GroceryView({
     setOnlyShoppingList(false);
     setSelectedCategory('all');
     setBestStoreFilter('all');
+    setPriceFilter('all');
     setSearchQuery('');
     setSort({ key: 'name', dir: 'asc' });
   }
@@ -1939,6 +2010,15 @@ export function GroceryView({
       .filter((p) => {
         if (onlyShoppingList && !p.inShoppingList) return false;
         if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
+        if (priceFilter === 'no_prices') {
+          if (p.priceIns !== null || p.priceMd !== null || p.priceConad !== null) return false;
+        } else if (priceFilter === 'missing_any') {
+          if (bestStoreFilter !== 'all') {
+            if (getStorePrice(p, bestStoreFilter) !== null) return false;
+          } else if (p.priceIns !== null && p.priceMd !== null && p.priceConad !== null) {
+            return false;
+          }
+        }
         if (smartCatalogMatchIds && !smartCatalogMatchIds.has(p.id)) return false;
         return true;
       })
@@ -1997,7 +2077,7 @@ export function GroceryView({
           }
         }
       });
-  }, [effectiveProducts, onlyShoppingList, selectedCategory, bestStoreFilter, smartCatalogMatchIds, sort]);
+  }, [effectiveProducts, onlyShoppingList, selectedCategory, priceFilter, bestStoreFilter, smartCatalogMatchIds, sort]);
 
   const groupedInStoreProducts = useMemo(() => {
     if (bestStoreFilter === 'all' || onlyShoppingList) {
@@ -2163,6 +2243,10 @@ export function GroceryView({
         selectedCategory={selectedCategory}
         onChangeCategory={setSelectedCategory}
         categoriesPresent={categoriesPresent}
+        priceFilter={priceFilter}
+        onChangePriceFilter={setPriceFilter}
+        noPricesCount={noPricesCount}
+        missingAnyPricesCount={missingAnyPricesCount}
         onlyShoppingList={onlyShoppingList}
         onToggleOnlyShoppingList={() => setOnlyShoppingList((v) => !v)}
         sortSelectValue={sortSelectValue}
@@ -2690,7 +2774,7 @@ export function GroceryView({
       {/* Search & Mobile-First Filter Controls */}
       <div className="space-y-2.5">
         <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
-          {/* Quick Shopping List Toggle + Search */}
+          {/* Quick Shopping List Toggle + No-Price Shortcut + Search */}
           <button
             type="button"
             onClick={() => setOnlyShoppingList((v) => !v)}
@@ -2702,6 +2786,23 @@ export function GroceryView({
           >
             <ShoppingBasket className="w-4 h-4 shrink-0" />
             <span>Solo lista da comprare ({totalShoppingListCount})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setPriceFilter((prev) => (prev === 'no_prices' ? 'all' : 'no_prices'))
+            }
+            className={`w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors shrink-0 ${
+              priceFilter === 'no_prices'
+                ? 'bg-amber-500 text-white border-amber-500 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-300'
+                : noPricesCount > 0
+                  ? 'bg-amber-50/80 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-500/35 hover:border-amber-400'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+            }`}
+          >
+            <Euro className="w-3.5 h-3.5 shrink-0" />
+            <span>Senza prezzi ({noPricesCount})</span>
           </button>
 
           <div className="relative flex-1 min-w-0">
@@ -2765,6 +2866,25 @@ export function GroceryView({
 
           {/* Category + Mobile Sort Selectors */}
           <div className="grid grid-cols-2 md:flex items-center gap-2 shrink-0">
+            <select
+              aria-label="Filtra per stato prezzi"
+              value={priceFilter}
+              onChange={(e) => setPriceFilter(e.target.value as GroceryPriceFilterMode)}
+              className={`min-h-[44px] md:min-h-[34px] px-3 py-2 md:py-1.5 text-base sm:text-xs border rounded-xl [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 ${
+                priceFilter !== 'all'
+                  ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-500/45 text-amber-900 dark:text-amber-200 font-semibold'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
+              }`}
+            >
+              <option value="all">Tutti i prezzi</option>
+              <option value="no_prices">Senza alcun prezzo ({noPricesCount})</option>
+              <option value="missing_any">
+                {bestStoreFilter !== 'all'
+                  ? `Senza prezzo ${SUPERMARKET_META[bestStoreFilter].label} (${missingAnyPricesCount})`
+                  : `Prezzi incompleti (${missingAnyPricesCount})`}
+              </option>
+            </select>
+
             <select
               aria-label="Filtra per categoria"
               value={selectedCategory}
@@ -3276,7 +3396,8 @@ export function GroceryView({
       </div>
 
       {/* ==================== BOTTOM SHEET / MODAL: AGGIUNGI O MODIFICA PRODOTTO ==================== */}
-      {showForm && !readOnly && (
+      {showForm && !readOnly && (() => {
+        const formModalNode = (
         <div
           onPointerDown={(e) => {
             formBackdropPressRef.current = e.target === e.currentTarget;
@@ -3292,7 +3413,7 @@ export function GroceryView({
               ? { opacity: Math.max(0.35, 1 - formDragOffsetY / 380) }
               : undefined
           }
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
         >
           <form
             onSubmit={handleSubmit}
@@ -3464,6 +3585,7 @@ export function GroceryView({
                       IN&apos;S (€)
                     </span>
                     <input
+                      ref={priceInsInputRef}
                       type="text"
                       inputMode="decimal"
                       placeholder="—"
@@ -3478,6 +3600,7 @@ export function GroceryView({
                       MD (€)
                     </span>
                     <input
+                      ref={priceMdInputRef}
                       type="text"
                       inputMode="decimal"
                       placeholder="—"
@@ -3492,6 +3615,7 @@ export function GroceryView({
                       CONAD (€)
                     </span>
                     <input
+                      ref={priceConadInputRef}
                       type="text"
                       inputMode="decimal"
                       placeholder="—"
@@ -3510,7 +3634,7 @@ export function GroceryView({
                 <input
                   ref={notesInputRef}
                   type="text"
-                  autoFocus={Boolean(editingId)}
+                  autoFocus={Boolean(editingId) && formFocusTarget === 'notes'}
                   maxLength={240}
                   placeholder="Es. Marca Granarolo, spesso in offerta..."
                   value={notes}
@@ -3700,10 +3824,15 @@ export function GroceryView({
             </div>
           </form>
         </div>
-      )}
+        );
+        return typeof document !== 'undefined'
+          ? createPortal(formModalNode, document.body)
+          : formModalNode;
+      })()}
 
       {/* ==================== MODAL / BOTTOM SHEET: ELIMINA PRODOTTO ==================== */}
-      {pendingDelete && (
+      {pendingDelete && (() => {
+        const deleteModalNode = (
         <div
           onPointerDown={(e) => {
             deleteBackdropPressRef.current = e.target === e.currentTarget;
@@ -3714,7 +3843,7 @@ export function GroceryView({
             }
             deleteBackdropPressRef.current = false;
           }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
         >
           <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up">
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
@@ -3751,14 +3880,19 @@ export function GroceryView({
             </div>
           </div>
         </div>
-      )}
+        );
+        return typeof document !== 'undefined'
+          ? createPortal(deleteModalNode, document.body)
+          : deleteModalNode;
+      })()}
       <GroceryPhotoLightbox
         target={photoPreviewTarget}
         onClose={() => setPhotoPreviewTarget(null)}
       />
 
       {/* ==================== MODAL / BOTTOM SHEET: SYNC & NOTIFICHE SPESA ==================== */}
-      {showSyncModal && (
+      {showSyncModal && (() => {
+        const syncModalNode = (
         <div
           onClick={() => setShowSyncModal(false)}
           role="dialog"
@@ -3952,7 +4086,7 @@ export function GroceryView({
                     <span>Account abilitati solo per la Spesa</span>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Predefiniti: mauminieri@gmail.com, robertadellangelo@hotmail.it. Puoi aggiungere altre email Google abilitate a modificare solo questa pagina:
+                    Predefiniti: mauminieri@gmail.com, dellangeloroberta@gmail.com. Puoi aggiungere altre email Google abilitate a modificare solo questa pagina:
                   </p>
                   <form onSubmit={(e) => void handleAddPartnerEmail(e)} className="flex items-center gap-2">
                     <input
@@ -4027,7 +4161,11 @@ export function GroceryView({
             </div>
           </div>
         </div>
-      )}
+        );
+        return typeof document !== 'undefined'
+          ? createPortal(syncModalNode, document.body)
+          : syncModalNode;
+      })()}
     </div>
   );
 }

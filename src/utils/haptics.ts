@@ -1,4 +1,4 @@
-export type HapticStyle = 'light' | 'medium' | 'longPress' | 'success' | 'warning';
+export type HapticStyle = 'light' | 'selection' | 'medium' | 'longPress' | 'success' | 'warning';
 
 const IOS_HAPTIC_ID = '__myhome_ios_taptic_switch';
 let iosPrewarmHooked = false;
@@ -27,15 +27,15 @@ function ensureIosTapticSwitchMounted(): HTMLLabelElement | null {
       input.setAttribute('switch', '');
       input.setAttribute('aria-hidden', 'true');
       input.tabIndex = -1;
-      // Keep inside viewport (1x1 clipped) so WebKit does not skip off-screen controls
+      // Keep rendered inside viewport without clip-path so iOS Safari does not skip Taptic feedback
       input.style.cssText =
-        'position:fixed;left:0;top:0;width:2px;height:2px;margin:0;padding:0;border:0;opacity:0.001;clip-path:inset(50%);overflow:hidden;pointer-events:none;z-index:-1;';
+        'position:fixed;left:0;top:0;width:1px;height:1px;margin:0;padding:0;border:0;opacity:0.015;pointer-events:none;';
 
       label = document.createElement('label');
       label.htmlFor = IOS_HAPTIC_ID;
       label.setAttribute('aria-hidden', 'true');
       label.style.cssText =
-        'position:fixed;left:0;top:0;width:2px;height:2px;margin:0;padding:0;border:0;opacity:0.001;clip-path:inset(50%);overflow:hidden;pointer-events:none;z-index:-1;';
+        'position:fixed;left:0;top:0;width:1px;height:1px;margin:0;padding:0;border:0;opacity:0.015;pointer-events:none;';
 
       document.body.appendChild(input);
       document.body.appendChild(label);
@@ -72,7 +72,7 @@ function pulseIosTapticSwitch(): void {
   const label = ensureIosTapticSwitchMounted();
   if (!label) return;
   try {
-    // Must stay synchronous within user interaction so iOS Safari honors Taptic feedback
+    // Must stay synchronous within direct user tap so iOS Safari honors Taptic feedback
     label.click();
   } catch {
     // ignore unsupported browsers
@@ -89,14 +89,16 @@ export function triggerHaptic(style: HapticStyle = 'light'): void {
     try {
       const pattern: number | number[] =
         style === 'longPress'
-          ? [14, 34, 22]
+          ? [24, 32, 36]
           : style === 'success'
-            ? [10, 28, 16]
+            ? [14, 28, 20]
             : style === 'warning'
-              ? [22, 36, 18]
+              ? [24, 36, 20]
               : style === 'medium'
-                ? 18
-                : 10;
+                ? 20
+                : style === 'selection'
+                  ? 16
+                  : 12;
       const fired = navigator.vibrate(pattern);
       if (fired) return;
     } catch {

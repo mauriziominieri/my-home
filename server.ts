@@ -562,7 +562,7 @@ async function verifyFirebaseIdToken(
         ? [
             'mauminieri@gmail.com',
             'maury.mi94@gmail.com',
-            'robertadellangelo@hotmail.it',
+            'dellangeloroberta@gmail.com',
             'd0ppia3mmec@gmail.com',
           ]
         : ['mauminieri@gmail.com', 'd0ppia3mmec@gmail.com']
@@ -7972,6 +7972,14 @@ async function startServer() {
     app.use((req, res, next) => {
       vitePromise
         .then((vite) => {
+          if (disableHmr && req.path === '/dev-sw.js') {
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-store');
+            res.send(
+              "self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',async()=>{await self.registration.unregister();});"
+            );
+            return;
+          }
           if (disableHmr && req.path === '/@vite/client') {
             const chunks: Buffer[] = [];
             const origWrite = res.write.bind(res);
@@ -8010,10 +8018,15 @@ async function startServer() {
                 return origEnd(undefined, callback);
               }
               const rawCode = Buffer.concat(chunks).toString('utf8');
-              const patched = rawCode.replace(
-                /transport\.connect\(createHMRHandler\(handleMessage\)\);?/g,
-                '/* HMR WebSocket disabled */'
-              );
+              const patched = rawCode
+                .replace(
+                  /transport\.connect\(createHMRHandler\(handleMessage\)\);?/g,
+                  '/* HMR WebSocket disabled */'
+                )
+                .replace(
+                  /else throw new SendBeforeConnectError\("send was called before connect"\);/g,
+                  'else return;'
+                );
               const patchedBuf = Buffer.from(patched, 'utf8');
               if (!res.headersSent) {
                 res.setHeader('Content-Length', String(patchedBuf.length));
