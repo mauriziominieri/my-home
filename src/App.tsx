@@ -6415,7 +6415,11 @@ export default function App() {
   const sidebarPinned = appSettings.sidebarAlwaysExpanded;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex transition-colors duration-150">
+    <div
+      className={`min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex transition-colors duration-150 ${
+        activeNav === 'spesa' ? 'max-md:h-dvh max-md:overflow-hidden' : ''
+      }`}
+    >
       {/* Desktop Sidebar */}
       <aside
         className={`group hidden md:flex md:flex-col md:fixed md:inset-y-0 left-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-r border-slate-200 dark:border-slate-800 transition-all duration-200 overflow-hidden ${
@@ -6609,7 +6613,7 @@ export default function App() {
       <div
         className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ${
           sidebarPinned ? 'md:pl-60' : 'md:pl-14'
-        }`}
+        } ${activeNav === 'spesa' ? 'max-md:min-h-0 max-md:overflow-hidden' : ''}`}
       >
         <header className="min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
@@ -7140,6 +7144,10 @@ export default function App() {
 
         <main
           className={`flex-1 min-w-0 overflow-x-hidden max-w-[1800px] w-full mx-auto ${
+            activeNav === 'spesa'
+              ? 'max-md:min-h-0 max-md:overflow-y-auto max-md:overscroll-contain'
+              : ''
+          } ${
             appSettings.compactDensity ? 'px-2.5 sm:px-4 py-3' : 'px-3 sm:px-5 py-4 sm:py-5'
           }`}
         >

@@ -1348,7 +1348,6 @@ export function GroceryView({
   const hasActiveFilters =
     onlyShoppingList ||
     selectedCategory !== 'all' ||
-    bestStoreFilter !== 'all' ||
     searchQuery.trim().length > 0;
 
   function selectSupermarket(target: 'all' | SupermarketId) {
@@ -1428,17 +1427,22 @@ export function GroceryView({
       .filter((p) => {
         if (onlyShoppingList && !p.inShoppingList) return false;
         if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
-        if (bestStoreFilter !== 'all') {
-          const best = getBestSupermarkets(p);
-          if (!best.bestIds.includes(bestStoreFilter)) return false;
-        }
         if (smartCatalogMatchIds && !smartCatalogMatchIds.has(p.id)) return false;
         return true;
       })
       .sort((a, b) => {
-        // When inside a specific supermarket, always put shopping-list items first so the user sees what to buy immediately
-        if (bestStoreFilter !== 'all' && a.inShoppingList !== b.inShoppingList) {
-          return a.inShoppingList ? -1 : 1;
+        // When inside a specific supermarket, put shopping-list items first, highlighting convenient ones in the list
+        if (bestStoreFilter !== 'all') {
+          if (a.inShoppingList !== b.inShoppingList) {
+            return a.inShoppingList ? -1 : 1;
+          }
+          if (a.inShoppingList && b.inShoppingList) {
+            const winA = getBestSupermarkets(a).bestIds.includes(bestStoreFilter);
+            const winB = getBestSupermarkets(b).bestIds.includes(bestStoreFilter);
+            if (winA !== winB) {
+              return winA ? -1 : 1;
+            }
+          }
         }
 
         if (sort.key === 'saving') {
@@ -2043,7 +2047,7 @@ export function GroceryView({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={
                 bestStoreFilter !== 'all'
-                  ? `Cerca tra ciò che conviene da ${SUPERMARKET_META[bestStoreFilter].label}...`
+                  ? `Cerca prodotto (evidenzia ${SUPERMARKET_META[bestStoreFilter].label})...`
                   : 'Cerca prodotto alimentare...'
               }
               className="w-full h-11 sm:h-[38px] pl-10 pr-10 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
@@ -2434,7 +2438,7 @@ export function GroceryView({
                             colSpan={readOnly ? 7 : 8}
                             className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300"
                           >
-                            Da prendere qui · nella tua lista ({groupedInStoreProducts.inList.length})
+                            Nella tua lista ({groupedInStoreProducts.inList.length})
                           </td>
                         </tr>
                       )}
@@ -2444,11 +2448,21 @@ export function GroceryView({
                             colSpan={readOnly ? 7 : 8}
                             className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400"
                           >
-                            Altri convenienti da {bestStoreFilter !== 'all' ? SUPERMARKET_META[bestStoreFilter].label : ''} · fuori lista ({groupedInStoreProducts.extraCatalog.length})
+                            Altri nel catalogo · fuori lista ({groupedInStoreProducts.extraCatalog.length})
                           </td>
                         </tr>
                       )}
-                      <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                      <tr
+                        className={`transition-opacity ${
+                          bestStoreFilter !== 'all' &&
+                          item.inShoppingList &&
+                          best.bestIds.includes(bestStoreFilter)
+                            ? `${SUPERMARKET_META[bestStoreFilter].cardTintActiveClass} hover:opacity-100`
+                            : bestStoreFilter !== 'all' && item.inShoppingList
+                              ? 'opacity-65 hover:opacity-100 hover:bg-slate-50 dark:hover:bg-slate-800/30'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/30'
+                        }`}
+                      >
                         <td className="px-3 py-2.5 text-center">
                           <button
                             type="button"
