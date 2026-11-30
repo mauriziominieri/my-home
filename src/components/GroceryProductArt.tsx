@@ -44,10 +44,22 @@ export type GroceryArtKey =
   | 'bread'
   | 'cracker'
   | 'flour'
+  | 'cookie_abbracci'
+  | 'cookie_gocciole'
+  | 'cookie_pandistelle'
+  | 'cookie_macine'
+  | 'cookie_ritornelli'
+  | 'cookie_oro'
+  | 'cookie_sandwich'
   | 'cookie'
+  | 'rusk'
+  | 'wafer'
+  | 'savoiardi'
   | 'croissant'
   | 'cereal'
   | 'chocolate'
+  | 'spread'
+  | 'jam'
   | 'honey'
   | 'coffee'
   | 'tea'
@@ -66,6 +78,7 @@ export type GroceryArtKey =
   | 'wine'
   | 'soda'
   | 'juice'
+  | 'ice_cream'
   | 'frozen'
   | 'paper'
   | 'hygiene'
@@ -98,15 +111,40 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'sponge',
   },
   {
-    pattern: /\b(burro\s+(?:di|d)\s*arachid[ie]|nutella|crema\s+spalmabile|miele|marmellat[ae]?|confettur[ae]?|sciropp[io]?)\b/,
+    pattern: /\b(nutella|crema\s+spalmabile(?:\s+(?:di\s+)?nocciole|\s+al\s+cacao)?|burro\s+(?:di|d)\s*arachid[ie]|pan\s+di\s+stelle\s+crema)\b/,
+    key: 'spread',
+  },
+  {
+    pattern: /\b(marmellat[ae]?|confettur[ae]?)\b/,
+    key: 'jam',
+  },
+  {
+    pattern: /\b(miele|sciropp[io]?)\b/,
     key: 'honey',
   },
   {
-    pattern: /\b(cornetto\s+(?:algida|gelato)|gelat[io]?|ghiacciol[io]?|surgelat[io]?|sofficin[io]?|minestrone)\b/,
-    key: 'frozen',
+    pattern: /\b(cornetto(?:\s+(?:algida|gelato))?|gelat[io]?|ghiacciol[io]?|coppett[ae]|magnum|cucciolone)\b/,
+    key: 'ice_cream',
   },
   {
-    pattern: /\b(pan\s+di\s+stelle|fette\s+biscottat[ae]|biscott\w*|gocciol\w*|macin[ae]|oro\s+saiwa|abbracc[io]|digestive|togo|pavesin[io]|savoiard[io]|wafer\w*|novellin[io]|tarallucc[io]|baiocch[io]|grisbi|campagnol[ae]|ritornell[io]|petit|misura)\b/,
+    pattern: /\b(surgelat\w*|sofficin[io]?|minestrone)\b/,
+    key: 'frozen',
+  },
+  { pattern: /\b(abbracc\w*)\b/, key: 'cookie_abbracci' },
+  { pattern: /\b(gocciol\w*)\b/, key: 'cookie_gocciole' },
+  { pattern: /\b(pan\s+di\s+stelle|stellin[ae])\b/, key: 'cookie_pandistelle' },
+  { pattern: /\b(macin[ae])\b/, key: 'cookie_macine' },
+  { pattern: /\b(ritornell[io])\b/, key: 'cookie_ritornelli' },
+  { pattern: /\b(fett[ae]\s+biscottat[ae]|biscottat[ae])\b/, key: 'rusk' },
+  { pattern: /\b(wafer\w*|loacker)\b/, key: 'wafer' },
+  { pattern: /\b(savoiard[io]|pavesin[io])\b/, key: 'savoiardi' },
+  { pattern: /\b(baiocch[io]|ringo|grisb[iì]|oreo|togo)\b/, key: 'cookie_sandwich' },
+  {
+    pattern: /\b(oro\s+saiwa|petit|novellin[io]|digestive|campagnol[ae]|tarallucc[io]|gallett[io]|misura|spicchi\s+di\s+sole|nascondin[io])\b/,
+    key: 'cookie_oro',
+  },
+  {
+    pattern: /\b(biscott\w*|frollin[io]|cookies?)\b/,
     key: 'cookie',
   },
   {
@@ -269,22 +307,25 @@ export function resolveGroceryArtKey(
   }
 
   switch (category) {
+    case 'Frigo & Surgelati':
     case 'Latticini & Uova':
       return 'cheese';
-    case 'Pasta, Riso & Pane':
-      return 'pasta';
     case 'Carne & Pesce':
       return 'meat';
+    case 'Surgelati':
+      return 'frozen';
+    case 'Dispensa':
+    case 'Pasta, Riso & Pane':
+      return 'pasta';
+    case 'Condimenti & Dispensa':
+      return 'salt';
     case 'Frutta & Verdura':
       return 'greens';
     case 'Colazione & Dolci':
       return 'cookie';
-    case 'Condimenti & Dispensa':
-      return 'salt';
+    case 'Bevande':
     case 'Bevande & Acqua':
       return 'juice';
-    case 'Surgelati':
-      return 'frozen';
     case 'Casa & Altro':
       return 'cleaning';
     default:
@@ -783,6 +824,192 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
         </>
       );
 
+    case 'cookie_abbracci':
+      return (
+        <>
+          {/* Abbracci: iconic half golden cream / half dark cocoa ring biscuit */}
+          <path
+            d="M20 7.5 A12.5 12.5 0 0 0 20 32.5 L20 24.4 A4.4 4.4 0 0 1 20 15.6 Z"
+            fill="#fbbf24"
+            stroke="#d97706"
+            strokeWidth="1.2"
+          />
+          <path
+            d="M20 7.5 A12.5 12.5 0 0 1 20 32.5 L20 24.4 A4.4 4.4 0 0 0 20 15.6 Z"
+            fill="#451a03"
+            stroke="#291002"
+            strokeWidth="1.2"
+          />
+          <path
+            d="M12.5 15.5 C11.5 18 11.5 22 12.5 24.5"
+            stroke="#fef3c7"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M27.5 15.5 C28.5 18 28.5 22 27.5 24.5"
+            stroke="#78350f"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <circle cx="20" cy="20" r="4.1" fill="none" stroke="#92400e" strokeWidth="0.9" opacity="0.5" />
+        </>
+      );
+
+    case 'cookie_gocciole':
+      return (
+        <>
+          {/* Gocciole: classic golden teardrop biscuit studded with dark chocolate drops */}
+          <path
+            d="M29.5 9.5 C23.5 10.5 15.5 13 11.5 18 C7.8 22.6 9.5 29.8 15.5 32 C21.5 34.2 28.5 30 30 23.5 C31.2 18.2 31.2 13 29.5 9.5 Z"
+            fill="#f59e0b"
+            stroke="#b45309"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M27.8 11.5 C22.5 12.5 16.2 14.5 13.2 18.6 C10.4 22.4 11.8 28 16.5 29.8 C21.2 31.6 26.8 28.2 28 23 C28.8 18.8 28.8 14.5 27.8 11.5 Z"
+            fill="#fbbf24"
+          />
+          <circle cx="23.5" cy="16" r="1.7" fill="#3f1d0b" />
+          <circle cx="17" cy="19.5" r="2" fill="#3f1d0b" />
+          <circle cx="24" cy="22.5" r="1.9" fill="#3f1d0b" />
+          <circle cx="15" cy="25.5" r="1.7" fill="#3f1d0b" />
+          <circle cx="20.5" cy="27.2" r="1.8" fill="#3f1d0b" />
+          <circle cx="26.8" cy="19.2" r="1.2" fill="#3f1d0b" />
+        </>
+      );
+
+    case 'cookie_pandistelle':
+      return (
+        <>
+          {/* Pan di Stelle: dark cocoa round biscuit with white icing stars */}
+          <circle cx="20" cy="20" r="12.5" fill="#3f1d0b" stroke="#291002" strokeWidth="1.1" />
+          <circle cx="20" cy="20" r="10.4" fill="#5c2c16" />
+          <path d="M16 12.2 L16.8 14.2 L18.9 14.3 L17.3 15.6 L17.8 17.6 L16 16.5 L14.2 17.6 L14.7 15.6 L13.1 14.3 L15.2 14.2 Z" fill="#ffffff" />
+          <path d="M25.5 14 L26.1 15.5 L27.7 15.6 L26.5 16.6 L26.9 18.2 L25.5 17.3 L24.1 18.2 L24.5 16.6 L23.3 15.6 L24.9 15.5 Z" fill="#ffffff" />
+          <path d="M20.5 20 L21.1 21.5 L22.7 21.6 L21.5 22.6 L21.9 24.2 L20.5 23.3 L19.1 24.2 L19.5 22.6 L18.3 21.6 L19.9 21.5 Z" fill="#ffffff" />
+          <path d="M14 23 L14.5 24.3 L15.9 24.4 L14.8 25.3 L15.2 26.6 L14 25.8 L12.8 26.6 L13.2 25.3 L12.1 24.4 L13.5 24.3 Z" fill="#ffffff" />
+          <path d="M25.5 23.5 L26 24.7 L27.3 24.8 L26.3 25.6 L26.6 26.9 L25.5 26.2 L24.4 26.9 L24.7 25.6 L23.7 24.8 L25 24.7 Z" fill="#ffffff" />
+        </>
+      );
+
+    case 'cookie_macine':
+      return (
+        <>
+          {/* Macine: classic thick golden shortbread ring with central hole */}
+          <path
+            d="M20 7.2 A12.8 12.8 0 1 0 20 32.8 A12.8 12.8 0 1 0 20 7.2 Z M20 15.2 A4.8 4.8 0 1 1 20 24.8 A4.8 4.8 0 1 1 20 15.2 Z"
+            fill="#d97706"
+            fillRule="evenodd"
+          />
+          <path
+            d="M20 8.8 A11.2 11.2 0 1 0 20 31.2 A11.2 11.2 0 1 0 20 8.8 Z M20 15.2 A4.8 4.8 0 1 1 20 24.8 A4.8 4.8 0 1 1 20 15.2 Z"
+            fill="#fbbf24"
+            fillRule="evenodd"
+          />
+          <circle cx="20" cy="11.5" r="0.9" fill="#b45309" opacity="0.6" />
+          <circle cx="28" cy="17.5" r="0.9" fill="#b45309" opacity="0.6" />
+          <circle cx="25" cy="27.2" r="0.9" fill="#b45309" opacity="0.6" />
+          <circle cx="13.5" cy="26.5" r="0.9" fill="#b45309" opacity="0.6" />
+          <circle cx="12" cy="17" r="0.9" fill="#b45309" opacity="0.6" />
+          <path d="M12.5 14 C14.5 11.8 17 11 19.5 11" stroke="#fef3c7" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'cookie_ritornelli':
+      return (
+        <>
+          {/* Ritornelli: rounded square/oval two-tone vanilla & cocoa striped biscuit */}
+          <rect x="8.5" y="10" width="23" height="20" rx="6" fill="#d97706" />
+          <path d="M14.5 10.8 L20 10.8 L20 29.2 L14.5 29.2 C11.4 29.2 9.4 27 9.4 24 L9.4 16 C9.4 13 11.4 10.8 14.5 10.8 Z" fill="#fcd34d" />
+          <path d="M20 10.8 L25.5 10.8 C28.6 10.8 30.6 13 30.6 16 L30.6 24 C30.6 27 28.6 29.2 25.5 29.2 L20 29.2 Z" fill="#451a03" />
+          <path d="M12.5 14.5 L12.5 25.5 M16.2 13.8 L16.2 26.2" stroke="#f59e0b" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M23.8 13.8 L23.8 26.2 M27.5 14.5 L27.5 25.5" stroke="#78350f" strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      );
+
+    case 'cookie_oro':
+      return (
+        <>
+          {/* Oro Saiwa / Petit / Novellini / Galletti rectangular scalloped biscuit */}
+          <rect x="7" y="10.5" width="26" height="19" rx="3.5" fill="#d97706" />
+          <rect x="8.8" y="12.2" width="22.4" height="15.6" rx="2.5" fill="#fbbf24" />
+          <rect x="10.8" y="14" width="18.4" height="12" rx="1.6" fill="none" stroke="#d97706" strokeWidth="1" opacity="0.7" />
+          <circle cx="14" cy="17" r="1" fill="#92400e" />
+          <circle cx="20" cy="17" r="1" fill="#92400e" />
+          <circle cx="26" cy="17" r="1" fill="#92400e" />
+          <circle cx="14" cy="23" r="1" fill="#92400e" />
+          <circle cx="20" cy="23" r="1" fill="#92400e" />
+          <circle cx="26" cy="23" r="1" fill="#92400e" />
+          <circle cx="17" cy="20" r="1" fill="#fef3c7" />
+          <circle cx="23" cy="20" r="1" fill="#fef3c7" />
+        </>
+      );
+
+    case 'cookie_sandwich':
+      return (
+        <>
+          {/* Ringo / Baiocchi / Grisbì filled sandwich cookie */}
+          <circle cx="19" cy="22" r="10.5" fill="#451a03" />
+          <ellipse cx="20.2" cy="19.8" rx="10.2" ry="9.8" fill="#fef3c7" stroke="#e2e8f0" strokeWidth="0.9" />
+          <circle cx="21" cy="17.5" r="10.5" fill="#f59e0b" stroke="#b45309" strokeWidth="1.1" />
+          <circle cx="21" cy="17.5" r="8.2" fill="#fbbf24" />
+          <circle cx="17.8" cy="15.5" r="1.2" fill="#92400e" />
+          <circle cx="24" cy="16" r="1.2" fill="#92400e" />
+          <circle cx="21" cy="20" r="1.3" fill="#92400e" />
+        </>
+      );
+
+    case 'rusk':
+      return (
+        <>
+          {/* Fette biscottate: two overlapping golden toasted rusk slices */}
+          <path
+            d="M12.5 11.5 C12.5 8.5 16.5 7 22 7 C27.5 7 31.5 8.5 31.5 11.5 L30.5 25 C30.5 26.5 29.2 27.5 27.5 27.5 L16.5 27.5 C14.8 27.5 13.5 26.5 13.5 25 Z"
+            fill="#d97706"
+          />
+          <path
+            d="M8.5 16 C8.5 12.6 12.8 10.8 18.5 10.8 C24.2 10.8 28.5 12.6 28.5 16 L27.5 31 C27.5 32.5 26.2 33.5 24.5 33.5 L12.5 33.5 C10.8 33.5 9.5 32.5 9.5 31 Z"
+            fill="#b45309"
+          />
+          <path
+            d="M10.5 16.8 C10.5 14 14 12.6 18.5 12.6 C23 12.6 26.5 14 26.5 16.8 L25.7 30.2 C25.7 31.2 24.8 31.8 23.8 31.8 L13.2 31.8 C12.2 31.8 11.3 31.2 11.3 30.2 Z"
+            fill="#fbbf24"
+          />
+          <circle cx="15" cy="18.5" r="1.1" fill="#b45309" opacity="0.65" />
+          <circle cx="21.5" cy="19.5" r="1.2" fill="#b45309" opacity="0.65" />
+          <circle cx="17.5" cy="24.5" r="1.1" fill="#b45309" opacity="0.65" />
+          <circle cx="22.5" cy="26.5" r="1" fill="#b45309" opacity="0.65" />
+          <circle cx="14" cy="28" r="1" fill="#b45309" opacity="0.65" />
+        </>
+      );
+
+    case 'wafer':
+      return (
+        <>
+          {/* Layered crispy hazelnut/cocoa wafer bars */}
+          <rect x="8.5" y="13" width="23" height="17" rx="2.5" transform="rotate(-10 20 21.5)" fill="#d97706" />
+          <rect x="9.5" y="15.5" width="21" height="3.2" transform="rotate(-10 20 21.5)" fill="#fbbf24" />
+          <rect x="9.5" y="19" width="21" height="2.4" transform="rotate(-10 20 21.5)" fill="#451a03" />
+          <rect x="9.5" y="21.6" width="21" height="3.2" transform="rotate(-10 20 21.5)" fill="#f59e0b" />
+          <rect x="9.5" y="25" width="21" height="2.4" transform="rotate(-10 20 21.5)" fill="#451a03" />
+          <path d="M13 13.5 L16 28.5 M19 12.5 L22 27.5 M25 11.5 L28 26.5" stroke="#92400e" strokeWidth="0.9" opacity="0.45" />
+        </>
+      );
+
+    case 'savoiardi':
+      return (
+        <>
+          {/* Savoiardi / Pavesini elongated sugar-dusted sponge biscuits */}
+          <rect x="9.5" y="16" width="23" height="8" rx="4" transform="rotate(-28 21 20)" fill="#f59e0b" stroke="#d97706" strokeWidth="1" />
+          <rect x="8.5" y="18.5" width="23" height="8" rx="4" transform="rotate(14 20 22.5)" fill="#fbbf24" stroke="#d97706" strokeWidth="1" />
+          <path d="M12 20.5 L27.5 24.3" stroke="#fef3c7" strokeWidth="2.1" strokeLinecap="round" strokeDasharray="2 2.2" />
+        </>
+      );
+
     case 'cookie':
       return (
         <>
@@ -814,6 +1041,30 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
           <rect x="13" y="15.5" width="6" height="5" rx="1" fill="#92400e" />
           <rect x="21" y="15.5" width="6" height="5" rx="1" fill="#92400e" />
           <path d="M10 21 L30 24.5 L30 32 C30 33 29 33.8 28 33.8 L12 33.8 C11 33.8 10 33 10 32 Z" fill="#ef4444" />
+        </>
+      );
+
+    case 'spread':
+      return (
+        <>
+          {/* Nutella / Crema spalmabile / Burro d'arachidi jar */}
+          <rect x="12.5" y="7.5" width="15" height="4.5" rx="1.6" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.1" />
+          <path d="M11 14 C11 12.5 12.5 12 14 12 L26 12 C27.5 12 29 12.5 29 14 L29.5 31 C29.5 32.8 28 34 26 34 L14 34 C12 34 10.5 32.8 10.5 31 Z" fill="#451a03" />
+          <rect x="12" y="19" width="16" height="9.5" rx="1.5" fill="#ffffff" />
+          <path d="M14.5 23.8 L25.5 23.8" stroke="#dc2626" strokeWidth="2.8" strokeLinecap="round" />
+          <circle cx="20" cy="23.8" r="1.4" fill="#78350f" />
+        </>
+      );
+
+    case 'jam':
+      return (
+        <>
+          {/* Marmellata / Confettura berry jar */}
+          <rect x="12.5" y="7.5" width="15" height="4.5" rx="1.6" fill="#ef4444" />
+          <path d="M11 14 C11 12.5 12.5 12 14 12 L26 12 C27.5 12 29 12.5 29 14 L29.5 31 C29.5 32.8 28 34 26 34 L14 34 C12 34 10.5 32.8 10.5 31 Z" fill="#be123c" />
+          <rect x="12.5" y="19" width="15" height="9" rx="1.5" fill="#fff1f2" />
+          <circle cx="20" cy="23.5" r="2.4" fill="#e11d48" />
+          <path d="M19.5 20.5 L21.5 19.5" stroke="#16a34a" strokeWidth="1.5" strokeLinecap="round" />
         </>
       );
 
@@ -1014,13 +1265,22 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
         </>
       );
 
-    case 'frozen':
+    case 'ice_cream':
       return (
         <>
           <path d="M12 21 L28 21 L20 35 Z" fill="#f59e0b" />
           <circle cx="16.5" cy="17" r="5" fill="#f472b6" />
           <circle cx="23.5" cy="17" r="5" fill="#60a5fa" />
           <circle cx="20" cy="13" r="5.2" fill="#fef08a" />
+        </>
+      );
+
+    case 'frozen':
+      return (
+        <>
+          <rect x="9.5" y="10.5" width="21" height="19" rx="4" fill="#e0f2fe" stroke="#38bdf8" strokeWidth="1.4" />
+          <path d="M20 13.5 L20 26.5 M14.4 16.8 L25.6 23.2 M25.6 16.8 L14.4 23.2" stroke="#0284c7" strokeWidth="2" strokeLinecap="round" />
+          <circle cx="20" cy="20" r="2" fill="#38bdf8" />
         </>
       );
 

@@ -63,6 +63,8 @@ import {
   hasRegisteredBaseDoc,
   isFirestoreQuotaExceededActive,
   isFirestoreWritesDisabled,
+  liveDeleteDoc,
+  liveSetDoc,
   mergeSimulatedOpsIntoRawDocs,
   notifyFirestoreQuotaExceeded,
   OperationType,
@@ -531,10 +533,26 @@ import {
   parseArticleDocumentRef,
   parseGroceryShoppingListDoc,
   parseResearchDocumentRef,
+  SPESA_PUSH_SUBSCRIPTIONS_DOC_ID,
+  SpesaCloudEvent,
   SYSTEM_ROOM_CAR,
   SYSTEM_ROOM_GROCERY,
   SYSTEM_ROOM_GROCERY_META,
 } from './utils/carGroceryStore';
+import { prewarmIosHaptics } from './utils/haptics';
+import {
+  buildSpesaPushSubscriptionsPayload,
+  dispatchSpesaPushToPeers,
+  enableSpesaPushForCurrentDevice,
+  EnableSpesaPushResult,
+  formatSpesaEventSummary,
+  getOrCreateSpesaDeviceId,
+  getSavedSpesaActorName,
+  parseSpesaPushSubscriptionsDoc,
+  saveSpesaActorName,
+  showLocalSpesaNotification,
+  SpesaPushSubscriptionRecord,
+} from './utils/spesaPush';
 import {
   articleToHomeDocument,
   deleteVaultFiles,
@@ -782,6 +800,12 @@ const AVAILABLE_YEARS = Array.from(
 );
 const PUBLIC_GROCERY_CACHE_KEY = 'myhome_spesa_cache_public';
 const PUBLIC_GROCERY_LIST_CACHE_KEY = 'myhome_spesa_list_cache_public';
+const DEFAULT_SPESA_PARTNER_EMAILS = new Set([
+  'mauminieri@gmail.com',
+  'maury.mi94@gmail.com',
+  'robertadellangelo@hotmail.it',
+  'd0ppia3mmec@gmail.com',
+]);
 
 interface RawDocEntry {
   id: string;
@@ -1159,8 +1183,18 @@ export default function App() {
   const [tariBills, setTariBills] = useState<TariBillRecord[]>([]);
   const [gsePayments, setGsePayments] = useState<GsePaymentRecord[]>([]);
   const [homeArticles, setHomeArticles] = useState<HomeArticleRecord[]>([]);
+  const [spesaArticles, setSpesaArticles] = useState<HomeArticleRecord[]>([]);
+  const [spesaArticlesLoaded, setSpesaArticlesLoaded] = useState(false);
   const [cloudShoppingListState, setCloudShoppingListState] =
     useState<GroceryShoppingListCloudState | null>(null);
+  const [spesaPartnerEmails, setSpesaPartnerEmails] = useState<string[]>([]);
+  const [spesaPushSubscriptions, setSpesaPushSubscriptions] = useState<
+    SpesaPushSubscriptionRecord[]
+  >([]);
+  const spesaDeviceId = useMemo(() => getOrCreateSpesaDeviceId(), []);
+  const [spesaActorName, setSpesaActorName] = useState<string>(() =>
+    getSavedSpesaActorName(null)
+  );
   const [homeArticlesLoaded, setHomeArticlesLoaded] = useState(false);
   const [readingsLoading, setReadingsLoading] = useState(true);
   const [firestoreFallbackNotice, setFirestoreFallbackNotice] = useState<string | null>(null);
@@ -1215,8 +1249,58 @@ export default function App() {
     ...DEFAULT_HOME_CONFIG,
   });
 
+  const [isAppForeground, setIsAppForeground] = useState<boolean>(() =>
+    typeof document === 'undefined' ? true : !document.hidden
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    let hideTimer: number | null = null;
+
+    const clearHideTimer = () => {
+      if (hideTimer !== null) {
+        window.clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+    };
+
+    const syncVisibility = () => {
+      if (document.hidden) {
+        clearHideTimer();
+        // Grace period so quick app switches or pull-down Notification Center keep sockets warm
+        hideTimer = window.setTimeout(() => {
+          hideTimer = null;
+          if (document.hidden) {
+            setIsAppForeground(false);
+          }
+        }, 12_000);
+      } else {
+        clearHideTimer();
+        setIsAppForeground(true);
+        const next = getLocalTodayIso();
+        setTodayIso((prev) => (prev === next ? prev : next));
+      }
+    };
+
+    const handleResume = () => {
+      clearHideTimer();
+      setIsAppForeground(true);
+    };
+
+    document.addEventListener('visibilitychange', syncVisibility);
+    window.addEventListener('pageshow', handleResume);
+    window.addEventListener('focus', handleResume);
+    return () => {
+      clearHideTimer();
+      document.removeEventListener('visibilitychange', syncVisibility);
+      window.removeEventListener('pageshow', handleResume);
+      window.removeEventListener('focus', handleResume);
+    };
+  }, []);
+
   useEffect(() => {
     const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       const next = getLocalTodayIso();
       setTodayIso((prev) => (prev === next ? prev : next));
     }, 60_000);
@@ -1224,32 +1308,60 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    prewarmIosHaptics();
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data && typeof event.data === 'object' && event.data.type === 'MYHOME_OPEN_SPESA') {
+        navigateToSection('spesa');
+      }
+    };
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
     const unsubscribe = subscribeAuthWithGmailCleanup((currentUser) => {
       setUser(currentUser);
+      setSpesaActorName(getSavedSpesaActorName(currentUser?.email || null));
       if (currentUser) {
-        setPublicOwnerUid(null);
         setPublicClimateAutopilot(null);
       }
       if (!currentUser) {
-        // Non svuotiamo homeArticles: la spesa è pubblica e viene
-        // ricaricata dal listener pubblico (publicOwnerUid) anche senza login.
         setGmailToken(null);
         setPendingTrashMessages([]);
       }
       setAuthReady(true);
       notifyVaultUpdated();
     });
-    return () => unsubscribe();
-  }, []);
+    return () => {
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
+      unsubscribe();
+    };
+  }, [navigateToSection]);
 
   const activeUid = user?.uid ?? null;
-  const canEdit = Boolean(user);
+  const userEmailLower = (user?.email || '').trim().toLowerCase();
+  const isHouseOwner = Boolean(
+    user &&
+      (!publicOwnerUid ||
+        user.uid === publicOwnerUid ||
+        userEmailLower === 'mauminieri@gmail.com')
+  );
+  const canEdit = isHouseOwner;
+  const spesaOwnerUid = isHouseOwner ? activeUid || publicOwnerUid : publicOwnerUid;
+  const canEditSpesa = Boolean(
+    user &&
+      spesaOwnerUid &&
+      (isHouseOwner ||
+        DEFAULT_SPESA_PARTNER_EMAILS.has(userEmailLower) ||
+        spesaPartnerEmails.includes(userEmailLower))
+  );
 
   // Automatically flush queued quota-fallback ops once Firestore quota resets (00:00 PT / 09:00 IT)
   useEffect(() => {
     if (!authReady || !user || !canEdit || appSettings.firestoreWritesDisabled) return;
 
     const tryAutoFlush = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       if (shouldAutoFlushQuotaQueue()) {
         void flushSimulatedFirestoreOps({ silentQuotaProbe: true });
       }
@@ -1610,7 +1722,7 @@ export default function App() {
   }, [homeConfig, autoPlantParams, detectedBillPod]);
 
   useEffect(() => {
-    if (!authReady || activeUid) return;
+    if (!authReady) return;
 
     const ownerPath = 'appMeta/owner';
     const unsubscribe = onSnapshot(
@@ -1619,24 +1731,60 @@ export default function App() {
         const ownerUid = snap.exists() ? snap.data().ownerUid : null;
         if (typeof ownerUid !== 'string' || ownerUid.length === 0) {
           setPublicOwnerUid(null);
-          setFirestoreReadings([]);
-          setClimateLogs([]);
-          setReadingsLoading(false);
+          if (!activeUid) {
+            setFirestoreReadings([]);
+            setClimateLogs([]);
+            setReadingsLoading(false);
+          }
           return;
         }
         setPublicOwnerUid(ownerUid);
       },
       (error) => {
         setPublicOwnerUid(null);
-        setFirestoreReadings([]);
-        setClimateLogs([]);
-        setReadingsLoading(false);
+        if (!activeUid) {
+          setFirestoreReadings([]);
+          setClimateLogs([]);
+          setReadingsLoading(false);
+        }
         handleFirestoreError(error, OperationType.GET, ownerPath);
       }
     );
 
     return () => unsubscribe();
   }, [authReady, activeUid]);
+
+  useEffect(() => {
+    if (!authReady || !user) {
+      setSpesaPartnerEmails([]);
+      return;
+    }
+    const accessPath = 'appMeta/spesaAccess';
+    const unsubscribe = onSnapshot(
+      doc(db, accessPath),
+      (snap) => {
+        const raw = snap.exists() ? snap.data()?.partnerEmails : null;
+        if (!Array.isArray(raw)) {
+          setSpesaPartnerEmails([]);
+          return;
+        }
+        const normalized = Array.from(
+          new Set(
+            raw
+              .map((entry) =>
+                typeof entry === 'string' ? entry.trim().toLowerCase() : ''
+              )
+              .filter((email) => email.includes('@') && email.length <= 120)
+          )
+        );
+        setSpesaPartnerEmails(normalized);
+      },
+      () => {
+        setSpesaPartnerEmails([]);
+      }
+    );
+    return () => unsubscribe();
+  }, [authReady, user]);
 
   // Registra l'ownerUid su appMeta/owner solo se mancante o diverso, una volta per UID
   useEffect(() => {
@@ -1665,10 +1813,10 @@ export default function App() {
     };
   }, [authReady, activeUid, user]);
 
-  // Subscribe to private Firestore data when signed in as owner.
+  // Subscribe to private Firestore data when signed in as primary house owner.
   useEffect(() => {
     if (!authReady) return;
-    if (!activeUid) {
+    if (!activeUid || !isHouseOwner) {
       rawSnapshotsRef.current = {
         uid: null,
         energyReadings: null,
@@ -1688,14 +1836,14 @@ export default function App() {
       setProductResearches([]);
       setPublicClimateAutopilot(null);
       setHomeConfig({ ownerId: '', ...DEFAULT_HOME_CONFIG });
-      setCloudShoppingListState(null);
+      setHomeArticles([]);
       setHomeArticlesLoaded(false);
       carPolicySeededRef.current = false;
-      // homeArticles NON viene svuotato: la spesa è pubblica,
-      // viene gestita dal listener publicOwnerUid qui sotto.
       setReadingsLoading(true);
       return;
     }
+
+    if (!isAppForeground) return;
 
     rawSnapshotsRef.current = {
       uid: activeUid,
@@ -2056,11 +2204,6 @@ export default function App() {
         const baseList = mapRawHomeArticles(rawDocs);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(articlesPath, rawDocs);
         setHomeArticles(mapRawHomeArticles(mergedDocs));
-        setCloudShoppingListState(
-          parseGroceryShoppingListDoc(
-            mergedDocs.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID)?.data
-          )
-        );
         if (!snap.empty || !snap.metadata.fromCache) {
           setHomeArticlesLoaded(true);
         }
@@ -2069,10 +2212,6 @@ export default function App() {
             localStorage.setItem(`myhome_migration_done_${activeUid}`, '1');
           }
           localStorage.setItem(`myhome_articles_cache_${activeUid}`, JSON.stringify(baseList));
-          localStorage.setItem(
-            PUBLIC_GROCERY_CACHE_KEY,
-            JSON.stringify(baseList.filter((item) => item.room === SYSTEM_ROOM_GROCERY))
-          );
         } catch {
           // ignore
         }
@@ -2097,11 +2236,6 @@ export default function App() {
           rawSnapshotsRef.current.homeArticles = rawFallback;
           const mergedDocs = mergeSimulatedOpsIntoRawDocs(articlesPath, rawFallback);
           setHomeArticles(mapRawHomeArticles(mergedDocs));
-          setCloudShoppingListState(
-            parseGroceryShoppingListDoc(
-              mergedDocs.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID)?.data
-            )
-          );
           setHomeArticlesLoaded(true);
           return;
         }
@@ -2198,7 +2332,118 @@ export default function App() {
       unsubVmcDays();
       unsubResearches();
     };
-  }, [authReady, activeUid]);
+  }, [authReady, activeUid, isHouseOwner, isAppForeground]);
+
+  // Real-time Spesa listener (catalog + shopping list) active for owner, partner, and read-only view
+  useEffect(() => {
+    if (!authReady || !spesaOwnerUid || !isAppForeground) return;
+
+    const spesaPath = `users/${spesaOwnerUid}/homeArticles`;
+    const spesaQuery = query(
+      collection(db, spesaPath),
+      where('room', '==', SYSTEM_ROOM_GROCERY)
+    );
+    const unsubSpesa = onSnapshot(
+      spesaQuery,
+      (snap) => {
+        const listStateDoc = snap.docs.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID);
+        if (listStateDoc) {
+          const parsedList = parseGroceryShoppingListDoc(listStateDoc.data());
+          setCloudShoppingListState(parsedList);
+          try {
+            if (parsedList) {
+              localStorage.setItem(PUBLIC_GROCERY_LIST_CACHE_KEY, JSON.stringify(parsedList));
+            } else {
+              localStorage.removeItem(PUBLIC_GROCERY_LIST_CACHE_KEY);
+            }
+          } catch {
+            // ignore
+          }
+        } else {
+          setCloudShoppingListState(null);
+        }
+
+        const list: HomeArticleRecord[] = snap.docs
+          .filter(
+            (d) =>
+              d.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
+              d.id !== 'grocery_seed_v1_done' &&
+              Boolean(d.data()?.name)
+          )
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              name: String(data.name || ''),
+              brand: String(data.brand || ''),
+              model: String(data.model || ''),
+              category: (data.category as HomeArticleCategory) || 'altro',
+              room: SYSTEM_ROOM_GROCERY,
+              familyWarranty: Boolean(data.familyWarranty),
+              specs: data.specs ? String(data.specs) : undefined,
+              notes: data.notes ? String(data.notes) : undefined,
+              manualExtractText: data.manualExtractText
+                ? String(data.manualExtractText)
+                : undefined,
+            };
+          });
+        setSpesaArticles(list);
+        if (!snap.empty || !snap.metadata.fromCache) {
+          setSpesaArticlesLoaded(true);
+        }
+        try {
+          localStorage.setItem(PUBLIC_GROCERY_CACHE_KEY, JSON.stringify(list));
+        } catch {
+          // ignore
+        }
+      },
+      (error) => {
+        if (isResilientFirestoreOutage(error)) {
+          try {
+            const cached = localStorage.getItem(PUBLIC_GROCERY_CACHE_KEY);
+            if (cached) setSpesaArticles(JSON.parse(cached) as HomeArticleRecord[]);
+            const cachedList = localStorage.getItem(PUBLIC_GROCERY_LIST_CACHE_KEY);
+            if (cachedList) {
+              setCloudShoppingListState(
+                JSON.parse(cachedList) as GroceryShoppingListCloudState
+              );
+            }
+          } catch {
+            // ignore
+          }
+          setSpesaArticlesLoaded(true);
+          return;
+        }
+        handleFirestoreError(error, OperationType.LIST, spesaPath);
+      }
+    );
+
+    return () => unsubSpesa();
+  }, [authReady, spesaOwnerUid, isAppForeground]);
+
+  // Real-time Spesa Web Push device subscriptions listener (authorized owner & partners only)
+  useEffect(() => {
+    if (!authReady || !user || !canEditSpesa || !spesaOwnerUid) {
+      setSpesaPushSubscriptions([]);
+      return;
+    }
+    if (!isAppForeground) return;
+    const pushPath = `users/${spesaOwnerUid}/homeArticles/${SPESA_PUSH_SUBSCRIPTIONS_DOC_ID}`;
+    const unsubPush = onSnapshot(
+      doc(db, pushPath),
+      (snap) => {
+        if (!snap.exists()) {
+          setSpesaPushSubscriptions([]);
+          return;
+        }
+        setSpesaPushSubscriptions(parseSpesaPushSubscriptionsDoc(snap.data()));
+      },
+      () => {
+        setSpesaPushSubscriptions([]);
+      }
+    );
+    return () => unsubPush();
+  }, [authReady, user, canEditSpesa, spesaOwnerUid, isAppForeground]);
 
   // Recompute all state immediately whenever simulatedOps changes (add, discard, clear, flush)
   useEffect(() => {
@@ -2264,11 +2509,6 @@ export default function App() {
         raw.homeArticles
       );
       setHomeArticles(mapRawHomeArticles(mergedHomeDocs));
-      setCloudShoppingListState(
-        parseGroceryShoppingListDoc(
-          mergedHomeDocs.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID)?.data
-        )
-      );
     }
     if (raw.vmcDays) {
       setVmcDays(
@@ -2292,7 +2532,8 @@ export default function App() {
   }, [simulatedOps, authReady, activeUid]);
 
   useEffect(() => {
-    if (!authReady || activeUid || !publicOwnerUid) return;
+    if (!authReady || (activeUid && isHouseOwner) || !publicOwnerUid) return;
+    if (!isAppForeground || activeNav === 'spesa') return;
 
     setReadingsLoading(true);
     const readingsPath = `users/${publicOwnerUid}/energyReadings`;
@@ -2394,82 +2635,6 @@ export default function App() {
       (error) => {
         setPublicClimateAutopilot(null);
         handleFirestoreError(error, OperationType.GET, autopilotPath);
-      }
-    );
-
-    const publicGroceryPath = `users/${publicOwnerUid}/homeArticles`;
-    const publicGroceryQuery = query(
-      collection(db, publicGroceryPath),
-      where('room', '==', SYSTEM_ROOM_GROCERY)
-    );
-    const unsubPublicGroceries = onSnapshot(
-      publicGroceryQuery,
-      (snap) => {
-        const listStateDoc = snap.docs.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID);
-        if (listStateDoc) {
-          const parsedList = parseGroceryShoppingListDoc(listStateDoc.data());
-          setCloudShoppingListState(parsedList);
-          try {
-            if (parsedList) {
-              localStorage.setItem(PUBLIC_GROCERY_LIST_CACHE_KEY, JSON.stringify(parsedList));
-            } else {
-              localStorage.removeItem(PUBLIC_GROCERY_LIST_CACHE_KEY);
-            }
-          } catch {
-            // ignore
-          }
-        } else {
-          setCloudShoppingListState(null);
-        }
-
-        const list = snap.docs
-          .filter(
-            (d) =>
-              d.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
-              d.id !== 'grocery_seed_v1_done' &&
-              Boolean(d.data()?.name)
-          )
-          .map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              name: String(data.name || ''),
-              brand: String(data.brand || ''),
-              model: String(data.model || ''),
-              category: (data.category as HomeArticleCategory) || 'altro',
-              room: SYSTEM_ROOM_GROCERY,
-              familyWarranty: Boolean(data.familyWarranty),
-              specs: data.specs ? String(data.specs) : undefined,
-              notes: data.notes ? String(data.notes) : undefined,
-              manualExtractText: data.manualExtractText
-                ? String(data.manualExtractText)
-                : undefined,
-            };
-          });
-        setHomeArticles(list);
-        try {
-          localStorage.setItem(PUBLIC_GROCERY_CACHE_KEY, JSON.stringify(list));
-        } catch {
-          // ignore
-        }
-      },
-      (error) => {
-        if (isResilientFirestoreOutage(error)) {
-          try {
-            const cached = localStorage.getItem(PUBLIC_GROCERY_CACHE_KEY);
-            if (cached) setHomeArticles(JSON.parse(cached) as HomeArticleRecord[]);
-            const cachedList = localStorage.getItem(PUBLIC_GROCERY_LIST_CACHE_KEY);
-            if (cachedList) {
-              setCloudShoppingListState(
-                JSON.parse(cachedList) as GroceryShoppingListCloudState
-              );
-            }
-          } catch {
-            // ignore
-          }
-          return;
-        }
-        handleFirestoreError(error, OperationType.LIST, publicGroceryPath);
       }
     );
 
@@ -2670,14 +2835,13 @@ export default function App() {
       unsubReadings();
       unsubClimate();
       unsubAutopilot();
-      unsubPublicGroceries();
       unsubPublicElectricityBills();
       unsubPublicWaterBills();
       unsubPublicTariBills();
       unsubPublicVmcDays();
       unsubPublicResearches();
     };
-  }, [authReady, activeUid, publicOwnerUid]);
+  }, [authReady, activeUid, publicOwnerUid, isHouseOwner, isAppForeground, activeNav]);
 
   const readings = useMemo(
     () => firestoreReadings.filter((r) => r.date && r.date <= todayIso),
@@ -5365,93 +5529,279 @@ export default function App() {
     await handleUpdateArticle(id, carLogToArticlePayload(entry));
   }
 
+  async function saveSpesaPushSubscriptionsToCloud(
+    nextSubs: SpesaPushSubscriptionRecord[]
+  ) {
+    if (!user || !canEditSpesa || !spesaOwnerUid) return;
+    const pushPath = `users/${spesaOwnerUid}/homeArticles/${SPESA_PUSH_SUBSCRIPTIONS_DOC_ID}`;
+    const payload = buildSpesaPushSubscriptionsPayload(
+      spesaOwnerUid,
+      nextSubs,
+      serverTimestamp()
+    );
+    await liveSetDoc(doc(db, pushPath), payload);
+    setSpesaPushSubscriptions(parseSpesaPushSubscriptionsDoc(payload));
+  }
+
+  async function notifySpesaPeers(event: SpesaCloudEvent, includeSelf = false) {
+    if (!user || !canEditSpesa || spesaPushSubscriptions.length === 0) return;
+    try {
+      const idToken = await user.getIdToken();
+      const summary = formatSpesaEventSummary(event);
+      const { expiredEndpoints } = await dispatchSpesaPushToPeers({
+        idToken,
+        subscriptions: spesaPushSubscriptions,
+        senderDeviceId: spesaDeviceId,
+        includeSelf,
+        title: 'Lista della Spesa',
+        body: summary,
+        tag: 'myhome-spesa-sync',
+      });
+      if (expiredEndpoints.length > 0 && spesaOwnerUid) {
+        const expiredSet = new Set(expiredEndpoints);
+        const pruned = spesaPushSubscriptions.filter((s) => !expiredSet.has(s.endpoint));
+        await saveSpesaPushSubscriptionsToCloud(pruned).catch(() => {});
+      }
+    } catch {
+      // non-blocking push dispatch
+    }
+  }
+
+  function handleChangeSpesaActorName(nextName: string) {
+    const clean = saveSpesaActorName(nextName);
+    setSpesaActorName(clean);
+    if (user && canEditSpesa && spesaOwnerUid) {
+      const hasCurrentDevice = spesaPushSubscriptions.some(
+        (s) => s.deviceId === spesaDeviceId
+      );
+      if (hasCurrentDevice) {
+        const updatedSubs = spesaPushSubscriptions.map((s) =>
+          s.deviceId === spesaDeviceId
+            ? { ...s, actorName: clean, updatedAt: Date.now() }
+            : s
+        );
+        void saveSpesaPushSubscriptionsToCloud(updatedSubs).catch(() => {});
+      }
+    }
+  }
+
+  async function handleEnableSpesaPush(): Promise<EnableSpesaPushResult> {
+    if (typeof window === 'undefined') {
+      return { ok: false, reason: 'unsupported', message: 'Ambiente non supportato.' };
+    }
+    const ua = navigator.userAgent || '';
+    const isIOS =
+      /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isInstalledPwa =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    const idToken = user ? await user.getIdToken().catch(() => null) : null;
+    const result = await enableSpesaPushForCurrentDevice({
+      idToken,
+      deviceId: spesaDeviceId,
+      actorName: spesaActorName,
+      isIOS,
+      isInstalledPwa,
+    });
+    if (result.ok && result.subscription && user && canEditSpesa && spesaOwnerUid) {
+      const merged = [
+        result.subscription,
+        ...spesaPushSubscriptions.filter(
+          (s) =>
+            s.deviceId !== result.subscription!.deviceId &&
+            s.endpoint !== result.subscription!.endpoint
+        ),
+      ];
+      await saveSpesaPushSubscriptionsToCloud(merged);
+    }
+    return result;
+  }
+
+  async function handleSendTestSpesaPush(): Promise<{
+    ok: boolean;
+    sentCount: number;
+    message: string;
+  }> {
+    if (!user || !canEditSpesa) {
+      return {
+        ok: false,
+        sentCount: 0,
+        message: 'Accedi prima con un account autorizzato per la Spesa.',
+      };
+    }
+    const testEvent: SpesaCloudEvent = {
+      id: `evt_${Date.now()}_test`,
+      deviceId: spesaDeviceId,
+      actorName: spesaActorName,
+      action: 'added',
+      items: ['Notifica di test'],
+      at: Date.now(),
+    };
+    const testBody = `Test da ${spesaActorName}: sincronizzazione e notifiche Spesa attive!`;
+    await showLocalSpesaNotification('Lista della Spesa', testBody, 'myhome-spesa-test');
+    const idToken = await user.getIdToken().catch(() => null);
+    if (!idToken || spesaPushSubscriptions.length === 0) {
+      return {
+        ok: true,
+        sentCount: 0,
+        message:
+          'Notifica locale inviata. Attiva le notifiche anche sull’altro telefono per il push in background.',
+      };
+    }
+    const res = await dispatchSpesaPushToPeers({
+      idToken,
+      subscriptions: spesaPushSubscriptions,
+      senderDeviceId: spesaDeviceId,
+      includeSelf: true,
+      title: 'Lista della Spesa',
+      body: testBody,
+      tag: 'myhome-spesa-test',
+    });
+    void testEvent;
+    return {
+      ok: true,
+      sentCount: res.sentCount,
+      message:
+        res.sentCount > 0
+          ? `Notifica push inviata a ${res.sentCount} ${res.sentCount === 1 ? 'dispositivo' : 'dispositivi'}!`
+          : 'Anteprima locale mostrata. Verifica l’URL backend Render e i permessi push sugli altri telefoni.',
+    };
+  }
+
+  async function handleSaveSpesaPartnerEmails(emails: string[]) {
+    if (!user || !canEdit) return;
+    const clean = Array.from(
+      new Set(
+        emails
+          .map((e) => e.trim().toLowerCase())
+          .filter((e) => e.includes('@') && e.length <= 120)
+      )
+    ).slice(0, 12);
+    await liveSetDoc(
+      doc(db, 'appMeta/spesaAccess'),
+      {
+        ownerUid: user.uid,
+        partnerEmails: clean,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    setSpesaPartnerEmails(clean);
+  }
+
+  function buildGroceryFirestorePayload(
+    ownerUid: string,
+    article: Omit<HomeArticleRecord, 'id'>
+  ): Record<string, unknown> {
+    const payload: Record<string, unknown> = {
+      ownerId: ownerUid,
+      name: article.name.slice(0, 80),
+      brand: article.brand.slice(0, 60),
+      model: article.model.slice(0, 80),
+      category: article.category,
+      room: SYSTEM_ROOM_GROCERY,
+      familyWarranty: Boolean(article.familyWarranty),
+      createdAt: serverTimestamp(),
+    };
+    if (article.specs && article.specs.trim()) {
+      payload.specs = article.specs.trim().slice(0, 240);
+    }
+    if (article.notes && article.notes.trim()) {
+      payload.notes = article.notes.trim().slice(0, 240);
+    }
+    if (article.manualExtractText?.trim()) {
+      payload.manualExtractText = article.manualExtractText.trim().slice(0, 12_000);
+    }
+    return payload;
+  }
+
   async function handleAddGroceryProduct(
     product: Omit<GroceryProduct, 'id'>
   ): Promise<string | undefined> {
-    return handleAddArticle(groceryProductToArticlePayload(product), 'spesa');
+    if (!user || !canEditSpesa || !spesaOwnerUid) return undefined;
+    const basePath = `users/${spesaOwnerUid}/homeArticles`;
+    const docId = `spesa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const article = groceryProductToArticlePayload(product);
+    const payload = buildGroceryFirestorePayload(spesaOwnerUid, article);
+    try {
+      setSimulatedOpDetailHint(`${basePath}/${docId}`, {
+        title: article.name.slice(0, 80),
+        actionLabel: 'Nuovo articolo spesa',
+      });
+      await liveSetDoc(doc(db, basePath, docId), payload);
+      setSpesaArticles((prev) =>
+        prev.some((a) => a.id === docId) ? prev : [...prev, { ...article, id: docId }]
+      );
+      void notifySpesaPeers({
+        id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        deviceId: spesaDeviceId,
+        actorName: spesaActorName,
+        action: 'created',
+        items: [product.name],
+        at: Date.now(),
+      });
+      return docId;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
+      throw error;
+    }
   }
 
   async function handleUpdateGroceryProduct(id: string, product: Omit<GroceryProduct, 'id'>) {
-    await handleUpdateArticle(id, groceryProductToArticlePayload(product));
+    if (!user || !canEditSpesa || !spesaOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
+    const path = `users/${spesaOwnerUid}/homeArticles/${id}`;
+    const article = groceryProductToArticlePayload(product);
+    const payload = buildGroceryFirestorePayload(spesaOwnerUid, article);
+    if (!payload.specs) payload.specs = deleteField();
+    if (!payload.notes) payload.notes = deleteField();
+    if (!payload.manualExtractText) payload.manualExtractText = deleteField();
+    try {
+      setSimulatedOpDetailHint(path, {
+        title: article.name.slice(0, 80),
+        actionLabel: 'Modifica articolo spesa',
+      });
+      await liveSetDoc(doc(db, path), payload, { merge: true });
+      setSpesaArticles((prev) =>
+        prev.some((a) => a.id === id)
+          ? prev.map((a) => (a.id === id ? { ...article, id } : a))
+          : [...prev, { ...article, id }]
+      );
+      void notifySpesaPeers({
+        id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        deviceId: spesaDeviceId,
+        actorName: spesaActorName,
+        action: 'edited',
+        items: [product.name],
+        at: Date.now(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+      throw error;
+    }
   }
 
   async function handleSyncGroceryShoppingList(state: GroceryShoppingListCloudState) {
-    if (!user) return;
-    const path = `users/${user.uid}/homeArticles/${GROCERY_SHOPPING_LIST_DOC_ID}`;
+    if (!user || !canEditSpesa || !spesaOwnerUid) return;
+    const path = `users/${spesaOwnerUid}/homeArticles/${GROCERY_SHOPPING_LIST_DOC_ID}`;
     const payload = buildGroceryShoppingListFirestorePayload(
-      user.uid,
+      spesaOwnerUid,
       state,
       serverTimestamp()
     );
     try {
-      const baseCloud = parseGroceryShoppingListDoc(getRegisteredBaseDocData(path));
-      const baseIds = new Set(baseCloud?.ids ?? []);
-      const nextIds = new Set(state.ids);
-      const baseQuickById = new Map((baseCloud?.quickItems ?? []).map((q) => [q.id, q.name]));
-      const nextQuickById = new Map(state.quickItems.map((q) => [q.id, q.name]));
-      const catalogNameById = new Map(
-        homeArticles
-          .filter((a) => a.room === SYSTEM_ROOM_GROCERY)
-          .map((a) => [a.id, a.name])
-      );
-
-      const addedNames: string[] = [];
-      for (const id of state.ids) {
-        if (!baseIds.has(id)) {
-          addedNames.push(catalogNameById.get(id) || 'Prodotto');
-        }
-      }
-      for (const q of state.quickItems) {
-        if (!baseQuickById.has(q.id)) {
-          addedNames.push(q.name);
-        }
-      }
-
-      const removedNames: string[] = [];
-      for (const id of baseCloud?.ids ?? []) {
-        if (!nextIds.has(id)) {
-          removedNames.push(catalogNameById.get(id) || 'Prodotto');
-        }
-      }
-      for (const q of baseCloud?.quickItems ?? []) {
-        if (!nextQuickById.has(q.id)) {
-          removedNames.push(q.name);
-        }
-      }
-
-      const formatPreviewList = (items: string[]) => {
-        if (items.length <= 3) return items.join(', ');
-        return `${items.slice(0, 3).join(', ')} (+${items.length - 3})`;
-      };
-
       const totalCount = state.ids.length + state.quickItems.length;
-      const details: string[] = [];
-      if (addedNames.length > 0) {
-        details.push(`Aggiunti: ${formatPreviewList(addedNames)}`);
-      }
-      if (removedNames.length > 0) {
-        details.push(`Tolti: ${formatPreviewList(removedNames)}`);
-      }
-      if (details.length === 0) {
-        details.push(
-          totalCount === 0
-            ? 'Lista svuotata'
-            : `${totalCount} ${totalCount === 1 ? 'articolo in lista' : 'articoli in lista'}`
-        );
-      }
-
       setSimulatedOpDetailHint(path, {
         title:
           totalCount === 0
             ? 'Lista spesa (vuota)'
             : `Lista spesa (${totalCount} ${totalCount === 1 ? 'articolo' : 'articoli'})`,
         actionLabel: 'Lista spesa aggiornata',
-        changedFields: ['specs', 'manualExtractText'],
-        changedDetails: details,
       });
-      await setDoc(doc(db, path), payload);
-      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
-        setCloudShoppingListState(state);
+      await liveSetDoc(doc(db, path), payload);
+      setCloudShoppingListState(state);
+      if (state.lastEvent && state.lastEvent.deviceId === spesaDeviceId) {
+        void notifySpesaPeers(state.lastEvent);
       }
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, path);
@@ -5957,10 +6307,10 @@ export default function App() {
 
   const groceryProducts = useMemo(
     () =>
-      homeArticles
+      spesaArticles
         .filter((a) => a.room === SYSTEM_ROOM_GROCERY && a.id !== GROCERY_SHOPPING_LIST_DOC_ID)
         .map(articleToGroceryProduct),
-    [homeArticles]
+    [spesaArticles]
   );
 
   const homeDocuments = useMemo(
@@ -6019,7 +6369,7 @@ export default function App() {
 
   // Auto-seed ConTe.it car policy once for owner if not yet persisted
   useEffect(() => {
-    if (!user || !homeArticlesLoaded || carPolicySeededRef.current) return;
+    if (!user || !canEdit || !homeArticlesLoaded || carPolicySeededRef.current) return;
     if (isFirestoreWritesDisabled()) return;
     if (homeArticles.some((a) => a.id === CAR_POLICY_ID)) {
       carPolicySeededRef.current = true;
@@ -6520,6 +6870,32 @@ export default function App() {
 
   async function handleDeleteArticle(id: string) {
     if (!user || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
+    const spesaArticle = spesaArticles.find((entry) => entry.id === id);
+    if (spesaArticle || id.startsWith('spesa_')) {
+      if (!canEditSpesa || !spesaOwnerUid) return;
+      const spesaPath = `users/${spesaOwnerUid}/homeArticles/${id}`;
+      const deletedName = spesaArticle?.name || 'Prodotto';
+      try {
+        setSimulatedOpDetailHint(spesaPath, {
+          title: deletedName,
+          actionLabel: 'Eliminazione articolo spesa',
+        });
+        await liveDeleteDoc(doc(db, spesaPath));
+        setSpesaArticles((prev) => prev.filter((a) => a.id !== id));
+        void notifySpesaPeers({
+          id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          deviceId: spesaDeviceId,
+          actorName: spesaActorName,
+          action: 'deleted',
+          items: [deletedName],
+          at: Date.now(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, spesaPath);
+        throw error;
+      }
+      return;
+    }
     const path = `users/${user.uid}/homeArticles/${id}`;
     const article = homeArticles.find((entry) => entry.id === id);
     const articleTitle = article?.name || id;
@@ -6836,7 +7212,7 @@ export default function App() {
           sidebarPinned ? 'md:pl-60' : 'md:pl-14'
         } ${activeNav === 'spesa' ? 'max-md:min-h-0 max-md:overflow-hidden' : ''}`}
       >
-        <header className="min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
+        <header className="min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-white/[0.97] dark:bg-slate-900/[0.97] border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -6864,7 +7240,7 @@ export default function App() {
 
             <PWAInstallButton variant="compact" />
 
-            {!canEdit && (
+            {!user && (
               <button
                 type="button"
                 onClick={handleSignIn}
@@ -7249,7 +7625,7 @@ export default function App() {
 
         <VaultCloudNotice />
 
-        {user && !readingsLoading && homeArticlesLoaded && !migrationCompleted && !migrationDismissed && (
+        {user && canEdit && !readingsLoading && homeArticlesLoaded && !migrationCompleted && !migrationDismissed && (
           <div className="px-5 py-2.5 bg-sky-50 border-b border-sky-200 text-sky-900 dark:bg-sky-500/10 dark:border-sky-500/30 text-xs dark:text-sky-100 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-2 min-w-0">
               <Database className="w-4 h-4 text-sky-600 dark:text-sky-300 shrink-0 mt-0.5 sm:mt-0" />
@@ -7553,9 +7929,19 @@ export default function App() {
           {activeNav === 'spesa' && (
             <GroceryView
               products={groceryProducts}
-              catalogLoaded={homeArticlesLoaded}
+              catalogLoaded={spesaArticlesLoaded}
               cloudShoppingListState={cloudShoppingListState}
-              readOnly={!canEdit}
+              readOnly={!canEditSpesa}
+              isHouseOwner={canEdit}
+              userEmail={user?.email || null}
+              spesaDeviceId={spesaDeviceId}
+              spesaActorName={spesaActorName}
+              onChangeActorName={handleChangeSpesaActorName}
+              pushSubscriptions={spesaPushSubscriptions}
+              partnerEmails={spesaPartnerEmails}
+              onEnablePush={handleEnableSpesaPush}
+              onSendTestPush={handleSendTestSpesaPush}
+              onSavePartnerEmails={handleSaveSpesaPartnerEmails}
               onSignIn={handleSignIn}
               onAddProduct={handleAddGroceryProduct}
               onUpdateProduct={handleUpdateGroceryProduct}

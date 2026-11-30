@@ -6,6 +6,7 @@ import https from 'https';
 import path from 'path';
 import fs from 'fs';
 import { GoogleGenAI } from '@google/genai';
+import * as webpush from 'web-push';
 
 const MONITORING_CACHE_TTL_MS = 2 * 60 * 1000;
 const FIREBASE_CERTS_URL =
@@ -489,7 +490,8 @@ async function getFirebasePublicCerts(): Promise<Record<string, string>> {
 
 async function verifyFirebaseIdToken(
   authHeader: string | undefined,
-  projectId: string
+  projectId: string,
+  options?: { allowSpesaPartners?: boolean; databaseId?: string }
 ): Promise<{ uid: string; email: string }> {
   const rawHeader = typeof authHeader === 'string' ? authHeader.trim() : '';
   if (!rawHeader.toLowerCase().startsWith('bearer ')) {
@@ -554,12 +556,51 @@ async function verifyFirebaseIdToken(
 
   const allowedEnv = (process.env.MONITORING_ALLOWED_EMAILS || '').trim();
   const allowedEmails = new Set(
-    (allowedEnv ? allowedEnv.split(',') : ['mauminieri@gmail.com', 'd0ppia3mmec@gmail.com'])
+    (allowedEnv
+      ? allowedEnv.split(',')
+      : options?.allowSpesaPartners
+        ? [
+            'mauminieri@gmail.com',
+            'maury.mi94@gmail.com',
+            'robertadellangelo@hotmail.it',
+            'd0ppia3mmec@gmail.com',
+          ]
+        : ['mauminieri@gmail.com', 'd0ppia3mmec@gmail.com']
+    )
       .map((e) => e.trim().toLowerCase())
       .filter(Boolean)
   );
   if (!allowedEmails.has(email)) {
-    throw new Error('forbidden_email');
+    let listedPartner = false;
+    if (options?.allowSpesaPartners && options.databaseId) {
+      try {
+        const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+          projectId
+        )}/databases/${encodeURIComponent(options.databaseId)}/documents/appMeta/spesaAccess`;
+        const fsResp = await fetch(fsUrl, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (fsResp.ok) {
+          const fsJson = (await fsResp.json().catch(() => null)) as {
+            fields?: {
+              partnerEmails?: {
+                arrayValue?: { values?: Array<{ stringValue?: string }> };
+              };
+            };
+          } | null;
+          const values = fsJson?.fields?.partnerEmails?.arrayValue?.values || [];
+          listedPartner = values.some(
+            (v) => typeof v?.stringValue === 'string' && v.stringValue.trim().toLowerCase() === email
+          );
+        }
+      } catch {
+        listedPartner = false;
+      }
+    }
+    if (!listedPartner) {
+      throw new Error('forbidden_email');
+    }
   }
 
   return { uid: payload.sub, email };
@@ -1469,7 +1510,8 @@ async function startServer() {
       req.path === '/firestore/telemetry' ||
       req.path.startsWith('/firestore/telemetry/') ||
       req.path === '/vault' ||
-      req.path.startsWith('/vault/');
+      req.path.startsWith('/vault/') ||
+      req.path.startsWith('/spesa/');
     if (isAuthenticatedApiRoute) {
       const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
       const originAllowed = !origin || isAllowedAuthenticatedOrigin(origin, req);
@@ -7694,6 +7736,218 @@ async function startServer() {
             : 'Impossibile contattare CallMeBot.',
       });
     }
+  });
+
+  const VAPID_TMP_PATH = '/tmp/myhome-vapid-v1.json';
+  let cachedVapidConfig: {
+    publicKey: string;
+    privateKey: string;
+    subject: string;
+    configuredFromEnv: boolean;
+  } | null = null;
+
+  function getOrInitVapidConfig() {
+    if (cachedVapidConfig) return cachedVapidConfig;
+    const envPublic = stripWrappingQuotes(process.env.VAPID_PUBLIC_KEY || '');
+    const envPrivate = stripWrappingQuotes(process.env.VAPID_PRIVATE_KEY || '');
+    const rawSubject = stripWrappingQuotes(process.env.VAPID_SUBJECT || '');
+    const subject = rawSubject.startsWith('mailto:') || rawSubject.startsWith('https://')
+      ? rawSubject
+      : 'mailto:mauminieri@gmail.com';
+
+    if (envPublic && envPrivate) {
+      webpush.setVapidDetails(subject, envPublic, envPrivate);
+      cachedVapidConfig = {
+        publicKey: envPublic,
+        privateKey: envPrivate,
+        subject,
+        configuredFromEnv: true,
+      };
+      return cachedVapidConfig;
+    }
+
+    try {
+      if (fs.existsSync(VAPID_TMP_PATH)) {
+        const stored = JSON.parse(fs.readFileSync(VAPID_TMP_PATH, 'utf8')) as {
+          publicKey?: string;
+          privateKey?: string;
+        };
+        if (stored?.publicKey && stored?.privateKey) {
+          webpush.setVapidDetails(subject, stored.publicKey, stored.privateKey);
+          cachedVapidConfig = {
+            publicKey: stored.publicKey,
+            privateKey: stored.privateKey,
+            subject,
+            configuredFromEnv: false,
+          };
+          return cachedVapidConfig;
+        }
+      }
+    } catch {
+      // regenerate fallback VAPID pair if tmp file unreadable
+    }
+
+    const generated = webpush.generateVAPIDKeys();
+    try {
+      fs.writeFileSync(
+        VAPID_TMP_PATH,
+        JSON.stringify({ publicKey: generated.publicKey, privateKey: generated.privateKey }),
+        'utf8'
+      );
+    } catch {
+      // ignore read-only tmp error
+    }
+    webpush.setVapidDetails(subject, generated.publicKey, generated.privateKey);
+    cachedVapidConfig = {
+      publicKey: generated.publicKey,
+      privateKey: generated.privateKey,
+      subject,
+      configuredFromEnv: false,
+    };
+    return cachedVapidConfig;
+  }
+
+  function isSafePushEndpointUrl(rawUrl: string): boolean {
+    if (!rawUrl || rawUrl.length > 900) return false;
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return false;
+    }
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host === '::1' ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      host.startsWith('0.')
+    ) {
+      return false;
+    }
+    if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) return false;
+    if (/^(fc|fd|fe80)/i.test(host.replace(/^\[|\]$/g, ''))) return false;
+    return true;
+  }
+
+  app.get('/api/spesa/push/vapid-key', async (req, res) => {
+    const { projectId, databaseId } = readAppletFirebaseConfig();
+    try {
+      await verifyFirebaseIdToken(req.headers.authorization, projectId, {
+        allowSpesaPartners: true,
+        databaseId,
+      });
+    } catch (authErr) {
+      const code = authErr instanceof Error ? authErr.message : 'unauthorized';
+      res.status(code === 'forbidden_email' ? 403 : 401).json({ ok: false, errorCode: code });
+      return;
+    }
+    const cfg = getOrInitVapidConfig();
+    res.json({
+      ok: true,
+      publicKey: cfg.publicKey,
+      configuredFromEnv: cfg.configuredFromEnv,
+    });
+  });
+
+  app.post('/api/spesa/push/notify', async (req, res) => {
+    const { projectId, databaseId } = readAppletFirebaseConfig();
+    try {
+      await verifyFirebaseIdToken(req.headers.authorization, projectId, {
+        allowSpesaPartners: true,
+        databaseId,
+      });
+    } catch (authErr) {
+      const code = authErr instanceof Error ? authErr.message : 'unauthorized';
+      res.status(code === 'forbidden_email' ? 403 : 401).json({ ok: false, errorCode: code });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const title =
+      typeof body.title === 'string' && body.title.trim()
+        ? body.title.trim().slice(0, 100)
+        : 'My Home · Spesa';
+    const messageBody =
+      typeof body.body === 'string' && body.body.trim()
+        ? body.body.trim().slice(0, 240)
+        : 'La lista della spesa condivisa è stata aggiornata.';
+    const tag =
+      typeof body.tag === 'string' && body.tag.trim()
+        ? body.tag.trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 80)
+        : 'myhome-spesa-sync';
+    const rawSubs = Array.isArray(body.subscriptions) ? body.subscriptions : [];
+    if (rawSubs.length === 0) {
+      res.json({ ok: true, sentCount: 0, failedCount: 0, expiredEndpoints: [] });
+      return;
+    }
+
+    const dedupByEndpoint = new Map<
+      string,
+      { endpoint: string; keys: { p256dh: string; auth: string } }
+    >();
+    for (const item of rawSubs.slice(0, 20)) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const endpoint = typeof obj.endpoint === 'string' ? obj.endpoint.trim() : '';
+      const p256dh = typeof obj.p256dh === 'string' ? obj.p256dh.trim() : '';
+      const authKey = typeof obj.auth === 'string' ? obj.auth.trim() : '';
+      if (!isSafePushEndpointUrl(endpoint)) continue;
+      if (!p256dh || p256dh.length > 260 || !authKey || authKey.length > 140) continue;
+      if (!dedupByEndpoint.has(endpoint)) {
+        dedupByEndpoint.set(endpoint, {
+          endpoint,
+          keys: { p256dh, auth: authKey },
+        });
+      }
+    }
+
+    const targets = Array.from(dedupByEndpoint.values());
+    if (targets.length === 0) {
+      res.status(400).json({ ok: false, message: 'Nessuna subscription push valida.' });
+      return;
+    }
+
+    getOrInitVapidConfig();
+    const payloadStr = JSON.stringify({ title, body: messageBody, tag });
+
+    let sentCount = 0;
+    let failedCount = 0;
+    const expiredEndpoints: string[] = [];
+
+    const results = await Promise.allSettled(
+      targets.map(async (sub) => {
+        try {
+          await webpush.sendNotification(sub, payloadStr, { TTL: 3600 });
+          return { ok: true as const, endpoint: sub.endpoint };
+        } catch (err) {
+          const statusCode = Number((err as { statusCode?: number })?.statusCode || 0);
+          return { ok: false as const, endpoint: sub.endpoint, statusCode };
+        }
+      })
+    );
+
+    for (const r of results) {
+      if (r.status === 'fulfilled') {
+        if (r.value.ok) {
+          sentCount++;
+        } else {
+          failedCount++;
+          if (r.value.statusCode === 404 || r.value.statusCode === 410) {
+            expiredEndpoints.push(r.value.endpoint);
+          }
+        }
+      } else {
+        failedCount++;
+      }
+    }
+
+    res.json({ ok: true, sentCount, failedCount, expiredEndpoints });
   });
 
   const httpServer = http.createServer(app);

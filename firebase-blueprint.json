@@ -322,6 +322,17 @@
         "bestCompetitor": { "type": "object" }
       },
       "required": ["myLockedRate"]
+    },
+    "AppMetaSpesaAccess": {
+      "title": "AppMetaSpesaAccess",
+      "description": "Lista di email partner Google autorizzate dal proprietario a leggere e scrivere la pagina Spesa condivisa (incluso stato push).",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "partnerEmails": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "partnerEmails", "updatedAt"]
     }
   },
   "firestore": {
@@ -332,6 +343,10 @@
     "/appMeta/octopusTariff": {
       "schema": { "$ref": "#/entities/AppMetaOctopusTariff" },
       "description": "Ultimo confronto tariffe luce di mercato scritto da GitHub Actions"
+    },
+    "/appMeta/spesaAccess": {
+      "schema": { "$ref": "#/entities/AppMetaSpesaAccess" },
+      "description": "Email Google partner autorizzate dal proprietario per la sincronizzazione live della Spesa"
     },
     "/users/{userId}/energyReadings/{readingId}": {
       "schema": { "$ref": "#/entities/EnergyReading" },

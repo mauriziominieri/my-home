@@ -13,7 +13,9 @@ import {
 export const SYSTEM_ROOM_CAR = '__macchina__';
 export const SYSTEM_ROOM_GROCERY = '__spesa__';
 export const SYSTEM_ROOM_GROCERY_META = '__spesa_meta__';
+export const SYSTEM_ROOM_GROCERY_PUSH = '__spesa_push__';
 export const GROCERY_SHOPPING_LIST_DOC_ID = 'grocery_shopping_list_state';
+export const SPESA_PUSH_SUBSCRIPTIONS_DOC_ID = 'spesa_push_subscriptions_state';
 export const CAR_PROFILE_ID = 'car_profile_ea218es';
 export const CAR_POLICY_ID = 'car_policy_ea218es';
 
@@ -527,13 +529,48 @@ function sanitizeGroceryPhotoDataUrl(raw?: string): string | undefined {
   return trimmed.slice(0, 12_000);
 }
 
+export const GROCERY_CATEGORIES = [
+  'Bevande',
+  'Casa & Altro',
+  'Colazione & Dolci',
+  'Dispensa',
+  'Frigo & Surgelati',
+  'Frutta & Verdura',
+] as const;
+
+export function normalizeGroceryCategory(raw?: string | null): string {
+  const cleaned = (raw || '').trim();
+  if (!cleaned) return 'Dispensa';
+  const low = cleaned.toLowerCase();
+  if (low === 'bevande' || low === 'bevande & acqua') return 'Bevande';
+  if (low === 'casa & altro' || low === 'altro') return 'Casa & Altro';
+  if (low === 'colazione & dolci') return 'Colazione & Dolci';
+  if (
+    low === 'dispensa' ||
+    low === 'condimenti & dispensa' ||
+    low === 'pasta, riso & pane'
+  ) {
+    return 'Dispensa';
+  }
+  if (
+    low === 'frigo & surgelati' ||
+    low === 'carne & pesce' ||
+    low === 'latticini & uova' ||
+    low === 'surgelati'
+  ) {
+    return 'Frigo & Surgelati';
+  }
+  if (low === 'frutta & verdura') return 'Frutta & Verdura';
+  return cleaned;
+}
+
 export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProduct {
   const kv = parseKvString(article.specs);
   const photoDataUrl = sanitizeGroceryPhotoDataUrl(article.manualExtractText);
   return {
     id: article.id,
     name: article.name,
-    category: article.brand || 'Condimenti & Dispensa',
+    category: normalizeGroceryCategory(article.brand),
     unit: article.model || '1 kg',
     priceIns: parsePriceVal(kv.INS),
     priceMd: parsePriceVal(kv.MD),
@@ -553,7 +590,7 @@ export function groceryProductToArticlePayload(
   const photoDataUrl = sanitizeGroceryPhotoDataUrl(item.photoDataUrl);
   return {
     name: item.name.trim().slice(0, 80),
-    brand: (item.category || 'Condimenti & Dispensa').trim().slice(0, 60),
+    brand: normalizeGroceryCategory(item.category).slice(0, 60),
     model: (item.unit || '1 kg').trim().slice(0, 80),
     category: 'altro',
     room: SYSTEM_ROOM_GROCERY,
@@ -571,12 +608,22 @@ export interface QuickGroceryItem {
   unit?: string;
 }
 
+export interface SpesaCloudEvent {
+  id: string;
+  deviceId: string;
+  actorName: string;
+  action: 'added' | 'removed' | 'edited' | 'created' | 'deleted' | 'cleared';
+  items: string[];
+  at: number;
+}
+
 export interface GroceryShoppingListCloudState {
   ids: string[];
   quickItems: QuickGroceryItem[];
   updatedAt: number;
   purchaseCounts?: Record<string, number>;
   lastBoughtAt?: Record<string, number>;
+  lastEvent?: SpesaCloudEvent;
 }
 
 export function sanitizeGroceryStatMap(raw: unknown): Record<string, number> {
@@ -637,15 +684,49 @@ export function sanitizeQuickGroceryItems(raw: unknown): QuickGroceryItem[] {
     const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 80) : '';
     if (!id || !name || seen.has(id)) continue;
     seen.add(id);
-    const category =
-      typeof obj.category === 'string' && obj.category.trim()
-        ? obj.category.trim().slice(0, 60)
-        : 'Condimenti & Dispensa';
+    const category = normalizeGroceryCategory(
+      typeof obj.category === 'string' ? obj.category : undefined
+    ).slice(0, 60);
     const unit =
       typeof obj.unit === 'string' && obj.unit.trim() ? obj.unit.trim().slice(0, 40) : undefined;
     out.push(unit ? { id, name, category, unit } : { id, name, category });
   }
   return out;
+}
+
+const VALID_SPESA_ACTIONS = new Set<SpesaCloudEvent['action']>([
+  'added',
+  'removed',
+  'edited',
+  'created',
+  'deleted',
+  'cleared',
+]);
+
+export function sanitizeSpesaCloudEvent(raw: unknown): SpesaCloudEvent | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Partial<SpesaCloudEvent>;
+  const id = typeof obj.id === 'string' ? obj.id.trim().slice(0, 48) : '';
+  const deviceId = typeof obj.deviceId === 'string' ? obj.deviceId.trim().slice(0, 64) : '';
+  const actorName =
+    typeof obj.actorName === 'string' && obj.actorName.trim()
+      ? obj.actorName.trim().slice(0, 40)
+      : 'Dispositivo';
+  const action = VALID_SPESA_ACTIONS.has(obj.action as SpesaCloudEvent['action'])
+    ? (obj.action as SpesaCloudEvent['action'])
+    : null;
+  if (!id || !deviceId || !action) return undefined;
+  const items = Array.isArray(obj.items)
+    ? obj.items
+        .filter((s): s is string => typeof s === 'string' && Boolean(s.trim()))
+        .map((s) => s.trim().slice(0, 40))
+        .slice(0, 12)
+    : [];
+  const at =
+    typeof obj.at === 'number' && Number.isFinite(obj.at) && obj.at > 0
+      ? Math.round(obj.at)
+      : Date.now();
+  return { id, deviceId, actorName, action, items, at };
 }
 
 export function parseGroceryShoppingListDoc(
@@ -663,12 +744,14 @@ export function parseGroceryShoppingListDoc(
         : 0;
     const purchaseCounts = sanitizeGroceryStatMap(parsed.purchaseCounts);
     const lastBoughtAt = sanitizeGroceryStatMap(parsed.lastBoughtAt);
+    const lastEvent = sanitizeSpesaCloudEvent(parsed.lastEvent);
     return {
       ids: sanitizeShoppingListIds(parsed.ids),
       quickItems: sanitizeQuickGroceryItems(parsed.quickItems),
       updatedAt,
       ...(Object.keys(purchaseCounts).length > 0 ? { purchaseCounts } : {}),
       ...(Object.keys(lastBoughtAt).length > 0 ? { lastBoughtAt } : {}),
+      ...(lastEvent ? { lastEvent } : {}),
     };
   } catch {
     return null;
@@ -692,6 +775,7 @@ export function buildGroceryShoppingListFirestorePayload(
   const countsToSave = sanitizeGroceryStatMap(state.purchaseCounts);
   let lastToSave: Record<string, number> | undefined = sanitizeGroceryStatMap(state.lastBoughtAt);
   if (Object.keys(lastToSave).length === 0) lastToSave = undefined;
+  const cleanEvent = sanitizeSpesaCloudEvent(state.lastEvent);
 
   const serializeCurrent = () =>
     JSON.stringify({
@@ -700,6 +784,7 @@ export function buildGroceryShoppingListFirestorePayload(
       updatedAt,
       ...(Object.keys(countsToSave).length > 0 ? { purchaseCounts: countsToSave } : {}),
       ...(lastToSave && Object.keys(lastToSave).length > 0 ? { lastBoughtAt: lastToSave } : {}),
+      ...(cleanEvent ? { lastEvent: cleanEvent } : {}),
     });
 
   let serialized = serializeCurrent();

@@ -3534,6 +3534,70 @@ export const guardedDeleteDoc: typeof rawDeleteDoc = (async (...args: unknown[])
   }
 }) as typeof rawDeleteDoc;
 
+export const liveSetDoc: typeof rawSetDoc = (async (...args: unknown[]) => {
+  const docRef = args[0] as DocumentReference | undefined;
+  const path = docRef?.path || '';
+  const hint = consumeSimulatedOpHint(path);
+  const rawData = args[1];
+  const rawOptions = args[2] as SetOptions | undefined;
+  const serializedData = serializeFirestoreRecord(rawData);
+  const mergeOpt =
+    rawOptions && typeof rawOptions === 'object' && 'merge' in rawOptions
+      ? Boolean((rawOptions as { merge?: boolean }).merge)
+      : false;
+
+  if (quotaExceededActive) {
+    notifyFirestoreQuotaExceeded();
+    queueLocalFallbackSetDoc(path, serializedData, mergeOpt, hint, 'quota_exceeded');
+    return;
+  }
+
+  try {
+    await raceWithFirestoreQuotaAbort(
+      (rawSetDoc as (...inner: unknown[]) => Promise<void>)(...args)
+    );
+    recordFirestoreWritesExecuted(1, 'Sync live Spesa', {
+      writeUnits: bytesToWriteUnits(estimatePayloadBytes(args[1])),
+    });
+  } catch (err) {
+    if (isFirestoreQuotaError(err) || quotaExceededActive) {
+      notifyFirestoreQuotaExceeded();
+      queueLocalFallbackSetDoc(path, serializedData, mergeOpt, hint, 'quota_exceeded');
+      return;
+    }
+    throw err;
+  }
+}) as typeof rawSetDoc;
+
+export const liveDeleteDoc: typeof rawDeleteDoc = (async (...args: unknown[]) => {
+  const docRef = args[0] as DocumentReference | undefined;
+  const path = docRef?.path || '';
+  const hint = consumeSimulatedOpHint(path);
+
+  if (quotaExceededActive) {
+    notifyFirestoreQuotaExceeded();
+    queueLocalFallbackDeleteDoc(path, hint, 'quota_exceeded');
+    return;
+  }
+
+  try {
+    await raceWithFirestoreQuotaAbort(
+      (rawDeleteDoc as (...inner: unknown[]) => Promise<void>)(...args)
+    );
+    recordFirestoreWritesExecuted(1, 'Sync live Spesa (delete)', {
+      deletes: 1,
+      writeUnits: 1,
+    });
+  } catch (err) {
+    if (isFirestoreQuotaError(err) || quotaExceededActive) {
+      notifyFirestoreQuotaExceeded();
+      queueLocalFallbackDeleteDoc(path, hint, 'quota_exceeded');
+      return;
+    }
+    throw err;
+  }
+}) as typeof rawDeleteDoc;
+
 export function guardedWriteBatch(firestore: Firestore): ReturnType<typeof rawWriteBatch> {
   const batch = rawWriteBatch(firestore);
   let opCount = 0;

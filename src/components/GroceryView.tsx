@@ -2,35 +2,54 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
+  Bell,
+  BellRing,
   Camera,
   Check,
   CheckCircle2,
   CloudUpload,
   Copy,
+  History,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
+  Send,
   ShoppingBasket,
   ShoppingCart,
+  Smartphone,
   Sparkles,
   Store,
   Trash2,
   TrendingDown,
+  UserPlus,
   X,
   ZoomIn,
 } from 'lucide-react';
 import { GroceryProduct, SupermarketId } from '../types/home';
 import {
+  GROCERY_CATEGORIES,
   GroceryShoppingListCloudState,
   mergeGroceryStatMaps,
+  normalizeGroceryCategory,
   QuickGroceryItem,
   sanitizeGroceryStatMap,
   sanitizeQuickGroceryItems,
   sanitizeShoppingListIds,
+  SpesaCloudEvent,
 } from '../utils/carGroceryStore';
 import { compressGroceryPhotoToDataUrl } from '../utils/groceryPhoto';
 import { runSmartGrocerySearch } from '../utils/grocerySmartSearch';
 import { triggerHaptic } from '../utils/haptics';
+import {
+  EnableSpesaPushResult,
+  formatSpesaEventSummary,
+  getOrCreateSpesaDeviceId,
+  readLastSeenSpesaEventId,
+  showLocalSpesaNotification,
+  SpesaPushSubscriptionRecord,
+  writeLastSeenSpesaEventId,
+} from '../utils/spesaPush';
 import {
   compareSortValues,
   SortableTh,
@@ -45,11 +64,43 @@ import {
 } from './GroceryPhotoLightbox';
 import { GroceryProductArt } from './GroceryProductArt';
 
+export interface RecentRemovedGroceryEntry {
+  entryId: string;
+  kind: 'catalog' | 'quick';
+  productId?: string;
+  quickItem?: QuickGroceryItem;
+  name: string;
+  category: string;
+  removedAt: number;
+}
+
+export interface GroceryUndoBanner {
+  actionId: string;
+  label: string;
+  entries: RecentRemovedGroceryEntry[];
+}
+
+export interface GroceryRemoteAlert {
+  id: string;
+  text: string;
+  at: number;
+}
+
 interface GroceryViewProps {
   products: GroceryProduct[];
   catalogLoaded?: boolean;
   cloudShoppingListState?: GroceryShoppingListCloudState | null;
   readOnly?: boolean;
+  isHouseOwner?: boolean;
+  userEmail?: string | null;
+  spesaDeviceId?: string;
+  spesaActorName?: string;
+  onChangeActorName?: (name: string) => void;
+  pushSubscriptions?: SpesaPushSubscriptionRecord[];
+  partnerEmails?: string[];
+  onEnablePush?: () => Promise<EnableSpesaPushResult>;
+  onSendTestPush?: () => Promise<{ ok: boolean; sentCount: number; message: string }>;
+  onSavePartnerEmails?: (emails: string[]) => Promise<void>;
   onSignIn?: () => void;
   onAddProduct: (product: Omit<GroceryProduct, 'id'>) => Promise<string | void>;
   onUpdateProduct: (id: string, product: Omit<GroceryProduct, 'id'>) => Promise<void>;
@@ -58,6 +109,8 @@ interface GroceryViewProps {
 }
 
 const GROCERY_LOCAL_LIST_STORAGE_KEY = 'myhome_grocery_list_v1';
+const GROCERY_RECENT_REMOVED_KEY = 'myhome_grocery_recent_removed_v1';
+const MAX_RECENT_REMOVED = 15;
 
 interface LocalShoppingListStorage extends GroceryShoppingListCloudState {
   seededFromLegacy?: boolean;
@@ -119,6 +172,64 @@ function writeLocalShoppingList(state: LocalShoppingListStorage) {
   }
 }
 
+function readRecentRemovedEntries(): RecentRemovedGroceryEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(GROCERY_RECENT_REMOVED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+    const out: RecentRemovedGroceryEntry[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Partial<RecentRemovedGroceryEntry>;
+      if (
+        typeof obj.entryId !== 'string' ||
+        typeof obj.name !== 'string' ||
+        !obj.name.trim() ||
+        (obj.kind !== 'catalog' && obj.kind !== 'quick')
+      ) {
+        continue;
+      }
+      const removedAt =
+        typeof obj.removedAt === 'number' && Number.isFinite(obj.removedAt)
+          ? obj.removedAt
+          : Date.now();
+      if (removedAt < cutoff) continue;
+      out.push({
+        entryId: obj.entryId,
+        kind: obj.kind,
+        productId: typeof obj.productId === 'string' ? obj.productId : undefined,
+        quickItem:
+          obj.kind === 'quick' && obj.quickItem && typeof obj.quickItem.name === 'string'
+            ? obj.quickItem
+            : undefined,
+        name: obj.name.trim().slice(0, 80),
+        category: normalizeGroceryCategory(
+          typeof obj.category === 'string' ? obj.category : undefined
+        ),
+        removedAt,
+      });
+    }
+    return out.slice(0, MAX_RECENT_REMOVED);
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentRemovedEntries(entries: RecentRemovedGroceryEntry[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      GROCERY_RECENT_REMOVED_KEY,
+      JSON.stringify(entries.slice(0, MAX_RECENT_REMOVED))
+    );
+  } catch {
+    // ignore
+  }
+}
+
 function normalizeQuickNameKey(raw: string): string {
   return raw
     .toLowerCase()
@@ -143,18 +254,6 @@ function buildComparableShoppingListSignature(
     .join('|');
   return `${cleanIds}::${cleanQuick}`;
 }
-
-const GROCERY_CATEGORIES = [
-  'Latticini & Uova',
-  'Pasta, Riso & Pane',
-  'Carne & Pesce',
-  'Frutta & Verdura',
-  'Condimenti & Dispensa',
-  'Colazione & Dolci',
-  'Bevande & Acqua',
-  'Surgelati',
-  'Casa & Altro',
-];
 
 const SUPERMARKET_META: Record<
   SupermarketId,
@@ -221,26 +320,23 @@ function inferGroceryCategory(rawName: string): string | null {
     return 'Colazione & Dolci';
   }
   if (/(pasta sfoglia|pasta brise|pasta brisee)/.test(t)) {
-    return 'Latticini & Uova';
+    return 'Frigo & Surgelati';
   }
-  if (/(pan grattato|pangrattato|pane grattugiato)/.test(t)) {
-    return 'Condimenti & Dispensa';
-  }
-  if (/(orzo perlato)/.test(t)) {
-    return 'Pasta, Riso & Pane';
+  if (/(pan grattato|pangrattato|pane grattugiato|orzo perlato)/.test(t)) {
+    return 'Dispensa';
   }
   if (
     /(succo|spremuta|the freddo|te freddo|acqua|birra|vino|prosecco|cola|aranciata|gassosa|tonica|limonata|bibita|aperitivo|analcolico|integratore)/.test(
       t
     )
   ) {
-    return 'Bevande & Acqua';
+    return 'Bevande';
   }
   if (/(fagiolini)/.test(t)) {
     return 'Frutta & Verdura';
   }
   if (/(surgelat|ghiacciol|bastoncini|sofficini|minestrone|patatine surgelate)/.test(t)) {
-    return 'Surgelati';
+    return 'Frigo & Surgelati';
   }
   if (
     /(biscott|gocciole|abbracci|oro saiwa|petit|digestive|togo|misura|macine|pan di stelle|fette biscottate|brioche|cornett|croissant|merendin|cereali|muesli|fiocchi d'avena|cioccolat|cacao|nutella|crema spalmabile|marmellat|confettur|miele|sciroppo|zucchero|vanillina|lievito|colla di pesce|caffe|orzo solubile|camomilla|tisana|granella|mandorle|nocciole|noci|pinoli|pistacchi|torta|dolce|dolci|plumcake|wafer|gelato|gelati)/.test(
@@ -254,21 +350,14 @@ function inferGroceryCategory(rawName: string): string | null {
       t
     )
   ) {
-    return 'Latticini & Uova';
-  }
-  if (
-    /(pasta|spaghett|penne|fusilli|rigatoni|farfalle|maccheroni|tortell|ravioli|gnocchi|lasagn|tagliatell|riso|risotto|carnaroli|basmati|jasmin|venere|farro|cous cous|pane|panin|bauletto|pancarr|focaccia|pizza|piadina|grissini|cracker|crostini|taralli|saltimbocca|fette|gallette)/.test(
-      t
-    )
-  ) {
-    return 'Pasta, Riso & Pane';
+    return 'Frigo & Surgelati';
   }
   if (
     /(carne|pollo|petto|coscia|fesa|tacchino|manzo|vitello|maiale|suino|bistecca|macinato|hamburger|svizzera|salsicc|wurstel|prosciutto|salame|speck|bresaola|pancetta|mortadella|bacon|guanciale|pesce|tonno|salmone|merluzzo|orata|branzino|gamber|calamar|acciug|alici|sgombro|surimi|trota)/.test(
       t
     )
   ) {
-    return 'Carne & Pesce';
+    return 'Frigo & Surgelati';
   }
   if (
     /(mela|mele|banan|aranc|mandarin|limon|pera|pere|pesca|pesche|albicocc|cilieg|fragol|uva|kiwi|ananas|anguria|melone|avocado|frutta|verdur|insalat|lattuga|rucola|spinac|zucchin|melanzan|peperon|pomodor|carot|patat|cipoll|aglio|scalogn|cavol|broccol|finocchi|sedan|zucca|asparag|funghi|carciof|basilico|salvia|rosmarino|prezzemolo|menta|cetriol|ravanell)/.test(
@@ -278,11 +367,11 @@ function inferGroceryCategory(rawName: string): string | null {
     return 'Frutta & Verdura';
   }
   if (
-    /(olio|aceto|sale|pepe|spezie|farina|amido|maizena|bicarbonato|passata|pelati|polpa|sugo|pesto|ragu|ceci|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|maionese|ketchup|senape|salsa|dado|brodo|insalatissime|olive|capperi|sottaceti|tonno in scatola|senza glutine)/.test(
+    /(pasta|spaghett|penne|fusilli|rigatoni|farfalle|maccheroni|tortell|ravioli|gnocchi|lasagn|tagliatell|riso|risotto|carnaroli|basmati|jasmin|venere|farro|cous cous|pane|panin|bauletto|pancarr|focaccia|pizza|piadina|grissini|cracker|crostini|taralli|saltimbocca|fette|gallette|olio|aceto|sale|pepe|spezie|farina|amido|maizena|bicarbonato|passata|pelati|polpa|sugo|pesto|ragu|ceci|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|maionese|ketchup|senape|salsa|dado|brodo|insalatissime|olive|capperi|sottaceti|tonno in scatola|senza glutine)/.test(
       t
     )
   ) {
-    return 'Condimenti & Dispensa';
+    return 'Dispensa';
   }
   if (
     /(detersiv|sapone|shampoo|bagnoschiuma|dentifricio|spazzolin|carta igienica|scottex|rotoloni|tovaglioli|fazzoletti|spugn|sacch|spazzatura|candeggina|ammorbidente|lavastoviglie|brillantante|pellicola|alluminio|carta forno|deodorante)/.test(
@@ -429,16 +518,49 @@ export function GroceryView({
   catalogLoaded = false,
   cloudShoppingListState = null,
   readOnly = false,
+  isHouseOwner = false,
+  userEmail = null,
+  spesaDeviceId,
+  spesaActorName = 'Dispositivo',
+  onChangeActorName,
+  pushSubscriptions = [],
+  partnerEmails = [],
+  onEnablePush,
+  onSendTestPush,
+  onSavePartnerEmails,
   onSignIn,
   onAddProduct,
   onUpdateProduct,
   onDeleteProduct,
   onSyncShoppingList,
 }: GroceryViewProps) {
+  const fallbackDeviceId = useMemo(() => getOrCreateSpesaDeviceId(), []);
+  const effectiveDeviceId = spesaDeviceId || fallbackDeviceId;
+  const effectiveActorName = spesaActorName || 'Dispositivo';
+
   const [localList, setLocalList] = useState<LocalShoppingListStorage>(() =>
     readLocalShoppingList()
   );
+  const [recentRemoved, setRecentRemoved] = useState<RecentRemovedGroceryEntry[]>(() =>
+    readRecentRemovedEntries()
+  );
+  const [undoBanner, setUndoBanner] = useState<GroceryUndoBanner | null>(null);
+  const [remoteAlert, setRemoteAlert] = useState<GroceryRemoteAlert | null>(null);
+  const [remoteEventLog, setRemoteEventLog] = useState<SpesaCloudEvent[]>([]);
+  const [showSyncModal, setShowSyncModal] = useState(false);
+  const [actorDraft, setActorDraft] = useState(effectiveActorName);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<{
+    tone: 'ok' | 'warn' | 'info';
+    text: string;
+  } | null>(null);
+  const [partnerEmailInput, setPartnerEmailInput] = useState('');
+  const [savingPartners, setSavingPartners] = useState(false);
   const [syncingCloud, setSyncingCloud] = useState(false);
+
+  useEffect(() => {
+    setActorDraft(effectiveActorName);
+  }, [effectiveActorName]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -456,7 +578,7 @@ export function GroceryView({
   const [deleting, setDeleting] = useState(false);
 
   const [name, setName] = useState('');
-  const [category, setCategory] = useState('Condimenti & Dispensa');
+  const [category, setCategory] = useState('Dispensa');
   const [categoryManuallyPicked, setCategoryManuallyPicked] = useState(false);
   const [categoryAutoDetected, setCategoryAutoDetected] = useState(false);
   const [unit, setUnit] = useState('1 kg');
@@ -493,6 +615,17 @@ export function GroceryView({
   const syncingCloudRef = useRef(false);
   const existingProductIdSetRef = useRef<Set<string>>(new Set());
   const sessionAddedIdsRef = useRef<Set<string>>(new Set());
+  const pendingBatchStartedAtRef = useRef<number | null>(null);
+  const pendingBatchEventRef = useRef<{
+    added: string[];
+    removed: string[];
+    cleared: boolean;
+  } | null>(null);
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+  const lastProcessedRemoteEventIdRef = useRef<string | null>(readLastSeenSpesaEventId());
+  const undoTimerRef = useRef<number | null>(null);
+  const remoteAlertTimerRef = useRef<number | null>(null);
 
   const [formDragOffsetY, setFormDragOffsetY] = useState(0);
   const [formIsDragging, setFormIsDragging] = useState(false);
@@ -512,6 +645,170 @@ export function GroceryView({
     quickFeedbackTimerRef.current = window.setTimeout(() => {
       setQuickFeedback(null);
     }, 2600);
+  }
+
+  function recordLocalEvent(action: SpesaCloudEvent['action'], itemNames: string[]) {
+    const cleanNames = itemNames.map((n) => n.trim().slice(0, 40)).filter(Boolean);
+    if (action === 'cleared') {
+      pendingBatchEventRef.current = { added: [], removed: [], cleared: true };
+      return;
+    }
+    const prev = pendingBatchEventRef.current ?? { added: [], removed: [], cleared: false };
+    const addedSet = new Set(prev.added);
+    const removedSet = new Set(prev.removed);
+
+    if (action === 'added') {
+      for (const name of cleanNames) {
+        removedSet.delete(name);
+        addedSet.add(name);
+      }
+      pendingBatchEventRef.current = {
+        added: Array.from(addedSet),
+        removed: Array.from(removedSet),
+        cleared: false,
+      };
+    } else if (action === 'removed') {
+      for (const name of cleanNames) {
+        if (addedSet.has(name)) {
+          addedSet.delete(name);
+        } else {
+          removedSet.add(name);
+        }
+      }
+      pendingBatchEventRef.current = {
+        added: Array.from(addedSet),
+        removed: Array.from(removedSet),
+        cleared: prev.cleared,
+      };
+    } else {
+      pendingBatchEventRef.current = {
+        added: cleanNames.length > 0 ? cleanNames : prev.added,
+        removed: prev.removed,
+        cleared: prev.cleared,
+      };
+    }
+  }
+
+  function pushRemovedEntries(label: string, entries: RecentRemovedGroceryEntry[]) {
+    if (entries.length === 0) return;
+    setRecentRemoved((prev) => {
+      const removedProdIds = new Set(
+        entries.map((e) => e.productId).filter((id): id is string => Boolean(id))
+      );
+      const removedQuickNames = new Set(
+        entries.filter((e) => e.kind === 'quick').map((e) => normalizeQuickNameKey(e.name))
+      );
+      const filtered = prev.filter((p) => {
+        if (p.productId && removedProdIds.has(p.productId)) return false;
+        if (p.kind === 'quick' && removedQuickNames.has(normalizeQuickNameKey(p.name))) return false;
+        return true;
+      });
+      const next = [...entries, ...filtered].slice(0, MAX_RECENT_REMOVED);
+      writeRecentRemovedEntries(next);
+      return next;
+    });
+
+    setUndoBanner({
+      actionId: `undo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      entries,
+    });
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+    }
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoBanner(null);
+      undoTimerRef.current = null;
+    }, 6500);
+  }
+
+  function removeFromRecentRemoved(filterFn: (entry: RecentRemovedGroceryEntry) => boolean) {
+    setRecentRemoved((prev) => {
+      const next = prev.filter(filterFn);
+      writeRecentRemovedEntries(next);
+      return next;
+    });
+  }
+
+  function dismissUndoBanner() {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setUndoBanner(null);
+  }
+
+  function clearRecentRemoved() {
+    dismissUndoBanner();
+    setRecentRemoved([]);
+    writeRecentRemovedEntries([]);
+  }
+
+  function restoreEntriesToList(entries: RecentRemovedGroceryEntry[]) {
+    if (readOnly || entries.length === 0) return;
+    const validProdIds = new Set(products.map((p) => p.id));
+    const entryIdsToDrop = new Set(entries.map((e) => e.entryId));
+    const restoredNames = entries.map((e) => e.name);
+
+    updateLocalList((prev) => {
+      const nextIds = [...prev.ids];
+      const nextQuick = [...prev.quickItems];
+      const existingQuickNames = new Set(
+        nextQuick.map((q) => normalizeQuickNameKey(q.name))
+      );
+
+      for (const entry of entries) {
+        if (entry.kind === 'catalog' && entry.productId && validProdIds.has(entry.productId)) {
+          if (!nextIds.includes(entry.productId)) {
+            nextIds.push(entry.productId);
+          }
+          sessionAddedIdsRef.current.add(entry.productId);
+        } else {
+          const fallbackQuick: QuickGroceryItem = entry.quickItem ?? {
+            id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            name: entry.name,
+            category: normalizeGroceryCategory(entry.category),
+          };
+          const normKey = normalizeQuickNameKey(fallbackQuick.name);
+          if (!existingQuickNames.has(normKey)) {
+            nextQuick.unshift(fallbackQuick);
+            existingQuickNames.add(normKey);
+          }
+        }
+      }
+      return {
+        ids: nextIds,
+        quickItems: nextQuick,
+      };
+    });
+
+    removeFromRecentRemoved((e) => !entryIdsToDrop.has(e.entryId));
+    recordLocalEvent('added', restoredNames);
+  }
+
+  function undoLastRemoval() {
+    if (!undoBanner || readOnly) return;
+    const entries = undoBanner.entries;
+    dismissUndoBanner();
+    restoreEntriesToList(entries);
+    triggerHaptic('success');
+    notifyQuick(
+      entries.length === 1
+        ? `${entries[0].name} rimesso in lista`
+        : `${entries.length} articoli rimessi in lista`
+    );
+  }
+
+  function restoreRecentRemovedEntry(entryId: string) {
+    if (readOnly) return;
+    const target = recentRemoved.find((e) => e.entryId === entryId);
+    if (!target) return;
+    if (undoBanner?.entries.some((e) => e.entryId === entryId)) {
+      dismissUndoBanner();
+    }
+    restoreEntriesToList([target]);
+    triggerHaptic('light');
+    notifyQuick(`${target.name} rimesso in lista`);
   }
 
   function incrementBoughtStats(
@@ -537,22 +834,31 @@ export function GroceryView({
   }
 
   function scheduleAutoCloudSync() {
-    if (readOnly || !onSyncShoppingListRef.current) return;
+    if (readOnlyRef.current || !onSyncShoppingListRef.current) return;
     clearPendingAutoSyncTimer();
+    const now = Date.now();
+    if (pendingBatchStartedAtRef.current === null) {
+      pendingBatchStartedAtRef.current = now;
+    }
+    const elapsedSinceFirstEdit = now - pendingBatchStartedAtRef.current;
+    // Batch rapid taps into a single Firestore write: wait 2.5s idle after last tap, capped at 10s max wait
+    const delayMs = Math.max(0, Math.min(2500, 10_000 - elapsedSinceFirstEdit));
     pendingAutoSyncTimerRef.current = window.setTimeout(() => {
       pendingAutoSyncTimerRef.current = null;
       void flushAutoCloudSync();
-    }, 900);
+    }, delayMs);
   }
 
   async function flushAutoCloudSync() {
     clearPendingAutoSyncTimer();
-    if (readOnly || !onSyncShoppingListRef.current) return;
+    pendingBatchStartedAtRef.current = null;
+    if (readOnlyRef.current || !onSyncShoppingListRef.current) return;
     if (syncingCloudRef.current) {
+      pendingBatchStartedAtRef.current = Date.now();
       pendingAutoSyncTimerRef.current = window.setTimeout(() => {
         pendingAutoSyncTimerRef.current = null;
         void flushAutoCloudSync();
-      }, 600);
+      }, 400);
       return;
     }
 
@@ -570,8 +876,12 @@ export function GroceryView({
         currentCloud.quickItems,
         idSet
       );
-      if (localSig === cloudSig) return;
+      if (localSig === cloudSig) {
+        pendingBatchEventRef.current = null;
+        return;
+      }
     } else if (currentLocal.ids.length === 0 && currentLocal.quickItems.length === 0) {
+      pendingBatchEventRef.current = null;
       return;
     }
 
@@ -579,9 +889,16 @@ export function GroceryView({
   }
 
   useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+      if (remoteAlertTimerRef.current !== null) window.clearTimeout(remoteAlertTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     if (readOnly || !onSyncShoppingList) return;
     const handleFlushOnLeave = () => {
-      if (pendingAutoSyncTimerRef.current !== null) {
+      if (pendingAutoSyncTimerRef.current !== null || pendingBatchStartedAtRef.current !== null) {
         void flushAutoCloudSync();
       }
     };
@@ -609,28 +926,71 @@ export function GroceryView({
     overrideUpdatedAt?: number
   ) {
     lastUserEditAtRef.current = Date.now();
-    setLocalList((prev) => {
-      const next = updater(prev);
-      const saved: LocalShoppingListStorage = {
-        ids: sanitizeShoppingListIds(next.ids),
-        quickItems: sanitizeQuickGroceryItems(next.quickItems),
-        updatedAt: overrideUpdatedAt ?? Date.now(),
-        seededFromLegacy: true,
-        purchaseCounts: next.purchaseCounts ?? prev.purchaseCounts ?? {},
-        lastBoughtAt: next.lastBoughtAt ?? prev.lastBoughtAt ?? {},
-      };
-      localListRef.current = saved;
-      writeLocalShoppingList(saved);
-      return saved;
-    });
+    const prev = localListRef.current;
+    const next = updater(prev);
+    const saved: LocalShoppingListStorage = {
+      ids: sanitizeShoppingListIds(next.ids),
+      quickItems: sanitizeQuickGroceryItems(next.quickItems),
+      updatedAt: overrideUpdatedAt ?? Date.now(),
+      seededFromLegacy: true,
+      purchaseCounts: next.purchaseCounts ?? prev.purchaseCounts ?? {},
+      lastBoughtAt: next.lastBoughtAt ?? prev.lastBoughtAt ?? {},
+    };
+    localListRef.current = saved;
+    writeLocalShoppingList(saved);
+    setLocalList(saved);
     scheduleAutoCloudSync();
   }
 
-  // Adopt newer cross-device cloud shopping list when pushed from another device
+  // Adopt newer cross-device cloud shopping list immediately & surface remote notifications
   useEffect(() => {
-    if (readOnly || !cloudShoppingListState) return;
-    if (pendingAutoSyncTimerRef.current !== null) return;
-    if (Date.now() - lastUserEditAtRef.current < 1800) return;
+    if (!cloudShoppingListState) return;
+
+    const incomingEvent = cloudShoppingListState.lastEvent;
+    const isRemoteEvent = Boolean(
+      incomingEvent && incomingEvent.deviceId !== effectiveDeviceId
+    );
+    const isEchoFromThisDevice = Boolean(
+      incomingEvent && incomingEvent.deviceId === effectiveDeviceId
+    );
+
+    if (
+      isRemoteEvent &&
+      incomingEvent &&
+      incomingEvent.id !== lastProcessedRemoteEventIdRef.current
+    ) {
+      lastProcessedRemoteEventIdRef.current = incomingEvent.id;
+      writeLastSeenSpesaEventId(incomingEvent.id);
+      const summary = formatSpesaEventSummary(incomingEvent);
+      setRemoteAlert({
+        id: incomingEvent.id,
+        text: summary,
+        at: incomingEvent.at,
+      });
+      setRemoteEventLog((prev) =>
+        [incomingEvent, ...prev.filter((e) => e.id !== incomingEvent.id)].slice(0, 12)
+      );
+      if (remoteAlertTimerRef.current !== null) {
+        window.clearTimeout(remoteAlertTimerRef.current);
+      }
+      remoteAlertTimerRef.current = window.setTimeout(() => {
+        setRemoteAlert(null);
+        remoteAlertTimerRef.current = null;
+      }, 8500);
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        void showLocalSpesaNotification('Lista della Spesa', summary, 'myhome-spesa-sync');
+      }
+    }
+
+    if (readOnly) return;
+    if (
+      pendingAutoSyncTimerRef.current !== null ||
+      pendingBatchStartedAtRef.current !== null ||
+      syncingCloudRef.current
+    ) {
+      return;
+    }
+    if (isEchoFromThisDevice && Date.now() - lastUserEditAtRef.current < 15_000) return;
 
     setLocalList((prev) => {
       const idSet = existingProductIdSetRef.current;
@@ -643,7 +1003,8 @@ export function GroceryView({
       const hasNewerTimestamp = cloudShoppingListState.updatedAt > prev.updatedAt;
       const hasFreshCloudUpdate =
         cloudSig !== prevSig &&
-        cloudShoppingListState.updatedAt !== lastAdoptedCloudUpdatedAtRef.current;
+        (isRemoteEvent ||
+          cloudShoppingListState.updatedAt !== lastAdoptedCloudUpdatedAtRef.current);
 
       if (!hasNewerTimestamp && !hasFreshCloudUpdate) return prev;
 
@@ -666,7 +1027,7 @@ export function GroceryView({
       writeLocalShoppingList(adopted);
       return adopted;
     });
-  }, [readOnly, cloudShoppingListState]);
+  }, [readOnly, cloudShoppingListState, effectiveDeviceId]);
 
   // Seed once from legacy Firestore `inShoppingList` booleans on first visit if no cloud list doc exists yet
   useEffect(() => {
@@ -713,7 +1074,7 @@ export function GroceryView({
     setEditingId(null);
     setPromotingQuickId(null);
     setName('');
-    setCategory('Condimenti & Dispensa');
+    setCategory('Dispensa');
     setCategoryManuallyPicked(false);
     setCategoryAutoDetected(false);
     setUnit('1 kg');
@@ -851,7 +1212,7 @@ export function GroceryView({
         setCategory(guessed);
         setCategoryAutoDetected(true);
       } else {
-        setCategory('Condimenti & Dispensa');
+        setCategory('Dispensa');
         setCategoryAutoDetected(false);
       }
     }
@@ -878,7 +1239,7 @@ export function GroceryView({
     setEditingId(item.id);
     setPromotingQuickId(null);
     setName(item.name);
-    setCategory(item.category);
+    setCategory(normalizeGroceryCategory(item.category));
     setCategoryManuallyPicked(true);
     setCategoryAutoDetected(false);
     setUnit(
@@ -926,8 +1287,8 @@ export function GroceryView({
     try {
       const inferred = inferGroceryCategory(name);
       const finalCategory = categoryManuallyPicked
-        ? category.trim() || inferred || 'Condimenti & Dispensa'
-        : inferred || category.trim() || 'Condimenti & Dispensa';
+        ? category.trim() || inferred || 'Dispensa'
+        : inferred || category.trim() || 'Dispensa';
       const nextCatalogPayload: Omit<GroceryProduct, 'id'> = {
         name: name.trim().slice(0, 80),
         category: finalCategory,
@@ -962,6 +1323,22 @@ export function GroceryView({
 
         const wasLocallyInList = localIdsSet.has(editingId);
         if (inShoppingList !== wasLocallyInList) {
+          if (inShoppingList) {
+            recordLocalEvent('added', [nextCatalogPayload.name]);
+            removeFromRecentRemoved((r) => r.productId !== editingId);
+          } else {
+            recordLocalEvent('removed', [nextCatalogPayload.name]);
+            pushRemovedEntries(`${nextCatalogPayload.name} tolto`, [
+              {
+                entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                kind: 'catalog',
+                productId: editingId,
+                name: nextCatalogPayload.name,
+                category: nextCatalogPayload.category,
+                removedAt: Date.now(),
+              },
+            ]);
+          }
           updateLocalList((prev) => {
             const stats = !inShoppingList
               ? incrementBoughtStats(prev, [editingId])
@@ -980,6 +1357,7 @@ export function GroceryView({
         if (typeof newId === 'string' && newId) {
           if (inShoppingList) {
             sessionAddedIdsRef.current.add(newId);
+            recordLocalEvent('added', [nextCatalogPayload.name]);
           }
           updateLocalList((prev) => ({
             ids: inShoppingList ? [...prev.ids, newId] : prev.ids,
@@ -1003,13 +1381,28 @@ export function GroceryView({
 
   function toggleShoppingList(item: GroceryProduct) {
     if (readOnly) return;
-    const nextInList = !localIdsSet.has(item.id);
+    const nextInList = !localListRef.current.ids.includes(item.id);
     let wasSessionAdded = false;
     if (nextInList) {
       sessionAddedIdsRef.current.add(item.id);
-    } else if (sessionAddedIdsRef.current.has(item.id)) {
-      sessionAddedIdsRef.current.delete(item.id);
-      wasSessionAdded = true;
+      recordLocalEvent('added', [item.name]);
+      removeFromRecentRemoved((r) => r.productId !== item.id);
+    } else {
+      if (sessionAddedIdsRef.current.has(item.id)) {
+        sessionAddedIdsRef.current.delete(item.id);
+        wasSessionAdded = true;
+      }
+      recordLocalEvent('removed', [item.name]);
+      pushRemovedEntries(`${item.name} tolto`, [
+        {
+          entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'catalog',
+          productId: item.id,
+          name: item.name,
+          category: item.category,
+          removedAt: Date.now(),
+        },
+      ]);
     }
     updateLocalList((prev) => {
       const stats =
@@ -1098,24 +1491,26 @@ export function GroceryView({
       return {
         matches: [] as GroceryProduct[],
         exactMatch: null as GroceryProduct | null,
-        guessedCategory: 'Condimenti & Dispensa',
+        guessedCategory: 'Dispensa',
       };
     }
     const res = runSmartGrocerySearch(effectiveProducts, [], raw);
     return {
       matches: res.catalogMatches.slice(0, 6).map((entry) => entry.product),
       exactMatch: res.exactCatalogMatch,
-      guessedCategory: inferGroceryCategory(raw) || 'Condimenti & Dispensa',
+      guessedCategory: inferGroceryCategory(raw) || 'Dispensa',
     };
   }, [effectiveProducts, quickAddText]);
 
   function ensureInShoppingList(item: GroceryProduct) {
     if (readOnly) return;
-    if (localIdsSet.has(item.id)) {
+    if (localListRef.current.ids.includes(item.id)) {
       notifyQuick(`${item.name} è già in lista`);
       return;
     }
     sessionAddedIdsRef.current.add(item.id);
+    recordLocalEvent('added', [item.name]);
+    removeFromRecentRemoved((r) => r.productId !== item.id);
     updateLocalList((prev) => ({
       ids: [...prev.ids, item.id],
       quickItems: prev.quickItems,
@@ -1125,6 +1520,20 @@ export function GroceryView({
 
   function removeQuickItem(quickId: string) {
     if (readOnly) return;
+    const target = localListRef.current.quickItems.find((q) => q.id === quickId);
+    if (target) {
+      recordLocalEvent('removed', [target.name]);
+      pushRemovedEntries(`${target.name} tolto`, [
+        {
+          entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'quick',
+          quickItem: target,
+          name: target.name,
+          category: target.category,
+          removedAt: Date.now(),
+        },
+      ]);
+    }
     updateLocalList((prev) => ({
       ids: prev.ids,
       quickItems: prev.quickItems.filter((q) => q.id !== quickId),
@@ -1144,7 +1553,7 @@ export function GroceryView({
       return true;
     }
 
-    const existingQuick = localList.quickItems.find(
+    const existingQuick = localListRef.current.quickItems.find(
       (item) => normalizeQuickNameKey(item.name) === qNorm
     );
     if (existingQuick) {
@@ -1155,8 +1564,12 @@ export function GroceryView({
     const newQuick: QuickGroceryItem = {
       id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: trimmed,
-      category: inferGroceryCategory(trimmed) || 'Condimenti & Dispensa',
+      category: inferGroceryCategory(trimmed) || 'Dispensa',
     };
+    recordLocalEvent('added', [trimmed]);
+    removeFromRecentRemoved(
+      (r) => !(r.kind === 'quick' && normalizeQuickNameKey(r.name) === qNorm)
+    );
     updateLocalList((prev) => ({
       ids: prev.ids,
       quickItems: [newQuick, ...prev.quickItems],
@@ -1174,6 +1587,42 @@ export function GroceryView({
 
   function handleClearLocalList() {
     if (readOnly || totalShoppingListCount === 0) return;
+    const current = localListRef.current;
+    const catalogById = new Map(products.map((p) => [p.id, p]));
+    const now = Date.now();
+    const removedBatch: RecentRemovedGroceryEntry[] = [];
+    for (const id of current.ids) {
+      const prod = catalogById.get(id);
+      if (prod) {
+        removedBatch.push({
+          entryId: `rem_${now}_${id}`,
+          kind: 'catalog',
+          productId: id,
+          name: prod.name,
+          category: prod.category,
+          removedAt: now,
+        });
+      }
+    }
+    for (const qItem of current.quickItems) {
+      removedBatch.push({
+        entryId: `rem_${now}_${qItem.id}`,
+        kind: 'quick',
+        quickItem: qItem,
+        name: qItem.name,
+        category: qItem.category,
+        removedAt: now,
+      });
+    }
+    if (removedBatch.length > 0) {
+      pushRemovedEntries(
+        removedBatch.length === 1
+          ? `${removedBatch[0].name} tolto`
+          : `Lista svuotata (${removedBatch.length})`,
+        removedBatch
+      );
+    }
+    recordLocalEvent('cleared', []);
     updateLocalList((prev) => {
       const stats = incrementBoughtStats(prev, prev.ids);
       return {
@@ -1214,10 +1663,13 @@ export function GroceryView({
 
   async function handleSyncToCloud(silent = false) {
     const syncFn = onSyncShoppingListRef.current;
-    if (readOnly || !syncFn || syncingCloudRef.current) return;
+    if (readOnlyRef.current || !syncFn || syncingCloudRef.current) return;
     clearPendingAutoSyncTimer();
+    pendingBatchStartedAtRef.current = null;
     syncingCloudRef.current = true;
     setSyncingCloud(true);
+    const batchSnapshot = pendingBatchEventRef.current;
+    pendingBatchEventRef.current = null;
     try {
       const currentLocal = localListRef.current;
       const idSet = existingProductIdSetRef.current;
@@ -1226,21 +1678,74 @@ export function GroceryView({
         idSet.size > 0
           ? currentLocal.ids.filter((id) => idSet.has(id))
           : currentLocal.ids;
+
+      let eventToSend: SpesaCloudEvent | undefined;
+      if (batchSnapshot) {
+        if (batchSnapshot.cleared) {
+          eventToSend = {
+            id: `evt_${nextUpdatedAt}_${Math.random().toString(36).slice(2, 6)}`,
+            deviceId: effectiveDeviceId,
+            actorName: effectiveActorName,
+            action: 'cleared',
+            items: [],
+            at: nextUpdatedAt,
+          };
+        } else if (batchSnapshot.added.length > 0 && batchSnapshot.added.length >= batchSnapshot.removed.length) {
+          eventToSend = {
+            id: `evt_${nextUpdatedAt}_${Math.random().toString(36).slice(2, 6)}`,
+            deviceId: effectiveDeviceId,
+            actorName: effectiveActorName,
+            action: 'added',
+            items: batchSnapshot.added.slice(0, 12),
+            at: nextUpdatedAt,
+          };
+        } else if (batchSnapshot.removed.length > 0) {
+          eventToSend = {
+            id: `evt_${nextUpdatedAt}_${Math.random().toString(36).slice(2, 6)}`,
+            deviceId: effectiveDeviceId,
+            actorName: effectiveActorName,
+            action: 'removed',
+            items: batchSnapshot.removed.slice(0, 12),
+            at: nextUpdatedAt,
+          };
+        }
+      }
+
       const payload: GroceryShoppingListCloudState = {
         ids: sanitizeShoppingListIds(filteredIds),
         quickItems: sanitizeQuickGroceryItems(currentLocal.quickItems),
         updatedAt: nextUpdatedAt,
         purchaseCounts: currentLocal.purchaseCounts,
         lastBoughtAt: currentLocal.lastBoughtAt,
+        ...(eventToSend ? { lastEvent: eventToSend } : {}),
       };
       await onSyncToCloudImpl(payload, nextUpdatedAt, silent);
     } catch {
+      if (batchSnapshot && !pendingBatchEventRef.current) {
+        pendingBatchEventRef.current = batchSnapshot;
+      }
       if (!silent) {
         notifyQuick('Errore sincronizzazione cloud: riprova tra poco');
       }
     } finally {
       syncingCloudRef.current = false;
       setSyncingCloud(false);
+
+      // If more taps happened while this Firestore write was in-flight, batch & flush them now
+      const latestLocal = localListRef.current;
+      const idSet = existingProductIdSetRef.current;
+      const latestSig = buildComparableShoppingListSignature(
+        latestLocal.ids,
+        latestLocal.quickItems,
+        idSet
+      );
+      const latestCloud = cloudShoppingListStateRef.current;
+      const cloudSig = latestCloud
+        ? buildComparableShoppingListSignature(latestCloud.ids, latestCloud.quickItems, idSet)
+        : '';
+      if (latestSig !== cloudSig && !readOnlyRef.current) {
+        scheduleAutoCloudSync();
+      }
     }
   }
 
@@ -1253,20 +1758,8 @@ export function GroceryView({
     if (!syncFn) return;
     await syncFn(payload);
     lastAdoptedCloudUpdatedAtRef.current = nextUpdatedAt;
-    setLocalList((prev) => {
-      const synced: LocalShoppingListStorage = {
-        ...prev,
-        ids: payload.ids,
-        quickItems: payload.quickItems,
-        updatedAt: Math.max(prev.updatedAt, nextUpdatedAt),
-        seededFromLegacy: true,
-        purchaseCounts: payload.purchaseCounts ?? prev.purchaseCounts,
-        lastBoughtAt: payload.lastBoughtAt ?? prev.lastBoughtAt,
-      };
-      localListRef.current = synced;
-      writeLocalShoppingList(synced);
-      return synced;
-    });
+    // IMPORTANT: Never overwrite localList.ids/quickItems with stale payload.ids — rapid taps
+    // performed while await syncFn() was in flight must remain intact!
     if (!silent) {
       notifyQuick('Lista sincronizzata col cloud');
     }
@@ -1353,9 +1846,11 @@ export function GroceryView({
   const categoriesPresent = useMemo(() => {
     const set = new Set<string>(GROCERY_CATEGORIES);
     for (const p of effectiveProducts) {
-      if (p.category) set.add(p.category);
+      if (p.category) set.add(normalizeGroceryCategory(p.category));
     }
-    return Array.from(set);
+    return Array.from(set).sort((a, b) =>
+      a.localeCompare(b, 'it', { sensitivity: 'base' })
+    );
   }, [effectiveProducts]);
 
   const hasActiveFilters =
@@ -1363,7 +1858,11 @@ export function GroceryView({
     selectedCategory !== 'all' ||
     searchQuery.trim().length > 0;
 
-  function selectSupermarket(target: 'all' | SupermarketId) {
+  function selectSupermarket(target: 'all' | SupermarketId, forceExact = false) {
+    if (forceExact) {
+      setBestStoreFilter(target);
+      return;
+    }
     const next = target !== 'all' && bestStoreFilter === target ? 'all' : target;
     setBestStoreFilter(next);
   }
@@ -1480,14 +1979,22 @@ export function GroceryView({
         switch (sort.key) {
           case 'name':
             return compareSortValues(a.name, b.name, sort.dir);
-          case 'category':
-            return compareSortValues(a.category, b.category, sort.dir);
-          case 'ins':
-            return compareSortValues(a.priceIns, b.priceIns, sort.dir);
-          case 'md':
-            return compareSortValues(a.priceMd, b.priceMd, sort.dir);
-          case 'conad':
-            return compareSortValues(a.priceConad, b.priceConad, sort.dir);
+          case 'category': {
+            const catDiff = compareSortValues(a.category, b.category, sort.dir);
+            return catDiff !== 0 ? catDiff : compareSortValues(a.name, b.name, 'asc');
+          }
+          case 'ins': {
+            const diff = compareSortValues(a.priceIns, b.priceIns, sort.dir);
+            return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
+          }
+          case 'md': {
+            const diff = compareSortValues(a.priceMd, b.priceMd, sort.dir);
+            return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
+          }
+          case 'conad': {
+            const diff = compareSortValues(a.priceConad, b.priceConad, sort.dir);
+            return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
+          }
         }
       });
   }, [effectiveProducts, onlyShoppingList, selectedCategory, bestStoreFilter, smartCatalogMatchIds, sort]);
@@ -1583,6 +2090,62 @@ export function GroceryView({
     }
   }
 
+  const pushSubscribedHere = pushSubscriptions.some(
+    (s) => s.deviceId === effectiveDeviceId
+  );
+
+  async function handleTriggerEnablePush() {
+    if (!onEnablePush || pushBusy) return;
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      const res = await onEnablePush();
+      setPushFeedback({
+        tone: res.ok ? 'ok' : res.reason === 'ios_pwa_required' ? 'info' : 'warn',
+        text: res.message,
+      });
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleTriggerTestPush() {
+    if (!onSendTestPush || pushBusy) return;
+    setPushBusy(true);
+    try {
+      const res = await onSendTestPush();
+      setPushFeedback({
+        tone: res.ok ? 'ok' : 'warn',
+        text: res.message,
+      });
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleAddPartnerEmail(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = partnerEmailInput.trim().toLowerCase();
+    if (!clean.includes('@') || !onSavePartnerEmails || savingPartners) return;
+    setSavingPartners(true);
+    try {
+      await onSavePartnerEmails([...partnerEmails, clean]);
+      setPartnerEmailInput('');
+    } finally {
+      setSavingPartners(false);
+    }
+  }
+
+  async function handleRemovePartnerEmail(email: string) {
+    if (!onSavePartnerEmails || savingPartners) return;
+    setSavingPartners(true);
+    try {
+      await onSavePartnerEmails(partnerEmails.filter((p) => p !== email));
+    } finally {
+      setSavingPartners(false);
+    }
+  }
+
   return (
     <div className="space-y-4 sm:space-y-5 pb-4">
       {/* ==================== MOBILE BRING!-STYLE EXPERIENCE (< 768px) ==================== */}
@@ -1622,6 +2185,16 @@ export function GroceryView({
         onOpenNewFormWithPrefill={openNewFormWithPrefill}
         onOpenEditForm={openEditForm}
         onPreviewPhoto={openProductPhotoPreview}
+        undoBanner={undoBanner}
+        onUndoLastRemoval={undoLastRemoval}
+        onDismissUndoBanner={dismissUndoBanner}
+        recentRemoved={recentRemoved}
+        onRestoreRecentRemoved={restoreRecentRemovedEntry}
+        onClearRecentRemoved={clearRecentRemoved}
+        remoteAlert={remoteAlert}
+        onDismissRemoteAlert={() => setRemoteAlert(null)}
+        pushSubscribedHere={pushSubscribedHere}
+        onOpenSyncModal={() => setShowSyncModal(true)}
         purchaseCounts={localList.purchaseCounts}
         lastBoughtAt={localList.lastBoughtAt}
         basketSummary={basketSummary}
@@ -1643,12 +2216,25 @@ export function GroceryView({
             <span>Spesa — IN&apos;S · MD · CONAD ({products.length})</span>
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-            Prezzi al kg (salvo diversa indicazione) tra i 3 supermercati · lista sincronizzata automaticamente col cloud tra i dispositivi.
+            Prezzi al kg (salvo diversa indicazione) · lista sincronizzata in tempo reale tra i dispositivi autorizzati.
           </p>
         </div>
 
         {(totalShoppingListCount > 0 || !readOnly) && (
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowSyncModal(true)}
+              className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                pushSubscribedHere
+                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-500/35 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/50'
+                  : 'text-slate-800 dark:text-slate-200 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              <BellRing className="w-3.5 h-3.5 shrink-0" />
+              <span>Sync &amp; Notifiche</span>
+            </button>
+
             {totalShoppingListCount > 0 && (
               <button
                 type="button"
@@ -1687,13 +2273,79 @@ export function GroceryView({
         )}
       </div>
 
+      {remoteAlert && (
+        <div
+          role="status"
+          className="rounded-2xl border border-sky-300 dark:border-sky-500/45 bg-sky-50/90 dark:bg-sky-950/35 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-sky-900 dark:text-sky-100"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <BellRing className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+            <span className="font-semibold truncate">{remoteAlert.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRemoteAlert(null)}
+            aria-label="Chiudi avviso aggiornamento"
+            className="p-1 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 rounded-lg shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {!readOnly && (undoBanner || recentRemoved.length > 0) && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          {undoBanner ? (
+            <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
+              <RotateCcw className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>{undoBanner.label}</span>
+              <button
+                type="button"
+                onClick={undoLastRemoval}
+                className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold transition-colors"
+              >
+                Annulla
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 font-medium">
+              <History className="w-3.5 h-3.5 shrink-0" />
+              <span>Tolti di recente (clicca per rimettere):</span>
+            </div>
+          )}
+
+          {recentRemoved.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {recentRemoved.slice(0, 6).map((entry) => (
+                <button
+                  key={entry.entryId}
+                  type="button"
+                  onClick={() => restoreRecentRemovedEntry(entry.entryId)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-slate-950 dark:hover:bg-emerald-950/35 text-slate-700 dark:text-slate-200 font-medium transition-colors"
+                >
+                  <Plus className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                  <span>{entry.name}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={clearRecentRemoved}
+                className="px-2 py-1 text-[11px] text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+              >
+                Pulisci
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       <AccessUnlockBanner
         isSignedIn={!readOnly}
         onSignIn={onSignIn}
         pageName="Spesa"
         unlockedFeatures={[
-          'Aggiungi o spunta articoli nella lista a costo zero sul DB, anche offline',
-          'Salva prodotti nel catalogo prezzi e sincronizza l’intera lista su cloud in 1 sola operazione',
+          'Sincronizzazione istantanea della lista tra il tuo telefono e quello condiviso',
+          'Notifiche push e in-app quando uno dei due aggiunge o toglie articoli',
         ]}
       />
 
@@ -1931,7 +2583,7 @@ export function GroceryView({
                         Aggiungi &quot;{quickAddText.trim()}&quot; solo in lista
                       </span>
                       <span className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 ml-2">
-                        · {quickMatches.guessedCategory} · 0 op DB
+                        · {quickMatches.guessedCategory} · sync live
                       </span>
                     </div>
                     <Plus className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
@@ -1952,7 +2604,7 @@ export function GroceryView({
           {showCatalogPicker && !quickAddText.trim() && (
             <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 space-y-2">
               <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-0.5">
-                <span>Tocca un prodotto per aggiungerlo alla lista (0 op DB)</span>
+                <span>Tocca un prodotto per aggiungerlo in tempo reale alla lista</span>
                 <span className="font-mono tabular-nums">{offListCatalogItems.length}</span>
               </div>
               {offListCatalogItems.length === 0 ? (
@@ -1991,10 +2643,10 @@ export function GroceryView({
             </div>
           )}
 
-          {/* Local-First Status + Optional 1-Write Cloud Sync Row */}
+          {/* Live Sync Status Row */}
           <div className="border-t border-slate-200/70 dark:border-slate-800/80 pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
             <span>
-              Lista salvata sul dispositivo (0 op DB) ·{' '}
+              Sync live attiva ·{' '}
               <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
                 {totalShoppingListCount}
               </strong>{' '}
@@ -2021,12 +2673,12 @@ export function GroceryView({
                     className="min-h-[36px] sm:min-h-[28px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 rounded-xl transition-colors disabled:opacity-60"
                   >
                     <CloudUpload className="w-3.5 h-3.5 shrink-0" />
-                    <span>{syncingCloud ? 'Invio...' : 'Invia al cloud (1 op)'}</span>
+                    <span>{syncingCloud ? 'Sincronizzazione...' : 'Sincronizza ora'}</span>
                   </button>
                 ) : cloudShoppingListState ? (
                   <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-medium">
                     <Check className="w-3.5 h-3.5 shrink-0" />
-                    <span>Allineata col cloud</span>
+                    <span>Sincronizzata in tempo reale</span>
                   </span>
                 ) : null
               )}
@@ -2710,10 +3362,10 @@ export function GroceryView({
                       </span>
                       {(
                         [
-                          { label: 'Pasta integrale', cat: 'Pasta, Riso & Pane' },
-                          { label: 'Riso integrale', cat: 'Pasta, Riso & Pane' },
-                          { label: 'Pane integrale', cat: 'Pasta, Riso & Pane' },
-                          { label: 'Farina integrale', cat: 'Condimenti & Dispensa' },
+                          { label: 'Pasta integrale', cat: 'Dispensa' },
+                          { label: 'Riso integrale', cat: 'Dispensa' },
+                          { label: 'Pane integrale', cat: 'Dispensa' },
+                          { label: 'Farina integrale', cat: 'Dispensa' },
                           { label: 'Biscotti integrali', cat: 'Colazione & Dolci' },
                         ] as const
                       ).map((opt) => (
@@ -3104,6 +3756,278 @@ export function GroceryView({
         target={photoPreviewTarget}
         onClose={() => setPhotoPreviewTarget(null)}
       />
+
+      {/* ==================== MODAL / BOTTOM SHEET: SYNC & NOTIFICHE SPESA ==================== */}
+      {showSyncModal && (
+        <div
+          onClick={() => setShowSyncModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sincronizzazione e notifiche Spesa"
+          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          >
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Bell className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                  Sync &amp; Notifiche Spesa
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSyncModal(false)}
+                aria-label="Chiudi Sync e Notifiche"
+                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-xl"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 text-xs">
+              <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-950/25 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-emerald-900 dark:text-emerald-200">
+                    Stato sincronizzazione
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    {readOnly
+                      ? 'Sola lettura'
+                      : syncingCloud
+                        ? 'Invio...'
+                        : 'Tempo reale attivo'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-emerald-800/85 dark:text-emerald-200/80 leading-relaxed">
+                  {userEmail
+                    ? `Accesso attivo con ${userEmail}. Ogni aggiunta, modifica o spunta sulla Spesa appare subito su entrambi i telefoni.`
+                    : 'Accedi con il tuo account Google o quello della tua ragazza per sincronizzare e modificare la spesa in tempo reale.'}
+                </p>
+                {readOnly && onSignIn && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSyncModal(false);
+                      onSignIn();
+                    }}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs"
+                  >
+                    Accedi con Google
+                  </button>
+                )}
+              </div>
+
+              {!readOnly && (
+                <div className="space-y-1.5">
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                    Nome visibile nelle notifiche per questo telefono
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={actorDraft}
+                      onChange={(e) => setActorDraft(e.target.value)}
+                      placeholder="Es. Maurizio o Roberta"
+                      className="flex-1 min-h-[42px] px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChangeActorName?.(actorDraft);
+                        setPushFeedback({
+                          tone: 'ok',
+                          text: `Nome dispositivo salvato come "${actorDraft.trim() || 'Dispositivo'}".`,
+                        });
+                      }}
+                      className="min-h-[42px] px-3.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-semibold"
+                    >
+                      Salva
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-slate-100">
+                    <Smartphone className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span>Notifiche Push su questo telefono</span>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      pushSubscribedHere
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {pushSubscribedHere ? 'Attivo' : 'Da attivare'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Su iPhone Safari blocca le notifiche nel browser normale: apri My Home da{' '}
+                  <strong>Condividi → Aggiungi a schermata Home</strong>, apri l&apos;icona e tocca il pulsante qui sotto.
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {onEnablePush && (
+                    <button
+                      type="button"
+                      disabled={pushBusy || readOnly}
+                      onClick={() => void handleTriggerEnablePush()}
+                      className="flex-1 min-w-[190px] min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-400 dark:text-slate-950 font-semibold whitespace-nowrap disabled:opacity-50"
+                    >
+                      <BellRing className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {pushBusy
+                          ? 'Attivazione...'
+                          : pushSubscribedHere
+                            ? 'Aggiorna registrazione notifiche'
+                            : 'Attiva notifiche su questo telefono'}
+                      </span>
+                    </button>
+                  )}
+
+                  {onSendTestPush && (
+                    <button
+                      type="button"
+                      disabled={pushBusy || readOnly}
+                      onClick={() => void handleTriggerTestPush()}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-semibold whitespace-nowrap disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5 shrink-0" />
+                      <span>Test</span>
+                    </button>
+                  )}
+                </div>
+
+                {pushFeedback && (
+                  <div
+                    className={`rounded-xl px-3 py-2 text-[11px] font-medium ${
+                      pushFeedback.tone === 'ok'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+                        : pushFeedback.tone === 'info'
+                          ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200'
+                          : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200'
+                    }`}
+                  >
+                    {pushFeedback.text}
+                  </div>
+                )}
+
+                {pushSubscriptions.length > 0 && (
+                  <div className="pt-1 space-y-1">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      Telefoni registrati ({pushSubscriptions.length})
+                    </div>
+                    <div className="space-y-1">
+                      {pushSubscriptions.map((sub) => (
+                        <div
+                          key={sub.endpoint}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]"
+                        >
+                          <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                            {sub.actorName}
+                            {sub.deviceId === effectiveDeviceId ? ' (questo telefono)' : ''}
+                          </span>
+                          <span className="text-slate-400 dark:text-slate-500 shrink-0 font-mono">
+                            {new Date(sub.updatedAt).toLocaleDateString('it-IT')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {isHouseOwner && (
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+                  <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-slate-100">
+                    <UserPlus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>Account abilitati solo per la Spesa</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Predefiniti: mauminieri@gmail.com, robertadellangelo@hotmail.it. Puoi aggiungere altre email Google abilitate a modificare solo questa pagina:
+                  </p>
+                  <form onSubmit={(e) => void handleAddPartnerEmail(e)} className="flex items-center gap-2">
+                    <input
+                      type="email"
+                      value={partnerEmailInput}
+                      onChange={(e) => setPartnerEmailInput(e.target.value)}
+                      placeholder="email.partner@gmail.com"
+                      className="flex-1 min-h-[40px] px-3 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingPartners || !partnerEmailInput.includes('@')}
+                      className="min-h-[40px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50"
+                    >
+                      Aggiungi
+                    </button>
+                  </form>
+                  {partnerEmails.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {partnerEmails.map((em) => (
+                        <span
+                          key={em}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-[11px] font-medium"
+                        >
+                          <span>{em}</span>
+                          <button
+                            type="button"
+                            disabled={savingPartners}
+                            onClick={() => void handleRemovePartnerEmail(em)}
+                            aria-label={`Rimuovi ${em}`}
+                            className="text-slate-400 hover:text-rose-500"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(remoteEventLog.length > 0 || cloudShoppingListState?.lastEvent) && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Ultime modifiche ricevute
+                  </div>
+                  <div className="space-y-1 max-h-40 overflow-y-auto">
+                    {(remoteEventLog.length > 0
+                      ? remoteEventLog
+                      : cloudShoppingListState?.lastEvent
+                        ? [cloudShoppingListState.lastEvent]
+                        : []
+                    ).map((evt) => (
+                      <div
+                        key={evt.id}
+                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 text-[11px]"
+                      >
+                        <span className="text-slate-800 dark:text-slate-200 truncate">
+                          {formatSpesaEventSummary(evt)}
+                        </span>
+                        <span className="text-slate-400 dark:text-slate-500 shrink-0 font-mono">
+                          {new Date(evt.at).toLocaleTimeString('it-IT', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

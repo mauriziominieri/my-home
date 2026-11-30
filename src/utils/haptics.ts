@@ -1,8 +1,9 @@
 export type HapticStyle = 'light' | 'medium' | 'longPress' | 'success' | 'warning';
 
 const IOS_HAPTIC_ID = '__myhome_ios_taptic_switch';
+let iosPrewarmHooked = false;
 
-function isTouchAppleDevice(): boolean {
+export function isTouchAppleDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
   const isIosUa = /iPad|iPhone|iPod/i.test(ua);
@@ -11,8 +12,8 @@ function isTouchAppleDevice(): boolean {
   return isIosUa || isIpadOs;
 }
 
-function pulseIosTapticSwitch(): void {
-  if (typeof document === 'undefined' || !document.body) return;
+function ensureIosTapticSwitchMounted(): HTMLLabelElement | null {
+  if (typeof document === 'undefined' || !document.body) return null;
   try {
     let input = document.getElementById(IOS_HAPTIC_ID) as HTMLInputElement | null;
     let label = document.querySelector(
@@ -26,19 +27,52 @@ function pulseIosTapticSwitch(): void {
       input.setAttribute('switch', '');
       input.setAttribute('aria-hidden', 'true');
       input.tabIndex = -1;
+      // Keep inside viewport (1x1 clipped) so WebKit does not skip off-screen controls
       input.style.cssText =
-        'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
+        'position:fixed;left:0;top:0;width:2px;height:2px;margin:0;padding:0;border:0;opacity:0.001;clip-path:inset(50%);overflow:hidden;pointer-events:none;z-index:-1;';
 
       label = document.createElement('label');
       label.htmlFor = IOS_HAPTIC_ID;
       label.setAttribute('aria-hidden', 'true');
       label.style.cssText =
-        'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
+        'position:fixed;left:0;top:0;width:2px;height:2px;margin:0;padding:0;border:0;opacity:0.001;clip-path:inset(50%);overflow:hidden;pointer-events:none;z-index:-1;';
 
       document.body.appendChild(input);
       document.body.appendChild(label);
     }
 
+    return label;
+  } catch {
+    return null;
+  }
+}
+
+export function prewarmIosHaptics(): void {
+  if (typeof document === 'undefined' || !isTouchAppleDevice()) return;
+  if (document.body) {
+    ensureIosTapticSwitchMounted();
+  }
+  if (!iosPrewarmHooked) {
+    iosPrewarmHooked = true;
+    const mountOnReady = () => {
+      ensureIosTapticSwitchMounted();
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', mountOnReady, { once: true });
+    }
+    document.addEventListener('pointerdown', mountOnReady, { passive: true, once: true });
+  }
+}
+
+if (typeof window !== 'undefined') {
+  prewarmIosHaptics();
+}
+
+function pulseIosTapticSwitch(): void {
+  const label = ensureIosTapticSwitchMounted();
+  if (!label) return;
+  try {
+    // Must stay synchronous within user interaction so iOS Safari honors Taptic feedback
     label.click();
   } catch {
     // ignore unsupported browsers
@@ -72,10 +106,5 @@ export function triggerHaptic(style: HapticStyle = 'light'): void {
 
   if (isTouchAppleDevice()) {
     pulseIosTapticSwitch();
-    if (style === 'longPress' || style === 'success') {
-      window.setTimeout(() => {
-        pulseIosTapticSwitch();
-      }, 65);
-    }
   }
 }

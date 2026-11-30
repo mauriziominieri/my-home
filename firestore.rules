@@ -121,14 +121,61 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSpesaAccess(data) {
+      return data.keys().hasAll(['ownerUid', 'partnerEmails', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'partnerEmails', 'updatedAt'])
+        && data.ownerUid is string
+        && data.ownerUid.size() >= 1
+        && data.ownerUid.size() <= 128
+        && data.ownerUid == request.auth.uid
+        && data.partnerEmails is list
+        && data.partnerEmails.size() <= 5
+        && (data.partnerEmails.size() < 1 || (data.partnerEmails[0] is string && data.partnerEmails[0].size() >= 5 && data.partnerEmails[0].size() <= 120))
+        && (data.partnerEmails.size() < 2 || (data.partnerEmails[1] is string && data.partnerEmails[1].size() >= 5 && data.partnerEmails[1].size() <= 120))
+        && (data.partnerEmails.size() < 3 || (data.partnerEmails[2] is string && data.partnerEmails[2].size() >= 5 && data.partnerEmails[2].size() <= 120))
+        && (data.partnerEmails.size() < 4 || (data.partnerEmails[3] is string && data.partnerEmails[3].size() >= 5 && data.partnerEmails[3].size() <= 120))
+        && (data.partnerEmails.size() < 5 || (data.partnerEmails[4] is string && data.partnerEmails[4].size() >= 5 && data.partnerEmails[4].size() <= 120))
+        && data.updatedAt is timestamp;
+    }
+
+    function isDefaultSpesaPartnerEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in [
+          'mauminieri@gmail.com',
+          'maury.mi94@gmail.com',
+          'robertadellangelo@hotmail.it',
+          'd0ppia3mmec@gmail.com'
+        ];
+    }
+
+    function isListedSpesaPartnerEmail() {
+      let accessPath = /databases/$(database)/documents/appMeta/spesaAccess;
+      return isSignedIn()
+        && request.auth.token.email is string
+        && exists(accessPath)
+        && get(accessPath).data.partnerEmails is list
+        && request.auth.token.email.lower() in get(accessPath).data.partnerEmails;
+    }
+
+    function isSpesaPartnerForUser(userId) {
+      return isPublicDataOwner(userId)
+        && (isDefaultSpesaPartnerEmail() || isListedSpesaPartnerEmail());
+    }
+
     match /appMeta/{metaId} {
       allow get: if metaId == 'owner'
-        || (isSignedIn() && metaId == 'octopusTariff');
+        || (isSignedIn() && metaId == 'octopusTariff')
+        || (isSignedIn() && metaId == 'spesaAccess');
       allow list: if false;
-      allow create, update: if metaId == 'owner'
-        && isPrimaryOwnerEmail()
-        && isValidAppMetaOwner(incoming())
-        && incoming().updatedAt == request.time;
+      allow create, update: if (metaId == 'owner'
+          && isPrimaryOwnerEmail()
+          && isValidAppMetaOwner(incoming())
+          && incoming().updatedAt == request.time)
+        || (metaId == 'spesaAccess'
+          && isPrimaryOwnerEmail()
+          && isValidSpesaAccess(incoming())
+          && incoming().updatedAt == request.time);
       allow delete: if false;
     }
 
@@ -477,20 +524,30 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isSpesaPartnerWritableArticle(articleId, data) {
+      return articleId != 'app_settings_state'
+        && articleId != 'climate_autopilot_state'
+        && !('manualFileKey' in data)
+        && !('manualFileName' in data)
+        && (data.room == '__spesa__'
+          || (articleId == 'spesa_push_subscriptions_state' && data.room == '__spesa_push__'));
+    }
+
     match /users/{userId}/homeArticles/{articleId} {
       allow get: if isValidId(articleId)
         && (isOwner(userId)
           || (articleId == 'climate_autopilot_state' && isPublicDataOwner(userId))
           || (articleId == 'grocery_shopping_list_state' && isPublicDataOwner(userId))
-          || (isPublicDataOwner(userId) && existing().room == '__spesa__'));
+          || (articleId == 'spesa_push_subscriptions_state' && isSpesaPartnerForUser(userId))
+          || (isPublicDataOwner(userId) && existing().room == '__spesa__' && articleId != 'spesa_push_subscriptions_state'));
       allow list: if (isOwner(userId) && existing().ownerId == userId)
         || (isPublicDataOwner(userId) && existing().room == '__spesa__');
-      allow create: if isOwner(userId)
-        && isValidId(articleId)
+      allow create: if isValidId(articleId)
         && isValidHomeArticle(incoming(), userId)
-        && incoming().createdAt == request.time;
-      allow update: if isOwner(userId)
-        && isValidId(articleId)
+        && incoming().createdAt == request.time
+        && (isOwner(userId)
+          || (isSpesaPartnerForUser(userId) && isSpesaPartnerWritableArticle(articleId, incoming())));
+      allow update: if isValidId(articleId)
         && isValidHomeArticle(incoming(), userId)
         && incoming().ownerId == existing().ownerId
         && (incoming().createdAt == existing().createdAt || incoming().createdAt == request.time)
@@ -498,8 +555,18 @@ service cloud.firestore {
           'name', 'brand', 'model', 'category', 'room',
           'purchaseDate', 'purchasePriceEur', 'warrantyEnd', 'familyWarranty', 'serialNumber',
           'specs', 'notes', 'manualFileKey', 'manualFileName', 'manualExtractText', 'createdAt'
-        ]);
-      allow delete: if isOwner(userId) && isValidId(articleId);
+        ])
+        && (isOwner(userId)
+          || (isSpesaPartnerForUser(userId)
+            && isSpesaPartnerWritableArticle(articleId, existing())
+            && isSpesaPartnerWritableArticle(articleId, incoming())));
+      allow delete: if isValidId(articleId)
+        && (isOwner(userId)
+          || (isSpesaPartnerForUser(userId)
+            && existing().room == '__spesa__'
+            && articleId != 'app_settings_state'
+            && articleId != 'climate_autopilot_state'
+            && articleId != 'spesa_push_subscriptions_state'));
     }
 
     function isValidProductResearch(data, userId) {
