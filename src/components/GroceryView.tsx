@@ -492,6 +492,7 @@ export function GroceryView({
   onSyncShoppingListRef.current = onSyncShoppingList;
   const syncingCloudRef = useRef(false);
   const existingProductIdSetRef = useRef<Set<string>>(new Set());
+  const sessionAddedIdsRef = useRef<Set<string>>(new Set());
 
   const [formDragOffsetY, setFormDragOffsetY] = useState(0);
   const [formIsDragging, setFormIsDragging] = useState(false);
@@ -977,6 +978,9 @@ export function GroceryView({
       } else {
         const newId = await onAddProduct(nextCatalogPayload);
         if (typeof newId === 'string' && newId) {
+          if (inShoppingList) {
+            sessionAddedIdsRef.current.add(newId);
+          }
           updateLocalList((prev) => ({
             ids: inShoppingList ? [...prev.ids, newId] : prev.ids,
             quickItems: promotingQuickId
@@ -1000,8 +1004,16 @@ export function GroceryView({
   function toggleShoppingList(item: GroceryProduct) {
     if (readOnly) return;
     const nextInList = !localIdsSet.has(item.id);
+    let wasSessionAdded = false;
+    if (nextInList) {
+      sessionAddedIdsRef.current.add(item.id);
+    } else if (sessionAddedIdsRef.current.has(item.id)) {
+      sessionAddedIdsRef.current.delete(item.id);
+      wasSessionAdded = true;
+    }
     updateLocalList((prev) => {
-      const stats = !nextInList ? incrementBoughtStats(prev, [item.id]) : undefined;
+      const stats =
+        !nextInList && !wasSessionAdded ? incrementBoughtStats(prev, [item.id]) : undefined;
       return {
         ids: nextInList
           ? [...prev.ids, item.id]
@@ -1103,6 +1115,7 @@ export function GroceryView({
       notifyQuick(`${item.name} è già in lista`);
       return;
     }
+    sessionAddedIdsRef.current.add(item.id);
     updateLocalList((prev) => ({
       ids: [...prev.ids, item.id],
       quickItems: prev.quickItems,

@@ -54,6 +54,7 @@ import {
   getGmailAccessToken,
   getRegisteredBaseDocData,
   getSimulatedBatchPlan,
+  getSimulatedFirestoreOps,
   GMAIL_OAUTH_PROJECT_ID,
   guardedDeleteDoc as deleteDoc,
   guardedSetDoc as setDoc,
@@ -3470,7 +3471,7 @@ export default function App() {
       vmcMax: Boolean(session.vmcMax),
       targetTemp: session.targetTemp,
       rooms: session.rooms,
-      notes: session.notes ? session.notes.slice(0, 240) : '',
+      notes: session.notes && session.notes.trim() ? session.notes.trim().slice(0, 240) : deleteField(),
     };
     const climateDetails: string[] = [];
     const climateFields: string[] = [];
@@ -3615,12 +3616,39 @@ export default function App() {
     );
 
     const touchesToday = existingLog?.date === todayIso;
-    const coupled = touchesToday
-      ? buildCoupledAutopilotUpdate(user.uid, otherLogsOnDate)
-      : null;
+    const autopilotPath = `users/${user.uid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`;
+    const baseHadAutopilot = touchesToday && localVmcFallback ? hasRegisteredBaseDoc(autopilotPath) : false;
+    const baseAutopilotData =
+      baseHadAutopilot ? getRegisteredBaseDocData(autopilotPath) : undefined;
+    const shouldDeleteLocalAutopilot = Boolean(
+      touchesToday &&
+        localVmcFallback &&
+        otherLogsOnDate.length === 0 &&
+        !baseHadAutopilot &&
+        climateAutopilot
+    );
+    const shouldRestoreBaseAutopilot = Boolean(
+      touchesToday &&
+        localVmcFallback &&
+        otherLogsOnDate.length === 0 &&
+        baseHadAutopilot &&
+        baseAutopilotData &&
+        !Boolean(baseAutopilotData.familyWarranty) &&
+        climateAutopilot?.active
+    );
+    const coupled =
+      touchesToday && !shouldDeleteLocalAutopilot && !shouldRestoreBaseAutopilot
+        ? buildCoupledAutopilotUpdate(user.uid, otherLogsOnDate)
+        : null;
 
     try {
-      if (shouldDeleteLocalVmc || shouldRestoreBaseVmc || coupled) {
+      if (
+        shouldDeleteLocalVmc ||
+        shouldRestoreBaseVmc ||
+        shouldDeleteLocalAutopilot ||
+        shouldRestoreBaseAutopilot ||
+        coupled
+      ) {
         const batch = writeBatch(db);
         batch.delete(doc(db, path));
         if (shouldDeleteLocalVmc) {
@@ -3633,7 +3661,14 @@ export default function App() {
             createdAt: serverTimestamp(),
           });
         }
-        if (coupled) {
+        if (shouldDeleteLocalAutopilot) {
+          batch.delete(doc(db, autopilotPath));
+        } else if (shouldRestoreBaseAutopilot && baseAutopilotData) {
+          const restorePayload: Record<string, unknown> = { ...baseAutopilotData };
+          delete restorePayload.updatedAt;
+          restorePayload.createdAt = serverTimestamp();
+          batch.set(doc(db, autopilotPath), restorePayload);
+        } else if (coupled) {
           lastAutopilotSyncKeyRef.current = coupled.syncKey;
           batch.set(doc(db, coupled.statePath), coupled.statePayload);
         }
@@ -3653,7 +3688,19 @@ export default function App() {
             )
           );
         }
-        if (coupled) {
+        if (shouldDeleteLocalAutopilot) {
+          setHomeArticles((prev) => prev.filter((a) => a.id !== CLIMATE_AUTOPILOT_DOC_ID));
+        } else if (shouldRestoreBaseAutopilot && baseAutopilotData) {
+          const restoredArticles = mapRawHomeArticles([
+            { id: CLIMATE_AUTOPILOT_DOC_ID, data: baseAutopilotData },
+          ]);
+          if (restoredArticles[0]) {
+            setHomeArticles((prev) => [
+              ...prev.filter((a) => a.id !== CLIMATE_AUTOPILOT_DOC_ID),
+              restoredArticles[0],
+            ]);
+          }
+        } else if (coupled) {
           setHomeArticles((prev) => {
             const rest = prev.filter((a) => a.id !== CLIMATE_AUTOPILOT_DOC_ID);
             return [
@@ -4413,7 +4460,11 @@ export default function App() {
   ) {
     if (!user) throw new Error('È necessario autenticarsi per aggiornare la bolletta.');
     const basePath = `users/${user.uid}/electricityBills`;
-    const cachedMatches = (rawSnapshotsRef.current.electricityBills || []).filter(
+    const mergedElecDocs = mergeSimulatedOpsIntoRawDocs(
+      basePath,
+      rawSnapshotsRef.current.electricityBills || []
+    );
+    const cachedMatches = mergedElecDocs.filter(
       (entry) => String(entry.data.invoiceNumber || '') === currentInvoiceNumber
     );
     let targetDocId = cachedMatches.find((entry) => /^[a-zA-Z0-9_-]+$/.test(entry.id))?.id;
@@ -4487,17 +4538,30 @@ export default function App() {
   async function handleDeleteElectricityBill(bill: BillRecord) {
     if (!user) return;
     const fileKey = getElectricityBillFileKey(bill.invoiceNumber);
+    const keysToDelete = Array.from(
+      new Set([bill.pdfFileKey, fileKey].filter((k): k is string => Boolean(k)))
+    );
     if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
       const basePath = `users/${user.uid}/electricityBills`;
-      const cachedDocs = (rawSnapshotsRef.current.electricityBills || []).filter(
-        (entry) => String(entry.data.invoiceNumber || '') === bill.invoiceNumber
-      );
-      for (const entry of cachedDocs) {
+      const mergedDocs = mergeSimulatedOpsIntoRawDocs(
+        basePath,
+        rawSnapshotsRef.current.electricityBills || []
+      ).filter((entry) => String(entry.data.invoiceNumber || '') === bill.invoiceNumber);
+      for (const entry of mergedDocs) {
+        if (typeof entry.data.pdfFileKey === 'string' && entry.data.pdfFileKey) {
+          if (!keysToDelete.includes(entry.data.pdfFileKey)) {
+            keysToDelete.push(entry.data.pdfFileKey);
+          }
+        }
         if (/^[a-zA-Z0-9_-]+$/.test(entry.id)) {
           await deleteDoc(doc(db, basePath, entry.id));
         }
       }
-      await deleteVaultFile(fileKey, user.uid);
+      if (keysToDelete.length === 1) {
+        await deleteVaultFile(keysToDelete[0], user.uid);
+      } else if (keysToDelete.length > 1) {
+        await deleteVaultFiles(keysToDelete, user.uid);
+      }
       setElectricityBills((prev) =>
         prev.filter((b) => b.invoiceNumber !== bill.invoiceNumber)
       );
@@ -4547,6 +4611,88 @@ export default function App() {
       const waterPath = `users/${uid}/waterBills`;
       const tariPath = `users/${uid}/tariBills`;
       const gsePath = `users/${uid}/gsePayments`;
+
+      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+        const elecEntries = mergeSimulatedOpsIntoRawDocs(
+          electricityPath,
+          rawSnapshotsRef.current.electricityBills || []
+        );
+        const waterEntries = mergeSimulatedOpsIntoRawDocs(
+          waterPath,
+          rawSnapshotsRef.current.waterBills || []
+        );
+        const tariEntries = mergeSimulatedOpsIntoRawDocs(
+          tariPath,
+          rawSnapshotsRef.current.tariBills || []
+        );
+        const gseEntries = mergeSimulatedOpsIntoRawDocs(
+          gsePath,
+          rawSnapshotsRef.current.gsePayments || []
+        );
+        const localVaultFiles = await listVaultFileMetadata(uid);
+
+        const contractFileKeys = new Set<string>();
+        const nonContractElecEntries = elecEntries.filter((entry) => {
+          const data = entry.data;
+          const record = {
+            supplier: String(data.supplier || ''),
+            year: Number(data.year || 0),
+            invoiceNumber: String(data.invoiceNumber || ''),
+            period: String(data.period || ''),
+            note: data.note ? String(data.note) : undefined,
+          };
+          if (!isOctopusContractRecord(record)) return true;
+          contractFileKeys.add(getElectricityBillFileKey(record.invoiceNumber));
+          return false;
+        });
+
+        const billFileKeys = new Set<string>([
+          ...nonContractElecEntries.map((entry) =>
+            String(entry.data.pdfFileKey || getElectricityBillFileKey(String(entry.data.invoiceNumber || '')))
+          ),
+          ...waterEntries.map((entry) =>
+            String(entry.data.pdfFileKey || getWaterBillFileKey(String(entry.data.invoiceNumber || '')))
+          ),
+          ...tariEntries.map((entry) =>
+            String(entry.data.pdfFileKey || getTariBillFileKey(String(entry.data.noticeNumber || '')))
+          ),
+          ...gseEntries
+            .map((entry) => (typeof entry.data.attachmentFileKey === 'string' ? entry.data.attachmentFileKey : ''))
+            .filter(Boolean),
+        ]);
+        const billFilePrefixes = ['bill_elec_', 'bill_water_', 'bill_tari_', 'gse_payment_'];
+        const isBillFileKey = (key: string) =>
+          billFilePrefixes.some((prefix) => key.startsWith(prefix)) && !contractFileKeys.has(key);
+
+        Object.keys(localVaultFiles).forEach((key) => {
+          if (isBillFileKey(key)) billFileKeys.add(key);
+        });
+        getSimulatedFirestoreOps().forEach((op) => {
+          const fk = op.kind === 'vault_upload' ? op.vaultUpload?.fileKey : undefined;
+          if (fk && isBillFileKey(fk)) billFileKeys.add(fk);
+        });
+
+        await deleteVaultFiles(Array.from(billFileKeys), uid);
+
+        const recordRefs = [
+          ...nonContractElecEntries.map((entry) => doc(db, electricityPath, entry.id)),
+          ...waterEntries.map((entry) => doc(db, waterPath, entry.id)),
+          ...tariEntries.map((entry) => doc(db, tariPath, entry.id)),
+          ...gseEntries.map((entry) => doc(db, gsePath, entry.id)),
+        ];
+        for (let start = 0; start < recordRefs.length; start += 400) {
+          const batch = writeBatch(db);
+          recordRefs.slice(start, start + 400).forEach((billRef) => batch.delete(billRef));
+          await batch.commit();
+        }
+
+        setElectricityBills((current) => current.filter(isOctopusContractRecord));
+        setWaterBills([]);
+        setTariBills([]);
+        setGsePayments([]);
+        return;
+      }
+
       const vaultPath = `users/${uid}/vaultFiles`;
       const vaultChunksPath = `users/${uid}/vaultFileChunks`;
       const [
@@ -4758,8 +4904,26 @@ export default function App() {
     if (!user) return;
     const fileKey = bill.pdfFileKey || getWaterBillFileKey(bill.invoiceNumber);
     if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+      const basePath = `users/${user.uid}/waterBills`;
+      const matchedIds = new Set<string>();
       if (bill.id && /^[a-zA-Z0-9_-]+$/.test(bill.id)) {
-        await deleteDoc(doc(db, `users/${user.uid}/waterBills`, bill.id));
+        matchedIds.add(bill.id);
+      }
+      const mergedDocs = mergeSimulatedOpsIntoRawDocs(
+        basePath,
+        rawSnapshotsRef.current.waterBills || []
+      );
+      for (const entry of mergedDocs) {
+        if (
+          (entry.id === bill.id ||
+            (bill.invoiceNumber && String(entry.data.invoiceNumber || '') === bill.invoiceNumber)) &&
+          /^[a-zA-Z0-9_-]+$/.test(entry.id)
+        ) {
+          matchedIds.add(entry.id);
+        }
+      }
+      for (const docId of matchedIds) {
+        await deleteDoc(doc(db, basePath, docId));
       }
       await deleteVaultFile(fileKey, user.uid);
       setWaterBills((prev) =>
@@ -5220,13 +5384,70 @@ export default function App() {
       serverTimestamp()
     );
     try {
+      const baseCloud = parseGroceryShoppingListDoc(getRegisteredBaseDocData(path));
+      const baseIds = new Set(baseCloud?.ids ?? []);
+      const nextIds = new Set(state.ids);
+      const baseQuickById = new Map((baseCloud?.quickItems ?? []).map((q) => [q.id, q.name]));
+      const nextQuickById = new Map(state.quickItems.map((q) => [q.id, q.name]));
+      const catalogNameById = new Map(
+        homeArticles
+          .filter((a) => a.room === SYSTEM_ROOM_GROCERY)
+          .map((a) => [a.id, a.name])
+      );
+
+      const addedNames: string[] = [];
+      for (const id of state.ids) {
+        if (!baseIds.has(id)) {
+          addedNames.push(catalogNameById.get(id) || 'Prodotto');
+        }
+      }
+      for (const q of state.quickItems) {
+        if (!baseQuickById.has(q.id)) {
+          addedNames.push(q.name);
+        }
+      }
+
+      const removedNames: string[] = [];
+      for (const id of baseCloud?.ids ?? []) {
+        if (!nextIds.has(id)) {
+          removedNames.push(catalogNameById.get(id) || 'Prodotto');
+        }
+      }
+      for (const q of baseCloud?.quickItems ?? []) {
+        if (!nextQuickById.has(q.id)) {
+          removedNames.push(q.name);
+        }
+      }
+
+      const formatPreviewList = (items: string[]) => {
+        if (items.length <= 3) return items.join(', ');
+        return `${items.slice(0, 3).join(', ')} (+${items.length - 3})`;
+      };
+
+      const totalCount = state.ids.length + state.quickItems.length;
+      const details: string[] = [];
+      if (addedNames.length > 0) {
+        details.push(`Aggiunti: ${formatPreviewList(addedNames)}`);
+      }
+      if (removedNames.length > 0) {
+        details.push(`Tolti: ${formatPreviewList(removedNames)}`);
+      }
+      if (details.length === 0) {
+        details.push(
+          totalCount === 0
+            ? 'Lista svuotata'
+            : `${totalCount} ${totalCount === 1 ? 'articolo in lista' : 'articoli in lista'}`
+        );
+      }
+
       setSimulatedOpDetailHint(path, {
-        title: 'Lista spesa attiva',
-        actionLabel: 'Sincronizzazione lista (1 op)',
-        changedFields: ['manualExtractText'],
-        changedDetails: [
-          `${state.ids.length} da catalogo · ${state.quickItems.length} voci rapide`,
-        ],
+        title:
+          totalCount === 0
+            ? 'Lista spesa (vuota)'
+            : `Lista spesa (${totalCount} ${totalCount === 1 ? 'articolo' : 'articoli'})`,
+        actionLabel: 'Lista spesa aggiornata',
+        changedFields: ['specs', 'manualExtractText'],
+        changedDetails: details,
       });
       await setDoc(doc(db, path), payload);
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {

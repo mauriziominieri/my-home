@@ -663,7 +663,10 @@ function describePathSectionAndTitle(
                 : room === '__macchina__' || docId.startsWith('car_')
                   ? 'Macchina'
                   : 'Archivio';
-    const title = String(data?.name || hintedTitle || docId);
+    const title =
+      docId === 'grocery_shopping_list_state'
+        ? String(hintedTitle || data?.name || docId)
+        : String(data?.name || hintedTitle || docId);
     return { section, targetTitle: title };
   }
   if (col === 'climateLogs') {
@@ -800,6 +803,61 @@ function areFirestoreValuesEqual(a: unknown, b: unknown): boolean {
     if (!(k in objB) || !areFirestoreValuesEqual(objA[k], objB[k])) return false;
   }
   return true;
+}
+
+function isGroceryShoppingListPath(cleanPath: string): boolean {
+  return cleanPath.endsWith('/homeArticles/grocery_shopping_list_state');
+}
+
+function parseJsonObjectStrippingUpdatedAt(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return null;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (k === 'updatedAt') continue;
+      out[k] = v;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function areSimulatedFieldValuesEqual(
+  cleanPath: string,
+  key: string,
+  a: unknown,
+  b: unknown
+): boolean {
+  if (
+    isGroceryShoppingListPath(cleanPath) &&
+    (key === 'specs' || key === 'manualExtractText')
+  ) {
+    const objA = parseJsonObjectStrippingUpdatedAt(a);
+    const objB = parseJsonObjectStrippingUpdatedAt(b);
+    if (objA && objB) {
+      return areFirestoreValuesEqual(objA, objB);
+    }
+  }
+  return areFirestoreValuesEqual(a, b);
+}
+
+function isEmptyGroceryShoppingListStateDoc(
+  cleanPath: string,
+  docData: Record<string, unknown> | undefined
+): boolean {
+  if (!isGroceryShoppingListPath(cleanPath) || !docData) return false;
+  const parsed = parseJsonObjectStrippingUpdatedAt(docData.manualExtractText);
+  if (!parsed) return false;
+  const ids = Array.isArray(parsed.ids) ? parsed.ids : [];
+  const quickItems = Array.isArray(parsed.quickItems) ? parsed.quickItems : [];
+  const hasPurchaseCounts =
+    isPlainObject(parsed.purchaseCounts) && Object.keys(parsed.purchaseCounts).length > 0;
+  const hasLastBoughtAt =
+    isPlainObject(parsed.lastBoughtAt) && Object.keys(parsed.lastBoughtAt).length > 0;
+  return ids.length === 0 && quickItems.length === 0 && !hasPurchaseCounts && !hasLastBoughtAt;
 }
 
 function inferDetailFieldKey(detail: string): string | null {
@@ -1067,10 +1125,31 @@ function isVaultKeyPresentInRegisteredBase(fileKey: string): boolean {
   return false;
 }
 
+function collectVaultKeysReferencedInOps(ops: SimulatedFirestoreOp[]): Set<string> {
+  const referenced = new Set<string>();
+  for (const op of ops) {
+    if (op.kind === 'set' && op.data) {
+      for (const fk of collectVaultKeysFromRecord(op.data)) {
+        referenced.add(fk);
+      }
+    } else if (op.kind === 'batch' && op.batchOps?.length) {
+      for (const sub of op.batchOps) {
+        if (sub.op !== 'delete' && sub.data) {
+          for (const fk of collectVaultKeysFromRecord(sub.data)) {
+            referenced.add(fk);
+          }
+        }
+      }
+    }
+  }
+  return referenced;
+}
+
 function compactVaultOps(ops: SimulatedFirestoreOp[]): SimulatedFirestoreOp[] {
   const uploadedIndicesByKey = new Map<string, number[]>();
   const uploadIndicesToDrop = new Set<number>();
   const deletedKeysToDropByOpIndex = new Map<number, Set<string>>();
+  const seenSurvivingDeleteKeys = new Set<string>();
 
   for (let i = 0; i < ops.length; i += 1) {
     const op = ops[i];
@@ -1078,8 +1157,11 @@ function compactVaultOps(ops: SimulatedFirestoreOp[]): SimulatedFirestoreOp[] {
       const k = op.vaultUpload.fileKey;
       localOnlyVaultUploadKeys.add(k);
       const list = uploadedIndicesByKey.get(k) || [];
-      list.push(i);
-      uploadedIndicesByKey.set(k, list);
+      // If an earlier queued upload exists for the same fileKey without an intervening delete, supersede it
+      for (const prevIdx of list) {
+        uploadIndicesToDrop.add(prevIdx);
+      }
+      uploadedIndicesByKey.set(k, [i]);
     } else if (op.kind === 'vault_delete' && op.vaultDelete?.keys?.length) {
       for (const k of op.vaultDelete.keys) {
         const prevUploads = uploadedIndicesByKey.get(k);
@@ -1091,14 +1173,17 @@ function compactVaultOps(ops: SimulatedFirestoreOp[]): SimulatedFirestoreOp[] {
           }
           uploadedIndicesByKey.delete(k);
         }
-        if (createdLocallyOnly && !isVaultKeyPresentInRegisteredBase(k)) {
+        const shouldDropAsLocalOnly = createdLocallyOnly && !isVaultKeyPresentInRegisteredBase(k);
+        const isDuplicateSurvivingDelete = !shouldDropAsLocalOnly && seenSurvivingDeleteKeys.has(k);
+        if (shouldDropAsLocalOnly || isDuplicateSurvivingDelete) {
           let dropSet = deletedKeysToDropByOpIndex.get(i);
           if (!dropSet) {
             dropSet = new Set<string>();
             deletedKeysToDropByOpIndex.set(i, dropSet);
           }
           dropSet.add(k);
-          localOnlyVaultUploadKeys.delete(k);
+        } else {
+          seenSurvivingDeleteKeys.add(k);
         }
       }
     }
@@ -1140,9 +1225,6 @@ function compactSinglePathOps(
   const cleanTarget = targetPath.replace(/^\/+|\/+$/g, '');
   if (!cleanTarget) return ops;
 
-  const { known, baseDoc } = lookupRegisteredBaseDoc(cleanTarget);
-  if (!known) return ops;
-
   type PathOccurrence =
     | { kind: 'standalone'; opIndex: number; op: SimulatedFirestoreOp }
     | {
@@ -1178,6 +1260,14 @@ function compactSinglePathOps(
     }
   }
   if (occurrences.length === 0) return ops;
+
+  const { known, baseDoc } = lookupRegisteredBaseDoc(cleanTarget);
+  const hadLocalCreation = occurrences.some((occ) =>
+    occ.kind === 'standalone'
+      ? occ.op.kind === 'set' && !occ.op.options?.merge
+      : occ.subOp.op === 'set' && !occ.subOp.options?.merge
+  );
+  if (!known && !hadLocalCreation) return ops;
 
   let state: Record<string, unknown> | undefined = baseDoc ? { ...baseDoc } : undefined;
   let currentSerializedPatch: Record<string, unknown> = {};
@@ -1247,10 +1337,12 @@ function compactSinglePathOps(
       compactedBatchSub = { op: 'delete', path: cleanTarget };
     }
   } else if (!baseDoc) {
-    if (occurrences.length === 1) {
+    if (isEmptyGroceryShoppingListStateDoc(cleanTarget, state)) {
+      netZero = true;
+    } else if (occurrences.length === 1) {
       return ops;
-    }
-    const desc = describePathSectionAndTitle(cleanTarget, currentSerializedPatch);
+    } else {
+      const desc = describePathSectionAndTitle(cleanTarget, currentSerializedPatch);
     const mergeFlag = isFullOverwrite && !hasUpdateSubOp ? undefined : { merge: true };
     compactedStandalone = {
       ...firstStandalone,
@@ -1274,12 +1366,13 @@ function compactSinglePathOps(
           ? mergeDetailsForCompactedOp(standaloneOnlyOps, [], true)
           : firstStandalone.changedDetails,
     };
-    compactedBatchSub = {
-      op: hasUpdateSubOp && !isFullOverwrite ? 'update' : 'set',
-      path: cleanTarget,
-      data: currentSerializedPatch,
-      options: mergeFlag,
-    };
+      compactedBatchSub = {
+        op: hasUpdateSubOp && !isFullOverwrite ? 'update' : 'set',
+        path: cleanTarget,
+        data: currentSerializedPatch,
+        options: mergeFlag,
+      };
+    }
   } else {
     const finalState = state || {};
     const allKeys = new Set<string>([
@@ -1297,7 +1390,7 @@ function compactSinglePathOps(
       const inBase = k in baseDoc && baseDoc[k] !== undefined;
       const inFinal = k in finalState && finalState[k] !== undefined;
       if (!inBase && !inFinal) continue;
-      if (inBase && inFinal && areFirestoreValuesEqual(baseDoc[k], finalState[k])) {
+      if (inBase && inFinal && areSimulatedFieldValuesEqual(cleanTarget, k, baseDoc[k], finalState[k])) {
         continue;
       }
       netChangedNonMetaKeys.push(k);
@@ -1350,7 +1443,9 @@ function compactSinglePathOps(
             : lastOcc.kind === 'standalone'
               ? lastOcc.op.actionLabel
               : 'Modifica',
-        targetTitle: desc.targetTitle,
+        targetTitle: isGroceryShoppingListPath(cleanTarget)
+          ? lastStandalone.targetTitle || desc.targetTitle
+          : desc.targetTitle,
         writeCount: 1,
         data: compactData,
         options: compactMerge ? { merge: true } : undefined,
@@ -1411,6 +1506,41 @@ function compactSinglePathOps(
     }
 
     compacted.push(op);
+  }
+
+  if (netZero && wasDeleted && (!baseDoc || hadLocalCreation)) {
+    const pairedKeys = new Set<string>();
+    for (const occ of occurrences) {
+      if (occ.kind === 'standalone') {
+        for (const fk of collectPairedVaultFileKeys(occ.op)) {
+          pairedKeys.add(fk);
+        }
+      } else if (occ.subOp.data) {
+        for (const fk of collectVaultKeysFromRecord(occ.subOp.data)) {
+          pairedKeys.add(fk);
+        }
+      }
+    }
+    if (pairedKeys.size > 0) {
+      const stillReferencedKeys = collectVaultKeysReferencedInOps(compacted);
+      const droppableUploadKeys = new Set<string>();
+      for (const fk of pairedKeys) {
+        localOnlyVaultUploadKeys.add(fk);
+        if (!isVaultKeyPresentInRegisteredBase(fk) && !stillReferencedKeys.has(fk)) {
+          droppableUploadKeys.add(fk);
+        }
+      }
+      if (droppableUploadKeys.size > 0) {
+        return compacted.filter(
+          (op) =>
+            !(
+              op.kind === 'vault_upload' &&
+              op.vaultUpload?.fileKey &&
+              droppableUploadKeys.has(op.vaultUpload.fileKey)
+            )
+        );
+      }
+    }
   }
 
   return compacted;
@@ -1656,11 +1786,11 @@ function isPathNetZeroAgainstBase(
   cleanTarget: string
 ): boolean {
   const { known, baseDoc } = lookupRegisteredBaseDoc(cleanTarget);
-  if (!known || !baseDoc) return false;
 
-  let state: Record<string, unknown> | undefined = { ...baseDoc };
+  let state: Record<string, unknown> | undefined = baseDoc ? { ...baseDoc } : undefined;
   let wasDeleted = false;
   let touched = false;
+  let hadLocalCreation = false;
 
   for (const op of ops) {
     if (
@@ -1669,6 +1799,7 @@ function isPathNetZeroAgainstBase(
     ) {
       touched = true;
       wasDeleted = op.kind === 'delete';
+      if (op.kind === 'set' && !op.options?.merge) hadLocalCreation = true;
       state = applySingleOpToState(state, op, cleanTarget);
     } else if (
       op.kind === 'batch' &&
@@ -1678,13 +1809,19 @@ function isPathNetZeroAgainstBase(
       for (const s of op.batchOps) {
         if (s.path.replace(/^\/+|\/+$/g, '') === cleanTarget) {
           wasDeleted = s.op === 'delete';
+          if (s.op === 'set' && !s.options?.merge) hadLocalCreation = true;
         }
       }
       state = applySingleOpToState(state, op, cleanTarget);
     }
   }
 
-  if (!touched || wasDeleted) return false;
+  if (!touched) return false;
+  if (!known && !hadLocalCreation) return false;
+  if (!baseDoc) {
+    return wasDeleted || isEmptyGroceryShoppingListStateDoc(cleanTarget, state);
+  }
+  if (wasDeleted) return false;
   const finalState = state || {};
   const allKeys = new Set([...Object.keys(baseDoc), ...Object.keys(finalState)]);
   for (const k of allKeys) {
@@ -1692,7 +1829,7 @@ function isPathNetZeroAgainstBase(
     const inBase = k in baseDoc && baseDoc[k] !== undefined;
     const inFinal = k in finalState && finalState[k] !== undefined;
     if (!inBase && !inFinal) continue;
-    if (inBase && inFinal && areFirestoreValuesEqual(baseDoc[k], finalState[k])) continue;
+    if (inBase && inFinal && areSimulatedFieldValuesEqual(cleanTarget, k, baseDoc[k], finalState[k])) continue;
     return false;
   }
   return true;
@@ -1819,7 +1956,7 @@ function foldOrEnqueueSimulatedOp(
               const inBefore = k in beforeState && beforeState[k] !== undefined;
               const inAfter = k in safeAfter && safeAfter[k] !== undefined;
               if (!inBefore && !inAfter) continue;
-              if (inBefore && inAfter && areFirestoreValuesEqual(beforeState[k], safeAfter[k])) {
+              if (inBefore && inAfter && areSimulatedFieldValuesEqual(cleanPath, k, beforeState[k], safeAfter[k])) {
                 continue;
               }
               netKeys.push(k);
@@ -1896,7 +2033,19 @@ function foldOrEnqueueSimulatedOp(
 }
 
 function enqueueSimulatedOp(op: SimulatedFirestoreOp): void {
-  simulatedFirestoreOps = foldOrEnqueueSimulatedOp(simulatedFirestoreOps, op);
+  let next = foldOrEnqueueSimulatedOp(simulatedFirestoreOps, op);
+  const pathsToCompact = new Set<string>();
+  if (op.path) pathsToCompact.add(op.path);
+  if (op.batchOps?.length) {
+    for (const sub of op.batchOps) {
+      if (sub.path) pathsToCompact.add(sub.path);
+    }
+  }
+  for (const p of pathsToCompact) {
+    next = compactSinglePathOps(next, p);
+  }
+  next = compactVaultOps(next);
+  simulatedFirestoreOps = next;
   persistAndEmitSimulatedOps();
 }
 
@@ -2613,6 +2762,9 @@ export async function flushSimulatedFirestoreOps(options?: {
     }
 
     if (failed === 0) {
+      if (simulatedFirestoreOps.length === 0) {
+        localOnlyVaultUploadKeys.clear();
+      }
       quotaExceededObserved = false;
       dismissFirestoreQuotaExceeded();
       clearQuotaRetryState();
