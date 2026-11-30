@@ -7014,7 +7014,9 @@ export default function App() {
   return (
     <div
       className={`min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex transition-colors duration-150 ${
-        activeNav === 'spesa' ? 'max-md:h-dvh max-md:overflow-hidden' : ''
+        activeNav === 'spesa' || activeNav === 'promemoria'
+          ? 'max-md:h-dvh max-md:overflow-hidden'
+          : ''
       }`}
     >
       {/* Desktop Sidebar */}
@@ -7210,7 +7212,11 @@ export default function App() {
       <div
         className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ${
           sidebarPinned ? 'md:pl-60' : 'md:pl-14'
-        } ${activeNav === 'spesa' ? 'max-md:min-h-0 max-md:overflow-hidden' : ''}`}
+        } ${
+          activeNav === 'spesa' || activeNav === 'promemoria'
+            ? 'max-md:min-h-0 max-md:overflow-hidden'
+            : ''
+        }`}
       >
         <header className="min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-white/[0.97] dark:bg-slate-900/[0.97] border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
@@ -7741,7 +7747,7 @@ export default function App() {
 
         <main
           className={`flex-1 min-w-0 overflow-x-hidden max-w-[1800px] w-full mx-auto ${
-            activeNav === 'spesa'
+            activeNav === 'spesa' || activeNav === 'promemoria'
               ? 'max-md:min-h-0 max-md:overflow-y-auto max-md:overscroll-contain'
               : ''
           } ${

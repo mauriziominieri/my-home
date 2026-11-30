@@ -33,6 +33,7 @@ import {
   ClimateAutopilotCard,
   ClimateAutopilotInput,
 } from './ClimateAutopilotCard';
+import { SwipeableSheet } from './SwipeableSheet';
 import { getLocalTodayIso } from '../utils/climateAutopilot';
 import { formatReadingDate } from '../utils/edistribuzioneCsv';
 import {
@@ -1281,15 +1282,16 @@ export function DomoticsView({
 
       {/* Bottom Sheet / Modal for Create or Edit Climate Session */}
       {sessionModalOpen && !readOnly && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4"
-          onClick={() => !submittingLog && setSessionModalOpen(false)}
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="sm"
+          disabled={submittingLog}
+          onSubmit={handleSubmitSession}
+          onDismiss={() => setSessionModalOpen(false)}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-2xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel={editingId ? 'Modifica accensione NeaSmart' : 'Nuova accensione NeaSmart'}
         >
-          <form
-            onSubmit={handleSubmitSession}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-2xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
-          >
             {/* Mobile grab handle */}
             <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
@@ -1611,20 +1613,19 @@ export function DomoticsView({
                     : 'Salva accensione'}
               </button>
             </div>
-          </form>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* Responsive Delete Confirmation Sheet */}
       {pendingDeleteLog && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4"
-          onClick={() => !deletingLog && setPendingDeleteLog(null)}
+        <SwipeableSheet
+          mobileBreakpoint="sm"
+          disabled={deletingLog}
+          onDismiss={() => setPendingDeleteLog(null)}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          ariaLabel="Conferma eliminazione accensione"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4"
-          >
             <div className="sm:hidden pb-1 flex justify-center">
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
             </div>
@@ -1672,8 +1673,7 @@ export function DomoticsView({
                 {deletingLog ? 'Eliminazione...' : 'Elimina definitivamente'}
               </button>
             </div>
-          </div>
-        </div>
+        </SwipeableSheet>
       )}
     </div>
   );

@@ -466,6 +466,12 @@ export interface HomeReminderRecord {
   durationMonths?: number;
   durationDays?: number;
   customEndDate?: string; // YYYY-MM-DD (opzionale, sovrascrive durata)
+  isQuick?: boolean;
+  dueTime?: string; // HH:mm
+  targetAtMs?: number;
+  createdAtMs?: number;
+  alertStartDate?: string; // YYYY-MM-DD (data di partenza avviso)
+  repeatDaily?: boolean; // ripeti avviso ogni giorno
   trackKm?: boolean;
   startKm?: number;
   intervalKm?: number;

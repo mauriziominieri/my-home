@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   Download,
   Maximize2,
@@ -13,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 import { triggerHaptic } from '../utils/haptics';
+import { SwipeableSheet } from './SwipeableSheet';
 
 interface PWAInstallButtonProps {
   variant?: 'compact' | 'drawer';
@@ -69,16 +69,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
   const FullscreenIcon = isFullscreen ? Minimize2 : Maximize2;
 
-  const guideModal =
-    showGuide && typeof document !== 'undefined'
-      ? createPortal(
-          <div
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setShowGuide(false);
-            }}
-            className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          >
-            <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up">
+  const guideModal = showGuide ? (
+    <SwipeableSheet
+      portal
+      mobileBreakpoint="sm"
+      onDismiss={() => setShowGuide(false)}
+      backdropClassName="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+      sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+      ariaLabel="Guida schermo intero"
+    >
               <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5">
@@ -215,11 +214,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               >
                 Ho capito
               </button>
-            </div>
-          </div>,
-          document.body
-        )
-      : null;
+    </SwipeableSheet>
+  ) : null;
 
   return wrap(
     <div

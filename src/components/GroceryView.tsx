@@ -65,6 +65,7 @@ import {
   GroceryPhotoPreviewTarget,
 } from './GroceryPhotoLightbox';
 import { GroceryProductArt } from './GroceryProductArt';
+import { SwipeableSheet } from './SwipeableSheet';
 
 export interface RecentRemovedGroceryEntry {
   entryId: string;
@@ -655,7 +656,6 @@ export function GroceryView({
   const formTouchStartTimeRef = useRef<number>(0);
   const formDragAllowedRef = useRef(false);
   const formBackdropPressRef = useRef(false);
-  const deleteBackdropPressRef = useRef(false);
 
   function notifyQuick(message: string) {
     setQuickFeedback(message);
@@ -3831,21 +3831,16 @@ export function GroceryView({
       })()}
 
       {/* ==================== MODAL / BOTTOM SHEET: ELIMINA PRODOTTO ==================== */}
-      {pendingDelete && (() => {
-        const deleteModalNode = (
-        <div
-          onPointerDown={(e) => {
-            deleteBackdropPressRef.current = e.target === e.currentTarget;
-          }}
-          onClick={(e) => {
-            if (deleteBackdropPressRef.current && e.target === e.currentTarget && !deleting) {
-              setPendingDelete(null);
-            }
-            deleteBackdropPressRef.current = false;
-          }}
-          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+      {pendingDelete && (
+        <SwipeableSheet
+          portal
+          mobileBreakpoint="sm"
+          disabled={deleting}
+          onDismiss={() => setPendingDelete(null)}
+          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          ariaLabel={`Eliminare ${pendingDelete.name}`}
         >
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up">
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
@@ -3878,32 +3873,23 @@ export function GroceryView({
                 {deleting ? 'Eliminazione...' : 'Elimina'}
               </button>
             </div>
-          </div>
-        </div>
-        );
-        return typeof document !== 'undefined'
-          ? createPortal(deleteModalNode, document.body)
-          : deleteModalNode;
-      })()}
+        </SwipeableSheet>
+      )}
       <GroceryPhotoLightbox
         target={photoPreviewTarget}
         onClose={() => setPhotoPreviewTarget(null)}
       />
 
       {/* ==================== MODAL / BOTTOM SHEET: SYNC & NOTIFICHE SPESA ==================== */}
-      {showSyncModal && (() => {
-        const syncModalNode = (
-        <div
-          onClick={() => setShowSyncModal(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Sincronizzazione e notifiche Spesa"
-          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+      {showSyncModal && (
+        <SwipeableSheet
+          portal
+          mobileBreakpoint="sm"
+          onDismiss={() => setShowSyncModal(false)}
+          ariaLabel="Sincronizzazione e notifiche Spesa"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
-          >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -4159,13 +4145,8 @@ export function GroceryView({
                 </div>
               )}
             </div>
-          </div>
-        </div>
-        );
-        return typeof document !== 'undefined'
-          ? createPortal(syncModalNode, document.body)
-          : syncModalNode;
-      })()}
+        </SwipeableSheet>
+      )}
     </div>
   );
 }

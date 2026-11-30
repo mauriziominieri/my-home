@@ -20,6 +20,7 @@ import {
 } from '../types/home';
 import { VINTED_CATEGORIES, VINTED_STATUS_META } from '../utils/vintedStore';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { SwipeableSheet } from './SwipeableSheet';
 
 interface VintedViewProps {
   sales: VintedSaleRecord[];
@@ -738,11 +739,16 @@ export function VintedView({
 
       {/* Bottom Sheet / Modal: Aggiungi o Modifica Vendita */}
       {showForm && !readOnly && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4">
-          <form
-            onSubmit={handleSubmit}
-            className="w-full sm:max-w-2xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
-          >
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="sm"
+          disabled={saving}
+          onSubmit={handleSubmit}
+          onDismiss={closeForm}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-2xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel={editingId ? 'Modifica vendita Vinted' : 'Registra articolo venduto'}
+        >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
               <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
@@ -969,14 +975,19 @@ export function VintedView({
                 {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Salva vendita'}
               </button>
             </div>
-          </form>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* Modal / Bottom Sheet Elimina */}
       {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
+        <SwipeableSheet
+          mobileBreakpoint="sm"
+          disabled={deleting}
+          onDismiss={() => setPendingDelete(null)}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          ariaLabel={`Eliminare ${pendingDelete.title}`}
+        >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
@@ -1009,8 +1020,7 @@ export function VintedView({
                 {deleting ? 'Eliminazione...' : 'Elimina'}
               </button>
             </div>
-          </div>
-        </div>
+        </SwipeableSheet>
       )}
     </div>
   );

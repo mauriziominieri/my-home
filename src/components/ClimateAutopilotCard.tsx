@@ -33,6 +33,7 @@ import {
   isAllDaySlots,
   normalizeTimeSlots,
 } from '../utils/climateTime';
+import { SwipeableSheet } from './SwipeableSheet';
 
 const ROOM_LABELS: Record<RoomId, string> = {
   salone: 'Salone',
@@ -491,15 +492,16 @@ export function ClimateAutopilotCard({
 
       {/* Bottom Sheet / Modal Editor for Autopilot */}
       {showEditor && !readOnly && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4"
-          onClick={() => !saving && setShowEditor(false)}
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="sm"
+          disabled={saving}
+          onSubmit={handleSubmit}
+          onDismiss={() => setShowEditor(false)}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-2xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel={isActive ? 'Modifica combinazione Autopilot' : 'Accendi Autopilot Clima'}
         >
-          <form
-            onSubmit={handleSubmit}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-2xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
-          >
             {/* Mobile drag handle */}
             <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
@@ -819,8 +821,7 @@ export function ClimateAutopilotCard({
                     : 'Accendi e copia ogni giorno'}
               </button>
             </div>
-          </form>
-        </div>
+        </SwipeableSheet>
       )}
     </>
   );

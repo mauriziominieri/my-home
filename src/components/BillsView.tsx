@@ -35,6 +35,7 @@ import { BillImportModal } from './BillImportModal';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { ShareSheetModal } from './ShareSheetModal';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { SwipeableSheet } from './SwipeableSheet';
 import {
   buildElectricityBillSharePayload,
   buildTariBillSharePayload,
@@ -4669,14 +4670,13 @@ export function BillsView({
 
       {/* ==================== MOBILE QUICK ACTION BOTTOM SHEET (<768px) ==================== */}
       {mobileActionTarget && (
-        <div
-          className="fixed inset-0 z-50 md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs"
-          onClick={() => setMobileActionTarget(null)}
+        <SwipeableSheet
+          mobileBreakpoint="md"
+          onDismiss={() => setMobileActionTarget(null)}
+          backdropClassName="fixed inset-0 z-50 md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
+          sheetClassName="w-full bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 space-y-1.5 shadow-2xl animate-sheet-slide-up"
+          ariaLabel={mobileActionTarget.title}
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 space-y-1.5 shadow-2xl"
-          >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
 
             <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
@@ -4912,24 +4912,24 @@ export function BillsView({
             >
               Annulla
             </button>
-          </div>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* ==================== MODAL / BOTTOM SHEET: REGISTRA / MODIFICA BONIFICO GSE ==================== */}
       {showGseForm && !readOnly && (
-        <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
-          onClick={() => {
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="md"
+          disabled={gseSaving}
+          onSubmit={handleSubmitGse}
+          onDismiss={() => {
             setShowGseForm(false);
             setEditingGsePayment(null);
           }}
+          backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-lg max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel={editingGsePayment ? 'Modifica bonifico GSE' : 'Nuovo bonifico GSE'}
         >
-          <form
-            onSubmit={handleSubmitGse}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-lg max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden"
-          >
             <div className="md:hidden pt-3 pb-1 flex justify-center">
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
             </div>
@@ -5038,21 +5038,21 @@ export function BillsView({
                     : 'Salva bonifico'}
               </button>
             </div>
-          </form>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* ==================== MODAL / BOTTOM SHEET: MODIFICA AVVISO TARI ==================== */}
       {editingTariBill && !readOnly && (
-        <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
-          onClick={() => setEditingTariBill(null)}
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="md"
+          disabled={tariSaving}
+          onSubmit={handleSubmitTariEdit}
+          onDismiss={() => setEditingTariBill(null)}
+          backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-lg max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel="Modifica avviso TARI"
         >
-          <form
-            onSubmit={handleSubmitTariEdit}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-lg max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden"
-          >
             <div className="md:hidden pt-3 pb-1 flex justify-center">
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
             </div>
@@ -5158,21 +5158,21 @@ export function BillsView({
                 {tariSaving ? 'Salvataggio...' : 'Salva modifiche'}
               </button>
             </div>
-          </form>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* ==================== MODAL / BOTTOM SHEET: MODIFICA BOLLETTA ACQUA ==================== */}
       {editingWaterBill && !readOnly && (
-        <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
-          onClick={() => setEditingWaterBill(null)}
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="md"
+          disabled={waterSaving}
+          onSubmit={handleSubmitWaterEdit}
+          onDismiss={() => setEditingWaterBill(null)}
+          backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-lg max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel="Modifica bolletta acqua"
         >
-          <form
-            onSubmit={handleSubmitWaterEdit}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-lg max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden"
-          >
             <div className="md:hidden pt-3 pb-1 flex justify-center">
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
             </div>
@@ -5296,8 +5296,7 @@ export function BillsView({
                 {waterSaving ? 'Salvataggio...' : 'Salva modifiche'}
               </button>
             </div>
-          </form>
-        </div>
+        </SwipeableSheet>
       )}
 
       {shareBillItem && (
@@ -5342,8 +5341,14 @@ export function BillsView({
       )}
 
       {pendingBillDelete && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm md:p-4">
-          <div className="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4">
+        <SwipeableSheet
+          mobileBreakpoint="md"
+          disabled={deletingBill}
+          onDismiss={() => setPendingBillDelete(null)}
+          backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 animate-sheet-slide-up"
+          ariaLabel={`Eliminare ${pendingBillDelete.label}`}
+        >
             <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
@@ -5376,8 +5381,7 @@ export function BillsView({
                 {deletingBill ? 'Eliminazione...' : 'Elimina'}
               </button>
             </div>
-          </div>
-        </div>
+        </SwipeableSheet>
       )}
     </div>
   );

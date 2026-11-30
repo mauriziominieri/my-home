@@ -117,10 +117,64 @@ function diffDays(fromDt: Date, toDt: Date): number {
   return Math.round((utcTo - utcFrom) / 86_400_000);
 }
 
+export function addDaysToIso(iso: string, days: number): string {
+  const base = parseIsoLocalDate(iso) || new Date();
+  return toIsoLocal(addDurationToDate(base, 0, 0, days));
+}
+
+export function normalizeTimeHHMM(raw?: string): string {
+  if (!raw) return '';
+  const m = raw.trim().match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (!m) return '';
+  return `${m[1].padStart(2, '0')}:${m[2]}`;
+}
+
+export function formatTimeHHMM(dt: Date): string {
+  return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+}
+
+export function computeLocalTargetMs(dateIso: string, timeHHMM?: string): number | undefined {
+  const norm = normalizeReminderDateIso(dateIso);
+  if (!norm) return undefined;
+  const [y, m, d] = norm.split('-').map(Number);
+  const normTime = normalizeTimeHHMM(timeHHMM) || '09:00';
+  const [hh, mm] = normTime.split(':').map(Number);
+  const dt = new Date(y, m - 1, d, hh, mm, 0, 0);
+  const ms = dt.getTime();
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
+export function formatQuickCountdown(targetAtMs: number, nowMs: number): string {
+  const diffMs = targetAtMs - nowMs;
+  if (diffMs <= 0) {
+    const elapsedMin = Math.floor(Math.abs(diffMs) / 60_000);
+    if (elapsedMin < 2) return 'Adesso!';
+    if (elapsedMin < 60) return `Scattato da ${elapsedMin} min`;
+    const hours = Math.floor(elapsedMin / 60);
+    const remM = elapsedMin % 60;
+    if (hours < 24) {
+      return `Scattato da ${hours}h${remM > 0 ? ` ${remM}m` : ''}`;
+    }
+    const days = Math.floor(hours / 24);
+    return `Scattato da ${days} ${days === 1 ? 'giorno' : 'giorni'}`;
+  }
+  const remMin = Math.ceil(diffMs / 60_000);
+  if (remMin < 60) return `Tra ${remMin} min`;
+  const hours = Math.floor(remMin / 60);
+  const mins = remMin % 60;
+  if (hours < 24) {
+    return `Tra ${hours}h${mins > 0 ? ` ${mins}m` : ''}`;
+  }
+  const days = Math.floor(hours / 24);
+  const remH = hours % 24;
+  return `Tra ${days} ${days === 1 ? 'giorno' : 'giorni'}${remH > 0 ? ` e ${remH}h` : ''}`;
+}
+
 export interface ReminderLifecycleInfo {
   startDateIso: string;
   dueDateIso: string;
   warningStartIso: string;
+  alertStartIso?: string;
   totalDays: number;
   elapsedDays: number;
   remainingDays: number;
@@ -131,12 +185,25 @@ export interface ReminderLifecycleInfo {
   effectiveProgressPct: number;
   isInWarningWindow: boolean;
   isOverdue: boolean;
+  isQuickTriggered?: boolean;
   needsNotificationToday: boolean;
   durationLabel: string;
   remainingHumanLabel: string;
 }
 
-export function formatDurationLabel(r: Pick<HomeReminderRecord, 'durationYears' | 'durationMonths' | 'durationDays' | 'customEndDate'>): string {
+export function formatDurationLabel(
+  r: Pick<
+    HomeReminderRecord,
+    'durationYears' | 'durationMonths' | 'durationDays' | 'customEndDate' | 'isQuick' | 'repeatDaily' | 'dueTime'
+  >
+): string {
+  if (r.isQuick) {
+    const timePart = normalizeTimeHHMM(r.dueTime);
+    if (r.repeatDaily) {
+      return timePart ? `Ogni giorno · ${timePart}` : 'Ripetizione giornaliera';
+    }
+    return timePart ? `Rapido · ore ${timePart}` : 'Promemoria rapido';
+  }
   if (r.customEndDate) return `Scadenza fissa ${formatIsoToItDate(r.customEndDate)}`;
   const y = r.durationYears || 0;
   const m = r.durationMonths || 0;
@@ -167,8 +234,90 @@ export function formatRemainingDaysHuman(days: number): string {
 export function computeReminderLifecycle(
   reminder: HomeReminderRecord,
   todayIso: string,
-  carCurrentKm?: number
+  carCurrentKm?: number,
+  nowMs: number = Date.now()
 ): ReminderLifecycleInfo {
+  if (reminder.isQuick) {
+    const startDt = parseIsoLocalDate(reminder.startDate) || parseIsoLocalDate(todayIso) || new Date();
+    const todayDt = parseIsoLocalDate(todayIso) || new Date();
+    const alertStartIso =
+      normalizeReminderDateIso(reminder.alertStartDate) ||
+      normalizeReminderDateIso(reminder.customEndDate) ||
+      normalizeReminderDateIso(reminder.startDate) ||
+      todayIso;
+    const dueDateIso = normalizeReminderDateIso(reminder.customEndDate) || alertStartIso;
+    const dueDt = parseIsoLocalDate(dueDateIso) || startDt;
+    const dueTime = normalizeTimeHHMM(reminder.dueTime);
+    const targetAtMs =
+      typeof reminder.targetAtMs === 'number' && Number.isFinite(reminder.targetAtMs)
+        ? reminder.targetAtMs
+        : computeLocalTargetMs(alertStartIso, dueTime || '09:00');
+
+    const totalDays = Math.max(1, diffDays(startDt, dueDt));
+    const elapsedDays = Math.max(0, diffDays(startDt, todayDt));
+    const remainingDays = diffDays(todayDt, dueDt);
+
+    const hasStartedDate = todayIso >= alertStartIso;
+    const isHourReached = typeof targetAtMs !== 'number' || nowMs >= targetAtMs;
+    const isQuickTriggered = !reminder.completed && hasStartedDate && isHourReached;
+
+    let timeProgressPct = 0;
+    if (reminder.completed || isQuickTriggered) {
+      timeProgressPct = 100;
+    } else if (typeof targetAtMs === 'number') {
+      const originMs =
+        typeof reminder.createdAtMs === 'number' &&
+        Number.isFinite(reminder.createdAtMs) &&
+        reminder.createdAtMs < targetAtMs
+          ? reminder.createdAtMs
+          : Math.min(startDt.getTime(), targetAtMs - 3_600_000);
+      const span = Math.max(60_000, targetAtMs - originMs);
+      timeProgressPct = Math.min(100, Math.max(0, ((nowMs - originMs) / span) * 100));
+    }
+
+    const isInWarningWindow = isQuickTriggered && reminder.notifyEnabled;
+    const isOverdue = isQuickTriggered && !reminder.repeatDaily;
+    const needsNotificationToday =
+      isInWarningWindow &&
+      (reminder.notifyEmail || reminder.notifyWhatsapp) &&
+      (reminder.repeatDaily
+        ? reminder.lastNotifiedDate !== todayIso
+        : !reminder.lastNotifiedDate);
+
+    let remainingHumanLabel: string;
+    if (reminder.completed) {
+      remainingHumanLabel = `Completato il ${formatIsoToItDate(reminder.completedDate || todayIso)}`;
+    } else if (!hasStartedDate) {
+      remainingHumanLabel = `Parte dal ${formatIsoToItDate(alertStartIso)}${dueTime ? ` · ${dueTime}` : ''}`;
+    } else if (typeof targetAtMs === 'number' && nowMs < targetAtMs) {
+      remainingHumanLabel = `${formatQuickCountdown(targetAtMs, nowMs)}${dueTime ? ` · alle ${dueTime}` : ''}`;
+    } else if (reminder.repeatDaily) {
+      remainingHumanLabel = `Attivo oggi${dueTime ? ` · dalle ${dueTime}` : ''} · ogni giorno`;
+    } else if (typeof targetAtMs === 'number') {
+      remainingHumanLabel = `${formatQuickCountdown(targetAtMs, nowMs)}${dueTime ? ` · ${dueTime}` : ''}`;
+    } else {
+      remainingHumanLabel = 'Avviso attivo';
+    }
+
+    return {
+      startDateIso: toIsoLocal(startDt),
+      dueDateIso,
+      warningStartIso: alertStartIso,
+      alertStartIso,
+      totalDays,
+      elapsedDays,
+      remainingDays,
+      timeProgressPct,
+      effectiveProgressPct: timeProgressPct,
+      isInWarningWindow,
+      isOverdue,
+      isQuickTriggered,
+      needsNotificationToday,
+      durationLabel: formatDurationLabel(reminder),
+      remainingHumanLabel,
+    };
+  }
+
   const startDt = parseIsoLocalDate(reminder.startDate) || parseIsoLocalDate(todayIso) || new Date();
   const todayDt = parseIsoLocalDate(todayIso) || new Date();
   const explicitEnd = reminder.customEndDate ? parseIsoLocalDate(reminder.customEndDate) : null;
@@ -338,6 +487,18 @@ export function articleToReminder(article: HomeArticleRecord): HomeReminderRecor
         durationMonths: typeof parsed.durationMonths === 'number' ? parsed.durationMonths : 0,
         durationDays: typeof parsed.durationDays === 'number' ? parsed.durationDays : 0,
         customEndDate: normalizeReminderDateIso(parsed.customEndDate) || undefined,
+        isQuick: Boolean(parsed.isQuick),
+        dueTime: normalizeTimeHHMM(parsed.dueTime) || undefined,
+        targetAtMs:
+          typeof parsed.targetAtMs === 'number' && Number.isFinite(parsed.targetAtMs)
+            ? parsed.targetAtMs
+            : undefined,
+        createdAtMs:
+          typeof parsed.createdAtMs === 'number' && Number.isFinite(parsed.createdAtMs)
+            ? parsed.createdAtMs
+            : undefined,
+        alertStartDate: normalizeReminderDateIso(parsed.alertStartDate) || undefined,
+        repeatDaily: Boolean(parsed.repeatDaily),
         trackKm: Boolean(parsed.trackKm),
         startKm: typeof parsed.startKm === 'number' ? parsed.startKm : undefined,
         intervalKm: typeof parsed.intervalKm === 'number' ? parsed.intervalKm : undefined,
@@ -392,19 +553,23 @@ export function reminderToArticlePayload(
   const startIso = normalizeReminderDateIso(reminder.startDate) || toIsoLocal(new Date());
   const dueIso = computeReminderLifecycle({ ...reminder, id: 'preview', startDate: startIso }, startIso).dueDateIso;
   const serialized = JSON.stringify({ ...reminder, startDate: startIso }).slice(0, 12_000);
+  const cleanNotes = reminder.notes?.trim().slice(0, 240);
   return {
     name: reminder.title.trim().slice(0, 80) || 'Promemoria',
     brand: reminder.category.slice(0, 60),
-    model: formatDurationLabel(reminder).slice(0, 80),
+    model: (formatDurationLabel(reminder).trim() || 'Promemoria').slice(0, 80),
     category: 'altro',
     room: SYSTEM_ROOM_REMINDERS,
     familyWarranty: Boolean(reminder.notifyEnabled),
     purchaseDate: formatIsoToItDate(startIso).slice(0, 20),
     warrantyEnd: formatIsoToItDate(dueIso).slice(0, 20),
     specs: `NOTIFY:${reminder.notifyEnabled ? 'ON' : 'OFF'}|LEAD:${reminder.leadMonths}M${reminder.leadDays}D|DONE:${reminder.completed ? 1 : 0}${
-      typeof reminder.capacityPct === 'number' ? `|CAP:${reminder.capacityPct}%` : ''
-    }`.slice(0, 240),
-    notes: reminder.notes ? reminder.notes.trim().slice(0, 240) : undefined,
+      reminder.isQuick ? `|QUICK:${reminder.repeatDaily ? 'DAILY' : 'ONCE'}` : ''
+    }${typeof reminder.capacityPct === 'number' ? `|CAP:${reminder.capacityPct}%` : ''}`.slice(
+      0,
+      240
+    ),
+    notes: cleanNotes || undefined,
     manualExtractText: serialized,
   };
 }
@@ -583,12 +748,22 @@ export function buildDailyReminderDigestText(
   ];
 
   items.forEach(({ reminder, lifecycle }, idx) => {
-    const statusTag = lifecycle.isOverdue ? 'SCADUTO' : 'IN SCADENZA';
-    const pct = Math.round(lifecycle.effectiveProgressPct);
-    lines.push(
-      `${idx + 1}. [${statusTag}] ${reminder.title}`,
-      `   Scadenza: ${formatIsoToItDate(lifecycle.dueDateIso)} · ${lifecycle.remainingHumanLabel} · Avanzamento: ${pct}%`
-    );
+    if (reminder.isQuick) {
+      const quickTag = reminder.repeatDaily ? 'OGNI GIORNO' : 'RAPIDO';
+      lines.push(
+        `${idx + 1}. [${quickTag}] ${reminder.title}`,
+        `   ${lifecycle.remainingHumanLabel} · Avvio avviso: ${formatIsoToItDate(
+          lifecycle.alertStartIso || lifecycle.dueDateIso
+        )}${reminder.dueTime ? ` alle ${reminder.dueTime}` : ''}`
+      );
+    } else {
+      const statusTag = lifecycle.isOverdue ? 'SCADUTO' : 'IN SCADENZA';
+      const pct = Math.round(lifecycle.effectiveProgressPct);
+      lines.push(
+        `${idx + 1}. [${statusTag}] ${reminder.title}`,
+        `   Scadenza: ${formatIsoToItDate(lifecycle.dueDateIso)} · ${lifecycle.remainingHumanLabel} · Avanzamento: ${pct}%`
+      );
+    }
     if (lifecycle.kmProgressPct !== undefined && reminder.intervalKm) {
       lines.push(
         `   Km percorsi dal cambio: ${lifecycle.kmElapsed?.toLocaleString('it-IT')} / ${reminder.intervalKm.toLocaleString('it-IT')} km (restano ${lifecycle.kmRemaining?.toLocaleString('it-IT')} km)`

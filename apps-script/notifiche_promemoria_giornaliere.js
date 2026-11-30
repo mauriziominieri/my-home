@@ -215,6 +215,37 @@ function checkMyHomeRemindersDaily() {
       return;
     }
 
+    if (r.isQuick) {
+      var quickStartIso =
+        normalizeIso_(r.alertStartDate) ||
+        normalizeIso_(r.customEndDate) ||
+        normalizeIso_(r.startDate) ||
+        todayIso;
+      if (todayIso < quickStartIso) {
+        Logger.log('Saltato promemoria rapido "' + r.title + '": parte il ' + quickStartIso);
+        return;
+      }
+      if (!r.repeatDaily && r.lastNotifiedDate) {
+        Logger.log('Saltato promemoria rapido singolo "' + r.title + '": già notificato il ' + r.lastNotifiedDate);
+        return;
+      }
+      var quickTimeNote = r.dueTime ? ' ore ' + r.dueTime : '';
+      var quickRepeatNote = r.repeatDaily ? ' · ogni giorno' : ' · avviso singolo';
+      var quickNotesPart = r.notes ? ' — ' + r.notes : '';
+      var quickLine =
+        '• [Rapido] ' +
+        r.title +
+        ' (dal ' +
+        quickStartIso +
+        quickTimeNote +
+        quickRepeatNote +
+        ')' +
+        quickNotesPart;
+      if (r.notifyEmail !== false) emailAlerts.push(quickLine);
+      if (r.notifyWhatsapp === true) whatsappAlerts.push(quickLine);
+      return;
+    }
+
     var startIso = normalizeIso_(r.startDate) || todayIso;
     var dueIso =
       normalizeIso_(r.customEndDate) ||

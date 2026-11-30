@@ -36,6 +36,7 @@ import type {
 } from './GroceryView';
 import { GroceryProductArt } from './GroceryProductArt';
 import { SortState } from './SortableHeader';
+import { SwipeableSheet } from './SwipeableSheet';
 
 type MobileGroceryLayoutMode = 'grid' | 'list';
 type GrocerySortKey = 'name' | 'category' | 'ins' | 'md' | 'conad' | 'saving';
@@ -1522,18 +1523,14 @@ export function GroceryMobileView({
   );
 
   const pickerPortalNode = activePicker ? (
-    <div
-      className="md:hidden fixed inset-0 z-[75] bg-slate-950/45 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
-      onClick={() => setActivePicker(null)}
-      role="dialog"
-      aria-modal="true"
-      aria-label={activePicker === 'category' ? 'Filtra per categoria' : 'Ordina prodotti'}
+    <SwipeableSheet
+      onDismiss={() => setActivePicker(null)}
+      mobileBreakpoint="always"
+      backdropClassName="md:hidden fixed inset-0 z-[75] bg-slate-950/45 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
+      sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[75vh] flex flex-col animate-sheet-slide-up"
+      ariaLabel={activePicker === 'category' ? 'Filtra per categoria' : 'Ordina prodotti'}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[75vh] flex flex-col animate-sheet-slide-up"
-      >
-        <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-2" />
+        <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-2 shrink-0" />
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             {activePicker === 'category' ? 'Filtra per categoria' : 'Ordina prodotti'}
@@ -1769,8 +1766,7 @@ export function GroceryMobileView({
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </SwipeableSheet>
   ) : null;
 
   const renderCategoryGroupHeader = (category: string, count: number, highlighted: boolean) => {

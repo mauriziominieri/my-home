@@ -20,6 +20,7 @@ import {
   PdfExtractResult,
   PdfItalianAnalysis,
 } from '../utils/pdfItalianExtractor';
+import { SwipeableSheet } from './SwipeableSheet';
 
 export interface PdfItalianTrimTarget {
   title: string;
@@ -308,15 +309,15 @@ export const PdfItalianTrimModal: React.FC<PdfItalianTrimModalProps> = ({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/65 backdrop-blur-xs md:p-4"
-      onClick={onClose}
+    <SwipeableSheet
+      mobileBreakpoint="md"
+      disabled={saving}
+      onDismiss={onClose}
+      backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/65 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+      sheetClassName="w-full md:max-w-xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+      ariaLabel={`Estrai solo Italiano ${target.title}`}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full md:max-w-xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden"
-      >
-        <div className="md:hidden pt-3 pb-1 flex justify-center">
+        <div className="md:hidden pt-3 pb-1 flex justify-center shrink-0">
           <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
         </div>
 
@@ -559,7 +560,6 @@ export const PdfItalianTrimModal: React.FC<PdfItalianTrimModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </SwipeableSheet>
   );
 };

@@ -18,6 +18,7 @@ import {
   StoredVaultFile,
   VAULT_UPDATED_EVENT,
 } from '../utils/documentVault';
+import { SwipeableSheet } from './SwipeableSheet';
 
 interface ShareSheetModalProps {
   item: ShareableItemPayload;
@@ -139,8 +140,14 @@ export function ShareSheetModal({
   const sizeLabel = attachedFile ? formatFileSize(attachedFile.size) : '';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden">
+    <SwipeableSheet
+      mobileBreakpoint="sm"
+      disabled={deletingItem}
+      onDismiss={onClose}
+      backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
+      sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+      ariaLabel={`Condividi ${item.title}`}
+    >
         <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
           <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
         </div>
@@ -330,7 +337,6 @@ export function ShareSheetModal({
             </p>
           )}
         </div>
-      </div>
-    </div>
+    </SwipeableSheet>
   );
 }

@@ -78,6 +78,7 @@ import {
   toggleSort,
 } from './SortableHeader';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { attachSwipeDownDismiss, SwipeableSheet } from './SwipeableSheet';
 
 const ROOM_LABELS: Record<RoomId, string> = {
   salone: 'Salone',
@@ -189,6 +190,7 @@ export function EnergyDatabaseView({
   const [showFasciaInfo, setShowFasciaInfo] = useState<boolean>(false);
   const [liveTick, setLiveTick] = useState<number>(() => Date.now());
   const [dragAnchorIso, setDragAnchorIso] = useState<string | null>(null);
+  const selectedDayBackdropRef = useRef<HTMLDivElement | null>(null);
   const selectedDayPanelRef = useRef<HTMLDivElement | null>(null);
 
   type ComboSortKey =
@@ -341,6 +343,20 @@ export function EnergyDatabaseView({
       document.removeEventListener('mousedown', handlePointerDownOutside);
     };
   }, [selectedDayIso, selectedDayIsos.length, highlightedComboKeys.length, pendingDeleteLog]);
+
+  useEffect(() => {
+    const panelEl = selectedDayPanelRef.current;
+    if (!selectedDayIso || !panelEl) return;
+    return attachSwipeDownDismiss(panelEl, selectedDayBackdropRef.current, {
+      mobileBreakpoint: 'md',
+      onDismiss: () => {
+        setSelectedDayIso(null);
+        setSelectedDayIsos([]);
+        setShowInlineForm(false);
+        setEditingLogId(null);
+      },
+    });
+  }, [selectedDayIso]);
 
   function openNewInlineForm(iso: string) {
     const defaultMode = getDefaultModeForIso(iso);
@@ -2510,6 +2526,7 @@ export function EnergyDatabaseView({
         )}
         {selectedDayIso && (
           <div
+            ref={selectedDayBackdropRef}
             onClick={(e) => {
               if (e.target === e.currentTarget) {
                 setSelectedDayIso(null);
@@ -4484,14 +4501,14 @@ export function EnergyDatabaseView({
       )}
 
       {pendingDeleteLog && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4"
-          onClick={() => !deletingLog && setPendingDeleteLog(null)}
+        <SwipeableSheet
+          mobileBreakpoint="sm"
+          disabled={deletingLog}
+          onDismiss={() => setPendingDeleteLog(null)}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          ariaLabel="Attenzione: conferma eliminazione"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4"
-          >
             <div className="sm:hidden pb-1 flex justify-center">
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
             </div>
@@ -4539,8 +4556,7 @@ export function EnergyDatabaseView({
                 {deletingLog ? 'Eliminazione...' : 'Elimina definitivamente'}
               </button>
             </div>
-          </div>
-        </div>
+        </SwipeableSheet>
       )}
     </div>
   );

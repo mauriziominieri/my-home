@@ -55,6 +55,7 @@ import {
 } from '../utils/documentVault';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ShareSheetModal } from './ShareSheetModal';
+import { SwipeableSheet } from './SwipeableSheet';
 
 interface CarViewProps {
   profile: CarProfile;
@@ -2079,11 +2080,16 @@ export function CarView({
 
       {/* ==================== MODAL / BOTTOM SHEET: MODIFICA POLIZZA ==================== */}
       {editingPolicy && !readOnly && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4">
-          <form
-            onSubmit={handleSubmitPolicy}
-            className="w-full sm:max-w-3xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
-          >
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="sm"
+          disabled={savingPolicy}
+          onSubmit={handleSubmitPolicy}
+          onDismiss={() => setEditingPolicy(false)}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-3xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel={`Modifica Polizza ${policyDraft.company}`}
+        >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
               <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
@@ -2282,17 +2288,21 @@ export function CarView({
                 {savingPolicy ? 'Salvataggio...' : 'Salva polizza'}
               </button>
             </div>
-          </form>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* ==================== MODAL / BOTTOM SHEET: DATI VEICOLO ==================== */}
       {editingProfile && !readOnly && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4">
-          <form
-            onSubmit={handleSubmitProfile}
-            className="w-full sm:max-w-4xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
-          >
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="sm"
+          disabled={savingProfile}
+          onSubmit={handleSubmitProfile}
+          onDismiss={() => setEditingProfile(false)}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-4xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel={`Modifica Scheda Veicolo ${profile.plate}`}
+        >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
               <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
@@ -2740,17 +2750,24 @@ export function CarView({
                 {savingProfile ? 'Salvataggio...' : 'Salva dati veicolo'}
               </button>
             </div>
-          </form>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* ==================== MODAL / BOTTOM SHEET: REGISTRA INTERVENTO ==================== */}
       {showLogForm && !readOnly && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4">
-          <form
-            onSubmit={handleSubmitLog}
-            className="w-full sm:max-w-2xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
-          >
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="sm"
+          disabled={savingLog}
+          onSubmit={handleSubmitLog}
+          onDismiss={() => {
+            setShowLogForm(false);
+            resetLogForm();
+          }}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-2xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel={editingLogId ? 'Modifica intervento' : `Nuovo intervento ${profile.plate}`}
+        >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
               <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
@@ -2879,14 +2896,19 @@ export function CarView({
                 {savingLog ? 'Salvataggio...' : editingLogId ? 'Salva modifiche' : 'Salva intervento'}
               </button>
             </div>
-          </form>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* Modal Elimina Documento Auto */}
       {pendingDeleteDoc && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
+        <SwipeableSheet
+          mobileBreakpoint="sm"
+          disabled={deletingDoc}
+          onDismiss={() => setPendingDeleteDoc(null)}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          ariaLabel={`Eliminare ${pendingDeleteDoc.fileName || pendingDeleteDoc.title}`}
+        >
             <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
@@ -2919,14 +2941,19 @@ export function CarView({
                 {deletingDoc ? 'Eliminazione...' : 'Elimina'}
               </button>
             </div>
-          </div>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* Modal Elimina Log */}
       {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
+        <SwipeableSheet
+          mobileBreakpoint="sm"
+          disabled={deleting}
+          onDismiss={() => setPendingDelete(null)}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          ariaLabel={`Eliminare ${pendingDelete.title}`}
+        >
             <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
@@ -2959,8 +2986,7 @@ export function CarView({
                 {deleting ? 'Eliminazione...' : 'Elimina'}
               </button>
             </div>
-          </div>
-        </div>
+        </SwipeableSheet>
       )}
 
       {shareDocItem && (

@@ -1,9 +1,11 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Bell,
   BellOff,
   BellRing,
+  Calendar,
   Check,
   CheckCircle2,
   Clock,
@@ -14,10 +16,10 @@ import {
   List,
   Mail,
   MessageCircle,
-  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
+  Repeat,
   RotateCcw,
   Search,
   Send,
@@ -26,6 +28,7 @@ import {
   Sparkles,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   CarProfile,
@@ -36,16 +39,22 @@ import {
 import { auth } from '../firebase';
 import { resolveApiUrl } from '../utils/apiBase';
 import {
+  addDaysToIso,
   buildDailyReminderDigestText,
+  computeLocalTargetMs,
   computeReminderLifecycle,
   formatIsoToItDate,
+  formatTimeHHMM,
   normalizeReminderDateIso,
+  normalizeTimeHHMM,
   REMINDER_CATEGORY_META,
   REMINDER_PRESETS,
   ReminderLifecycleInfo,
   ReminderTemplatePreset,
 } from '../utils/remindersStore';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { RemindersMobileView } from './RemindersMobileView';
+import { SwipeableSheet } from './SwipeableSheet';
 
 interface RemindersViewProps {
   reminders: HomeReminderRecord[];
@@ -76,7 +85,14 @@ function buildWhatsAppUrl(phoneRaw: string | undefined, text: string): string {
   return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 
-function getBatteryCapacityMeta(capPct: number) {
+function toLocalIsoDate(dt: Date): string {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getBatteryCapacityMeta(capPct: number) {
   const clamped = Math.max(0, Math.min(100, Math.round(capPct)));
   if (clamped <= 40) {
     return {
@@ -114,7 +130,7 @@ function getBatteryCapacityMeta(capPct: number) {
   };
 }
 
-function BatteryCellVisual({
+export function BatteryCellVisual({
   percent,
   size = 'md',
 }: {
@@ -194,7 +210,7 @@ function BatteryCellVisual({
   );
 }
 
-type EnrichedReminderEntry = {
+export type EnrichedReminderEntry = {
   reminder: HomeReminderRecord;
   lifecycle: ReminderLifecycleInfo;
 };
@@ -217,7 +233,7 @@ export function RemindersView({
   onMarkNotifiedToday,
 }: RemindersViewProps) {
   const [filterCategory, setFilterCategory] = useState<
-    'all' | ReminderCategory | 'in_scadenza' | 'completati'
+    'all' | ReminderCategory | 'in_scadenza' | 'rapidi' | 'completati'
   >('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
@@ -237,6 +253,28 @@ export function RemindersView({
     }
   }, [viewMode]);
 
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const hasActiveQuickReminders = useMemo(
+    () => reminders.some((r) => r.isQuick && !r.completed),
+    [reminders]
+  );
+  useEffect(() => {
+    if (!hasActiveQuickReminders) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 15_000);
+    return () => window.clearInterval(id);
+  }, [hasActiveQuickReminders]);
+
+  const [browserNotifyPerm, setBrowserNotifyPerm] = useState<NotificationPermission | 'unsupported'>(
+    () =>
+      typeof window !== 'undefined' && 'Notification' in window
+        ? Notification.permission
+        : 'unsupported'
+  );
+  const notifiedQuickSessionRef = useRef<Set<string>>(new Set());
+
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -248,6 +286,31 @@ export function RemindersView({
   const [showAppsScriptModal, setShowAppsScriptModal] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err' | 'info'; text: string } | null>(null);
+
+  // Quick Reminder Creator states
+  const [qTitle, setQTitle] = useState('');
+  const [qNotes, setQNotes] = useState('');
+  const [qCustomHours, setQCustomHours] = useState('4');
+  const [qPresetKey, setQPresetKey] = useState<
+    '1h' | '2h' | '3h' | '6h' | 'custom_h' | 'tomorrow' | 'custom'
+  >('2h');
+  const [qAlertStartDate, setQAlertStartDate] = useState(() => {
+    const dt = new Date(Date.now() + 2 * 3_600_000);
+    return toLocalIsoDate(dt);
+  });
+  const [qDueTime, setQDueTime] = useState(() => {
+    const dt = new Date(Date.now() + 2 * 3_600_000);
+    return formatTimeHHMM(dt);
+  });
+  const [qTargetAtMsOverride, setQTargetAtMsOverride] = useState<number | null>(
+    () => Date.now() + 2 * 3_600_000
+  );
+  const [qRepeatDaily, setQRepeatDaily] = useState(false);
+  const [qNotifyEmail, setQNotifyEmail] = useState(true);
+  const [qNotifyWhatsapp, setQNotifyWhatsapp] = useState(() =>
+    Boolean(notifyConfig.whatsappPhone)
+  );
+  const [qSaving, setQSaving] = useState(false);
 
   // Notification config draft
   const [cfgEmail, setCfgEmail] = useState(notifyConfig.defaultEmail);
@@ -266,6 +329,10 @@ export function RemindersView({
   const [fDurationMonths, setFDurationMonths] = useState('0');
   const [fDurationDays, setFDurationDays] = useState('0');
   const [fCustomEndDate, setFCustomEndDate] = useState('');
+  const [fIsQuick, setFIsQuick] = useState(false);
+  const [fDueTime, setFDueTime] = useState('');
+  const [fAlertStartDate, setFAlertStartDate] = useState(todayIso);
+  const [fRepeatDaily, setFRepeatDaily] = useState(false);
   const [fTrackKm, setFTrackKm] = useState(false);
   const [fStartKm, setFStartKm] = useState(
     carProfile.currentKm !== undefined ? String(carProfile.currentKm) : '150000'
@@ -285,26 +352,65 @@ export function RemindersView({
     return reminders
       .map((r) => ({
         reminder: r,
-        lifecycle: computeReminderLifecycle(r, todayIso, carProfile.currentKm),
+        lifecycle: computeReminderLifecycle(r, todayIso, carProfile.currentKm, nowMs),
       }))
       .sort((a, b) => {
         if (a.reminder.completed !== b.reminder.completed) {
           return a.reminder.completed ? 1 : -1;
         }
-        if (a.lifecycle.isOverdue !== b.lifecycle.isOverdue) {
-          return a.lifecycle.isOverdue ? -1 : 1;
+        const aUrgent = a.lifecycle.isOverdue || Boolean(a.lifecycle.isQuickTriggered);
+        const bUrgent = b.lifecycle.isOverdue || Boolean(b.lifecycle.isQuickTriggered);
+        if (aUrgent !== bUrgent) {
+          return aUrgent ? -1 : 1;
         }
         if (a.lifecycle.isInWarningWindow !== b.lifecycle.isInWarningWindow) {
           return a.lifecycle.isInWarningWindow ? -1 : 1;
         }
+        if (a.reminder.isQuick && b.reminder.isQuick) {
+          const aMs = a.reminder.targetAtMs ?? Number.MAX_SAFE_INTEGER;
+          const bMs = b.reminder.targetAtMs ?? Number.MAX_SAFE_INTEGER;
+          if (aMs !== bMs) return aMs - bMs;
+        }
         return a.lifecycle.remainingDays - b.lifecycle.remainingDays;
       });
-  }, [reminders, todayIso, carProfile.currentKm]);
+  }, [reminders, todayIso, carProfile.currentKm, nowMs]);
 
   const warningItems = useMemo(
     () => enrichedReminders.filter((x) => x.lifecycle.isInWarningWindow),
     [enrichedReminders]
   );
+
+  const triggeredQuickItems = useMemo(
+    () =>
+      enrichedReminders.filter(
+        (x) => x.reminder.isQuick && !x.reminder.completed && x.lifecycle.isQuickTriggered
+      ),
+    [enrichedReminders]
+  );
+
+  useEffect(() => {
+    if (triggeredQuickItems.length === 0) return;
+    for (const { reminder } of triggeredQuickItems) {
+      if (notifiedQuickSessionRef.current.has(reminder.id)) continue;
+      notifiedQuickSessionRef.current.add(reminder.id);
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        typeof reminder.targetAtMs === 'number' &&
+        nowMs - reminder.targetAtMs < 30 * 60_000
+      ) {
+        try {
+          new Notification(`Promemoria: ${reminder.title}`, {
+            body: reminder.notes || (reminder.repeatDaily ? 'Promemoria giornaliero attivo' : 'Promemoria rapido scattato'),
+            tag: `myhome-quick-${reminder.id}`,
+          });
+        } catch {
+          // ignore Notification error in restricted contexts
+        }
+      }
+    }
+  }, [triggeredQuickItems, nowMs]);
 
   const dueTodayItems = useMemo(
     () => enrichedReminders.filter((x) => x.lifecycle.needsNotificationToday),
@@ -315,7 +421,13 @@ export function RemindersView({
 
   const filteredItems = useMemo(() => {
     return enrichedReminders.filter(({ reminder, lifecycle }) => {
-      if (filterCategory === 'in_scadenza' && !(lifecycle.isInWarningWindow || lifecycle.isOverdue)) {
+      if (
+        filterCategory === 'in_scadenza' &&
+        !(lifecycle.isInWarningWindow || lifecycle.isOverdue || lifecycle.isQuickTriggered)
+      ) {
+        return false;
+      }
+      if (filterCategory === 'rapidi' && (!reminder.isQuick || reminder.completed)) {
         return false;
       }
       if (filterCategory === 'completati' && !reminder.completed) {
@@ -324,6 +436,7 @@ export function RemindersView({
       if (
         filterCategory !== 'all' &&
         filterCategory !== 'in_scadenza' &&
+        filterCategory !== 'rapidi' &&
         filterCategory !== 'completati' &&
         (reminder.category !== filterCategory || reminder.completed)
       ) {
@@ -335,6 +448,8 @@ export function RemindersView({
           reminder.title,
           reminder.notes,
           catLabel,
+          reminder.isQuick ? 'promemoria rapido' : '',
+          reminder.repeatDaily ? 'ripeti ogni giorno giornaliero' : '',
           formatIsoToItDate(lifecycle.dueDateIso),
           lifecycle.remainingHumanLabel,
         ]
@@ -361,6 +476,10 @@ export function RemindersView({
     setFDurationMonths(String(built.durationMonths ?? 0));
     setFDurationDays(String(built.durationDays ?? 0));
     setFCustomEndDate(built.customEndDate || '');
+    setFIsQuick(Boolean(built.isQuick));
+    setFDueTime(built.dueTime || '');
+    setFAlertStartDate(built.alertStartDate || built.startDate || todayIso);
+    setFRepeatDaily(Boolean(built.repeatDaily));
     setFTrackKm(Boolean(built.trackKm));
     setFStartKm(built.startKm !== undefined ? String(built.startKm) : '150000');
     setFIntervalKm(built.intervalKm !== undefined ? String(built.intervalKm) : '15000');
@@ -375,18 +494,22 @@ export function RemindersView({
     setFNotes(built.notes || '');
   }
 
-  function openNewForm(preset?: ReminderTemplatePreset) {
+  function openNewForm(preset?: ReminderTemplatePreset, prefillTitle?: string) {
     setEditingId(null);
     if (preset) {
       applyPresetToForm(preset);
     } else {
-      setFTitle('');
+      setFTitle(prefillTitle || '');
       setFCategory('auto_manutenzione');
       setFStartDate(todayIso);
       setFDurationYears('1');
       setFDurationMonths('0');
       setFDurationDays('0');
       setFCustomEndDate('');
+      setFIsQuick(false);
+      setFDueTime('');
+      setFAlertStartDate(todayIso);
+      setFRepeatDaily(false);
       setFTrackKm(false);
       setFStartKm(carProfile.currentKm !== undefined ? String(carProfile.currentKm) : '150000');
       setFIntervalKm('15000');
@@ -417,6 +540,10 @@ export function RemindersView({
     setFDurationMonths(String(item.durationMonths ?? 0));
     setFDurationDays(String(item.durationDays ?? 0));
     setFCustomEndDate(item.customEndDate || '');
+    setFIsQuick(Boolean(item.isQuick));
+    setFDueTime(item.dueTime || '');
+    setFAlertStartDate(item.alertStartDate || item.customEndDate || item.startDate);
+    setFRepeatDaily(Boolean(item.repeatDaily));
     setFTrackKm(Boolean(item.trackKm));
     setFStartKm(item.startKm !== undefined ? String(item.startKm) : '');
     setFIntervalKm(item.intervalKm !== undefined ? String(item.intervalKm) : '15000');
@@ -438,6 +565,176 @@ export function RemindersView({
     setShowForm(true);
   }
 
+  function applyQuickHoursPreset(
+    hours: number,
+    presetKey: '1h' | '2h' | '3h' | '6h' | 'custom_h'
+  ) {
+    const cleanHours = Math.max(1, Math.min(720, Math.round(hours)));
+    const targetDt = new Date(Date.now() + cleanHours * 3_600_000);
+    setQPresetKey(presetKey);
+    setQAlertStartDate(toLocalIsoDate(targetDt));
+    setQDueTime(formatTimeHHMM(targetDt));
+    setQTargetAtMsOverride(targetDt.getTime());
+  }
+
+  function applyQuickTomorrowPreset() {
+    const tomorrowIso = addDaysToIso(todayIso, 1);
+    setQPresetKey('tomorrow');
+    setQAlertStartDate(tomorrowIso);
+    setQDueTime((prev) => (prev && qPresetKey === 'tomorrow' ? prev : '09:00'));
+    setQTargetAtMsOverride(null);
+  }
+
+  function applyQuickTodayPreset() {
+    setQPresetKey('custom');
+    setQAlertStartDate(todayIso);
+    if (!qDueTime) {
+      setQDueTime(formatTimeHHMM(new Date(Date.now() + 3_600_000)));
+    }
+    setQTargetAtMsOverride(null);
+  }
+
+  async function requestBrowserNotifications() {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const perm = await Notification.requestPermission();
+      setBrowserNotifyPerm(perm);
+    } catch {
+      // ignore permission request errors
+    }
+  }
+
+  async function handleAddQuickReminderDirect(payload: Omit<HomeReminderRecord, 'id'>) {
+    if (readOnly) return;
+    setNotice(null);
+    await onAddReminder(payload);
+    setNowMs(Date.now());
+    const startIso = normalizeReminderDateIso(payload.alertStartDate) || todayIso;
+    setNotice({
+      tone: 'ok',
+      text: `Promemoria rapido "${payload.title}" salvato (${
+        startIso === todayIso ? 'parte oggi' : `parte dal ${formatIsoToItDate(startIso)}`
+      }${payload.dueTime ? ` alle ${payload.dueTime}` : ''}${
+        payload.repeatDaily ? ' · ripete ogni giorno' : ''
+      }).`,
+    });
+  }
+
+  async function handleRestoreReminderSnapshot(snapshot: HomeReminderRecord) {
+    if (readOnly) return;
+    const { id, ...rest } = snapshot;
+    await onUpdateReminder(id, rest);
+    setNowMs(Date.now());
+    setNotice({
+      tone: 'info',
+      text: `Modifica annullata per "${snapshot.title}".`,
+    });
+  }
+
+  async function handleSubmitQuickReminder(e: React.FormEvent) {
+    e.preventDefault();
+    if (!qTitle.trim() || readOnly) return;
+    const now = Date.now();
+    const alertStartIso = normalizeReminderDateIso(qAlertStartDate) || todayIso;
+    const normTime = normalizeTimeHHMM(qDueTime) || undefined;
+    const computedTargetMs =
+      qTargetAtMsOverride && qTargetAtMsOverride > now - 60_000
+        ? qTargetAtMsOverride
+        : computeLocalTargetMs(alertStartIso, normTime || '09:00');
+
+    const payload: Omit<HomeReminderRecord, 'id'> = {
+      title: qTitle.trim().slice(0, 80),
+      category: 'altro',
+      startDate: todayIso,
+      durationYears: 0,
+      durationMonths: 0,
+      durationDays: 0,
+      customEndDate: alertStartIso,
+      isQuick: true,
+      dueTime: normTime,
+      targetAtMs: computedTargetMs,
+      createdAtMs: now,
+      alertStartDate: alertStartIso,
+      repeatDaily: qRepeatDaily,
+      notifyEnabled: true,
+      leadMonths: 0,
+      leadDays: 0,
+      notifyEmail: qNotifyEmail,
+      notifyWhatsapp: qNotifyWhatsapp,
+      renewable: false,
+      completed: false,
+      renewalCount: 0,
+      notes: qNotes.trim().slice(0, 240) || undefined,
+    };
+
+    setQSaving(true);
+    setNotice(null);
+    try {
+      await onAddReminder(payload);
+      setNowMs(Date.now());
+      setQTitle('');
+      setQNotes('');
+      if (qPresetKey === '1h' || qPresetKey === '2h' || qPresetKey === '3h' || qPresetKey === '6h') {
+        const hrs = qPresetKey === '1h' ? 1 : qPresetKey === '2h' ? 2 : qPresetKey === '3h' ? 3 : 6;
+        applyQuickHoursPreset(hrs, qPresetKey);
+      } else if (qPresetKey === 'custom_h') {
+        applyQuickHoursPreset(Number(qCustomHours) || 4, 'custom_h');
+      }
+      setNotice({
+        tone: 'ok',
+        text: `Promemoria rapido "${payload.title}" salvato (${
+          alertStartIso === todayIso ? 'parte oggi' : `parte dal ${formatIsoToItDate(alertStartIso)}`
+        }${normTime ? ` alle ${normTime}` : ''}${qRepeatDaily ? ' · ripete ogni giorno' : ''}).`,
+      });
+    } finally {
+      setQSaving(false);
+    }
+  }
+
+  async function handleCompleteQuickToday(item: HomeReminderRecord) {
+    if (readOnly) return;
+    const { id, ...rest } = item;
+    const tomorrowIso = addDaysToIso(todayIso, 1);
+    const nextTargetMs = computeLocalTargetMs(tomorrowIso, item.dueTime || '09:00');
+    await onUpdateReminder(id, {
+      ...rest,
+      alertStartDate: tomorrowIso,
+      customEndDate: tomorrowIso,
+      targetAtMs: nextTargetMs,
+      lastNotifiedDate: todayIso,
+      renewalCount: (item.renewalCount || 0) + 1,
+    });
+    setNowMs(Date.now());
+    setNotice({
+      tone: 'ok',
+      text: `"${item.title}" segnato fatto per oggi. Prossimo avviso domani (${formatIsoToItDate(
+        tomorrowIso
+      )}).`,
+    });
+  }
+
+  async function handleSnoozeQuickOneHour(item: HomeReminderRecord) {
+    if (readOnly) return;
+    const { id, ...rest } = item;
+    const nextDt = new Date(Date.now() + 3_600_000);
+    const nextIso = toLocalIsoDate(nextDt);
+    const nextTime = formatTimeHHMM(nextDt);
+    await onUpdateReminder(id, {
+      ...rest,
+      alertStartDate: nextIso,
+      customEndDate: nextIso,
+      dueTime: nextTime,
+      targetAtMs: nextDt.getTime(),
+      lastNotifiedDate: undefined,
+    });
+    notifiedQuickSessionRef.current.delete(id);
+    setNowMs(Date.now());
+    setNotice({
+      tone: 'info',
+      text: `"${item.title}" rimandato di 1 ora (alle ${nextTime}).`,
+    });
+  }
+
   async function handleQuickAddPreset(preset: ReminderTemplatePreset) {
     if (readOnly) return;
     setNotice(null);
@@ -454,37 +751,66 @@ export function RemindersView({
     if (!fTitle.trim() || readOnly) return;
     const normStart = normalizeReminderDateIso(fStartDate) || todayIso;
     const normCustomEnd = normalizeReminderDateIso(fCustomEndDate) || undefined;
+    const normAlertStart = normalizeReminderDateIso(fAlertStartDate) || todayIso;
+    const normDueTime = normalizeTimeHHMM(fDueTime) || undefined;
     const existing = editingId ? reminders.find((r) => r.id === editingId) : undefined;
-    const payload: Omit<HomeReminderRecord, 'id'> = {
-      title: fTitle.trim(),
-      category: fCategory,
-      startDate: normStart,
-      durationYears: Math.max(0, Number(fDurationYears) || 0),
-      durationMonths: Math.max(0, Number(fDurationMonths) || 0),
-      durationDays: Math.max(0, Number(fDurationDays) || 0),
-      customEndDate: normCustomEnd,
-      trackKm: fTrackKm,
-      startKm: fTrackKm && fStartKm.trim() ? Number(fStartKm) : undefined,
-      intervalKm: fTrackKm && fIntervalKm.trim() ? Number(fIntervalKm) : undefined,
-      notifyEnabled: fNotifyEnabled,
-      leadMonths: Math.max(0, Number(fLeadMonths) || 0),
-      leadDays: Math.max(0, Number(fLeadDays) || 0),
-      notifyEmail: fNotifyEnabled && fNotifyEmail,
-      notifyWhatsapp: fNotifyEnabled && fNotifyWhatsapp,
-      renewable: fRenewable,
-      completed: existing?.completed ?? false,
-      completedDate: existing?.completedDate,
-      renewalCount: existing?.renewalCount ?? 0,
-      lastNotifiedDate: existing?.lastNotifiedDate,
-      capacityPct: (() => {
-        const clean = fCapacityPct.trim().replace(',', '.');
-        if (!clean) return undefined;
-        const n = Number(clean);
-        return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n * 10) / 10)) : undefined;
-      })(),
-      capacityCheckedDate: normalizeReminderDateIso(fCapacityCheckedDate) || undefined,
-      notes: fNotes.trim() || undefined,
-    };
+    const payload: Omit<HomeReminderRecord, 'id'> = fIsQuick
+      ? {
+          title: fTitle.trim(),
+          category: fCategory,
+          startDate: normStart,
+          durationYears: 0,
+          durationMonths: 0,
+          durationDays: 0,
+          customEndDate: normAlertStart,
+          isQuick: true,
+          dueTime: normDueTime,
+          targetAtMs: computeLocalTargetMs(normAlertStart, normDueTime || '09:00'),
+          createdAtMs: existing?.createdAtMs ?? Date.now(),
+          alertStartDate: normAlertStart,
+          repeatDaily: fRepeatDaily,
+          notifyEnabled: fNotifyEnabled,
+          leadMonths: 0,
+          leadDays: 0,
+          notifyEmail: fNotifyEnabled && fNotifyEmail,
+          notifyWhatsapp: fNotifyEnabled && fNotifyWhatsapp,
+          renewable: false,
+          completed: existing?.completed ?? false,
+          completedDate: existing?.completedDate,
+          renewalCount: existing?.renewalCount ?? 0,
+          lastNotifiedDate: existing?.lastNotifiedDate,
+          notes: fNotes.trim() || undefined,
+        }
+      : {
+          title: fTitle.trim(),
+          category: fCategory,
+          startDate: normStart,
+          durationYears: Math.max(0, Number(fDurationYears) || 0),
+          durationMonths: Math.max(0, Number(fDurationMonths) || 0),
+          durationDays: Math.max(0, Number(fDurationDays) || 0),
+          customEndDate: normCustomEnd,
+          trackKm: fTrackKm,
+          startKm: fTrackKm && fStartKm.trim() ? Number(fStartKm) : undefined,
+          intervalKm: fTrackKm && fIntervalKm.trim() ? Number(fIntervalKm) : undefined,
+          notifyEnabled: fNotifyEnabled,
+          leadMonths: Math.max(0, Number(fLeadMonths) || 0),
+          leadDays: Math.max(0, Number(fLeadDays) || 0),
+          notifyEmail: fNotifyEnabled && fNotifyEmail,
+          notifyWhatsapp: fNotifyEnabled && fNotifyWhatsapp,
+          renewable: fRenewable,
+          completed: existing?.completed ?? false,
+          completedDate: existing?.completedDate,
+          renewalCount: existing?.renewalCount ?? 0,
+          lastNotifiedDate: existing?.lastNotifiedDate,
+          capacityPct: (() => {
+            const clean = fCapacityPct.trim().replace(',', '.');
+            if (!clean) return undefined;
+            const n = Number(clean);
+            return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n * 10) / 10)) : undefined;
+          })(),
+          capacityCheckedDate: normalizeReminderDateIso(fCapacityCheckedDate) || undefined,
+          notes: fNotes.trim() || undefined,
+        };
 
     setSaving(true);
     try {
@@ -1023,6 +1349,31 @@ function checkMyHomeRemindersDaily() {
     if (!r || r.completed || r.notifyEnabled === false) return;
     if (r.lastNotifiedDate === todayIso) return;
 
+    if (r.isQuick) {
+      var quickStartIso =
+        normalizeIso_(r.alertStartDate) ||
+        normalizeIso_(r.customEndDate) ||
+        normalizeIso_(r.startDate) ||
+        todayIso;
+      if (todayIso < quickStartIso) return;
+      if (!r.repeatDaily && r.lastNotifiedDate) return;
+      var quickTimeNote = r.dueTime ? ' ore ' + r.dueTime : '';
+      var quickRepeatNote = r.repeatDaily ? ' · ogni giorno' : ' · avviso singolo';
+      var quickNotesPart = r.notes ? ' — ' + r.notes : '';
+      var quickLine =
+        '• [Rapido] ' +
+        r.title +
+        ' (dal ' +
+        quickStartIso +
+        quickTimeNote +
+        quickRepeatNote +
+        ')' +
+        quickNotesPart;
+      if (r.notifyEmail !== false) emailAlerts.push(quickLine);
+      if (r.notifyWhatsapp === true) whatsappAlerts.push(quickLine);
+      return;
+    }
+
     var startIso = normalizeIso_(r.startDate) || todayIso;
     var dueIso =
       normalizeIso_(r.customEndDate) ||
@@ -1299,6 +1650,17 @@ function addDurationToIso_(iso, years, months, days) {
 
   function buildSingleReminderWhatsappText(entry: EnrichedReminderEntry): string {
     const { reminder, lifecycle } = entry;
+    if (reminder.isQuick) {
+      const lines = [
+        `*My Home — Promemoria rapido${reminder.repeatDaily ? ' (ogni giorno)' : ''}*`,
+        `${reminder.title}`,
+        `${lifecycle.remainingHumanLabel} · Avvio avviso: ${formatIsoToItDate(
+          lifecycle.alertStartIso || lifecycle.dueDateIso
+        )}${reminder.dueTime ? ` alle ${reminder.dueTime}` : ''}`,
+      ];
+      if (reminder.notes) lines.push(`Note: ${reminder.notes}`);
+      return lines.join('\n');
+    }
     const status = lifecycle.isOverdue ? 'SCADUTO' : lifecycle.isInWarningWindow ? 'IN SCADENZA' : 'ATTIVO';
     const pct = Math.round(lifecycle.effectiveProgressPct);
     const lines = [
@@ -1320,11 +1682,16 @@ function addDurationToIso_(iso, years, months, days) {
     () => reminders.filter((r) => !r.notifyEnabled && !r.completed).length,
     [reminders]
   );
+  const quickActiveCount = useMemo(
+    () => reminders.filter((r) => r.isQuick && !r.completed).length,
+    [reminders]
+  );
   const completedCount = useMemo(() => reminders.filter((r) => r.completed).length, [reminders]);
 
   const filterTabs: { id: typeof filterCategory; label: string; count?: number }[] = [
     { id: 'all', label: 'Tutti', count: reminders.length },
     { id: 'in_scadenza', label: 'In scadenza', count: warningItems.length },
+    { id: 'rapidi', label: 'Rapidi', count: quickActiveCount },
     { id: 'auto_manutenzione', label: 'Manutenzione Auto' },
     { id: 'auto_pagamento', label: 'Pagamenti Auto' },
     { id: 'reso_garanzia', label: 'Resi / Garanzie' },
@@ -1333,7 +1700,58 @@ function addDurationToIso_(iso, years, months, days) {
   ];
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div>
+      {/* DEDICATED ONE-HAND SMARTPHONE VIEW (< 768px) */}
+      <RemindersMobileView
+        reminders={reminders}
+        enrichedReminders={enrichedReminders}
+        warningItems={warningItems}
+        dueTodayItems={dueTodayItems}
+        triggeredQuickItems={triggeredQuickItems}
+        digestBody={digestPayload.body}
+        notifyConfig={notifyConfig}
+        carProfile={carProfile}
+        todayIso={todayIso}
+        readOnly={readOnly}
+        isGmailConnected={isGmailConnected}
+        sendingEmail={sendingEmail}
+        sendingWhatsappBot={sendingWhatsappBot}
+        verifyingWhatsappBot={verifyingWhatsappBot}
+        savingCfg={savingCfg}
+        browserNotifyPerm={browserNotifyPerm}
+        notice={notice}
+        onDismissNotice={() => setNotice(null)}
+        filterCategory={filterCategory}
+        onChangeFilterCategory={setFilterCategory}
+        onSignIn={onSignIn}
+        onOpenNewForm={openNewForm}
+        onOpenEditForm={openEditForm}
+        onOpenActionsSheet={(entry) => setMobileActionTarget(entry)}
+        onOpenNotifySettings={() => {
+          setCfgEmail(notifyConfig.defaultEmail);
+          setCfgPhone(notifyConfig.whatsappPhone);
+          setCfgCallmebotKey(notifyConfig.callmebotApiKey || '');
+          setCfgAutoEmail(notifyConfig.autoEmailOnOpen);
+          setShowNotifySettings(true);
+        }}
+        onOpenAppsScriptModal={() => setShowAppsScriptModal(true)}
+        onAddQuickReminder={handleAddQuickReminderDirect}
+        onQuickAddPreset={handleQuickAddPreset}
+        onCompleteQuickToday={handleCompleteQuickToday}
+        onSnoozeQuickOneHour={handleSnoozeQuickOneHour}
+        onRenewCycle={handleRenewCycle}
+        onToggleCompleted={handleToggleCompleted}
+        onRestoreReminderSnapshot={handleRestoreReminderSnapshot}
+        onSendEmailNow={handleSendEmailNow}
+        onSendCallMeBotWhatsapp={handleSendCallMeBotWhatsapp}
+        onVerifyWhatsappBot={() => handleVerifyWhatsappBot()}
+        onClearWhatsappBotAlert={handleClearWhatsappBotAlert}
+        onMarkNotifiedToday={onMarkNotifiedToday}
+        onRequestBrowserNotifications={requestBrowserNotifications}
+      />
+
+      {/* DESKTOP VIEW (>= 768px) */}
+      <div className="hidden md:block space-y-5">
       {/* ==================== HEADER & PRIMARY TOUCH ACTIONS ==================== */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div className="space-y-0.5">
@@ -1518,6 +1936,75 @@ function addDurationToIso_(iso, years, months, days) {
         </section>
       )}
 
+      {/* ==================== LIVE TRIGGERED QUICK REMINDERS BANNER ==================== */}
+      {triggeredQuickItems.length > 0 && (
+        <section
+          role="status"
+          className="rounded-2xl border border-amber-300 dark:border-amber-500/45 bg-amber-50/90 dark:bg-amber-950/30 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-100">
+              <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                {triggeredQuickItems.length}{' '}
+                {triggeredQuickItems.length === 1
+                  ? 'promemoria rapido attivo adesso'
+                  : 'promemoria rapidi attivi adesso'}
+              </span>
+            </div>
+          </div>
+          <div className="divide-y divide-amber-200/80 dark:divide-amber-500/20">
+            {triggeredQuickItems.map(({ reminder, lifecycle }) => (
+              <div
+                key={`trig-${reminder.id}`}
+                className="py-2 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {reminder.title}
+                  </div>
+                  <div className="text-[11px] text-amber-800 dark:text-amber-200/90 font-mono tabular-nums">
+                    {lifecycle.remainingHumanLabel}
+                    {reminder.notes ? ` · ${reminder.notes}` : ''}
+                  </div>
+                </div>
+                {!readOnly && (
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {reminder.repeatDaily ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleCompleteQuickToday(reminder)}
+                        className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Fatto oggi</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleCompleted(reminder)}
+                        className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Completa</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleSnoozeQuickOneHour(reminder)}
+                      className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>+1 ora</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* ==================== DAILY NOTIFICATIONS BANNER ==================== */}
       {warningItems.length > 0 && (
         <section
@@ -1613,6 +2100,243 @@ function addDurationToIso_(iso, years, months, days) {
             )}
           </div>
         </section>
+      )}
+
+      {/* ==================== PROMEMORIA RAPIDO CREATOR ==================== */}
+      {!readOnly && (
+        <form
+          onSubmit={handleSubmitQuickReminder}
+          className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Promemoria rapido
+              </h2>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              <span>
+                {qAlertStartDate === todayIso
+                  ? 'Parte oggi'
+                  : `Dal ${formatIsoToItDate(qAlertStartDate)}`}
+                {qDueTime ? ` · ${qDueTime}` : ''}
+                {qRepeatDaily ? ' · ogni giorno' : ' · singolo'}
+              </span>
+              {browserNotifyPerm === 'default' && (
+                <button
+                  type="button"
+                  onClick={() => void requestBrowserNotifications()}
+                  className="text-sky-600 dark:text-sky-400 hover:underline font-sans font-medium"
+                >
+                  Attiva avvisi browser
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+            <input
+              type="text"
+              required
+              maxLength={80}
+              value={qTitle}
+              onChange={(e) => setQTitle(e.target.value)}
+              placeholder="Cosa ricordare? (es. Spegnere forno, Chiamare medico, Pillola...)"
+              aria-label="Titolo promemoria rapido"
+              className="md:col-span-7 w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+            />
+            <input
+              type="text"
+              maxLength={240}
+              value={qNotes}
+              onChange={(e) => setQNotes(e.target.value)}
+              placeholder="Nota opzionale (dettagli, luogo, importo...)"
+              aria-label="Nota opzionale promemoria rapido"
+              className="md:col-span-5 w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+            />
+          </div>
+
+          {/* Tasti rapidi: Tra N ore, Domani, Oggi */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { key: '1h', hours: 1, label: 'Tra 1 ora' },
+                { key: '2h', hours: 2, label: 'Tra 2 ore' },
+                { key: '3h', hours: 3, label: 'Tra 3 ore' },
+                { key: '6h', hours: 6, label: 'Tra 6 ore' },
+              ] as const
+            ).map((btn) => {
+              const active = qPresetKey === btn.key;
+              return (
+                <button
+                  key={btn.key}
+                  type="button"
+                  onClick={() => applyQuickHoursPreset(btn.hours, btn.key)}
+                  className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
+                      : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              );
+            })}
+
+            <div
+              className={`inline-flex items-center rounded-xl border overflow-hidden ${
+                qPresetKey === 'custom_h'
+                  ? 'border-slate-900 dark:border-white bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                  : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  applyQuickHoursPreset(Math.max(1, Number(qCustomHours) || 1), 'custom_h')
+                }
+                className="min-h-[40px] md:min-h-[34px] pl-3 pr-1.5 py-1.5 text-xs font-semibold whitespace-nowrap"
+              >
+                Tra
+              </button>
+              <input
+                type="number"
+                min="1"
+                max="720"
+                value={qCustomHours}
+                aria-label="Numero di ore"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setQCustomHours(val);
+                  const n = Number(val);
+                  if (Number.isFinite(n) && n >= 1) {
+                    applyQuickHoursPreset(n, 'custom_h');
+                  }
+                }}
+                className={`w-12 h-8 md:h-7 text-center text-sm md:text-xs font-mono font-bold rounded-lg border focus:outline-none ${
+                  qPresetKey === 'custom_h'
+                    ? 'bg-white/15 dark:bg-slate-900/15 border-white/25 dark:border-slate-900/25'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  applyQuickHoursPreset(Math.max(1, Number(qCustomHours) || 1), 'custom_h')
+                }
+                className="min-h-[40px] md:min-h-[34px] pl-1.5 pr-3 py-1.5 text-xs font-semibold whitespace-nowrap"
+              >
+                ore
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={applyQuickTomorrowPreset}
+              className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                qPresetKey === 'tomorrow'
+                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
+                  : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              Domani
+            </button>
+
+            <button
+              type="button"
+              onClick={applyQuickTodayPreset}
+              className="min-h-[40px] md:min-h-[34px] px-2.5 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+            >
+              Oggi
+            </button>
+          </div>
+
+          {/* Data di partenza avviso, Ora, Ripeti ogni giorno, Canali e Salva */}
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-2.5 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-2">
+              <label className="space-y-1 block">
+                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                  <Calendar className="w-3 h-3" />
+                  <span>Data partenza avviso</span>
+                </span>
+                <input
+                  type="date"
+                  required
+                  value={normalizeReminderDateIso(qAlertStartDate) || todayIso}
+                  onChange={(e) => {
+                    setQAlertStartDate(e.target.value);
+                    setQPresetKey('custom');
+                    setQTargetAtMsOverride(null);
+                  }}
+                  className="w-full sm:w-auto h-11 md:h-9 px-2.5 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                />
+              </label>
+
+              <label className="space-y-1 block">
+                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  <span>Ora (opz.)</span>
+                </span>
+                <input
+                  type="time"
+                  value={qDueTime}
+                  onChange={(e) => {
+                    setQDueTime(e.target.value);
+                    setQTargetAtMsOverride(null);
+                  }}
+                  className="w-full sm:w-auto h-11 md:h-9 px-2.5 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                />
+              </label>
+
+              <button
+                type="button"
+                aria-pressed={qRepeatDaily}
+                onClick={() => setQRepeatDaily((prev) => !prev)}
+                className={`col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                  qRepeatDaily
+                    ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Repeat className="w-3.5 h-3.5 shrink-0" />
+                <span>{qRepeatDaily ? 'Ripeti ogni giorno: SÌ' : 'Ripeti ogni giorno: NO'}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+              <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300 px-1">
+                <label className="inline-flex items-center gap-1.5 min-h-[36px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={qNotifyEmail}
+                    onChange={(e) => setQNotifyEmail(e.target.checked)}
+                    className="w-4 h-4 rounded accent-sky-600"
+                  />
+                  <span>Email</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 min-h-[36px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={qNotifyWhatsapp}
+                    onChange={(e) => setQNotifyWhatsapp(e.target.checked)}
+                    className="w-4 h-4 rounded accent-emerald-600"
+                  />
+                  <span>WA</span>
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={qSaving || !qTitle.trim()}
+                className="flex-1 sm:flex-initial min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors disabled:opacity-50 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>{qSaving ? 'Salvataggio...' : 'Salva rapido'}</span>
+              </button>
+            </div>
+          </div>
+        </form>
       )}
 
       {/* ==================== KPI SUMMARY STRIP ==================== */}
@@ -1810,244 +2534,8 @@ function addDurationToIso_(iso, years, months, days) {
         </div>
       ) : (
         <>
-          {/* MOBILE TOUCH CARDS (< 768px) */}
-          <div className="md:hidden space-y-2.5">
-            {filteredItems.map((entry) => {
-              const { reminder, lifecycle } = entry;
-              const catMeta = REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
-              const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
-              const isBattery = /\bbatteria\b/i.test(reminder.title);
-              const capPct =
-                typeof reminder.capacityPct === 'number'
-                  ? reminder.capacityPct
-                  : isBattery && typeof carProfile.batteryCapacityPct === 'number'
-                    ? carProfile.batteryCapacityPct
-                    : undefined;
-              const capDate =
-                reminder.capacityCheckedDate ||
-                (isBattery ? normalizeReminderDateIso(carProfile.batteryCapacityDate) : '');
-              const capMeta = capPct !== undefined ? getBatteryCapacityMeta(capPct) : null;
-
-              const barColor = reminder.completed
-                ? 'bg-emerald-500'
-                : !reminder.notifyEnabled
-                  ? 'bg-indigo-500'
-                  : lifecycle.isOverdue
-                    ? 'bg-rose-500'
-                    : lifecycle.isInWarningWindow
-                      ? 'bg-amber-500'
-                      : 'bg-emerald-500';
-
-              const cardBorder = reminder.completed
-                ? 'border-slate-200 dark:border-slate-800 opacity-80'
-                : lifecycle.isOverdue
-                  ? 'border-rose-300 dark:border-rose-500/45'
-                  : lifecycle.isInWarningWindow
-                    ? 'border-amber-300 dark:border-amber-500/45'
-                    : 'border-slate-200 dark:border-slate-800';
-
-              const remainingColor = reminder.completed
-                ? 'text-emerald-700 dark:text-emerald-300'
-                : lifecycle.isOverdue
-                  ? 'text-rose-600 dark:text-rose-300'
-                  : lifecycle.isInWarningWindow
-                    ? 'text-amber-700 dark:text-amber-300'
-                    : 'text-slate-700 dark:text-slate-300';
-
-              return (
-                <article
-                  key={`mob-${reminder.id}`}
-                  className={`bg-white dark:bg-slate-900/90 border ${cardBorder} rounded-2xl p-4 space-y-3`}
-                >
-                  {/* Top row: Unboxed metadata + 44px Quick Sheet button */}
-                  <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setMobileActionTarget(entry)}
-                      className="min-w-0 flex-1 text-left space-y-1"
-                    >
-                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                        <span className="font-semibold text-slate-700 dark:text-slate-300">
-                          {catMeta.shortLabel}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        {reminder.notifyEnabled ? (
-                          <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
-                            <Bell className="w-3 h-3" />
-                            Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths}m` : ''}
-                            {reminder.leadMonths > 0 && reminder.leadDays > 0 ? ' ' : ''}
-                            {reminder.leadDays > 0 ? `${reminder.leadDays}g` : ''} prima
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300">
-                            <BellOff className="w-3 h-3" />
-                            Solo barra vita
-                          </span>
-                        )}
-                        {(reminder.renewalCount || 0) > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">
-                              {reminder.renewalCount}x
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      <h3 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                        {reminder.title}
-                      </h3>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setMobileActionTarget(entry)}
-                      aria-label={`Azioni per ${reminder.title}`}
-                      className="min-w-[44px] min-h-[44px] -mr-2 -mt-2 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl active:bg-slate-100 dark:active:bg-slate-800 shrink-0"
-                    >
-                      <MoreHorizontal className="w-5 h-5" />
-                    </button>
-                  </div>
-
-                  {/* Battery Capacity Readout (if present) */}
-                  {capPct !== undefined && capMeta && (
-                    <div className="flex items-center gap-3 py-1">
-                      <BatteryCellVisual percent={capPct} size="md" />
-                      <div className="tabular-nums space-y-0.5 min-w-0">
-                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                          Capacità residua batteria
-                        </div>
-                        <div className="flex items-baseline gap-2">
-                          <span className={`text-lg font-bold font-mono leading-none ${capMeta.textClass}`}>
-                            {capPct}%
-                          </span>
-                          <span className={`text-xs font-semibold ${capMeta.textClass}`}>
-                            {capMeta.statusLabel}
-                          </span>
-                        </div>
-                        {capDate && (
-                          <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                            Misurata il {formatIsoToItDate(capDate)}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Lifecycle Progress Bar */}
-                  <div className="space-y-1.5 tabular-nums">
-                    <div className="flex items-center justify-between text-xs gap-2">
-                      <span className={`font-semibold ${remainingColor}`}>
-                        {lifecycle.remainingHumanLabel}
-                      </span>
-                      <span className="font-mono font-semibold text-slate-600 dark:text-slate-300 shrink-0">
-                        {pctRounded.toFixed(1).replace('.', ',')}%
-                      </span>
-                    </div>
-                    <div className="h-2.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className={`h-full transition-all duration-300 ${barColor}`}
-                        style={{
-                          width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%`,
-                        }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                      <span>{formatIsoToItDate(lifecycle.startDateIso)}</span>
-                      <span>{lifecycle.durationLabel}</span>
-                      <span>{formatIsoToItDate(lifecycle.dueDateIso)}</span>
-                    </div>
-                  </div>
-
-                  {/* KM Telemetry */}
-                  {lifecycle.kmProgressPct !== undefined && reminder.intervalKm && (
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5 tabular-nums">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
-                          <Gauge className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                          <span>Percorrenza</span>
-                        </span>
-                        <span className="font-mono text-slate-900 dark:text-slate-100">
-                          {lifecycle.kmElapsed?.toLocaleString('it-IT')} /{' '}
-                          {reminder.intervalKm.toLocaleString('it-IT')} km
-                        </span>
-                      </div>
-                      <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full ${lifecycle.kmProgressPct >= 90 ? 'bg-rose-500' : 'bg-sky-500'}`}
-                          style={{ width: `${Math.min(100, lifecycle.kmProgressPct)}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {reminder.notes && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                      {reminder.notes}
-                    </p>
-                  )}
-
-                  {/* Thumb-Friendly Bottom Actions */}
-                  {!readOnly && (
-                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                      {reminder.renewable ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleRenewCycle(reminder)}
-                          className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                          <span>Rinnovato oggi</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleCompleted(reminder)}
-                          className={`flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl transition-colors ${
-                            reminder.completed
-                              ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
-                              : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
-                          }`}
-                        >
-                          {reminder.completed ? (
-                            <>
-                              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                              <span>Riapri</span>
-                            </>
-                          ) : (
-                            <>
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>Completa</span>
-                            </>
-                          )}
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => openEditForm(reminder)}
-                        aria-label="Modifica promemoria"
-                        className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setMobileActionTarget(entry)}
-                        aria-label="Altre azioni"
-                        className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
-                      >
-                        <MoreHorizontal className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-
           {/* DESKTOP VIEWS (>= 768px): LIST OR GRID */}
-          <div className="hidden md:block">
+          <div>
             {viewMode === 'list' ? (
               <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden divide-y divide-slate-200 dark:divide-slate-800">
                 {filteredItems.map(({ reminder, lifecycle }) => {
@@ -2094,10 +2582,24 @@ function addDurationToIso_(iso, years, months, days) {
                       <div className="min-w-0 lg:flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                           <span className="font-semibold text-slate-700 dark:text-slate-300">
-                            {catMeta.shortLabel}
+                            {reminder.isQuick ? 'Rapido' : catMeta.shortLabel}
                           </span>
                           <span aria-hidden="true">·</span>
-                          {reminder.notifyEnabled ? (
+                          {reminder.isQuick ? (
+                            <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
+                              {reminder.repeatDaily ? (
+                                <>
+                                  <Repeat className="w-3 h-3" />
+                                  Ogni giorno
+                                </>
+                              ) : (
+                                <>
+                                  <Zap className="w-3 h-3" />
+                                  Avviso singolo
+                                </>
+                              )}
+                            </span>
+                          ) : reminder.notifyEnabled ? (
                             <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
                               <Bell className="w-3 h-3" />
                               Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths}m` : ''}
@@ -2198,13 +2700,39 @@ function addDurationToIso_(iso, years, months, days) {
                           </div>
                           <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
                             <span>{formatIsoToItDate(lifecycle.startDateIso)}</span>
-                            <span>→ {formatIsoToItDate(lifecycle.dueDateIso)}</span>
+                            <span>
+                              {reminder.isQuick
+                                ? `Dal ${formatIsoToItDate(lifecycle.alertStartIso || lifecycle.dueDateIso)}`
+                                : `→ ${formatIsoToItDate(lifecycle.dueDateIso)}`}
+                            </span>
                           </div>
                         </div>
                       </div>
 
                       {!readOnly && (
                         <div className="flex items-center justify-end gap-1.5 shrink-0">
+                          {reminder.isQuick && reminder.repeatDaily && !reminder.completed && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCompleteQuickToday(reminder)}
+                              title="Segna fatto oggi e ripeti domani"
+                              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                            >
+                              <Check className="w-3 h-3" />
+                              <span>Fatto oggi</span>
+                            </button>
+                          )}
+                          {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
+                            <button
+                              type="button"
+                              onClick={() => void handleSnoozeQuickOneHour(reminder)}
+                              title="Rimanda di 1 ora"
+                              className="min-h-[34px] inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                            >
+                              <Clock className="w-3 h-3" />
+                              <span>+1h</span>
+                            </button>
+                          )}
                           {reminder.renewable && (
                             <button
                               type="button"
@@ -2223,7 +2751,9 @@ function addDurationToIso_(iso, years, months, days) {
                               className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                                 reminder.completed
                                   ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
-                                  : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
+                                  : reminder.isQuick && reminder.repeatDaily
+                                    ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                    : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
                               }`}
                             >
                               {reminder.completed ? (
@@ -2234,7 +2764,7 @@ function addDurationToIso_(iso, years, months, days) {
                               ) : (
                                 <>
                                   <CheckCircle2 className="w-3 h-3" />
-                                  <span>Completa</span>
+                                  <span>{reminder.isQuick && reminder.repeatDaily ? 'Stop' : 'Completa'}</span>
                                 </>
                               )}
                             </button>
@@ -2306,10 +2836,24 @@ function addDurationToIso_(iso, years, months, days) {
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                             <span className="font-semibold text-slate-700 dark:text-slate-300">
-                              {catMeta.shortLabel}
+                              {reminder.isQuick ? 'Rapido' : catMeta.shortLabel}
                             </span>
                             <span aria-hidden="true">·</span>
-                            {reminder.notifyEnabled ? (
+                            {reminder.isQuick ? (
+                              <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300 font-medium">
+                                {reminder.repeatDaily ? (
+                                  <>
+                                    <Repeat className="w-3 h-3" />
+                                    Ogni giorno
+                                  </>
+                                ) : (
+                                  <>
+                                    <Zap className="w-3 h-3" />
+                                    Avviso singolo
+                                  </>
+                                )}
+                              </span>
+                            ) : reminder.notifyEnabled ? (
                               <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300 font-medium">
                                 <Bell className="w-3 h-3" />
                                 Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths} mesi` : ''}{' '}
@@ -2449,9 +2993,17 @@ function addDurationToIso_(iso, years, months, days) {
                           </div>
 
                           <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                            <span>Inizio: {formatIsoToItDate(lifecycle.startDateIso)}</span>
-                            <span>Durata: {lifecycle.durationLabel}</span>
-                            <span>Scadenza: {formatIsoToItDate(lifecycle.dueDateIso)}</span>
+                            <span>
+                              {reminder.isQuick
+                                ? `Creato: ${formatIsoToItDate(lifecycle.startDateIso)}`
+                                : `Inizio: ${formatIsoToItDate(lifecycle.startDateIso)}`}
+                            </span>
+                            <span>{lifecycle.durationLabel}</span>
+                            <span>
+                              {reminder.isQuick
+                                ? `Parte: ${formatIsoToItDate(lifecycle.alertStartIso || lifecycle.dueDateIso)}`
+                                : `Scadenza: ${formatIsoToItDate(lifecycle.dueDateIso)}`}
+                            </span>
                           </div>
                         </div>
                       )}
@@ -2510,6 +3062,26 @@ function addDurationToIso_(iso, years, months, days) {
 
                         {!readOnly && (
                           <div className="flex flex-wrap items-center gap-1.5">
+                            {reminder.isQuick && reminder.repeatDaily && !reminder.completed && (
+                              <button
+                                type="button"
+                                onClick={() => void handleCompleteQuickToday(reminder)}
+                                className="min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                              >
+                                <Check className="w-3 h-3" />
+                                Fatto oggi
+                              </button>
+                            )}
+                            {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
+                              <button
+                                type="button"
+                                onClick={() => void handleSnoozeQuickOneHour(reminder)}
+                                className="min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap"
+                              >
+                                <Clock className="w-3 h-3" />
+                                +1 ora
+                              </button>
+                            )}
                             {reminder.renewable && (
                               <button
                                 type="button"
@@ -2527,7 +3099,9 @@ function addDurationToIso_(iso, years, months, days) {
                                 className={`min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold rounded-lg transition-colors whitespace-nowrap ${
                                   reminder.completed
                                     ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200'
-                                    : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
+                                    : reminder.isQuick && reminder.repeatDaily
+                                      ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200'
+                                      : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
                                 }`}
                               >
                                 {reminder.completed ? (
@@ -2538,7 +3112,9 @@ function addDurationToIso_(iso, years, months, days) {
                                 ) : (
                                   <>
                                     <CheckCircle2 className="w-3 h-3" />
-                                    Segna completato
+                                    {reminder.isQuick && reminder.repeatDaily
+                                      ? 'Ferma ripetizione'
+                                      : 'Segna completato'}
                                   </>
                                 )}
                               </button>
@@ -2555,22 +3131,30 @@ function addDurationToIso_(iso, years, months, days) {
         </>
       )}
 
-      {/* ==================== MOBILE QUICK ACTION BOTTOM SHEET ==================== */}
-      {mobileActionTarget && (
-        <div
-          className="md:hidden fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs"
-          onClick={() => setMobileActionTarget(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))] max-h-[88dvh] overflow-y-auto"
-          >
+      </div>
+
+      {/* ==================== PORTALED MODALS & BOTTOM SHEETS (ABOVE MOBILE DOCK) ==================== */}
+      {(mobileActionTarget || (showForm && !readOnly) || (showNotifySettings && !readOnly) || showAppsScriptModal || pendingDelete) &&
+        (() => {
+          const modalsPortalNode = (
+            <>
+              {/* ==================== MOBILE QUICK ACTION BOTTOM SHEET ==================== */}
+              {mobileActionTarget && (
+                <SwipeableSheet
+                  mobileBreakpoint="md"
+                  onDismiss={() => setMobileActionTarget(null)}
+                  backdropClassName="md:hidden fixed inset-0 z-[85] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs animate-sheet-backdrop-in"
+                  sheetClassName="w-full bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))] max-h-[88dvh] overflow-y-auto animate-sheet-slide-up"
+                  ariaLabel={mobileActionTarget.reminder.title}
+                >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto my-3" />
 
             <div className="px-5 pb-3 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0 space-y-1">
                 <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  {REMINDER_CATEGORY_META[mobileActionTarget.reminder.category]?.shortLabel || 'Promemoria'}
+                  {mobileActionTarget.reminder.isQuick
+                    ? 'Promemoria rapido'
+                    : REMINDER_CATEGORY_META[mobileActionTarget.reminder.category]?.shortLabel || 'Promemoria'}
                   {' · '}
                   {mobileActionTarget.lifecycle.durationLabel}
                 </div>
@@ -2578,8 +3162,13 @@ function addDurationToIso_(iso, years, months, days) {
                   {mobileActionTarget.reminder.title}
                 </h3>
                 <div className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                  {mobileActionTarget.lifecycle.remainingHumanLabel} · Scade{' '}
-                  {formatIsoToItDate(mobileActionTarget.lifecycle.dueDateIso)}
+                  {mobileActionTarget.lifecycle.remainingHumanLabel} ·{' '}
+                  {mobileActionTarget.reminder.isQuick
+                    ? `Avvio ${formatIsoToItDate(
+                        mobileActionTarget.lifecycle.alertStartIso ||
+                          mobileActionTarget.lifecycle.dueDateIso
+                      )}`
+                    : `Scade ${formatIsoToItDate(mobileActionTarget.lifecycle.dueDateIso)}`}
                 </div>
               </div>
               <button
@@ -2593,6 +3182,41 @@ function addDurationToIso_(iso, years, months, days) {
             </div>
 
             <div className="p-4 space-y-2">
+              {!readOnly &&
+                mobileActionTarget.reminder.isQuick &&
+                mobileActionTarget.reminder.repeatDaily &&
+                !mobileActionTarget.reminder.completed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = mobileActionTarget.reminder;
+                      setMobileActionTarget(null);
+                      void handleCompleteQuickToday(target);
+                    }}
+                    className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 text-white text-sm font-semibold"
+                  >
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>Fatto oggi (ripete domani)</span>
+                  </button>
+                )}
+
+              {!readOnly &&
+                mobileActionTarget.reminder.isQuick &&
+                !mobileActionTarget.reminder.completed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = mobileActionTarget.reminder;
+                      setMobileActionTarget(null);
+                      void handleSnoozeQuickOneHour(target);
+                    }}
+                    className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
+                  >
+                    <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>Rimanda di 1 ora</span>
+                  </button>
+                )}
+
               {!readOnly && mobileActionTarget.reminder.renewable && (
                 <button
                   type="button"
@@ -2626,7 +3250,12 @@ function addDurationToIso_(iso, years, months, days) {
                   ) : (
                     <>
                       <CheckCircle2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                      <span>Segna come completato</span>
+                      <span>
+                        {mobileActionTarget.reminder.isQuick &&
+                        mobileActionTarget.reminder.repeatDaily
+                          ? 'Ferma ripetizione e completa'
+                          : 'Segna come completato'}
+                      </span>
                     </>
                   )}
                 </button>
@@ -2676,21 +3305,21 @@ function addDurationToIso_(iso, years, months, days) {
                 </>
               )}
             </div>
-          </div>
-        </div>
+                </SwipeableSheet>
       )}
 
       {/* ==================== MODAL / BOTTOM SHEET: ADD / EDIT REMINDER ==================== */}
       {showForm && !readOnly && (
-        <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
-          onClick={() => setShowForm(false)}
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="md"
+          disabled={saving}
+          onSubmit={handleSubmitForm}
+          onDismiss={() => setShowForm(false)}
+          backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-3xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden animate-sheet-slide-up"
+          ariaLabel={editingId ? 'Modifica promemoria' : 'Nuovo promemoria'}
         >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSubmitForm}
-            className="w-full md:max-w-3xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden"
-          >
             <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
 
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
@@ -2759,108 +3388,61 @@ function addDurationToIso_(iso, years, months, days) {
                   </select>
                 </label>
 
-                <label className="space-y-1 block">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Data inizio / ultimo cambio *
-                  </span>
-                  <input
-                    type="date"
-                    required
-                    value={normalizeReminderDateIso(fStartDate) || todayIso}
-                    onChange={(e) => setFStartDate(e.target.value)}
-                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                <label className="space-y-1 block">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">Anni</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="60"
-                    value={fDurationYears}
-                    onChange={(e) => setFDurationYears(e.target.value)}
-                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                  />
-                </label>
-
-                <label className="space-y-1 block">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">+ Mesi</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="11"
-                    value={fDurationMonths}
-                    onChange={(e) => setFDurationMonths(e.target.value)}
-                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                  />
-                </label>
-
-                <label className="space-y-1 block">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">+ Giorni</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="365"
-                    value={fDurationDays}
-                    onChange={(e) => setFDurationDays(e.target.value)}
-                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                  />
-                </label>
-
-                <label className="space-y-1 col-span-3 sm:col-span-1 block">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Scadenza fissa (opz.)
-                  </span>
-                  <input
-                    type="date"
-                    value={normalizeReminderDateIso(fCustomEndDate)}
-                    onChange={(e) => setFCustomEndDate(e.target.value)}
-                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-                {/* Notification Preferences */}
-                <div className="space-y-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
-                  <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                {fIsQuick ? (
+                  <label className="space-y-1 block">
+                    <span className="text-slate-600 dark:text-slate-400 font-medium">
+                      Data partenza avviso *
+                    </span>
                     <input
-                      type="checkbox"
-                      checked={fNotifyEnabled}
-                      onChange={(e) => setFNotifyEnabled(e.target.checked)}
-                      className="w-4 h-4 rounded accent-brand-600 shrink-0"
+                      type="date"
+                      required
+                      value={normalizeReminderDateIso(fAlertStartDate) || todayIso}
+                      onChange={(e) => setFAlertStartDate(e.target.value)}
+                      className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
                     />
-                    <span>Attiva notifiche prima della scadenza</span>
+                  </label>
+                ) : (
+                  <label className="space-y-1 block">
+                    <span className="text-slate-600 dark:text-slate-400 font-medium">
+                      Data inizio / ultimo cambio *
+                    </span>
+                    <input
+                      type="date"
+                      required
+                      value={normalizeReminderDateIso(fStartDate) || todayIso}
+                      onChange={(e) => setFStartDate(e.target.value)}
+                      className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                    />
+                  </label>
+                )}
+              </div>
+
+              {fIsQuick ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
+                  <label className="space-y-1 block">
+                    <span className="text-slate-600 dark:text-slate-400 font-medium">
+                      Ora avviso (opzionale)
+                    </span>
+                    <input
+                      type="time"
+                      value={fDueTime}
+                      onChange={(e) => setFDueTime(e.target.value)}
+                      className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                    />
                   </label>
 
-                  {fNotifyEnabled && (
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <label className="space-y-1 block">
-                        <span className="text-slate-600 dark:text-slate-400">Mesi prima</span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="24"
-                          value={fLeadMonths}
-                          onChange={(e) => setFLeadMonths(e.target.value)}
-                          className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                        />
-                      </label>
-                      <label className="space-y-1 block">
-                        <span className="text-slate-600 dark:text-slate-400">+ Giorni prima</span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="90"
-                          value={fLeadDays}
-                          onChange={(e) => setFLeadDays(e.target.value)}
-                          className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                        />
-                      </label>
-                      <label className="flex items-center gap-2 min-h-[40px] cursor-pointer">
+                  <div className="space-y-2 flex flex-col justify-center">
+                    <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={fRepeatDaily}
+                        onChange={(e) => setFRepeatDaily(e.target.checked)}
+                        className="w-4 h-4 rounded accent-emerald-600 shrink-0"
+                      />
+                      <span>Ripeti ogni giorno dalla data di partenza</span>
+                    </label>
+                    <div className="flex items-center gap-4">
+                      <label className="flex items-center gap-2 min-h-[32px] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={fNotifyEmail}
@@ -2869,7 +3451,7 @@ function addDurationToIso_(iso, years, months, days) {
                         />
                         <span className="text-slate-700 dark:text-slate-300">Avviso Email</span>
                       </label>
-                      <label className="flex items-center gap-2 min-h-[40px] cursor-pointer">
+                      <label className="flex items-center gap-2 min-h-[32px] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={fNotifyWhatsapp}
@@ -2879,81 +3461,193 @@ function addDurationToIso_(iso, years, months, days) {
                         <span className="text-slate-700 dark:text-slate-300">Avviso WhatsApp</span>
                       </label>
                     </div>
-                  )}
-                </div>
-
-                {/* Renewal, KM, Battery Capacity, Notes */}
-                <div className="space-y-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
-                  <div className="space-y-1.5">
-                    <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={fRenewable}
-                        onChange={(e) => setFRenewable(e.target.checked)}
-                        className="w-4 h-4 rounded accent-emerald-600 shrink-0"
-                      />
-                      <span>Ciclo rinnovabile (riparte al cambio)</span>
-                    </label>
-                    <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={fTrackKm}
-                        onChange={(e) => setFTrackKm(e.target.checked)}
-                        className="w-4 h-4 rounded accent-sky-600 shrink-0"
-                      />
-                      <span>Controlla anche i chilometri auto</span>
-                    </label>
                   </div>
-
-                  {fTrackKm && (
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <label className="space-y-1 block">
-                        <span className="text-slate-600 dark:text-slate-400">Km ultimo cambio</span>
-                        <input
-                          type="number"
-                          value={fStartKm}
-                          onChange={(e) => setFStartKm(e.target.value)}
-                          className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                        />
-                      </label>
-                      <label className="space-y-1 block">
-                        <span className="text-slate-600 dark:text-slate-400">Intervallo km</span>
-                        <input
-                          type="number"
-                          value={fIntervalKm}
-                          onChange={(e) => setFIntervalKm(e.target.value)}
-                          className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                        />
-                      </label>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-2.5">
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
                     <label className="space-y-1 block">
-                      <span className="text-slate-600 dark:text-slate-400">Capacità % (opz.)</span>
+                      <span className="text-slate-600 dark:text-slate-400 font-medium">Anni</span>
                       <input
                         type="number"
                         min="0"
-                        max="100"
-                        step="0.5"
-                        placeholder="Es. 36"
-                        value={fCapacityPct}
-                        onChange={(e) => setFCapacityPct(e.target.value)}
-                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                        max="60"
+                        value={fDurationYears}
+                        onChange={(e) => setFDurationYears(e.target.value)}
+                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
                       />
                     </label>
+
                     <label className="space-y-1 block">
-                      <span className="text-slate-600 dark:text-slate-400">Data misura</span>
+                      <span className="text-slate-600 dark:text-slate-400 font-medium">+ Mesi</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="11"
+                        value={fDurationMonths}
+                        onChange={(e) => setFDurationMonths(e.target.value)}
+                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                      />
+                    </label>
+
+                    <label className="space-y-1 block">
+                      <span className="text-slate-600 dark:text-slate-400 font-medium">+ Giorni</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="365"
+                        value={fDurationDays}
+                        onChange={(e) => setFDurationDays(e.target.value)}
+                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                      />
+                    </label>
+
+                    <label className="space-y-1 col-span-3 sm:col-span-1 block">
+                      <span className="text-slate-600 dark:text-slate-400 font-medium">
+                        Scadenza fissa (opz.)
+                      </span>
                       <input
                         type="date"
-                        value={normalizeReminderDateIso(fCapacityCheckedDate)}
-                        onChange={(e) => setFCapacityCheckedDate(e.target.value)}
-                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                        value={normalizeReminderDateIso(fCustomEndDate)}
+                        onChange={(e) => setFCustomEndDate(e.target.value)}
+                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
                       />
                     </label>
                   </div>
-                </div>
-              </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                    {/* Notification Preferences */}
+                    <div className="space-y-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
+                      <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={fNotifyEnabled}
+                          onChange={(e) => setFNotifyEnabled(e.target.checked)}
+                          className="w-4 h-4 rounded accent-brand-600 shrink-0"
+                        />
+                        <span>Attiva notifiche prima della scadenza</span>
+                      </label>
+
+                      {fNotifyEnabled && (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <label className="space-y-1 block">
+                            <span className="text-slate-600 dark:text-slate-400">Mesi prima</span>
+                            <input
+                              type="number"
+                              min="0"
+                              max="24"
+                              value={fLeadMonths}
+                              onChange={(e) => setFLeadMonths(e.target.value)}
+                              className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                            />
+                          </label>
+                          <label className="space-y-1 block">
+                            <span className="text-slate-600 dark:text-slate-400">+ Giorni prima</span>
+                            <input
+                              type="number"
+                              min="0"
+                              max="90"
+                              value={fLeadDays}
+                              onChange={(e) => setFLeadDays(e.target.value)}
+                              className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                            />
+                          </label>
+                          <label className="flex items-center gap-2 min-h-[40px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={fNotifyEmail}
+                              onChange={(e) => setFNotifyEmail(e.target.checked)}
+                              className="w-4 h-4 rounded accent-sky-600"
+                            />
+                            <span className="text-slate-700 dark:text-slate-300">Avviso Email</span>
+                          </label>
+                          <label className="flex items-center gap-2 min-h-[40px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={fNotifyWhatsapp}
+                              onChange={(e) => setFNotifyWhatsapp(e.target.checked)}
+                              className="w-4 h-4 rounded accent-emerald-600"
+                            />
+                            <span className="text-slate-700 dark:text-slate-300">Avviso WhatsApp</span>
+                          </label>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Renewal, KM, Battery Capacity, Notes */}
+                    <div className="space-y-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
+                      <div className="space-y-1.5">
+                        <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={fRenewable}
+                            onChange={(e) => setFRenewable(e.target.checked)}
+                            className="w-4 h-4 rounded accent-emerald-600 shrink-0"
+                          />
+                          <span>Ciclo rinnovabile (riparte al cambio)</span>
+                        </label>
+                        <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={fTrackKm}
+                            onChange={(e) => setFTrackKm(e.target.checked)}
+                            className="w-4 h-4 rounded accent-sky-600 shrink-0"
+                          />
+                          <span>Controlla anche i chilometri auto</span>
+                        </label>
+                      </div>
+
+                      {fTrackKm && (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <label className="space-y-1 block">
+                            <span className="text-slate-600 dark:text-slate-400">Km ultimo cambio</span>
+                            <input
+                              type="number"
+                              value={fStartKm}
+                              onChange={(e) => setFStartKm(e.target.value)}
+                              className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                            />
+                          </label>
+                          <label className="space-y-1 block">
+                            <span className="text-slate-600 dark:text-slate-400">Intervallo km</span>
+                            <input
+                              type="number"
+                              value={fIntervalKm}
+                              onChange={(e) => setFIntervalKm(e.target.value)}
+                              className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <label className="space-y-1 block">
+                          <span className="text-slate-600 dark:text-slate-400">Capacità % (opz.)</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.5"
+                            placeholder="Es. 36"
+                            value={fCapacityPct}
+                            onChange={(e) => setFCapacityPct(e.target.value)}
+                            className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                          />
+                        </label>
+                        <label className="space-y-1 block">
+                          <span className="text-slate-600 dark:text-slate-400">Data misura</span>
+                          <input
+                            type="date"
+                            value={normalizeReminderDateIso(fCapacityCheckedDate)}
+                            onChange={(e) => setFCapacityCheckedDate(e.target.value)}
+                            className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
 
               <label className="block space-y-1">
                 <span className="text-slate-600 dark:text-slate-400 font-medium">Note (opz.)</span>
@@ -2984,21 +3678,21 @@ function addDurationToIso_(iso, years, months, days) {
                 {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Crea promemoria'}
               </button>
             </div>
-          </form>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* ==================== MODAL / BOTTOM SHEET: CANALI AVVISO ==================== */}
       {showNotifySettings && !readOnly && (
-        <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
-          onClick={() => setShowNotifySettings(false)}
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="md"
+          disabled={savingCfg}
+          onSubmit={handleSaveNotifyCfg}
+          onDismiss={() => setShowNotifySettings(false)}
+          backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-sheet-slide-up"
+          ariaLabel="Canali Avviso Email e WhatsApp"
         >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSaveNotifyCfg}
-            className="w-full md:max-w-xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-          >
             <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
 
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
@@ -3136,20 +3830,18 @@ function addDurationToIso_(iso, years, months, days) {
                 {savingCfg ? 'Salvataggio...' : 'Salva preferenze'}
               </button>
             </div>
-          </form>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* ==================== MODAL / BOTTOM SHEET: AUTOMAZIONE 24/7 APPS SCRIPT ==================== */}
       {showAppsScriptModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
-          onClick={() => setShowAppsScriptModal(false)}
+        <SwipeableSheet
+          mobileBreakpoint="md"
+          onDismiss={() => setShowAppsScriptModal(false)}
+          backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-2xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-sheet-slide-up"
+          ariaLabel="Notifiche Automatiche 24/7 Google Apps Script"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-2xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-          >
             <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
 
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
@@ -3235,20 +3927,19 @@ function addDurationToIso_(iso, years, months, days) {
                 </pre>
               </div>
             </div>
-          </div>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* ==================== MODAL / BOTTOM SHEET: ELIMINA PROMEMORIA ==================== */}
       {pendingDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4"
-          onClick={() => !deleting && setPendingDelete(null)}
+        <SwipeableSheet
+          mobileBreakpoint="md"
+          disabled={deleting}
+          onDismiss={() => setPendingDelete(null)}
+          backdropClassName="fixed inset-0 z-[90] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 animate-sheet-slide-up"
+          ariaLabel={`Eliminare ${pendingDelete.title}`}
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5"
-          >
             <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
               <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
@@ -3281,9 +3972,14 @@ function addDurationToIso_(iso, years, months, days) {
                 {deleting ? 'Eliminazione...' : 'Elimina'}
               </button>
             </div>
-          </div>
-        </div>
+        </SwipeableSheet>
       )}
+            </>
+          );
+          return typeof document !== 'undefined'
+            ? createPortal(modalsPortalNode, document.body)
+            : modalsPortalNode;
+        })()}
     </div>
   );
 }

@@ -122,6 +122,7 @@ import { ShareSheetModal } from './ShareSheetModal';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal';
+import { SwipeableSheet } from './SwipeableSheet';
 import {
   autoTrimMultilingualManualPdf,
   PdfExtractResult,
@@ -7027,20 +7028,21 @@ export function DocumentsView({
           .slice(0, 8);
 
         return (
-          <div
-            className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4"
-            onClick={() => {
+          <SwipeableSheet
+            asForm
+            mobileBreakpoint="md"
+            disabled={saving}
+            onSubmit={handleSubmit}
+            onDismiss={() => {
               setShowForm(false);
               resetForm();
             }}
+            backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+            sheetClassName="w-full md:max-w-2xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+            ariaLabel={editingDoc ? 'Modifica dettagli o file' : 'Nuovo Documento'}
           >
-            <form
-              onSubmit={handleSubmit}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full md:max-w-2xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden"
-            >
               {/* Mobile grab handle */}
-              <div className="md:hidden pt-3 pb-1 flex justify-center">
+              <div className="md:hidden pt-3 pb-1 flex justify-center shrink-0">
                 <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
               </div>
 
@@ -7582,21 +7584,19 @@ export function DocumentsView({
                   {saving ? 'Salvataggio...' : editingDoc ? 'Salva modifiche' : 'Salva documento'}
                 </button>
               </div>
-            </form>
-          </div>
+          </SwipeableSheet>
         );
       })()}
 
       {/* ==================== MOBILE STORAGE & OFFLINE BOTTOM SHEET (<768px) ==================== */}
       {mobileStorageSheetOpen && (
-        <div
-          className="fixed inset-0 z-50 md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs"
-          onClick={() => setMobileStorageSheetOpen(false)}
+        <SwipeableSheet
+          mobileBreakpoint="md"
+          onDismiss={() => setMobileStorageSheetOpen(false)}
+          backdropClassName="fixed inset-0 z-50 md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
+          sheetClassName="w-full max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
+          ariaLabel="Storage e Cache Offline"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
-          >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
 
             <div className="flex items-center justify-between">
@@ -7695,20 +7695,18 @@ export function DocumentsView({
                 )}
               </div>
             )}
-          </div>
-        </div>
+        </SwipeableSheet>
       )}
 
       {/* ==================== MOBILE QUICK ACTION BOTTOM SHEET (<768px) ==================== */}
       {mobileActionTarget && (
-        <div
-          className="fixed inset-0 z-50 md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs"
-          onClick={() => setMobileActionTarget(null)}
+        <SwipeableSheet
+          mobileBreakpoint="md"
+          onDismiss={() => setMobileActionTarget(null)}
+          backdropClassName="fixed inset-0 z-50 md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
+          sheetClassName="w-full max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
+          ariaLabel="Azioni documento"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl"
-          >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
 
             {mobileActionTarget.kind === 'doc' ? (
@@ -7923,8 +7921,7 @@ export function DocumentsView({
             >
               Annulla
             </button>
-          </div>
-        </div>
+        </SwipeableSheet>
       )}
 
       {shareItem && (
