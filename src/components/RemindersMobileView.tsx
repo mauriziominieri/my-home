@@ -18,6 +18,7 @@ import {
   Eye,
   FileText,
   Gauge,
+  GripVertical,
   History,
   Landmark,
   ListFilter,
@@ -78,7 +79,9 @@ import {
   getBatteryCapacityMeta,
   resolveReminderQuietanza,
 } from './RemindersView';
+import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SwipeableSheet } from './SwipeableSheet';
+import { useReorderableSections } from '../hooks/useReorderableSections';
 
 export type ReminderFilterTab =
   | 'all'
@@ -103,6 +106,19 @@ export interface ReminderUndoToast {
 
 const SEGMENT_FILTERS = ['all', 'in_scadenza', 'rapidi', 'completati'] as const;
 type SegmentFilterId = (typeof SEGMENT_FILTERS)[number];
+
+type RemindersMobileSectionId =
+  | 'callmebot_banner'
+  | 'triggered_banner'
+  | 'daily_digest'
+  | 'reminders_list';
+
+const DEFAULT_REMINDERS_MOBILE_SECTIONS: readonly RemindersMobileSectionId[] = [
+  'callmebot_banner',
+  'triggered_banner',
+  'daily_digest',
+  'reminders_list',
+];
 
 const SEGMENT_LABELS: Record<SegmentFilterId, string> = {
   all: 'Tutti',
@@ -758,6 +774,67 @@ export function RemindersMobileView({
     [reminders]
   );
   const completedCount = useMemo(() => reminders.filter((r) => r.completed).length, [reminders]);
+
+  const {
+    sectionOrder: mobileSectionOrder,
+    dragState: mobileDragState,
+    dragInitialIndexRef: mobileDragInitialIndexRef,
+    dragSlotPitch: mobileDragSlotPitch,
+    setVisibleIds: setVisibleMobileIds,
+    getSectionRef,
+    getDragSlotRef,
+    getHeaderHoldProps,
+  } = useReorderableSections<RemindersMobileSectionId>(
+    'myhome_reminders_mobile_section_order_v1',
+    DEFAULT_REMINDERS_MOBILE_SECTIONS
+  );
+
+  const visibleMobileSections = mobileSectionOrder.filter((secId) => {
+    switch (secId) {
+      case 'callmebot_banner':
+        return (
+          notifyConfig.whatsappBotStatus === 'paused' ||
+          notifyConfig.whatsappBotStatus === 'error'
+        );
+      case 'triggered_banner':
+        return triggeredQuickItems.length > 0;
+      case 'daily_digest':
+        return warningItems.length > 0;
+      case 'reminders_list':
+        return true;
+    }
+  });
+
+  useEffect(() => {
+    setVisibleMobileIds(visibleMobileSections);
+  }, [visibleMobileSections, setVisibleMobileIds]);
+
+  const mobileSectionMetaMap: Record<RemindersMobileSectionId, DragOverlaySectionMeta> = {
+    callmebot_banner: {
+      title: 'Stato Bot WhatsApp',
+      subtitle: 'Avviso CallMeBot',
+      icon: <ShieldAlert className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
+    },
+    triggered_banner: {
+      title: 'Rapidi attivi adesso',
+      count: triggeredQuickItems.length,
+      icon: <Zap className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+    },
+    daily_digest: {
+      title: 'Avviso giornaliero scadenze',
+      count: warningItems.length,
+      icon: <CheckCircle2 className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+    },
+    reminders_list: {
+      title: 'Elenco Promemoria',
+      count: mobileFilteredItemsLengthHint(activeCount, warningItems.length),
+      icon: <Bell className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+    },
+  };
 
   const categoryCounts = useMemo(() => {
     const counts: Record<ReminderCategory, number> = {
@@ -2097,21 +2174,44 @@ export function RemindersMobileView({
         </div>
       )}
 
-      {/* ==================== CALLMEBOT RECOVERY BANNER (ONLY IF PAUSED/ERROR) ==================== */}
-      {(notifyConfig.whatsappBotStatus === 'paused' ||
-        notifyConfig.whatsappBotStatus === 'error') && (
-        <section
-          role="alert"
-          className="rounded-2xl border border-rose-300 dark:border-rose-500/45 bg-rose-50/95 dark:bg-rose-950/35 p-3 space-y-2"
-        >
-          <div className="flex items-center gap-2 text-xs font-bold text-rose-900 dark:text-rose-100">
-            <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-            <span className="truncate">
-              {notifyConfig.whatsappBotStatus === 'paused'
-                ? `Bot WA CallMeBot in pausa (HTTP ${notifyConfig.whatsappBotLastErrorHttp || 208})`
-                : 'Errore notifiche WhatsApp'}
-            </span>
-          </div>
+      {/* ==================== SEZIONI MOBILE RIORDINABILI ==================== */}
+      {visibleMobileSections.map((secId) => {
+        switch (secId) {
+          case 'callmebot_banner':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                role="alert"
+                className={`rounded-2xl border border-rose-300 dark:border-rose-500/45 bg-rose-50/95 dark:bg-rose-950/35 p-3 space-y-2 transition-all ${
+                  mobileDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                <div
+                  {...getHeaderHoldProps(secId, visibleMobileSections)}
+                  className="flex items-center gap-1.5 text-xs font-bold text-rose-900 dark:text-rose-100 select-none"
+                >
+                  {visibleMobileSections.length > 1 && (
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Avviso Bot WhatsApp"
+                      className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-rose-400 hover:text-rose-700 dark:text-rose-300/70 cursor-grab active:cursor-grabbing touch-none shrink-0"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                  )}
+                  <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <span className="truncate">
+                    {notifyConfig.whatsappBotStatus === 'paused'
+                      ? `Bot WA CallMeBot in pausa (HTTP ${notifyConfig.whatsappBotLastErrorHttp || 208})`
+                      : 'Errore notifiche WhatsApp'}
+                  </span>
+                </div>
           {!readOnly && (
             <div className="flex flex-wrap items-center gap-1.5">
               {notifyConfig.whatsappBotStatus === 'paused' && (
@@ -2146,22 +2246,43 @@ export function RemindersMobileView({
               </button>
             </div>
           )}
-        </section>
-      )}
+              </section>
+            );
 
-      {/* ==================== TRIGGERED QUICK REMINDERS ALERT (COMPACT) ==================== */}
-      {triggeredQuickItems.length > 0 && (
-        <section
-          role="status"
-          className="rounded-2xl border border-amber-300 dark:border-amber-500/45 bg-amber-50/90 dark:bg-amber-950/30 p-3 space-y-2"
-        >
-          <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900 dark:text-amber-100">
-            <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span>
-              {triggeredQuickItems.length}{' '}
-              {triggeredQuickItems.length === 1 ? 'rapido attivo adesso' : 'rapidi attivi adesso'}
-            </span>
-          </div>
+          case 'triggered_banner':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                role="status"
+                className={`rounded-2xl border border-amber-300 dark:border-amber-500/45 bg-amber-50/90 dark:bg-amber-950/30 p-3 space-y-2 transition-all ${
+                  mobileDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                <div
+                  {...getHeaderHoldProps(secId, visibleMobileSections)}
+                  className="flex items-center gap-1.5 text-xs font-bold text-amber-900 dark:text-amber-100 select-none"
+                >
+                  {visibleMobileSections.length > 1 && (
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Rapidi attivi"
+                      className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-amber-500 hover:text-amber-700 dark:text-amber-300/70 cursor-grab active:cursor-grabbing touch-none shrink-0"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                  )}
+                  <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>
+                    {triggeredQuickItems.length}{' '}
+                    {triggeredQuickItems.length === 1 ? 'rapido attivo adesso' : 'rapidi attivi adesso'}
+                  </span>
+                </div>
           <div className="divide-y divide-amber-200/80 dark:divide-amber-500/20">
             {triggeredQuickItems.map(({ reminder, lifecycle }) => (
               <div
@@ -2198,27 +2319,48 @@ export function RemindersMobileView({
               </div>
             ))}
           </div>
-        </section>
-      )}
+              </section>
+            );
 
-      {/* ==================== COMPACT DAILY DIGEST STRIP ==================== */}
-      {warningItems.length > 0 && (
-        <section
-          className={`rounded-2xl border px-3 py-2.5 space-y-2 ${
-            dueTodayItems.length > 0
-              ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300 dark:border-amber-500/40'
-              : 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-500/35'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-slate-900 dark:text-slate-100">
-              <CheckCircle2
-                className={`w-4 h-4 shrink-0 ${
+          case 'daily_digest':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                className={`rounded-2xl border px-3 py-2.5 space-y-2 transition-all ${
                   dueTodayItems.length > 0
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-emerald-600 dark:text-emerald-400'
+                    ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300 dark:border-amber-500/40'
+                    : 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-500/35'
+                } ${
+                  mobileDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
+                    : ''
                 }`}
-              />
+              >
+                <div
+                  {...getHeaderHoldProps(secId, visibleMobileSections)}
+                  className="flex items-center justify-between gap-2 select-none"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    {visibleMobileSections.length > 1 && (
+                      <span
+                        role="presentation"
+                        data-section-grip="true"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Trascina per riordinare la sezione"
+                        aria-label="Trascina per riordinare Avviso giornaliero"
+                        className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-700 dark:text-slate-500 cursor-grab active:cursor-grabbing touch-none shrink-0"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                    )}
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 ${
+                        dueTodayItems.length > 0
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    />
               <span className="truncate">
                 {dueTodayItems.length > 0
                   ? `${dueTodayItems.length} ${
@@ -2292,18 +2434,45 @@ export function RemindersMobileView({
               )}
             </div>
           )}
-        </section>
-      )}
+              </section>
+            );
 
-      {/* ==================== 60% / 40% CATEGORY & SORT BAR ==================== */}
-      <div className="grid grid-cols-5 items-stretch gap-1.5">
-        <div
-          className={`col-span-3 min-w-0 inline-flex items-stretch rounded-xl border overflow-hidden transition-colors ${
-            filterCategory !== 'all'
-              ? 'bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/45 text-sky-800 dark:text-sky-200'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
-          }`}
-        >
+          case 'reminders_list':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                className={`space-y-2.5 transition-all ${
+                  mobileDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                {/* ==================== 60% / 40% CATEGORY & SORT BAR ==================== */}
+                <div
+                  {...getHeaderHoldProps(secId, visibleMobileSections)}
+                  className="flex items-stretch gap-1.5 select-none"
+                >
+                  {visibleMobileSections.length > 1 && (
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Elenco promemoria"
+                      className="inline-flex items-center justify-center w-8 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-400 hover:text-slate-600 dark:text-slate-500 cursor-grab active:cursor-grabbing touch-none shrink-0"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                  )}
+                  <div className="flex-1 min-w-0 grid grid-cols-5 items-stretch gap-1.5">
+                    <div
+                      className={`col-span-3 min-w-0 inline-flex items-stretch rounded-xl border overflow-hidden transition-colors ${
+                        filterCategory !== 'all'
+                          ? 'bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/45 text-sky-800 dark:text-sky-200'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
+                      }`}
+                    >
           <button
             type="button"
             onClick={() => {
@@ -2372,8 +2541,9 @@ export function RemindersMobileView({
               <ArrowDown className="w-3.5 h-3.5 shrink-0" />
             )}
           </button>
-        </div>
-      </div>
+                    </div>
+                  </div>
+                </div>
 
       {/* ==================== ONE-HAND REMINDER CARDS ==================== */}
       {mobileFilteredItems.length === 0 ? (
@@ -2899,6 +3069,10 @@ export function RemindersMobileView({
           })}
         </div>
       )}
+              </section>
+            );
+        }
+      })}
 
       <input
         ref={quietanzaInputRef}
@@ -2939,6 +3113,18 @@ export function RemindersMobileView({
         (typeof document !== 'undefined'
           ? createPortal(pickerPortalNode, document.body)
           : pickerPortalNode)}
+      <SectionDragOverlay
+        dragState={mobileDragState}
+        visibleIds={visibleMobileSections}
+        sectionMetaMap={mobileSectionMetaMap}
+        initialIndex={mobileDragInitialIndexRef.current}
+        slotPitch={mobileDragSlotPitch}
+        getDragSlotRef={getDragSlotRef}
+      />
     </div>
   );
+}
+
+function mobileFilteredItemsLengthHint(activeCount: number, warningCount: number): string {
+  return warningCount > 0 ? `${activeCount} attivi · ${warningCount} urgenti` : `${activeCount}`;
 }

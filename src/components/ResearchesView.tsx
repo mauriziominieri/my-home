@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  GripVertical,
   Home,
   Image as ImageIcon,
   ImageOff,
@@ -94,7 +95,9 @@ import {
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ShareSheetModal } from './ShareSheetModal';
 import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal';
+import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SwipeableSheet } from './SwipeableSheet';
+import { useReorderableSections } from '../hooks/useReorderableSections';
 import { autoTrimMultilingualManualPdf, PdfExtractResult } from '../utils/pdfItalianExtractor';
 import {
   hasAvailableBackend,
@@ -123,6 +126,21 @@ interface InspectedDocumentLink {
   updatedDate?: string;
   excluded?: boolean;
 }
+
+type ResearchesSectionId = 'extra_family' | 'quick_add' | 'catalog';
+
+const DEFAULT_RESEARCHES_SECTIONS: readonly ResearchesSectionId[] = [
+  'extra_family',
+  'quick_add',
+  'catalog',
+];
+
+type ResearchRoomOrderKey = ResearchRoomId | 'none';
+
+const DEFAULT_RESEARCH_ROOM_ORDER: readonly ResearchRoomOrderKey[] = [
+  ...RESEARCH_ROOMS.map((rm) => rm.id),
+  'none',
+];
 
 interface ResearchesViewProps {
   researches: ProductResearchRecord[];
@@ -5860,6 +5878,94 @@ export function ResearchesView({
     }
   }
 
+  const {
+    sectionOrder: researchesSectionOrder,
+    dragState: researchesDragState,
+    dragInitialIndexRef: researchesDragInitialIndexRef,
+    dragSlotPitch: researchesDragSlotPitch,
+    setVisibleIds: setVisibleResearchesIds,
+    getSectionRef,
+    getDragSlotRef,
+    getHeaderHoldProps,
+  } = useReorderableSections<ResearchesSectionId>(
+    'myhome_researches_section_order_v1',
+    DEFAULT_RESEARCHES_SECTIONS
+  );
+
+  const visibleResearchesSections = researchesSectionOrder;
+
+  useEffect(() => {
+    setVisibleResearchesIds(visibleResearchesSections);
+  }, [visibleResearchesSections, setVisibleResearchesIds]);
+
+  const researchesSectionMetaMap: Record<ResearchesSectionId, DragOverlaySectionMeta> = {
+    extra_family: {
+      title: 'Assicurazione Extra Family',
+      count: `${extraFamilyCount}/${allResearches.length}`,
+      icon: <ShieldCheck className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+    },
+    quick_add: {
+      title: 'Aggiungi o aggiorna da link',
+      subtitle: 'Importazione URL prodotto',
+      icon: <Link2 className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+    },
+    catalog: {
+      title: 'Catalogo & Lista Prodotti',
+      count: filteredResearches.length,
+      icon: <ShoppingBag className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
+    },
+  };
+
+  const {
+    sectionOrder: roomSectionOrder,
+    dragState: roomDragState,
+    dragInitialIndexRef: roomDragInitialIndexRef,
+    dragSlotPitch: roomDragSlotPitch,
+    setVisibleIds: setVisibleRoomIds,
+    getSectionRef: getRoomSectionRef,
+    getDragSlotRef: getRoomDragSlotRef,
+    getHeaderHoldProps: getRoomHeaderHoldProps,
+  } = useReorderableSections<ResearchRoomOrderKey>(
+    'myhome_researches_rooms_order_v1',
+    DEFAULT_RESEARCH_ROOM_ORDER
+  );
+
+  const visibleRoomIds = useMemo(() => {
+    if (!groupByRoom) return [] as ResearchRoomOrderKey[];
+    const present = new Set(groupedByRoom.map((g) => g.key));
+    return roomSectionOrder.filter((k) => present.has(k));
+  }, [groupByRoom, groupedByRoom, roomSectionOrder]);
+
+  useEffect(() => {
+    setVisibleRoomIds(visibleRoomIds);
+  }, [visibleRoomIds, setVisibleRoomIds]);
+
+  const orderedGroupedRooms = useMemo(() => {
+    const map = new Map(groupedByRoom.map((g) => [g.key, g]));
+    return visibleRoomIds
+      .map((k) => map.get(k))
+      .filter((g): g is (typeof groupedByRoom)[number] => Boolean(g));
+  }, [groupedByRoom, visibleRoomIds]);
+
+  const roomSectionMetaMap = useMemo(() => {
+    const map = {} as Record<ResearchRoomOrderKey, DragOverlaySectionMeta>;
+    for (const key of DEFAULT_RESEARCH_ROOM_ORDER) {
+      const grp = groupedByRoom.find((g) => g.key === key);
+      const label = key === 'none' ? 'Non assegnata' : getResearchRoomLabel(key);
+      map[key] = {
+        title: label,
+        count: grp ? grp.items.length : 0,
+        subtitle: grp ? formatEuroIt(grp.listTotal) : undefined,
+        icon: <Home className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+      };
+    }
+    return map;
+  }, [groupedByRoom]);
+
   return (
     <div className="space-y-4 sm:space-y-6 pb-8 sm:pb-4 min-w-0">
       {/* Hidden input for uploading attachments directly onto any card */}
@@ -5895,17 +6001,42 @@ export function ResearchesView({
         ]}
       />
 
-      {/* Assicurazione Extra Family Banner & Filter */}
-      <section className="rounded-2xl sm:rounded-xl border border-emerald-200 bg-emerald-50/75 dark:border-emerald-500/35 dark:bg-emerald-950/20 px-4 py-3.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/35 flex items-center justify-center shrink-0 mt-0.5">
-            <ShieldCheck className="w-4 h-4" />
-          </div>
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-xs sm:text-sm font-semibold text-emerald-900 dark:text-emerald-200">
-                {EXTRA_FAMILY_COVERAGE_INFO.title}
-              </h3>
+      {/* ==================== SEZIONI PRINCIPALI RIORDINABILI ==================== */}
+      {visibleResearchesSections.map((secId) => {
+        switch (secId) {
+          case 'extra_family':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                className={`rounded-2xl sm:rounded-xl border border-emerald-200 bg-emerald-50/75 dark:border-emerald-500/35 dark:bg-emerald-950/20 px-4 py-3.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all ${
+                  researchesDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                <div
+                  {...getHeaderHoldProps(secId, visibleResearchesSections)}
+                  className="flex items-start gap-2.5 min-w-0 select-none"
+                >
+                  <span
+                    role="presentation"
+                    data-section-grip="true"
+                    onClick={(e) => e.stopPropagation()}
+                    title="Trascina per riordinare la sezione"
+                    aria-label="Trascina per riordinare Assicurazione Extra Family"
+                    className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-emerald-700/60 hover:text-emerald-900 dark:text-emerald-300/60 dark:hover:text-emerald-200 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                  >
+                    <GripVertical className="w-4 h-4" />
+                  </span>
+                  <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/35 flex items-center justify-center shrink-0 mt-0.5">
+                    <ShieldCheck className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-xs sm:text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+                        {EXTRA_FAMILY_COVERAGE_INFO.title}
+                      </h3>
               <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300/80 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-500/40 tabular-nums">
                 {extraFamilyCount} / {allResearches.length}{' '}
                 {extraFamilyCount === 1 ? 'prodotto assicurato' : 'prodotti assicurati'}
@@ -5933,21 +6064,44 @@ export function ResearchesView({
               : `Solo Extra Family (${extraFamilyCount})`}
           </span>
         </button>
-      </section>
+              </section>
+            );
 
-      {/* Hero URL Command Bar */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-sky-50/90 via-white to-indigo-50/55 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/35 border-2 border-sky-300/85 dark:border-sky-500/40 rounded-2xl p-4 sm:p-6 space-y-4 shadow-md shadow-sky-950/5 dark:shadow-xl dark:shadow-black/30">
-        <div
-          className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500"
-          aria-hidden="true"
-        />
+          case 'quick_add':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                className={`relative overflow-hidden bg-gradient-to-br from-sky-50/90 via-white to-indigo-50/55 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/35 border-2 border-sky-300/85 dark:border-sky-500/40 rounded-2xl p-4 sm:p-6 space-y-4 shadow-md shadow-sky-950/5 dark:shadow-xl dark:shadow-black/30 transition-all ${
+                  researchesDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                <div
+                  className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500"
+                  aria-hidden="true"
+                />
 
-        <form onSubmit={handleQuickAddSubmit} className="space-y-3.5">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <label
-              htmlFor="research-url-input"
-              className="flex items-start gap-3 cursor-pointer min-w-0"
-            >
+                <form onSubmit={handleQuickAddSubmit} className="space-y-3.5">
+                  <div
+                    {...getHeaderHoldProps(secId, visibleResearchesSections)}
+                    className="flex items-start gap-1.5 justify-between select-none"
+                  >
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Aggiungi da link"
+                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 mt-0.5 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-sky-100/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <label
+                      htmlFor="research-url-input"
+                      className="flex-1 flex items-start gap-3 cursor-pointer min-w-0"
+                    >
               <span className="w-9 h-9 rounded-xl bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 flex items-center justify-center shrink-0 shadow-sm shadow-sky-600/25">
                 {matchedExistingForInput ? (
                   <RefreshCw className="w-4 h-4" />
@@ -6596,10 +6750,22 @@ export function ResearchesView({
             </div>
           </form>
         )}
-      </section>
+              </section>
+            );
 
-      {/* Summary Header, Rooms Bar, Filters & View Mode Switcher */}
-      {(() => {
+          case 'catalog':
+            return (
+              <div
+                key={secId}
+                ref={getSectionRef(secId)}
+                className={`space-y-4 sm:space-y-6 transition-all ${
+                  researchesDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                {/* Summary Header, Rooms Bar, Filters & View Mode Switcher */}
+                {(() => {
         const toggleRoomFilter = (roomKey: 'none' | ResearchRoomId) => {
           setSelectedRooms((prev) =>
             prev.includes(roomKey)
@@ -6715,8 +6881,22 @@ export function ResearchesView({
               }`}
             >
               {/* Row 1: Summary Title + Page Totals + View Switcher & Copy List */}
-              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 min-w-0">
-                <div className="min-w-0 md:shrink-0">
+              <div
+                {...getHeaderHoldProps('catalog', visibleResearchesSections)}
+                className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 min-w-0 select-none"
+              >
+                <div className="flex items-start gap-2 min-w-0 md:shrink-0">
+                  <span
+                    role="presentation"
+                    data-section-grip="true"
+                    onClick={(e) => e.stopPropagation()}
+                    title="Trascina per riordinare la sezione"
+                    aria-label="Trascina per riordinare Lista Prodotti"
+                    className="inline-flex items-center justify-center w-8 h-8 -ml-1 mt-0.5 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                  >
+                    <GripVertical className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
                     <span>Spazio personale</span>
                     <span aria-hidden="true">·</span>
@@ -6736,6 +6916,7 @@ export function ResearchesView({
                   <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight mt-0.5 truncate">
                     {activeSectionTitle}
                   </h3>
+                  </div>
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center md:justify-end gap-3 sm:gap-5 min-w-0">
@@ -10038,10 +10219,33 @@ export function ResearchesView({
               if (groupByRoom) {
                 return (
                   <div className="space-y-6">
-                    {groupedByRoom.map((group) => (
-                      <section key={group.key} className="space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800/80">
+                    {orderedGroupedRooms.map((group) => (
+                      <section
+                        key={group.key}
+                        ref={getRoomSectionRef(group.key)}
+                        className={`space-y-3 transition-all ${
+                          roomDragState?.sectionId === group.key
+                            ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
+                            : ''
+                        }`}
+                      >
+                        <div
+                          {...getRoomHeaderHoldProps(group.key, visibleRoomIds)}
+                          className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800/80 select-none"
+                        >
                           <div className="flex items-center gap-2 min-w-0">
+                            {visibleRoomIds.length > 1 && (
+                              <span
+                                role="presentation"
+                                data-section-grip="true"
+                                onClick={(e) => e.stopPropagation()}
+                                title="Trascina per riordinare la stanza"
+                                aria-label={`Trascina per riordinare ${group.label}`}
+                                className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                              >
+                                <GripVertical className="w-4 h-4" />
+                              </span>
+                            )}
                             <Home className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                             <h4 className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
                               {group.label}
@@ -10100,6 +10304,10 @@ export function ResearchesView({
           </>
         );
       })()}
+              </div>
+            );
+        }
+      })}
 
       {shareItem && (
         <ShareSheetModal
@@ -10654,6 +10862,22 @@ export function ResearchesView({
             )} → ${formatFileSize(result.newSize)}.`
           );
         }}
+      />
+      <SectionDragOverlay
+        dragState={researchesDragState}
+        visibleIds={visibleResearchesSections}
+        sectionMetaMap={researchesSectionMetaMap}
+        initialIndex={researchesDragInitialIndexRef.current}
+        slotPitch={researchesDragSlotPitch}
+        getDragSlotRef={getDragSlotRef}
+      />
+      <SectionDragOverlay
+        dragState={roomDragState}
+        visibleIds={visibleRoomIds}
+        sectionMetaMap={roomSectionMetaMap}
+        initialIndex={roomDragInitialIndexRef.current}
+        slotPitch={roomDragSlotPitch}
+        getDragSlotRef={getRoomDragSlotRef}
       />
     </div>
   );

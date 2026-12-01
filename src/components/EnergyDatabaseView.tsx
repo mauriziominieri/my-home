@@ -20,6 +20,7 @@ import {
   Clock,
   Copy,
   Flame,
+  GripVertical,
   Info,
   LayoutGrid,
   Minus,
@@ -78,7 +79,9 @@ import {
   toggleSort,
 } from './SortableHeader';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { attachSwipeDownDismiss, SwipeableSheet } from './SwipeableSheet';
+import { useReorderableSections } from '../hooks/useReorderableSections';
 
 const ROOM_LABELS: Record<RoomId, string> = {
   salone: 'Salone',
@@ -1261,6 +1264,87 @@ export function EnergyDatabaseView({
 
   const bestCombo = combinationRanking[0];
 
+  type EnergySectionId = 'autopilot' | 'mappa' | 'classifica' | 'accensioni' | 'dettaglio';
+  const DEFAULT_ENERGY_SECTION_ORDER = useMemo<readonly EnergySectionId[]>(
+    () => ['autopilot', 'mappa', 'classifica', 'accensioni', 'dettaglio'],
+    []
+  );
+  const {
+    sectionOrder: energySectionOrder,
+    dragState: energyDragState,
+    dragInitialIndexRef: energyDragInitialIndexRef,
+    dragSlotPitch: energyDragSlotPitch,
+    suppressClickRef: energySuppressClickRef,
+    setVisibleIds: setEnergyVisibleIds,
+    getSectionRef: getEnergySectionRef,
+    getDragSlotRef: getEnergyDragSlotRef,
+    getHeaderHoldProps: getEnergyHeaderHoldProps,
+  } = useReorderableSections<EnergySectionId>(
+    'myhome_energy_section_order_v1',
+    DEFAULT_ENERGY_SECTION_ORDER
+  );
+
+  const visibleEnergySections = useMemo<EnergySectionId[]>(
+    () =>
+      energySectionOrder.filter((id) => {
+        if (id === 'autopilot') {
+          return Boolean(isAutopilotVisible && onActivateAutopilot && onTurnOffAutopilot);
+        }
+        if (id === 'mappa') return isMapVisible;
+        if (id === 'classifica') return isClassificaVisible;
+        if (id === 'accensioni') return isAccensioniVisible;
+        if (id === 'dettaglio') return isDettaglioVisible;
+        return false;
+      }),
+    [
+      energySectionOrder,
+      isAutopilotVisible,
+      onActivateAutopilot,
+      onTurnOffAutopilot,
+      isMapVisible,
+      isClassificaVisible,
+      isAccensioniVisible,
+      isDettaglioVisible,
+    ]
+  );
+
+  useEffect(() => {
+    setEnergyVisibleIds(visibleEnergySections);
+  }, [visibleEnergySections, setEnergyVisibleIds]);
+
+  const energyDragMetaMap = useMemo<Record<EnergySectionId, DragOverlaySectionMeta>>(
+    () => ({
+      autopilot: {
+        title: 'Autopilot Clima Giornaliero',
+        icon: <Clock className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+      },
+      mappa: {
+        title: `Mappa Annuale ${selectedYear}`,
+        icon: <LayoutGrid className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-brand-500/10 text-brand-600 dark:text-brand-400',
+      },
+      classifica: {
+        title: `Classifica Combinazioni ${selectedYear}`,
+        count: combinationRanking.length,
+        icon: <Trophy className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+      },
+      accensioni: {
+        title: `Accensioni NeaSmart ${selectedYear}`,
+        count: sortedYearClimateLogs.length,
+        icon: <Power className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+      },
+      dettaglio: {
+        title: `Dettaglio Mensile — ${MONTHS_IT[selectedMonth]}`,
+        icon: <Calendar className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
+      },
+    }),
+    [selectedYear, combinationRanking.length, sortedYearClimateLogs.length, selectedMonth]
+  );
+
   return (
     <div className="space-y-5">
       {/* Header + Year Tabs + Live HVAC Status + Desktop Zoom */}
@@ -1491,41 +1575,87 @@ export function EnergyDatabaseView({
         </div>
       </div>
 
-      {isAutopilotVisible && onActivateAutopilot && onTurnOffAutopilot && (
-        <ClimateAutopilotCard
-          autopilot={climateAutopilot}
-          todaySessions={todaySessions}
-          todayVmcMax={todayVmcMax}
-          readOnly={readOnly}
-          onActivateAutopilot={onActivateAutopilot}
-          onTurnOffAutopilot={onTurnOffAutopilot}
-        />
-      )}
+      <div className="space-y-6">
+      {visibleEnergySections.map((energySecId) => {
+        const isEnergyDragged = energyDragState?.sectionId === energySecId;
+        const reorderEnergyCls = `transition-[transform,opacity] duration-200 ${
+          isEnergyDragged ? 'opacity-40 scale-[0.985]' : ''
+        }`;
 
-      <div className={`space-y-6 ${ZOOM_CLASS_MAP[zoomStep]}`}>
-      {/* Annual 12 Months x 31 Days Matrix + Mobile Calendar */}
-      {isMapVisible && (
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
-        <div
-          onClick={() => activeTab !== 'mappa' && toggleSection('mappa')}
-          className={`px-4 sm:px-5 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 transition-colors ${
-            activeTab !== 'mappa' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
-          }`}
-        >
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="flex items-center gap-2">
-              {activeTab !== 'mappa' && (
-                showMapContent ? (
-                  <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-                )
+        if (energySecId === 'autopilot' && isAutopilotVisible && onActivateAutopilot && onTurnOffAutopilot) {
+          return (
+            <div key="autopilot" ref={getEnergySectionRef('autopilot')} className={reorderEnergyCls}>
+              {visibleEnergySections.length > 1 && (
+                <div
+                  {...getEnergyHeaderHoldProps('autopilot', visibleEnergySections)}
+                  className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none"
+                >
+                  <span
+                    role="presentation"
+                    data-section-grip="true"
+                    onClick={(e) => e.stopPropagation()}
+                    title="Trascina per riordinare la sezione"
+                    aria-label="Trascina per riordinare Autopilot Clima"
+                    className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                  >
+                    <GripVertical className="w-4 h-4" />
+                  </span>
+                  <span>Autopilot Clima</span>
+                </div>
               )}
-              <Calendar className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Mappa Annuale {selectedYear}
-              </h3>
+              <ClimateAutopilotCard
+                autopilot={climateAutopilot}
+                todaySessions={todaySessions}
+                todayVmcMax={todayVmcMax}
+                readOnly={readOnly}
+                onActivateAutopilot={onActivateAutopilot}
+                onTurnOffAutopilot={onTurnOffAutopilot}
+              />
             </div>
+          );
+        }
+
+        if (energySecId === 'mappa' && isMapVisible) {
+          return (
+            <div key="mappa" ref={getEnergySectionRef('mappa')} className={`${ZOOM_CLASS_MAP[zoomStep]} ${reorderEnergyCls}`}>
+              {/* Annual 12 Months x 31 Days Matrix + Mobile Calendar */}
+              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
+                <div
+                  {...getEnergyHeaderHoldProps('mappa', visibleEnergySections)}
+                  onClick={() => {
+                    if (energySuppressClickRef.current) return;
+                    if (activeTab !== 'mappa') toggleSection('mappa');
+                  }}
+                  className={`px-4 sm:px-5 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 transition-colors select-none ${
+                    activeTab !== 'mappa' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      {visibleEnergySections.length > 1 && (
+                        <span
+                          role="presentation"
+                          data-section-grip="true"
+                          onClick={(e) => e.stopPropagation()}
+                          title="Trascina per riordinare la sezione"
+                          aria-label="Trascina per riordinare Mappa Annuale"
+                          className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                        >
+                          <GripVertical className="w-4 h-4" />
+                        </span>
+                      )}
+                      {activeTab !== 'mappa' && (
+                        showMapContent ? (
+                          <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                        )
+                      )}
+                      <Calendar className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        Mappa Annuale {selectedYear}
+                      </h3>
+                    </div>
             {showMapContent && (
               <div
                 onClick={(e) => e.stopPropagation()}
@@ -3087,27 +3217,47 @@ export function EnergyDatabaseView({
         )}
         </div>
         )}
-      </section>
-      )}
+              </section>
+            </div>
+          );
+        }
 
-      {/* Classifica Combinazioni Migliori (Media Realistica a regime) */}
-      {isClassificaVisible && (
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
-        <div
-          onClick={() => activeTab !== 'classifica' && toggleSection('classifica')}
-          className={`px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 transition-colors ${
-            activeTab !== 'classifica' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            {activeTab !== 'classifica' && (
-              showClassificaContent ? (
-                <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-              ) : (
-                <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-              )
-            )}
-            <Trophy className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+        if (energySecId === 'classifica' && isClassificaVisible) {
+          return (
+            <div key="classifica" ref={getEnergySectionRef('classifica')} className={`${ZOOM_CLASS_MAP[zoomStep]} ${reorderEnergyCls}`}>
+              {/* Classifica Combinazioni Migliori (Media Realistica a regime) */}
+              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
+                <div
+                  {...getEnergyHeaderHoldProps('classifica', visibleEnergySections)}
+                  onClick={() => {
+                    if (energySuppressClickRef.current) return;
+                    if (activeTab !== 'classifica') toggleSection('classifica');
+                  }}
+                  className={`px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 transition-colors select-none ${
+                    activeTab !== 'classifica' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    {visibleEnergySections.length > 1 && (
+                      <span
+                        role="presentation"
+                        data-section-grip="true"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Trascina per riordinare la sezione"
+                        aria-label="Trascina per riordinare Classifica Combinazioni"
+                        className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                    )}
+                    {activeTab !== 'classifica' && (
+                      showClassificaContent ? (
+                        <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                      )
+                    )}
+                    <Trophy className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Classifica Combinazioni Migliori {selectedYear}
@@ -3645,31 +3795,52 @@ export function EnergyDatabaseView({
         </div>
         </>
         )}
-      </section>
-      )}
-      </div>
+              </section>
+            </div>
+          );
+        }
 
-      {/* Registro Accensioni NeaSmart */}
-      {isAccensioniVisible && (
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
-        <div
-          onClick={() => activeTab !== 'accensioni' && toggleSection('accensioni')}
-          className={`px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 transition-colors ${
-            activeTab !== 'accensioni' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            {activeTab !== 'accensioni' && (
-              showAccensioniContent ? (
-                <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-              ) : (
-                <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-              )
-            )}
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Accensioni NeaSmart {selectedYear}
-              </h3>
+        if (energySecId === 'accensioni' && isAccensioniVisible) {
+          return (
+            <section
+              key="accensioni"
+              ref={getEnergySectionRef('accensioni')}
+              className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none ${reorderEnergyCls}`}
+            >
+              <div
+                {...getEnergyHeaderHoldProps('accensioni', visibleEnergySections)}
+                onClick={() => {
+                  if (energySuppressClickRef.current) return;
+                  if (activeTab !== 'accensioni') toggleSection('accensioni');
+                }}
+                className={`px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 transition-colors select-none ${
+                  activeTab !== 'accensioni' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  {visibleEnergySections.length > 1 && (
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Accensioni NeaSmart"
+                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                  )}
+                  {activeTab !== 'accensioni' && (
+                    showAccensioniContent ? (
+                      <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                    )
+                  )}
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Accensioni NeaSmart {selectedYear}
+                    </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Riepilogo giorni accesi, fascia oraria, temperatura, stanze e fase termica a confronto con i kWh reali.
               </p>
@@ -3979,30 +4150,51 @@ export function EnergyDatabaseView({
         </div>
         </>
         )}
-      </section>
-      )}
+            </section>
+          );
+        }
 
-      {/* Month tabs + Daily Bar Chart + Full Month Table */}
-      {isDettaglioVisible && (
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
-        <div
-          onClick={() => activeTab !== 'dettaglio' && toggleSection('dettaglioMensile')}
-          className={`px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 transition-colors ${
-            activeTab !== 'dettaglio' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            {activeTab !== 'dettaglio' && (
-              showDettaglioContent ? (
-                <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-              ) : (
-                <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-              )
-            )}
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Dettaglio Mensile — {MONTHS_IT[selectedMonth]} {selectedYear}
-            </h3>
-          </div>
+        if (energySecId === 'dettaglio' && isDettaglioVisible) {
+          return (
+            <section
+              key="dettaglio"
+              ref={getEnergySectionRef('dettaglio')}
+              className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none ${reorderEnergyCls}`}
+            >
+              <div
+                {...getEnergyHeaderHoldProps('dettaglio', visibleEnergySections)}
+                onClick={() => {
+                  if (energySuppressClickRef.current) return;
+                  if (activeTab !== 'dettaglio') toggleSection('dettaglioMensile');
+                }}
+                className={`px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 transition-colors select-none ${
+                  activeTab !== 'dettaglio' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30' : ''
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  {visibleEnergySections.length > 1 && (
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Dettaglio Mensile"
+                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                  )}
+                  {activeTab !== 'dettaglio' && (
+                    showDettaglioContent ? (
+                      <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                    )
+                  )}
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Dettaglio Mensile — {MONTHS_IT[selectedMonth]} {selectedYear}
+                  </h3>
+                </div>
           <div className="text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300">
             <span className="text-sky-600 dark:text-sky-400 font-semibold">
               {monthStats.totalKwh.toFixed(2)} kWh
@@ -4497,8 +4689,22 @@ export function EnergyDatabaseView({
         </div>
         </>
         )}
-      </section>
-      )}
+            </section>
+          );
+        }
+
+        return null;
+      })}
+      </div>
+
+      <SectionDragOverlay
+        dragState={energyDragState}
+        visibleIds={visibleEnergySections}
+        sectionMetaMap={energyDragMetaMap}
+        initialIndex={energyDragInitialIndexRef.current}
+        slotPitch={energyDragSlotPitch}
+        getDragSlotRef={getEnergyDragSlotRef}
+      />
 
       {pendingDeleteLog && (
         <SwipeableSheet

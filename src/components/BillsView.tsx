@@ -12,6 +12,7 @@ import {
   Eye,
   FileCheck2,
   FileUp,
+  GripVertical,
   HelpCircle,
   Layers,
   LayoutGrid,
@@ -33,9 +34,11 @@ import {
 } from 'lucide-react';
 import { BillImportModal } from './BillImportModal';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
+import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { ShareSheetModal } from './ShareSheetModal';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SwipeableSheet } from './SwipeableSheet';
+import { useReorderableSections } from '../hooks/useReorderableSections';
 import {
   buildElectricityBillSharePayload,
   buildTariBillSharePayload,
@@ -1585,6 +1588,147 @@ export function BillsView({
     }
   };
 
+  type GroupedUtilityId = 'luce' | 'acqua' | 'tari' | 'gse';
+  const DEFAULT_GROUPED_UTILITY_ORDER = useMemo<readonly GroupedUtilityId[]>(
+    () => ['luce', 'acqua', 'tari', 'gse'],
+    []
+  );
+  const {
+    sectionOrder: groupedUtilityOrder,
+    dragState: groupedDragState,
+    dragInitialIndexRef: groupedDragInitialIndexRef,
+    dragSlotPitch: groupedDragSlotPitch,
+    setVisibleIds: setGroupedVisibleIds,
+    getSectionRef: getGroupedSectionRef,
+    getDragSlotRef: getGroupedDragSlotRef,
+    getHeaderHoldProps: getGroupedHeaderHoldProps,
+  } = useReorderableSections<GroupedUtilityId>(
+    'myhome_bills_grouped_order_v1',
+    DEFAULT_GROUPED_UTILITY_ORDER
+  );
+
+  const hasOctopusSection = useMemo(
+    () =>
+      Boolean(
+        !offerSummaries.some((o) => o.supplier.toLowerCase().includes('octopus')) ||
+          octopusContractToManage
+      ),
+    [offerSummaries, octopusContractToManage]
+  );
+
+  type LuceSectionId = 'luce_kpis' | 'luce_list' | 'octopus_contract' | 'luce_guide';
+  const DEFAULT_LUCE_SECTION_ORDER = useMemo<readonly LuceSectionId[]>(
+    () => ['luce_kpis', 'luce_list', 'octopus_contract', 'luce_guide'],
+    []
+  );
+  const {
+    sectionOrder: luceSectionOrder,
+    dragState: luceDragState,
+    dragInitialIndexRef: luceDragInitialIndexRef,
+    dragSlotPitch: luceDragSlotPitch,
+    setVisibleIds: setLuceVisibleIds,
+    getSectionRef: getLuceSectionRef,
+    getDragSlotRef: getLuceDragSlotRef,
+    getHeaderHoldProps: getLuceHeaderHoldProps,
+  } = useReorderableSections<LuceSectionId>(
+    'myhome_bills_luce_order_v1',
+    DEFAULT_LUCE_SECTION_ORDER
+  );
+
+  const visibleGroupedBuckets = useMemo(() => {
+    const meta: Record<
+      GroupedUtilityId,
+      { kind: GroupedUtilityId; label: string; targetTab: GroupedUtilityId }
+    > = {
+      luce: { kind: 'luce', label: 'Luce', targetTab: 'luce' },
+      acqua: { kind: 'acqua', label: 'Acqua', targetTab: 'acqua' },
+      tari: { kind: 'tari', label: 'TARI', targetTab: 'tari' },
+      gse: { kind: 'gse', label: 'Bonifici GSE', targetTab: 'gse' },
+    };
+    return groupedUtilityOrder
+      .map((kind) => ({
+        ...meta[kind],
+        items: unifiedOverviewBills.filter((i) => i.kind === kind),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [groupedUtilityOrder, unifiedOverviewBills]);
+
+  const visibleGroupedKinds = useMemo<GroupedUtilityId[]>(
+    () => visibleGroupedBuckets.map((b) => b.kind),
+    [visibleGroupedBuckets]
+  );
+
+  useEffect(() => {
+    setGroupedVisibleIds(visibleGroupedKinds);
+  }, [visibleGroupedKinds, setGroupedVisibleIds]);
+
+  const visibleLuceSections = useMemo<LuceSectionId[]>(
+    () =>
+      luceSectionOrder.filter((id) => {
+        if (id === 'luce_kpis') return filteredBills.length > 0;
+        if (id === 'octopus_contract') return hasOctopusSection;
+        return true;
+      }),
+    [luceSectionOrder, filteredBills.length, hasOctopusSection]
+  );
+
+  useEffect(() => {
+    setLuceVisibleIds(visibleLuceSections);
+  }, [visibleLuceSections, setLuceVisibleIds]);
+
+  const groupedDragMetaMap = useMemo<Record<GroupedUtilityId, DragOverlaySectionMeta>>(
+    () => ({
+      luce: {
+        title: 'Luce',
+        icon: <Zap className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+      },
+      acqua: {
+        title: 'Acqua',
+        icon: <Droplets className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+      },
+      tari: {
+        title: 'TARI',
+        icon: <Receipt className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+      },
+      gse: {
+        title: 'Bonifici GSE',
+        icon: <Sun className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+      },
+    }),
+    []
+  );
+
+  const luceDragMetaMap = useMemo<Record<LuceSectionId, DragOverlaySectionMeta>>(
+    () => ({
+      luce_kpis: {
+        title: 'Riepilogo Luce (KPI)',
+        icon: <Zap className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+      },
+      luce_list: {
+        title: 'Storico Bollette Luce',
+        count: filteredBills.length,
+        icon: <Receipt className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-brand-500/10 text-brand-600 dark:text-brand-400',
+      },
+      octopus_contract: {
+        title: 'Contratto Octopus Energy',
+        icon: <FileCheck2 className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
+      },
+      luce_guide: {
+        title: 'Guida Bolletta & Sync Gmail',
+        icon: <HelpCircle className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+      },
+    }),
+    [filteredBills.length]
+  );
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* ==================== HEADER & PRIMARY ACTIONS ==================== */}
@@ -1915,19 +2059,7 @@ export function BillsView({
             </div>
           ) : (
             (groupAllBills
-              ? (
-                  [
-                    { kind: 'luce', label: 'Luce', targetTab: 'luce' as const },
-                    { kind: 'acqua', label: 'Acqua', targetTab: 'acqua' as const },
-                    { kind: 'tari', label: 'TARI', targetTab: 'tari' as const },
-                    { kind: 'gse', label: 'Bonifici GSE', targetTab: 'gse' as const },
-                  ] as const
-                )
-                  .map((g) => ({
-                    ...g,
-                    items: unifiedOverviewBills.filter((i) => i.kind === g.kind),
-                  }))
-                  .filter((g) => g.items.length > 0)
+              ? visibleGroupedBuckets
               : [
                   {
                     kind: 'all' as const,
@@ -1938,13 +2070,35 @@ export function BillsView({
                 ]
             ).map((bucket) => {
               const bucketTotal = bucket.items.reduce((sum, i) => sum + i.amount, 0);
+              const isGroupedBucket = groupAllBills && bucket.kind !== 'all';
+              const isBucketDragged = isGroupedBucket && groupedDragState?.sectionId === bucket.kind;
               return (
                 <section
                   key={bucket.kind}
-                  className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+                  ref={isGroupedBucket ? getGroupedSectionRef(bucket.kind) : undefined}
+                  className={`bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden transition-[transform,opacity] duration-200 ${
+                    isBucketDragged ? 'opacity-40 scale-[0.985]' : ''
+                  }`}
                 >
-                  <div className="px-4 py-3 bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <div
+                    {...(isGroupedBucket ? getGroupedHeaderHoldProps(bucket.kind, visibleGroupedKinds) : {})}
+                    className={`px-4 py-3 bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 ${
+                      isGroupedBucket ? 'select-none' : ''
+                    }`}
+                  >
                     <div className="flex items-center gap-2 min-w-0">
+                      {isGroupedBucket && visibleGroupedKinds.length > 1 && (
+                        <span
+                          role="presentation"
+                          data-section-grip="true"
+                          onClick={(e) => e.stopPropagation()}
+                          title="Trascina per riordinare la sezione"
+                          aria-label={`Trascina per riordinare ${bucket.label}`}
+                          className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                        >
+                          <GripVertical className="w-4 h-4" />
+                        </span>
+                      )}
                       {bucket.kind === 'luce' && (
                         <Zap className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                       )}
@@ -3773,68 +3927,123 @@ export function BillsView({
       {/* ==================== TAB: ELETTRICITA ==================== */}
       {utilityTab === 'luce' && (
         <div className="space-y-4">
-          {/* KPI Luce */}
-          {filteredBills.length > 0 && (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-              <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  Totale Pagato
-                </div>
-                <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                  {billsTotals.total.toFixed(2).replace('.', ',')} €
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                  {filteredBills.length} {filteredBills.length === 1 ? 'bolletta' : 'bollette'}
-                </div>
-              </div>
+          {visibleLuceSections.map((luceSecId) => {
+            const isLuceDragged = luceDragState?.sectionId === luceSecId;
+            const reorderLuceCls = `transition-[transform,opacity] duration-200 ${
+              isLuceDragged ? 'opacity-40 scale-[0.985]' : ''
+            }`;
 
-              <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  Solo Luce
-                </div>
-                <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-sky-700 dark:text-sky-300 mt-0.5">
-                  {billsTotals.elec.toFixed(2).replace('.', ',')} €
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                  Escluso Canone TV
-                </div>
-              </div>
+            if (luceSecId === 'luce_kpis' && filteredBills.length > 0) {
+              return (
+                <section
+                  key="luce_kpis"
+                  ref={getLuceSectionRef('luce_kpis')}
+                  className={`space-y-2 ${reorderLuceCls}`}
+                >
+                  {visibleLuceSections.length > 1 && (
+                    <div
+                      {...getLuceHeaderHoldProps('luce_kpis', visibleLuceSections)}
+                      className="flex items-center gap-1.5 px-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none"
+                    >
+                      <span
+                        role="presentation"
+                        data-section-grip="true"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Trascina per riordinare la sezione"
+                        aria-label="Trascina per riordinare Riepilogo Luce"
+                        className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                      <span>Riepilogo Luce</span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                    <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Totale Pagato
+                      </div>
+                      <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                        {billsTotals.total.toFixed(2).replace('.', ',')} €
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                        {filteredBills.length} {filteredBills.length === 1 ? 'bolletta' : 'bollette'}
+                      </div>
+                    </div>
 
-              <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  Canone TV
-                </div>
-                <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-300 mt-0.5">
-                  {billsTotals.tv.toFixed(2).replace('.', ',')} €
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                  Quote addebitate
-                </div>
-              </div>
+                    <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Solo Luce
+                      </div>
+                      <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-sky-700 dark:text-sky-300 mt-0.5">
+                        {billsTotals.elec.toFixed(2).replace('.', ',')} €
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                        Escluso Canone TV
+                      </div>
+                    </div>
 
-              <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  Consumi &amp; Media Reale
-                </div>
-                <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
-                  {billsTotals.kwh} kWh
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                  {billsTotals.avgElecPerKwh.toFixed(2).replace('.', ',')} €/kWh tutto incl.
-                </div>
-              </div>
-            </div>
-          )}
+                    <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Canone TV
+                      </div>
+                      <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-300 mt-0.5">
+                        {billsTotals.tv.toFixed(2).replace('.', ',')} €
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                        Quote addebitate
+                      </div>
+                    </div>
 
-          {/* Filter Bar Luce */}
-          {bills.length > 0 && (
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-between gap-2">
-              <div className="col-span-2 sm:col-span-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                Storico Luce · {filteredBills.length}{' '}
-                {filteredBills.length === 1 ? 'fattura' : 'fatture'}
-                {selectedBillYear !== 'all' ? ` · ${selectedBillYear}` : ''}
-                {selectedBillSupplier !== 'all' ? ` · ${selectedBillSupplier}` : ''}
-              </div>
+                    <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Consumi &amp; Media Reale
+                      </div>
+                      <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
+                        {billsTotals.kwh} kWh
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                        {billsTotals.avgElecPerKwh.toFixed(2).replace('.', ',')} €/kWh tutto incl.
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              );
+            }
+
+            if (luceSecId === 'luce_list') {
+              return (
+                <section
+                  key="luce_list"
+                  ref={getLuceSectionRef('luce_list')}
+                  className={`space-y-3 ${reorderLuceCls}`}
+                >
+                  {/* Filter Bar Luce */}
+                  {bills.length > 0 ? (
+                    <div
+                      {...getLuceHeaderHoldProps('luce_list', visibleLuceSections)}
+                      className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-between gap-2 select-none"
+                    >
+                      <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        {visibleLuceSections.length > 1 && (
+                          <span
+                            role="presentation"
+                            data-section-grip="true"
+                            onClick={(e) => e.stopPropagation()}
+                            title="Trascina per riordinare la sezione"
+                            aria-label="Trascina per riordinare Storico Luce"
+                            className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </span>
+                        )}
+                        <span>
+                          Storico Luce · {filteredBills.length}{' '}
+                          {filteredBills.length === 1 ? 'fattura' : 'fatture'}
+                          {selectedBillYear !== 'all' ? ` · ${selectedBillYear}` : ''}
+                          {selectedBillSupplier !== 'all' ? ` · ${selectedBillSupplier}` : ''}
+                        </span>
+                      </div>
 
               <div className="col-span-2 sm:col-span-1 grid grid-cols-2 sm:flex items-center gap-2">
                 <div className="col-span-2 sm:col-span-1 relative h-11 md:h-9 inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 gap-1.5">
@@ -3893,7 +4102,7 @@ export function BillsView({
                 </div>
               </div>
             </div>
-          )}
+          ) : null}
 
           {/* Storico Bollette Luce */}
           {filteredBills.length > 0 ? (
@@ -4372,27 +4581,50 @@ export function BillsView({
               Nessuna bolletta luce presente per i filtri selezionati.
             </div>
           )}
+                </section>
+              );
+            }
 
-          {/* Contratto Octopus & Monitoraggio Tariffe */}
-          {(!offerSummaries.some((o) => o.supplier.toLowerCase().includes('octopus')) ||
-            octopusContractToManage) && (
-            <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                    Contratto sottoscritto · Avvio 2027 ·{' '}
-                    {offerSummaries.some((o) => o.supplier.toLowerCase().includes('octopus'))
-                      ? 'Fornitura attiva'
-                      : 'In attivazione'}
-                  </div>
-                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                    Octopus Energy — Octopus Fissa 24M
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Cod. <span className="font-mono text-slate-700 dark:text-slate-300">OCTOFIX24v09</span> · 100% rinnovabile · 0 € penali di recesso.
-                    {octopusContractRecords.length > 0 && ' Il file salvato è il contratto ufficiale.'}
-                  </p>
-                </div>
+            if (luceSecId === 'octopus_contract' && hasOctopusSection) {
+              return (
+                <section
+                  key="octopus_contract"
+                  ref={getLuceSectionRef('octopus_contract')}
+                  className={`bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 ${reorderLuceCls}`}
+                >
+                  <div
+                    {...getLuceHeaderHoldProps('octopus_contract', visibleLuceSections)}
+                    className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 select-none"
+                  >
+                    <div className="min-w-0 flex items-start gap-2">
+                      {visibleLuceSections.length > 1 && (
+                        <span
+                          role="presentation"
+                          data-section-grip="true"
+                          onClick={(e) => e.stopPropagation()}
+                          title="Trascina per riordinare la sezione"
+                          aria-label="Trascina per riordinare Contratto Octopus Energy"
+                          className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                        >
+                          <GripVertical className="w-4 h-4" />
+                        </span>
+                      )}
+                      <div className="min-w-0 space-y-1">
+                        <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                          Contratto sottoscritto · Avvio 2027 ·{' '}
+                          {offerSummaries.some((o) => o.supplier.toLowerCase().includes('octopus'))
+                            ? 'Fornitura attiva'
+                            : 'In attivazione'}
+                        </div>
+                        <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                          Octopus Energy — Octopus Fissa 24M
+                        </h2>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Cod. <span className="font-mono text-slate-700 dark:text-slate-300">OCTOFIX24v09</span> · 100% rinnovabile · 0 € penali di recesso.
+                          {octopusContractRecords.length > 0 && ' Il file salvato è il contratto ufficiale.'}
+                        </p>
+                      </div>
+                    </div>
 
                 {octopusContractToManage && !readOnly && (
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -4605,50 +4837,75 @@ export function BillsView({
                   </div>
                 </details>
               )}
-            </section>
-          )}
+                </section>
+              );
+            }
 
-          {/* Guida Semplice & Strategia Gmail Collapsibles */}
-          <details className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs">
-            <summary className="cursor-pointer font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2 select-none">
-              <HelpCircle className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-              <span>La tua bolletta luce in parole semplici &amp; sync Gmail</span>
-            </summary>
-            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
-                  <div className="font-semibold text-sky-700 dark:text-sky-300 mb-1">
-                    1. Prezzo Energia (PUN vs Fisso)
+            return (
+              <details
+                key="luce_guide"
+                ref={getLuceSectionRef('luce_guide') as unknown as React.RefObject<HTMLDetailsElement>}
+                className={`bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs ${reorderLuceCls}`}
+              >
+                <summary
+                  {...getLuceHeaderHoldProps('luce_guide', visibleLuceSections)}
+                  className="cursor-pointer font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2 select-none"
+                >
+                  {visibleLuceSections.length > 1 && (
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Guida Bolletta"
+                      className="inline-flex items-center justify-center w-8 h-8 -ml-2 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                  )}
+                  <HelpCircle className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span>La tua bolletta luce in parole semplici &amp; sync Gmail</span>
+                </summary>
+                <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+                      <div className="font-semibold text-sky-700 dark:text-sky-300 mb-1">
+                        1. Prezzo Energia (PUN vs Fisso)
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-400">
+                        Il PUN è il prezzo all&apos;ingrosso che varia ogni mese. Con una tariffa fissa blocchi invece il prezzo della materia prima per 12–24 mesi.
+                      </p>
+                    </div>
+                    <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+                      <div className="font-semibold text-emerald-700 dark:text-emerald-300 mb-1">
+                        2. Costi Fissi (33,35 €/mese)
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-400">
+                        Anche a 0 kWh paghi 24,35 €/mese tra fisso fornitore, rete e potenza 6 kW + 9,00 €/mese di Canone TV. Cambiando fornitore cambia solo il fisso del fornitore.
+                      </p>
+                    </div>
+                    <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+                      <div className="font-semibold text-indigo-700 dark:text-indigo-300 mb-1">
+                        3. Cosa NON cambia mai
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-400">
+                        Canone TV (90 €/anno) e costi di trasporto/contatore 6 kW sono fissati da Stato e ARERA e restano identici con qualsiasi operatore.
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-slate-600 dark:text-slate-400">
-                    Il PUN è il prezzo all&apos;ingrosso che varia ogni mese. Con una tariffa fissa blocchi invece il prezzo della materia prima per 12–24 mesi.
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed flex items-start gap-2">
+                    <Mail className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <span>
+                      La sincronizzazione Gmail legge la sola INBOX (Edison, Octopus, Acegas Acqua/TARI) ogni 10 minuti lasciando le email bollette sempre in INBOX, mentre i file e-distribuzione kWh vengono archiviati su Firestore.
+                    </span>
                   </p>
                 </div>
-                <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
-                  <div className="font-semibold text-emerald-700 dark:text-emerald-300 mb-1">
-                    2. Costi Fissi (33,35 €/mese)
-                  </div>
-                  <p className="text-slate-600 dark:text-slate-400">
-                    Anche a 0 kWh paghi 24,35 €/mese tra fisso fornitore, rete e potenza 6 kW + 9,00 €/mese di Canone TV. Cambiando fornitore cambia solo il fisso del fornitore.
-                  </p>
-                </div>
-                <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
-                  <div className="font-semibold text-indigo-700 dark:text-indigo-300 mb-1">
-                    3. Cosa NON cambia mai
-                  </div>
-                  <p className="text-slate-600 dark:text-slate-400">
-                    Canone TV (90 €/anno) e costi di trasporto/contatore 6 kW sono fissati da Stato e ARERA e restano identici con qualsiasi operatore.
-                  </p>
-                </div>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed flex items-start gap-2">
-                <Mail className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <span>
-                  La sincronizzazione Gmail legge la sola INBOX (Edison, Octopus, Acegas Acqua/TARI) ogni 10 minuti lasciando le email bollette sempre in INBOX, mentre i file e-distribuzione kWh vengono archiviati su Firestore.
-                </span>
-              </p>
-            </div>
-          </details>
+              </details>
+            );
+          })}
         </div>
       )}
 
@@ -5383,6 +5640,23 @@ export function BillsView({
             </div>
         </SwipeableSheet>
       )}
+      <SectionDragOverlay
+        dragState={groupedDragState}
+        visibleIds={visibleGroupedKinds}
+        sectionMetaMap={groupedDragMetaMap}
+        initialIndex={groupedDragInitialIndexRef.current}
+        slotPitch={groupedDragSlotPitch}
+        getDragSlotRef={getGroupedDragSlotRef}
+      />
+
+      <SectionDragOverlay
+        dragState={luceDragState}
+        visibleIds={visibleLuceSections}
+        sectionMetaMap={luceDragMetaMap}
+        initialIndex={luceDragInitialIndexRef.current}
+        slotPitch={luceDragSlotPitch}
+        getDragSlotRef={getLuceDragSlotRef}
+      />
     </div>
   );
 }

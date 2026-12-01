@@ -7,6 +7,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Fingerprint,
   KeyRound,
   Loader2,
   Lock,
@@ -21,11 +22,15 @@ import { triggerBlobDownload } from '../utils/documentVault';
 import {
   changeVaultPassphrase,
   createVaultE2eeSetup,
+  disableVaultBiometrics,
+  enrollVaultBiometrics,
   getActiveVaultE2eeConfig,
   lockVaultCrypto,
+  unlockVaultWithBiometrics,
   unlockVaultWithPassphrase,
   unlockVaultWithRecoveryKey,
   updateVaultAutoLockLocal,
+  VaultBiometricCancelledError,
   VaultE2eeConfig,
 } from '../utils/vaultCrypto';
 import { SwipeableSheet } from './SwipeableSheet';
@@ -100,9 +105,13 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
   const [regenRecoveryOnChange, setRegenRecoveryOnChange] = useState(false);
 
   const [busy, setBusy] = useState(false);
+  const [biometricBusy, setBiometricBusy] = useState(false);
   const [batchEncrypting, setBatchEncrypting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const isDesktopAutofocus =
+    typeof window !== 'undefined' && window.innerWidth >= 768;
 
   useEffect(() => {
     if (!open) return;
@@ -119,6 +128,7 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
     setConfirmNewPassphrase('');
     setRegenRecoveryOnChange(false);
     setBusy(false);
+    setBiometricBusy(false);
     setBatchEncrypting(false);
     setError(null);
     setNotice(null);
@@ -294,8 +304,73 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
     }
   }
 
+  async function handleBiometricUnlock() {
+    if (!uid || biometricBusy || busy) return;
+    const cfg = getActiveVaultE2eeConfig();
+    if (!cfg) {
+      setError('Configurazione Vault non trovata.');
+      return;
+    }
+    setBiometricBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await unlockVaultWithBiometrics({ uid, config: cfg });
+      onUnlocked?.();
+      onClose();
+    } catch (err) {
+      if (err instanceof VaultBiometricCancelledError) {
+        setNotice('Face ID / Touch ID annullato: puoi inserire la Chiave Segreta Vault.');
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Impossibile completare la verifica biometrica.'
+        );
+      }
+    } finally {
+      setBiometricBusy(false);
+    }
+  }
+
+  async function handleEnrollBiometrics() {
+    if (!uid || biometricBusy || busy) return;
+    setBiometricBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await enrollVaultBiometrics({ uid, userDisplayName: userEmail });
+      setNotice('Face ID / Touch ID attivato su questo dispositivo!');
+    } catch (err) {
+      if (err instanceof VaultBiometricCancelledError) {
+        setNotice('Attivazione biometrica annullata.');
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Impossibile attivare Face ID / Touch ID su questo dispositivo.'
+        );
+      }
+    } finally {
+      setBiometricBusy(false);
+    }
+  }
+
+  async function handleDisableBiometrics() {
+    if (!uid || biometricBusy || busy) return;
+    setBiometricBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await disableVaultBiometrics(uid);
+      setNotice('Sblocco con Face ID / Touch ID disattivato su questo dispositivo.');
+    } finally {
+      setBiometricBusy(false);
+    }
+  }
+
   function handleDismissAttempt() {
-    if (busy || batchEncrypting) return;
+    if (busy || biometricBusy || batchEncrypting) return;
     if (generatedRecoveryKey && !recoverySavedConfirmed) {
       setError('Conferma prima di aver salvato la Chiave di Emergenza per evitare di perdere accesso ai file cifrati.');
       return;
@@ -316,8 +391,9 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
 
   return (
     <SwipeableSheet
+      portal={true}
       mobileBreakpoint="md"
-      disabled={busy || batchEncrypting || Boolean(generatedRecoveryKey && !recoverySavedConfirmed)}
+      disabled={busy || biometricBusy || batchEncrypting || Boolean(generatedRecoveryKey && !recoverySavedConfirmed)}
       onDismiss={handleDismissAttempt}
       backdropClassName="fixed inset-0 z-[96] flex items-end md:items-center justify-center bg-slate-950/70 backdrop-blur-sm md:p-4 animate-sheet-backdrop-in"
       sheetClassName="w-full md:max-w-md max-h-[min(92dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
@@ -430,6 +506,22 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
               <span>Ho salvato la Chiave di Emergenza in un luogo sicuro offline o nel mio gestore password.</span>
             </label>
 
+            {vaultState.biometricsSupported && !vaultState.biometricsEnrolled && (
+              <button
+                type="button"
+                disabled={biometricBusy}
+                onClick={() => void handleEnrollBiometrics()}
+                className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-sky-800 dark:text-sky-200 bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200/80 dark:border-sky-500/35 rounded-xl transition-colors disabled:opacity-50"
+              >
+                {biometricBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Fingerprint className="w-4 h-4" />
+                )}
+                <span>Attiva sblocco rapido con Face ID / Touch ID</span>
+              </button>
+            )}
+
             <button
               type="button"
               disabled={!recoverySavedConfirmed}
@@ -475,7 +567,7 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                   autoComplete="new-password"
                   required
                   minLength={6}
-                  autoFocus
+                  autoFocus={isDesktopAutofocus}
                   value={passphrase}
                   onChange={(e) => setPassphrase(e.target.value)}
                   placeholder="Minimo 6 caratteri (consigliata frase lunga)"
@@ -551,6 +643,34 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
               className="sr-only"
             />
 
+            {vaultState.biometricsSupported && vaultState.biometricsEnrolled && !useRecoveryMode && (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  disabled={biometricBusy || busy}
+                  onClick={() => void handleBiometricUnlock()}
+                  className="min-h-[48px] w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-sky-900 dark:text-sky-100 bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/40 rounded-xl transition-colors disabled:opacity-50"
+                >
+                  {biometricBusy ? (
+                    <>
+                      <Loader2 className="w-4.5 h-4.5 animate-spin" />
+                      <span>Verifica Face ID / Touch ID...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Fingerprint className="w-4.5 h-4.5" />
+                      <span>Riprova con Face ID / Touch ID</span>
+                    </>
+                  )}
+                </button>
+                <div className="flex items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500">
+                  <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+                  <span>oppure inserisci la chiave</span>
+                  <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+                </div>
+              </div>
+            )}
+
             {!useRecoveryMode ? (
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -561,10 +681,10 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                     type={showPassphrase ? 'text' : 'password'}
                     autoComplete="current-password"
                     required
-                    autoFocus
+                    autoFocus={isDesktopAutofocus && !vaultState.biometricsEnrolled}
                     value={passphrase}
                     onChange={(e) => setPassphrase(e.target.value)}
-                    placeholder="Inserisci la chiave o usa Face ID / Portachiavi"
+                    placeholder="Inserisci la tua Chiave Segreta Vault"
                     className="w-full min-h-[46px] md:min-h-[40px] pl-3.5 pr-11 py-2 text-base md:text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                   />
                   <button
@@ -577,7 +697,7 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  La chiave resta sbloccata solo in memoria RAM fino alla chiusura o dopo {vaultState.autoLockMinutes} min di inattività.
+                  La chiave resta sbloccata solo in memoria RAM fino al blocco o dopo {vaultState.autoLockMinutes} min di inattività.
                 </p>
               </div>
             ) : (
@@ -588,11 +708,11 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                 <input
                   type="text"
                   required
-                  autoFocus
+                  autoFocus={isDesktopAutofocus}
                   value={recoveryInput}
                   onChange={(e) => setRecoveryInput(e.target.value.toUpperCase())}
                   placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
-                  className="w-full min-h-[46px] md:min-h-[40px] px-3.5 py-2 font-mono text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[46px] md:min-h-[40px] px-3.5 py-2 font-mono text-base md:text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
             )}
@@ -707,6 +827,48 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
               </div>
             )}
 
+            {vaultState.biometricsSupported && (
+              <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                    <Fingerprint className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      Face ID / Touch ID
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {vaultState.biometricsEnrolled
+                        ? 'Attivo su questo dispositivo per sblocco istantaneo'
+                        : 'Sblocca il Vault con un tocco senza digitare la chiave'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={biometricBusy}
+                  onClick={() =>
+                    void (vaultState.biometricsEnrolled
+                      ? handleDisableBiometrics()
+                      : handleEnrollBiometrics())
+                  }
+                  className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl border shrink-0 transition-colors disabled:opacity-50 ${
+                    vaultState.biometricsEnrolled
+                      ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                      : 'bg-sky-600 hover:bg-sky-700 text-white border-sky-600'
+                  }`}
+                >
+                  {biometricBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : vaultState.biometricsEnrolled ? (
+                    'Disattiva'
+                  ) : (
+                    'Attiva'
+                  )}
+                </button>
+              </div>
+            )}
+
             <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-medium text-slate-700 dark:text-slate-300">
@@ -716,7 +878,7 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                   value={vaultState.autoLockMinutes}
                   onChange={(e) => void handleAutoLockChange(Number(e.target.value))}
                   aria-label="Timer blocco automatico Vault"
-                  className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  className="px-2.5 py-1.5 text-base md:text-xs font-semibold rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
                 >
                   <option value={5}>5 min</option>
                   <option value={15}>15 min</option>
@@ -774,7 +936,7 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                   value={newPassphrase}
                   onChange={(e) => setNewPassphrase(e.target.value)}
                   placeholder="Nuova chiave (min. 6 caratteri)"
-                  className="w-full min-h-[42px] px-3 py-1.5 text-sm md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[44px] md:min-h-[40px] px-3 py-1.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
                 />
                 <input
                   type={showPassphrase ? 'text' : 'password'}
@@ -784,7 +946,7 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                   value={confirmNewPassphrase}
                   onChange={(e) => setConfirmNewPassphrase(e.target.value)}
                   placeholder="Conferma nuova chiave"
-                  className="w-full min-h-[42px] px-3 py-1.5 text-sm md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[44px] md:min-h-[40px] px-3 py-1.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
                 />
                 {strength.label && (
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">

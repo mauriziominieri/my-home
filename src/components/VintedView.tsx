@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   Euro,
+  GripVertical,
   Loader2,
   PackageCheck,
   Pencil,
@@ -20,7 +21,16 @@ import {
 } from '../types/home';
 import { VINTED_CATEGORIES, VINTED_STATUS_META } from '../utils/vintedStore';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
+import { useReorderableSections } from '../hooks/useReorderableSections';
 import { SwipeableSheet } from './SwipeableSheet';
+
+type VintedSectionId = 'kpis' | 'categories' | 'sales_list';
+const VINTED_SECTION_DEFAULT_ORDER: readonly VintedSectionId[] = [
+  'kpis',
+  'categories',
+  'sales_list',
+];
 
 interface VintedViewProps {
   sales: VintedSaleRecord[];
@@ -326,6 +336,55 @@ export function VintedView({
     }
   }
 
+  const {
+    sectionOrder,
+    dragState,
+    dragInitialIndexRef,
+    dragSlotPitch,
+    setVisibleIds,
+    getSectionRef,
+    getDragSlotRef,
+    getHeaderHoldProps,
+  } = useReorderableSections<VintedSectionId>(
+    'myhome_vinted_section_order_v1',
+    VINTED_SECTION_DEFAULT_ORDER
+  );
+
+  const visibleSectionIds = useMemo(
+    () =>
+      sectionOrder.filter(
+        (id) => id !== 'categories' || stats.categoryBreakdown.length > 0
+      ),
+    [sectionOrder, stats.categoryBreakdown.length]
+  );
+
+  useEffect(() => {
+    setVisibleIds(visibleSectionIds);
+  }, [visibleSectionIds, setVisibleIds]);
+
+  const sectionMetaMap: Record<VintedSectionId, DragOverlaySectionMeta> = {
+    kpis: {
+      title: 'Riepilogo Vendite & Profitto',
+      subtitle: `${stats.count} articoli · Netto ${formatEur(stats.totalProfit)}`,
+      icon: <TrendingUp className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+    },
+    categories: {
+      title: 'Profitto per Categoria',
+      subtitle: 'Distribuzione guadagni per categoria Vinted',
+      count: stats.categoryBreakdown.length,
+      icon: <Tag className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-teal-500/10 text-teal-600 dark:text-teal-400',
+    },
+    sales_list: {
+      title: 'Ricerca & Elenco Articoli Venduti',
+      subtitle: `Netto filtrato: ${formatEur(stats.totalProfit)}`,
+      count: filteredSales.length,
+      icon: <PackageCheck className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+    },
+  };
+
   return (
     <div className="space-y-4 sm:space-y-5 pb-8 sm:pb-4">
       {/* Header */}
@@ -362,112 +421,172 @@ export function VintedView({
         ]}
       />
 
-      {/* KPI Summary (2x2 on mobile, 4 cols on desktop) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-        <div className="bg-emerald-50/80 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl p-3.5 sm:p-4">
-          <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-            <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-            <span>Profitto Netto</span>
-          </div>
-          <div
-            className={`text-lg sm:text-xl font-black font-mono tabular-nums mt-1 ${
-              stats.totalProfit >= 0
-                ? 'text-emerald-700 dark:text-emerald-300'
-                : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {formatEur(stats.totalProfit)}
-          </div>
-          <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-            Media {formatEur(stats.avgProfit)} / art.
-          </div>
-        </div>
+      {visibleSectionIds.map((secId) => {
+        if (secId === 'kpis') {
+          return (
+            <section
+              key="kpis"
+              ref={getSectionRef('kpis')}
+              className="space-y-2"
+            >
+              <div
+                {...getHeaderHoldProps('kpis', visibleSectionIds)}
+                className="flex items-center justify-between gap-2 px-0.5 select-none"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span
+                    role="presentation"
+                    data-section-grip="true"
+                    onClick={(e) => e.stopPropagation()}
+                    title="Trascina per riordinare la sezione"
+                    aria-label="Trascina per riordinare Riepilogo Vendite"
+                    className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                  >
+                    <GripVertical className="w-4 h-4" />
+                  </span>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Riepilogo Vendite
+                  </h2>
+                </div>
+              </div>
 
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
-            <Euro className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-            <span>Incasso Vendite</span>
-          </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
-            {formatEur(stats.grossRevenue)}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-            {stats.pendingBalance > 0
-              ? `In attesa: ${formatEur(stats.pendingBalance)}`
-              : 'Tutto incassato'}
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
-            <PackageCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-            <span>Articoli Venduti</span>
-          </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
-            {stats.count}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-            {statusCounts.completato} completati
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Vendita migliore
-          </div>
-          <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1 truncate">
-            {stats.bestSale ? formatEur(stats.bestSale.netProfitEur) : '—'}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-            {stats.bestSale ? stats.bestSale.title : 'Nessuna vendita'}
-          </div>
-        </div>
-      </div>
-
-      {/* Category Breakdown (Swipeable horizontal strip on mobile) */}
-      {stats.categoryBreakdown.length > 0 && (
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Profitto per categoria
-          </div>
-          <div className="flex sm:flex-wrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-0.5 px-0.5 pb-0.5">
-            {stats.categoryBreakdown.map((c) => {
-              const isActive = filterCat === c.cat;
-              return (
-                <button
-                  key={c.cat}
-                  type="button"
-                  onClick={() =>
-                    setFilterCat((prev) =>
-                      prev === c.cat ? 'all' : (c.cat as VintedItemCategory)
-                    )
-                  }
-                  className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl border text-xs tabular-nums whitespace-nowrap shrink-0 transition-colors ${
-                    isActive
-                      ? 'bg-teal-600 text-white border-teal-600 dark:bg-teal-400 dark:text-slate-950 dark:border-teal-400 font-semibold'
-                      : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
-                  }`}
-                >
-                  <span>{c.cat}</span>{' '}
-                  <span className={isActive ? 'opacity-80' : 'text-slate-500 dark:text-slate-400'}>
-                    ({c.count})
-                  </span>{' '}
-                  <strong
-                    className={`font-mono ${
-                      isActive ? '' : 'text-emerald-700 dark:text-emerald-300'
+              {/* KPI Summary (2x2 on mobile, 4 cols on desktop) */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                <div className="bg-emerald-50/80 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl p-3.5 sm:p-4">
+                  <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                    <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                    <span>Profitto Netto</span>
+                  </div>
+                  <div
+                    className={`text-lg sm:text-xl font-black font-mono tabular-nums mt-1 ${
+                      stats.totalProfit >= 0
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-rose-600 dark:text-rose-400'
                     }`}
                   >
-                    {formatEur(c.profit)}
-                  </strong>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                    {formatEur(stats.totalProfit)}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+                    Media {formatEur(stats.avgProfit)} / art.
+                  </div>
+                </div>
 
-      {/* Search & Filters */}
-      <div className="space-y-2.5">
+                <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <Euro className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span>Incasso Vendite</span>
+                  </div>
+                  <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
+                    {formatEur(stats.grossRevenue)}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+                    {stats.pendingBalance > 0
+                      ? `In attesa: ${formatEur(stats.pendingBalance)}`
+                      : 'Tutto incassato'}
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <PackageCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <span>Articoli Venduti</span>
+                  </div>
+                  <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
+                    {stats.count}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+                    {statusCounts.completato} completati
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Vendita migliore
+                  </div>
+                  <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1 truncate">
+                    {stats.bestSale ? formatEur(stats.bestSale.netProfitEur) : '—'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    {stats.bestSale ? stats.bestSale.title : 'Nessuna vendita'}
+                  </div>
+                </div>
+              </div>
+            </section>
+          );
+        }
+
+        if (secId === 'categories') {
+          if (stats.categoryBreakdown.length === 0) return null;
+          return (
+            <section
+              key="categories"
+              ref={getSectionRef('categories')}
+              className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-2"
+            >
+              <div
+                {...getHeaderHoldProps('categories', visibleSectionIds)}
+                className="flex items-center gap-1.5 select-none"
+              >
+                <span
+                  role="presentation"
+                  data-section-grip="true"
+                  onClick={(e) => e.stopPropagation()}
+                  title="Trascina per riordinare la sezione"
+                  aria-label="Trascina per riordinare Profitto per categoria"
+                  className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                >
+                  <GripVertical className="w-4 h-4" />
+                </span>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Profitto per categoria
+                </div>
+              </div>
+              <div className="flex sm:flex-wrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-0.5 px-0.5 pb-0.5">
+                {stats.categoryBreakdown.map((c) => {
+                  const isActive = filterCat === c.cat;
+                  return (
+                    <button
+                      key={c.cat}
+                      type="button"
+                      onClick={() =>
+                        setFilterCat((prev) =>
+                          prev === c.cat ? 'all' : (c.cat as VintedItemCategory)
+                        )
+                      }
+                      className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl border text-xs tabular-nums whitespace-nowrap shrink-0 transition-colors ${
+                        isActive
+                          ? 'bg-teal-600 text-white border-teal-600 dark:bg-teal-400 dark:text-slate-950 dark:border-teal-400 font-semibold'
+                          : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <span>{c.cat}</span>{' '}
+                      <span className={isActive ? 'opacity-80' : 'text-slate-500 dark:text-slate-400'}>
+                        ({c.count})
+                      </span>{' '}
+                      <strong
+                        className={`font-mono ${
+                          isActive ? '' : 'text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        {formatEur(c.profit)}
+                      </strong>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        }
+
+        if (secId === 'sales_list') {
+          return (
+            <section
+              key="sales_list"
+              ref={getSectionRef('sales_list')}
+              className="space-y-4 sm:space-y-5"
+            >
+              {/* Search & Filters */}
+              <div className="space-y-2.5">
         {/* Search Input with Clear Button */}
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -579,10 +698,25 @@ export function VintedView({
 
       {/* Sold Items List */}
       <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-        <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            Elenco Articoli Venduti ({filteredSales.length})
-          </h2>
+        <div
+          {...getHeaderHoldProps('sales_list', visibleSectionIds)}
+          className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 select-none"
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              role="presentation"
+              data-section-grip="true"
+              onClick={(e) => e.stopPropagation()}
+              title="Trascina per riordinare la sezione"
+              aria-label="Trascina per riordinare Elenco Articoli Venduti"
+              className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+            >
+              <GripVertical className="w-4 h-4" />
+            </span>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+              Elenco Articoli Venduti ({filteredSales.length})
+            </h2>
+          </div>
           <span className="text-xs font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-bold">
             Netto: {formatEur(stats.totalProfit)}
           </span>
@@ -736,6 +870,21 @@ export function VintedView({
           </div>
         )}
       </div>
+            </section>
+          );
+        }
+
+        return null;
+      })}
+
+      <SectionDragOverlay
+        dragState={dragState}
+        visibleIds={visibleSectionIds}
+        sectionMetaMap={sectionMetaMap}
+        initialIndex={dragInitialIndexRef.current}
+        slotPitch={dragSlotPitch}
+        getDragSlotRef={getDragSlotRef}
+      />
 
       {/* Bottom Sheet / Modal: Aggiungi o Modifica Vendita */}
       {showForm && !readOnly && (

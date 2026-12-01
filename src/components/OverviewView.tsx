@@ -8,9 +8,21 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowRight, ChevronRight, Droplets, Flame, Snowflake } from 'lucide-react';
+import {
+  Activity,
+  ArrowRight,
+  BarChart3,
+  ChevronRight,
+  Droplets,
+  Flame,
+  GripVertical,
+  Snowflake,
+  Zap,
+} from 'lucide-react';
 import { EnergyReading, HomeSystemConfig, NavSection } from '../types/home';
 import { MONTHS_IT, MONTHS_SHORT_IT, summarizeReadings } from '../utils/edistribuzioneCsv';
+import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
+import { useReorderableSections } from '../hooks/useReorderableSections';
 
 interface OverviewViewProps {
   config: HomeSystemConfig;
@@ -28,6 +40,13 @@ const MODE_LABELS: Record<HomeSystemConfig['aristonMode'], string> = {
   acs_solo: 'Solo ACS',
   spento: 'Spento',
 };
+
+type OverviewSectionId = 'kpis' | 'monthly_chart' | 'plant_status';
+const OVERVIEW_SECTION_DEFAULT_ORDER: readonly OverviewSectionId[] = [
+  'kpis',
+  'monthly_chart',
+  'plant_status',
+];
 
 export function OverviewView({
   config,
@@ -108,6 +127,49 @@ export function OverviewView({
   const isCooling = config.aristonMode === 'raffrescamento';
   const isHeating = config.aristonMode === 'riscaldamento';
 
+  const {
+    sectionOrder,
+    dragState,
+    dragInitialIndexRef,
+    dragSlotPitch,
+    setVisibleIds,
+    getSectionRef,
+    getDragSlotRef,
+    getHeaderHoldProps,
+  } = useReorderableSections<OverviewSectionId>(
+    'myhome_overview_section_order_v1',
+    OVERVIEW_SECTION_DEFAULT_ORDER
+  );
+
+  const visibleSectionIds = sectionOrder;
+
+  useEffect(() => {
+    setVisibleIds(visibleSectionIds);
+  }, [visibleSectionIds, setVisibleIds]);
+
+  const sectionMetaMap: Record<OverviewSectionId, DragOverlaySectionMeta> = {
+    kpis: {
+      title: 'Indicatori Principali',
+      subtitle: `Consumi ${selectedYear}, Ariston e NeaSmart`,
+      icon: <Zap className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+    },
+    monthly_chart: {
+      title: `Andamento mensile ${selectedYear}`,
+      subtitle: 'Consumi mensili kWh per fasce F1, F2, F3',
+      icon: <BarChart3 className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+    },
+    plant_status: {
+      title: 'Stato Impianto Integrato',
+      subtitle: 'Ariston, NeaSmart, ACS e codice POD',
+      icon: <Activity className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+    },
+  };
+
+  const kpisSeparatesPanels = sectionOrder[1] === 'kpis';
+
   return (
     <div className="space-y-4 sm:space-y-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-0">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -143,137 +205,195 @@ export function OverviewView({
         </div>
       </div>
 
-      {/* 2x2 compact KPI cards on mobile, 4-col on desktop; tap any card to open its section */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <button
-          type="button"
-          onClick={() => onNavigate('consumi')}
-          className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 rounded-2xl sm:rounded-xl p-3.5 sm:p-5 shadow-xs dark:shadow-none text-left transition-all active:scale-[0.99] min-w-0 flex flex-col justify-between"
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
-              Consumo {selectedYear}
-            </span>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 shrink-0 transition-colors" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-1 min-w-0">
-            <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 font-mono tabular-nums truncate">
-              {loading ? '—' : stats.totalKwh.toFixed(1)}
-            </span>
-            <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 shrink-0">
-              kWh
-            </span>
-          </div>
-          <div className="mt-2 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums leading-snug">
-            <span className="sm:hidden">
-              {yearReadings.length} gg · {stats.avgDailyKwh.toFixed(1)}/g
-            </span>
-            <span className="hidden sm:inline">
-              {yearReadings.length} giorni rilevati · Media {stats.avgDailyKwh.toFixed(1)} kWh/g
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('consumi')}
-          className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 rounded-2xl sm:rounded-xl p-3.5 sm:p-5 shadow-xs dark:shadow-none text-left transition-all active:scale-[0.99] min-w-0 flex flex-col justify-between"
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
-              Costo stimato {selectedYear}
-            </span>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 shrink-0 transition-colors" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-1 min-w-0">
-            <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 font-mono tabular-nums truncate">
-              {loading ? '—' : `€ ${stats.totalCost.toFixed(2)}`}
-            </span>
-          </div>
-          <div className="mt-2 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums leading-snug">
-            <span className="sm:hidden">
-              €{config.tariffEurPerKwh.toFixed(2)}/kWh · Picco {stats.maxPeakKw.toFixed(1)} kW
-            </span>
-            <span className="hidden sm:inline">
-              Tariffa € {config.tariffEurPerKwh.toFixed(2)}/kWh · Picco {stats.maxPeakKw.toFixed(1)} / 6.0 kW
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('domotica')}
-          className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 rounded-2xl sm:rounded-xl p-3.5 sm:p-5 shadow-xs dark:shadow-none text-left transition-all active:scale-[0.99] min-w-0 flex flex-col justify-between"
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
-              <span className="sm:hidden">PdC Ariston</span>
-              <span className="hidden sm:inline">Pompa di Calore Ariston</span>
-            </span>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 shrink-0 transition-colors" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5 min-w-0">
-            <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 font-mono tabular-nums">
-              {config.floorFlowTemp}°C
-            </span>
-            <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
-              mandata
-            </span>
-          </div>
-          <div className="mt-2 text-[11px] sm:text-xs text-slate-700 dark:text-slate-300 flex items-center gap-1.5 min-w-0">
-            {isHeating && <Flame className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />}
-            {isCooling && <Snowflake className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />}
-            <span className="truncate">
-              <span className="sm:hidden">
-                {MODE_LABELS[config.aristonMode]} · ACS {config.dhwTargetTemp}°C
-              </span>
-              <span className="hidden sm:inline">
-                {MODE_LABELS[config.aristonMode]} · {config.aristonProfile} · ACS {config.dhwTargetTemp}°C
-              </span>
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('domotica')}
-          className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 rounded-2xl sm:rounded-xl p-3.5 sm:p-5 shadow-xs dark:shadow-none text-left transition-all active:scale-[0.99] min-w-0 flex flex-col justify-between"
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
-              <span className="sm:hidden">NeaSmart</span>
-              <span className="hidden sm:inline">Deumidificatore NeaSmart</span>
-            </span>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 shrink-0 transition-colors" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5 min-w-0">
-            <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 font-mono tabular-nums">
-              {config.neasmartTargetHumidity}%
-            </span>
-            <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
-              UR target
-            </span>
-          </div>
-          <div className="mt-2 text-[11px] sm:text-xs text-slate-700 dark:text-slate-300 flex items-center gap-1.5 min-w-0">
-            <Droplets className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-            <span className="truncate">
-              {config.neasmartPower ? 'Attivo' : 'Standby'} · Ventola {config.neasmartFanSpeed}
-            </span>
-          </div>
-        </button>
-      </div>
-
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-        <div className="lg:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl p-4 sm:p-6 shadow-xs dark:shadow-none">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 sm:pb-5 border-b border-slate-200 dark:border-slate-800">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Andamento mensile {selectedYear} (e-distribuzione)
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Totale mensile kWh suddiviso per fasce F1, F2 e F3
-              </p>
-            </div>
+        {visibleSectionIds.map((secId) => {
+          if (secId === 'kpis') {
+            return (
+              <section
+                key="kpis"
+                ref={getSectionRef('kpis')}
+                className="lg:col-span-3 space-y-2"
+              >
+                <div
+                  {...getHeaderHoldProps('kpis', visibleSectionIds)}
+                  className="flex items-center justify-between gap-2 px-0.5 select-none"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Indicatori Principali"
+                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Indicatori Principali
+                    </h2>
+                  </div>
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:inline">
+                    Tocca una scheda per aprire
+                  </span>
+                </div>
+
+                {/* 2x2 compact KPI cards on mobile, 4-col on desktop; tap any card to open its section */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('consumi')}
+                    className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 rounded-2xl sm:rounded-xl p-3.5 sm:p-5 shadow-xs dark:shadow-none text-left transition-all active:scale-[0.99] min-w-0 flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+                        Consumo {selectedYear}
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 shrink-0 transition-colors" />
+                    </div>
+                    <div className="mt-2 flex items-baseline gap-1 min-w-0">
+                      <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 font-mono tabular-nums truncate">
+                        {loading ? '—' : stats.totalKwh.toFixed(1)}
+                      </span>
+                      <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 shrink-0">
+                        kWh
+                      </span>
+                    </div>
+                    <div className="mt-2 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums leading-snug">
+                      <span className="sm:hidden">
+                        {yearReadings.length} gg · {stats.avgDailyKwh.toFixed(1)}/g
+                      </span>
+                      <span className="hidden sm:inline">
+                        {yearReadings.length} giorni rilevati · Media {stats.avgDailyKwh.toFixed(1)} kWh/g
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('consumi')}
+                    className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 rounded-2xl sm:rounded-xl p-3.5 sm:p-5 shadow-xs dark:shadow-none text-left transition-all active:scale-[0.99] min-w-0 flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+                        Costo stimato {selectedYear}
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 shrink-0 transition-colors" />
+                    </div>
+                    <div className="mt-2 flex items-baseline gap-1 min-w-0">
+                      <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 font-mono tabular-nums truncate">
+                        {loading ? '—' : `€ ${stats.totalCost.toFixed(2)}`}
+                      </span>
+                    </div>
+                    <div className="mt-2 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums leading-snug">
+                      <span className="sm:hidden">
+                        €{config.tariffEurPerKwh.toFixed(2)}/kWh · Picco {stats.maxPeakKw.toFixed(1)} kW
+                      </span>
+                      <span className="hidden sm:inline">
+                        Tariffa € {config.tariffEurPerKwh.toFixed(2)}/kWh · Picco {stats.maxPeakKw.toFixed(1)} / 6.0 kW
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('domotica')}
+                    className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 rounded-2xl sm:rounded-xl p-3.5 sm:p-5 shadow-xs dark:shadow-none text-left transition-all active:scale-[0.99] min-w-0 flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+                        <span className="sm:hidden">PdC Ariston</span>
+                        <span className="hidden sm:inline">Pompa di Calore Ariston</span>
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 shrink-0 transition-colors" />
+                    </div>
+                    <div className="mt-2 flex items-baseline gap-1.5 min-w-0">
+                      <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 font-mono tabular-nums">
+                        {config.floorFlowTemp}°C
+                      </span>
+                      <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+                        mandata
+                      </span>
+                    </div>
+                    <div className="mt-2 text-[11px] sm:text-xs text-slate-700 dark:text-slate-300 flex items-center gap-1.5 min-w-0">
+                      {isHeating && <Flame className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />}
+                      {isCooling && <Snowflake className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />}
+                      <span className="truncate">
+                        <span className="sm:hidden">
+                          {MODE_LABELS[config.aristonMode]} · ACS {config.dhwTargetTemp}°C
+                        </span>
+                        <span className="hidden sm:inline">
+                          {MODE_LABELS[config.aristonMode]} · {config.aristonProfile} · ACS {config.dhwTargetTemp}°C
+                        </span>
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('domotica')}
+                    className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 rounded-2xl sm:rounded-xl p-3.5 sm:p-5 shadow-xs dark:shadow-none text-left transition-all active:scale-[0.99] min-w-0 flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+                        <span className="sm:hidden">NeaSmart</span>
+                        <span className="hidden sm:inline">Deumidificatore NeaSmart</span>
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 shrink-0 transition-colors" />
+                    </div>
+                    <div className="mt-2 flex items-baseline gap-1.5 min-w-0">
+                      <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 font-mono tabular-nums">
+                        {config.neasmartTargetHumidity}%
+                      </span>
+                      <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+                        UR target
+                      </span>
+                    </div>
+                    <div className="mt-2 text-[11px] sm:text-xs text-slate-700 dark:text-slate-300 flex items-center gap-1.5 min-w-0">
+                      <Droplets className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <span className="truncate">
+                        {config.neasmartPower ? 'Attivo' : 'Standby'} · Ventola {config.neasmartFanSpeed}
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              </section>
+            );
+          }
+
+          if (secId === 'monthly_chart') {
+            return (
+              <section
+                key="monthly_chart"
+                ref={getSectionRef('monthly_chart')}
+                className={`${
+                  kpisSeparatesPanels ? 'lg:col-span-3' : 'lg:col-span-2'
+                } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl p-4 sm:p-6 shadow-xs dark:shadow-none`}
+              >
+                <div
+                  {...getHeaderHoldProps('monthly_chart', visibleSectionIds)}
+                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 sm:pb-5 border-b border-slate-200 dark:border-slate-800 select-none"
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Andamento mensile"
+                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                        Andamento mensile {selectedYear} (e-distribuzione)
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Totale mensile kWh suddiviso per fasce F1, F2 e F3
+                      </p>
+                    </div>
+                  </div>
             <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs text-slate-700 dark:text-slate-300">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-sm bg-rose-500" />
@@ -508,16 +628,42 @@ export function OverviewView({
               )}
             </div>
           )}
-        </div>
+              </section>
+            );
+          }
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl p-4 sm:p-6 flex flex-col justify-between shadow-xs dark:shadow-none">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Stato Impianto Integrato
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Coordinamento Ariston + NeaSmart
-            </p>
+          return (
+            <section
+              key="plant_status"
+              ref={getSectionRef('plant_status')}
+              className={`${
+                kpisSeparatesPanels ? 'lg:col-span-3' : 'lg:col-span-1'
+              } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl p-4 sm:p-6 flex flex-col justify-between shadow-xs dark:shadow-none`}
+            >
+              <div>
+                <div
+                  {...getHeaderHoldProps('plant_status', visibleSectionIds)}
+                  className="flex items-start gap-2 select-none"
+                >
+                  <span
+                    role="presentation"
+                    data-section-grip="true"
+                    onClick={(e) => e.stopPropagation()}
+                    title="Trascina per riordinare la sezione"
+                    aria-label="Trascina per riordinare Stato Impianto Integrato"
+                    className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                  >
+                    <GripVertical className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                      Stato Impianto Integrato
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Coordinamento Ariston + NeaSmart
+                    </p>
+                  </div>
+                </div>
 
             <div className="mt-4 sm:mt-5 divide-y divide-slate-200 dark:divide-slate-800 text-sm">
               <div className="min-h-[44px] py-2.5 flex items-center justify-between gap-3">
@@ -571,8 +717,19 @@ export function OverviewView({
               <ArrowRight className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
             </button>
           </div>
-        </div>
+            </section>
+          );
+        })}
       </div>
+
+      <SectionDragOverlay
+        dragState={dragState}
+        visibleIds={visibleSectionIds}
+        sectionMetaMap={sectionMetaMap}
+        initialIndex={dragInitialIndexRef.current}
+        slotPitch={dragSlotPitch}
+        getDragSlotRef={getDragSlotRef}
+      />
     </div>
   );
 }

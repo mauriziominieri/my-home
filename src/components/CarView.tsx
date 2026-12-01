@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -16,6 +16,7 @@ import {
   FileText,
   Fuel,
   Gauge,
+  GripVertical,
   HelpCircle,
   Lock,
   MoreHorizontal,
@@ -66,8 +67,10 @@ import {
   formatIsoToItDate,
   REMINDER_CATEGORY_META,
 } from '../utils/remindersStore';
+import { useReorderableSections } from '../hooks/useReorderableSections';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
+import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { ShareSheetModal } from './ShareSheetModal';
 import { SwipeableSheet } from './SwipeableSheet';
 
@@ -1008,6 +1011,135 @@ export function CarView({
     { id: 'tutto', label: 'Vedi tutto' },
   ];
 
+  type CarPanoramicaSectionId =
+    | 'model3d'
+    | 'quick_cards'
+    | 'quick_upload'
+    | 'latest_logs'
+    | 'car_reminders';
+  type CarTuttoSectionId = 'model3d' | 'tecnica' | 'polizza' | 'documenti' | 'interventi';
+
+  const DEFAULT_PANORAMICA_ORDER = useMemo<readonly CarPanoramicaSectionId[]>(
+    () => ['model3d', 'quick_cards', 'quick_upload', 'latest_logs', 'car_reminders'],
+    []
+  );
+  const DEFAULT_TUTTO_ORDER = useMemo<readonly CarTuttoSectionId[]>(
+    () => ['model3d', 'tecnica', 'polizza', 'documenti', 'interventi'],
+    []
+  );
+
+  const {
+    sectionOrder: panoramicaOrder,
+    dragState: panoramicaDragState,
+    dragInitialIndexRef: panoramicaDragInitialIndexRef,
+    dragSlotPitch: panoramicaDragSlotPitch,
+    setVisibleIds: setPanoramicaVisibleIds,
+    getSectionRef: getPanoramicaSectionRef,
+    getDragSlotRef: getPanoramicaDragSlotRef,
+    getHeaderHoldProps: getPanoramicaHeaderHoldProps,
+  } = useReorderableSections<CarPanoramicaSectionId>(
+    'myhome_car_panoramica_order_v1',
+    DEFAULT_PANORAMICA_ORDER
+  );
+
+  const {
+    sectionOrder: tuttoOrder,
+    dragState: tuttoDragState,
+    dragInitialIndexRef: tuttoDragInitialIndexRef,
+    dragSlotPitch: tuttoDragSlotPitch,
+    setVisibleIds: setTuttoVisibleIds,
+    getSectionRef: getTuttoSectionRef,
+    getDragSlotRef: getTuttoDragSlotRef,
+    getHeaderHoldProps: getTuttoHeaderHoldProps,
+  } = useReorderableSections<CarTuttoSectionId>(
+    'myhome_car_tutto_order_v1',
+    DEFAULT_TUTTO_ORDER
+  );
+
+  const visiblePanoramicaSections = useMemo<CarPanoramicaSectionId[]>(
+    () => panoramicaOrder.filter((id) => (id === 'quick_upload' ? !readOnly : true)),
+    [panoramicaOrder, readOnly]
+  );
+
+  const visibleTuttoSections = useMemo<CarTuttoSectionId[]>(
+    () => [...tuttoOrder],
+    [tuttoOrder]
+  );
+
+  useEffect(() => {
+    setPanoramicaVisibleIds(visiblePanoramicaSections);
+  }, [visiblePanoramicaSections, setPanoramicaVisibleIds]);
+
+  useEffect(() => {
+    setTuttoVisibleIds(visibleTuttoSections);
+  }, [visibleTuttoSections, setTuttoVisibleIds]);
+
+  const panoramicaDragMetaMap = useMemo<Record<CarPanoramicaSectionId, DragOverlaySectionMeta>>(
+    () => ({
+      model3d: {
+        title: 'Modello 3D Interattivo',
+        icon: <Car className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+      },
+      quick_cards: {
+        title: 'Accesso rapido Documenti / Polizza / Tecnica',
+        icon: <Sparkles className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-brand-500/10 text-brand-600 dark:text-brand-400',
+      },
+      quick_upload: {
+        title: 'Carica un documento auto',
+        icon: <Upload className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+      },
+      latest_logs: {
+        title: 'Ultimi interventi',
+        count: logs.length,
+        icon: <Wrench className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+      },
+      car_reminders: {
+        title: 'Promemoria & Scadenze Auto',
+        count: enrichedCarReminders.length,
+        icon: <Bell className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+      },
+    }),
+    [logs.length, enrichedCarReminders.length]
+  );
+
+  const tuttoDragMetaMap = useMemo<Record<CarTuttoSectionId, DragOverlaySectionMeta>>(
+    () => ({
+      model3d: {
+        title: 'Modello 3D Interattivo',
+        icon: <Car className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+      },
+      tecnica: {
+        title: 'Scheda Tecnica, GPL & Manutenzione',
+        icon: <Gauge className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+      },
+      polizza: {
+        title: `Polizza Assicurativa ${insurancePolicy.company}`,
+        icon: <Shield className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+      },
+      documenti: {
+        title: 'Documenti Assicurazione & Veicolo',
+        count: carDocuments.length,
+        icon: <FileText className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
+      },
+      interventi: {
+        title: 'Storico Interventi & Spese',
+        count: sortedLogs.length,
+        icon: <Wrench className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+      },
+    }),
+    [insurancePolicy.company, carDocuments.length, sortedLogs.length]
+  );
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Hidden shared upload input for car documents */}
@@ -1284,338 +1416,539 @@ export function CarView({
         })}
       </div>
 
-      {/* Interactive 3D Fiat Panda Showcase */}
-      {(activeTab === 'panoramica' || activeTab === 'tutto') && (
-        <Suspense
-          fallback={
-            <div className="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300">
-              Caricamento modello 3D Fiat Panda...
-            </div>
-          }
-        >
-          <Panda3DViewerLazy
-            plate={formattedPlate}
-            brand={profile.brand}
-            model={profile.model}
-            fuelType={profile.fuelType}
-            lpgTankLiters={profile.lpgTankLiters}
-            currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
-            profile={profile}
-            batteryReminderCapacity={batteryReminderCapacity}
-          />
-        </Suspense>
-      )}
-
       {/* ==================== PANORAMICA (MOBILE-FIRST OVERVIEW) ==================== */}
       {activeTab === 'panoramica' && (
         <div className="space-y-4">
-          {/* Quick Tap Cards to Jump to Key Areas */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <button
-              type="button"
-              onClick={() => setActiveTab('documenti')}
-              className="w-full min-h-[72px] text-left bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                  <FileCheck2 className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Documenti di Bordo
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                    {docSlotStats.covered} su {docSlotStats.total} completi · {carDocuments.length} file
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-            </button>
+          {visiblePanoramicaSections.map((secId) => {
+            const isDragged = panoramicaDragState?.sectionId === secId;
+            const reorderCls = `transition-[transform,opacity] duration-200 ${
+              isDragged ? 'opacity-40 scale-[0.985]' : ''
+            }`;
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('polizza')}
-              className="w-full min-h-[72px] text-left bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-500/40 rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Polizza {effectiveCompany}
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-                    {activeCoverages.length} garanzie · Classe CU {insurancePolicy.classCu}
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('tecnica')}
-              className="w-full min-h-[72px] text-left bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-500/40 rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <Wrench className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Tecnica, Olio &amp; GPL
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
-                    {effectiveBatteryPct !== undefined
-                      ? `Batteria ${effectiveBatteryPct}%`
-                      : profile.tireSize || 'Specifiche, oli e codici'}
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-            </button>
-          </div>
-
-          {/* Quick Upload CTA */}
-          {!readOnly && (
-            <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Carica un documento auto (PDF o foto)
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Polizza, certificato assicurazione o libretto: estrae e aggiorna i dati in automatico.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={uploadingDoc}
-                onClick={() => triggerUploadForSlot('polizza_contratto')}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 disabled:opacity-60 rounded-xl shrink-0"
-              >
-                <Upload className="w-4 h-4" />
-                <span>{uploadingDoc ? 'Caricamento...' : 'Carica PDF / Foto'}</span>
-              </button>
-            </div>
-          )}
-
-          {/* Latest Interventions Preview */}
-          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                Ultimi interventi ({logs.length})
-              </h2>
-              <button
-                type="button"
-                onClick={() => setActiveTab('interventi')}
-                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/10 rounded-lg"
-              >
-                <span>Vedi tutti</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {allLogsNewestFirst.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
-                <p>Nessun intervento o spesa registrata.</p>
-                {!readOnly && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      resetLogForm();
-                      setShowLogForm(true);
-                    }}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 rounded-xl"
+            if (secId === 'model3d') {
+              return (
+                <section
+                  key="model3d"
+                  ref={getPanoramicaSectionRef('model3d')}
+                  className={`space-y-1.5 ${reorderCls}`}
+                >
+                  <div
+                    {...getPanoramicaHeaderHoldProps('model3d', visiblePanoramicaSections)}
+                    className="flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none"
                   >
-                    <Plus className="w-4 h-4" />
-                    Aggiungi il primo intervento
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {allLogsNewestFirst.slice(0, 4).map((log) => {
-                  const meta = ENTRY_TYPE_META[log.entryType] || ENTRY_TYPE_META.manutenzione;
-                  const Icon = meta.icon;
-                  return (
-                    <div
-                      key={log.id}
-                      className="px-4 py-3.5 flex items-center justify-between gap-3"
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Modello 3D"
+                      className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
                     >
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 mt-0.5">
-                          <Icon className={`w-4 h-4 ${meta.accentClass}`} />
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <span>Modello 3D Interattivo</span>
+                  </div>
+                  <Suspense
+                    fallback={
+                      <div className="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300">
+                        Caricamento modello 3D Fiat Panda...
+                      </div>
+                    }
+                  >
+                    <Panda3DViewerLazy
+                      plate={formattedPlate}
+                      brand={profile.brand}
+                      model={profile.model}
+                      fuelType={profile.fuelType}
+                      lpgTankLiters={profile.lpgTankLiters}
+                      currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
+                      profile={profile}
+                      batteryReminderCapacity={batteryReminderCapacity}
+                    />
+                  </Suspense>
+                </section>
+              );
+            }
+
+            if (secId === 'quick_cards') {
+              return (
+                <section
+                  key="quick_cards"
+                  ref={getPanoramicaSectionRef('quick_cards')}
+                  className={`space-y-1.5 ${reorderCls}`}
+                >
+                  <div
+                    {...getPanoramicaHeaderHoldProps('quick_cards', visiblePanoramicaSections)}
+                    className="flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none"
+                  >
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Scorciatoie Auto"
+                      className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <span>Scorciatoie Schede</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('documenti')}
+                      className="w-full min-h-[72px] text-left bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                          <FileCheck2 className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {log.title}
+                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                            Documenti di Bordo
                           </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 mt-0.5 tabular-nums">
-                            <span>{meta.shortLabel}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono">{log.date}</span>
-                            {log.km !== undefined && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono text-sky-700 dark:text-sky-300">
-                                  {log.km.toLocaleString('it-IT')} km
-                                </span>
-                              </>
-                            )}
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                            {docSlotStats.covered} su {docSlotStats.total} completi · {carDocuments.length} file
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {log.costEur !== undefined && (
-                          <span className="font-mono tabular-nums text-sm font-bold text-slate-900 dark:text-slate-100">
-                            {formatEur(log.costEur)}
-                          </span>
-                        )}
-                        {!readOnly && (
-                          <button
-                            type="button"
-                            onClick={() => openEditLog(log)}
-                            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 rounded-xl"
-                            aria-label={`Modifica ${log.title}`}
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                        )}
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('polizza')}
+                      className="w-full min-h-[72px] text-left bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-500/40 rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                          <ShieldCheck className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                            Polizza {effectiveCompany}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+                            {activeCoverages.length} garanzie · Classe CU {insurancePolicy.classCu}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
 
-          {/* Promemoria & Scadenze Auto collegate */}
-          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                Promemoria &amp; Scadenze Auto collegate ({enrichedCarReminders.length})
-              </h2>
-              {onOpenReminders && (
-                <button
-                  type="button"
-                  onClick={onOpenReminders}
-                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10 rounded-lg"
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('tecnica')}
+                      className="w-full min-h-[72px] text-left bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-500/40 rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                          <Wrench className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                            Tecnica, Olio &amp; GPL
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+                            {effectiveBatteryPct !== undefined
+                              ? `Batteria ${effectiveBatteryPct}%`
+                              : profile.tireSize || 'Specifiche, oli e codici'}
+                          </div>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+                  </div>
+                </section>
+              );
+            }
+
+            if (secId === 'quick_upload' && !readOnly) {
+              return (
+                <section
+                  key="quick_upload"
+                  ref={getPanoramicaSectionRef('quick_upload')}
+                  {...getPanoramicaHeaderHoldProps('quick_upload', visiblePanoramicaSections)}
+                  className={`bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 select-none ${reorderCls}`}
                 >
-                  <span>Apri in Promemoria</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {enrichedCarReminders.length === 0 ? (
-              <div className="p-5 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
-                <p>Nessun promemoria auto attivo collegato a questa vettura.</p>
-                {onOpenReminders && (
+                  <div className="min-w-0 flex items-start gap-2">
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Carica documento auto"
+                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        Carica un documento auto (PDF o foto)
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Polizza, certificato assicurazione o libretto: estrae e aggiorna i dati in automatico.
+                      </p>
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    onClick={onOpenReminders}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-200 dark:border-amber-500/35 rounded-xl"
+                    disabled={uploadingDoc}
+                    onClick={() => triggerUploadForSlot('polizza_contratto')}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 disabled:opacity-60 rounded-xl shrink-0"
                   >
-                    <Bell className="w-3.5 h-3.5" />
-                    <span>Gestisci in Promemoria</span>
+                    <Upload className="w-4 h-4" />
+                    <span>{uploadingDoc ? 'Caricamento...' : 'Carica PDF / Foto'}</span>
                   </button>
-                )}
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {enrichedCarReminders.slice(0, 6).map(({ reminder, lifecycle }) => {
-                  const catMeta = REMINDER_CATEGORY_META[reminder.category];
-                  const isOverdue = lifecycle.isOverdue;
-                  const isDueSoon = lifecycle.isInWarningWindow;
-                  return (
-                    <div
-                      key={reminder.id}
-                      className="px-4 py-3 flex items-center justify-between gap-3"
+                </section>
+              );
+            }
+
+            if (secId === 'latest_logs') {
+              return (
+                <section
+                  key="latest_logs"
+                  ref={getPanoramicaSectionRef('latest_logs')}
+                  className={`bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden ${reorderCls}`}
+                >
+                  <div
+                    {...getPanoramicaHeaderHoldProps('latest_logs', visiblePanoramicaSections)}
+                    className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 select-none"
+                  >
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <span
+                        role="presentation"
+                        data-section-grip="true"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Trascina per riordinare la sezione"
+                        aria-label="Trascina per riordinare Ultimi interventi"
+                        className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                      <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                      Ultimi interventi ({logs.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('interventi')}
+                      className="min-h-[36px] inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/10 rounded-lg"
                     >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {reminder.title}
-                          </span>
-                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                            {catMeta?.shortLabel || reminder.category}
-                          </span>
-                        </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
-                          <span className="font-mono font-medium text-slate-700 dark:text-slate-300">
-                            Scad. {formatIsoToItDate(lifecycle.dueDateIso)}
-                          </span>
-                          <span
-                            className={`font-semibold ${
-                              isOverdue
-                                ? 'text-rose-600 dark:text-rose-400'
-                                : isDueSoon
-                                  ? 'text-amber-700 dark:text-amber-300'
-                                  : 'text-emerald-700 dark:text-emerald-300'
-                            }`}
-                          >
-                            {lifecycle.remainingHumanLabel}
-                          </span>
-                          {reminder.capacityPct !== undefined && (
-                            <span className="text-sky-700 dark:text-sky-300">
-                              · Batteria {reminder.capacityPct}%
-                            </span>
-                          )}
-                          {reminder.intervalKm !== undefined && (
-                            <span>· Ogni {reminder.intervalKm.toLocaleString('it-IT')} km</span>
-                          )}
-                          {reminder.trackKm && lifecycle.kmRemaining !== undefined && (
-                            <span
-                              className={
-                                lifecycle.kmRemaining <= 0
-                                  ? 'font-semibold text-rose-600 dark:text-rose-400'
-                                  : lifecycle.kmRemaining <= 1500
-                                    ? 'font-semibold text-amber-700 dark:text-amber-300'
-                                    : ''
-                              }
-                            >
-                              ·{' '}
-                              {lifecycle.kmRemaining <= 0
-                                ? `Oltre soglia km (+${Math.abs(lifecycle.kmRemaining).toLocaleString('it-IT')} km)`
-                                : `Tra ${lifecycle.kmRemaining.toLocaleString('it-IT')} km`}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      {onOpenReminders && (
+                      <span>Vedi tutti</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {allLogsNewestFirst.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                      <p>Nessun intervento o spesa registrata.</p>
+                      {!readOnly && (
                         <button
                           type="button"
-                          onClick={onOpenReminders}
-                          className="min-h-[36px] px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-200 dark:border-amber-500/35 rounded-lg shrink-0"
+                          onClick={() => {
+                            resetLogForm();
+                            setShowLogForm(true);
+                          }}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 rounded-xl"
                         >
-                          Gestisci
+                          <Plus className="w-4 h-4" />
+                          Aggiungi il primo intervento
                         </button>
                       )}
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {allLogsNewestFirst.slice(0, 4).map((log) => {
+                        const meta = ENTRY_TYPE_META[log.entryType] || ENTRY_TYPE_META.manutenzione;
+                        const Icon = meta.icon;
+                        return (
+                          <div
+                            key={log.id}
+                            className="px-4 py-3.5 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-start gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 mt-0.5">
+                                <Icon className={`w-4 h-4 ${meta.accentClass}`} />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {log.title}
+                                </div>
+                                <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 mt-0.5 tabular-nums">
+                                  <span>{meta.shortLabel}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono">{log.date}</span>
+                                  {log.km !== undefined && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="font-mono text-sky-700 dark:text-sky-300">
+                                        {log.km.toLocaleString('it-IT')} km
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {log.costEur !== undefined && (
+                                <span className="font-mono tabular-nums text-sm font-bold text-slate-900 dark:text-slate-100">
+                                  {formatEur(log.costEur)}
+                                </span>
+                              )}
+                              {!readOnly && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditLog(log)}
+                                  className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 rounded-xl"
+                                  aria-label={`Modifica ${log.title}`}
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            }
+
+            return (
+              <section
+                key="car_reminders"
+                ref={getPanoramicaSectionRef('car_reminders')}
+                className={`bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden ${reorderCls}`}
+              >
+                <div
+                  {...getPanoramicaHeaderHoldProps('car_reminders', visiblePanoramicaSections)}
+                  className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 select-none"
+                >
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Promemoria e Scadenze Auto"
+                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    Promemoria &amp; Scadenze Auto collegate ({enrichedCarReminders.length})
+                  </h2>
+                  {onOpenReminders && (
+                    <button
+                      type="button"
+                      onClick={onOpenReminders}
+                      className="min-h-[36px] inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10 rounded-lg"
+                    >
+                      <span>Apri in Promemoria</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {enrichedCarReminders.length === 0 ? (
+                  <div className="p-5 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                    <p>Nessun promemoria auto attivo collegato a questa vettura.</p>
+                    {onOpenReminders && (
+                      <button
+                        type="button"
+                        onClick={onOpenReminders}
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-200 dark:border-amber-500/35 rounded-xl"
+                      >
+                        <Bell className="w-3.5 h-3.5" />
+                        <span>Gestisci in Promemoria</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {enrichedCarReminders.slice(0, 6).map(({ reminder, lifecycle }) => {
+                      const catMeta = REMINDER_CATEGORY_META[reminder.category];
+                      const isOverdue = lifecycle.isOverdue;
+                      const isDueSoon = lifecycle.isInWarningWindow;
+                      return (
+                        <div
+                          key={reminder.id}
+                          className="px-4 py-3 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {reminder.title}
+                              </span>
+                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                {catMeta?.shortLabel || reminder.category}
+                              </span>
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                              <span className="font-mono font-medium text-slate-700 dark:text-slate-300">
+                                Scad. {formatIsoToItDate(lifecycle.dueDateIso)}
+                              </span>
+                              <span
+                                className={`font-semibold ${
+                                  isOverdue
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : isDueSoon
+                                      ? 'text-amber-700 dark:text-amber-300'
+                                      : 'text-emerald-700 dark:text-emerald-300'
+                                }`}
+                              >
+                                {lifecycle.remainingHumanLabel}
+                              </span>
+                              {reminder.capacityPct !== undefined && (
+                                <span className="text-sky-700 dark:text-sky-300">
+                                  · Batteria {reminder.capacityPct}%
+                                </span>
+                              )}
+                              {reminder.intervalKm !== undefined && (
+                                <span>· Ogni {reminder.intervalKm.toLocaleString('it-IT')} km</span>
+                              )}
+                              {reminder.trackKm && lifecycle.kmRemaining !== undefined && (
+                                <span
+                                  className={
+                                    lifecycle.kmRemaining <= 0
+                                      ? 'font-semibold text-rose-600 dark:text-rose-400'
+                                      : lifecycle.kmRemaining <= 1500
+                                        ? 'font-semibold text-amber-700 dark:text-amber-300'
+                                        : ''
+                                  }
+                                >
+                                  ·{' '}
+                                  {lifecycle.kmRemaining <= 0
+                                    ? `Oltre soglia km (+${Math.abs(lifecycle.kmRemaining).toLocaleString('it-IT')} km)`
+                                    : `Tra ${lifecycle.kmRemaining.toLocaleString('it-IT')} km`}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {onOpenReminders && (
+                            <button
+                              type="button"
+                              onClick={onOpenReminders}
+                              className="min-h-[36px] px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-200 dark:border-amber-500/35 rounded-lg shrink-0"
+                            >
+                              Gestisci
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
 
-      {/* ==================== SCHEDA TECNICA, IMPIANTO GPL & MANUTENZIONE ==================== */}
-      {showTechSection && (
-        <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                Scheda Tecnica, GPL &amp; Manutenzione
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Specifiche del veicolo, impianto GPL, liquidi, batteria e codici utili.
-              </p>
-            </div>
+      {/* ==================== SEZIONI SINGOLE / VEDI TUTTO ==================== */}
+      {(() => {
+        const isTutto = activeTab === 'tutto';
+        const sectionList: CarTuttoSectionId[] = isTutto
+          ? visibleTuttoSections
+          : ([
+              showTechSection ? 'tecnica' : null,
+              showPolicySection ? 'polizza' : null,
+              showDocsSection ? 'documenti' : null,
+              showLogsSection ? 'interventi' : null,
+            ].filter(Boolean) as CarTuttoSectionId[]);
+
+        if (sectionList.length === 0) return null;
+
+        return (
+          <div className="space-y-4">
+            {sectionList.map((secId) => {
+              const isDragged = isTutto && tuttoDragState?.sectionId === secId;
+              const reorderCls = `transition-[transform,opacity] duration-200 ${
+                isDragged ? 'opacity-40 scale-[0.985]' : ''
+              }`;
+
+              if (secId === 'model3d') {
+                return (
+                  <section
+                    key="model3d"
+                    ref={getTuttoSectionRef('model3d')}
+                    className={`space-y-1.5 ${reorderCls}`}
+                  >
+                    <div
+                      {...getTuttoHeaderHoldProps('model3d', visibleTuttoSections)}
+                      className="flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none"
+                    >
+                      <span
+                        role="presentation"
+                        data-section-grip="true"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Trascina per riordinare la sezione"
+                        aria-label="Trascina per riordinare Modello 3D"
+                        className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                      <span>Modello 3D Interattivo</span>
+                    </div>
+                    <Suspense
+                      fallback={
+                        <div className="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300">
+                          Caricamento modello 3D Fiat Panda...
+                        </div>
+                      }
+                    >
+                      <Panda3DViewerLazy
+                        plate={formattedPlate}
+                        brand={profile.brand}
+                        model={profile.model}
+                        fuelType={profile.fuelType}
+                        lpgTankLiters={profile.lpgTankLiters}
+                        currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
+                        profile={profile}
+                        batteryReminderCapacity={batteryReminderCapacity}
+                      />
+                    </Suspense>
+                  </section>
+                );
+              }
+
+              if (secId === 'tecnica') {
+                return (
+                  <section
+                    key="tecnica"
+                    ref={isTutto ? getTuttoSectionRef('tecnica') : undefined}
+                    className={`bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden ${reorderCls}`}
+                  >
+                    <div
+                      {...(isTutto ? getTuttoHeaderHoldProps('tecnica', visibleTuttoSections) : {})}
+                      className={`px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                        isTutto ? 'select-none' : ''
+                      }`}
+                    >
+                      <div className="flex items-start gap-2">
+                        {isTutto && (
+                          <span
+                            role="presentation"
+                            data-section-grip="true"
+                            onClick={(e) => e.stopPropagation()}
+                            title="Trascina per riordinare la sezione"
+                            aria-label="Trascina per riordinare Scheda Tecnica"
+                            className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </span>
+                        )}
+                        <div>
+                          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                            <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                            Scheda Tecnica, GPL &amp; Manutenzione
+                          </h2>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            Specifiche del veicolo, impianto GPL, liquidi, batteria e codici utili.
+                          </p>
+                        </div>
+                      </div>
             {!readOnly && (
               <button
                 type="button"
@@ -1707,20 +2040,42 @@ export function CarView({
               </div>
             </div>
           </div>
-        </section>
-      )}
+                  </section>
+                );
+              }
 
-      {/* ==================== POLIZZA ASSICURATIVA & GARANZIE ==================== */}
-      {showPolicySection && (
-        <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Polizza Assicurativa {insurancePolicy.company}
-                </h2>
-              </div>
+              if (secId === 'polizza') {
+                return (
+                  <section
+                    key="polizza"
+                    ref={isTutto ? getTuttoSectionRef('polizza') : undefined}
+                    className={`bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden ${reorderCls}`}
+                  >
+                    <div
+                      {...(isTutto ? getTuttoHeaderHoldProps('polizza', visibleTuttoSections) : {})}
+                      className={`px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+                        isTutto ? 'select-none' : ''
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isTutto && (
+                            <span
+                              role="presentation"
+                              data-section-grip="true"
+                              onClick={(e) => e.stopPropagation()}
+                              title="Trascina per riordinare la sezione"
+                              aria-label="Trascina per riordinare Polizza Assicurativa"
+                              className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                            >
+                              <GripVertical className="w-4 h-4" />
+                            </span>
+                          )}
+                          <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                            Polizza Assicurativa {insurancePolicy.company}
+                          </h2>
+                        </div>
               <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
                 <span>Classe CU {insurancePolicy.classCu}</span>
                 <span aria-hidden="true">·</span>
@@ -2015,22 +2370,46 @@ export function CarView({
               </div>
             </div>
           </div>
-        </section>
-      )}
+                  </section>
+                );
+              }
 
-      {/* ==================== DOCUMENTI ASSICURAZIONE & VEICOLO ==================== */}
-      {showDocsSection && (
-        <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <FileCheck2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                Documenti Assicurazione &amp; Veicolo ({carDocuments.length})
-              </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                Carica Certificato, Attestato, Polizza, Carta Verde o Libretto: aggiorna automaticamente le schede.
-              </p>
-            </div>
+              if (secId === 'documenti') {
+                return (
+                  <section
+                    key="documenti"
+                    ref={isTutto ? getTuttoSectionRef('documenti') : undefined}
+                    className={`bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden ${reorderCls}`}
+                  >
+                    <div
+                      {...(isTutto ? getTuttoHeaderHoldProps('documenti', visibleTuttoSections) : {})}
+                      className={`px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        isTutto ? 'select-none' : ''
+                      }`}
+                    >
+                      <div className="flex items-start gap-2">
+                        {isTutto && (
+                          <span
+                            role="presentation"
+                            data-section-grip="true"
+                            onClick={(e) => e.stopPropagation()}
+                            title="Trascina per riordinare la sezione"
+                            aria-label="Trascina per riordinare Documenti Auto"
+                            className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </span>
+                        )}
+                        <div>
+                          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                            <FileCheck2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                            Documenti Assicurazione &amp; Veicolo ({carDocuments.length})
+                          </h2>
+                          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                            Carica Certificato, Attestato, Polizza, Carta Verde o Libretto: aggiorna automaticamente le schede.
+                          </p>
+                        </div>
+                      </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               {onOpenDocuments && (
                 <button
@@ -2385,50 +2764,71 @@ export function CarView({
               </div>
             </div>
           )}
-        </section>
-      )}
+                  </section>
+                );
+              }
 
-      {/* ==================== STORICO INTERVENTI, TAGLIANDI & SPESE ==================== */}
-      {showLogsSection && (
-        <div className="space-y-3">
-          {/* Horizontal Thumb-Swipeable Filter Bar */}
-          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
-            <button
-              type="button"
-              onClick={() => setFilterType('all')}
-              className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-                filterType === 'all'
-                  ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
-              }`}
-            >
-              Tutti ({logs.length})
-            </button>
-            {(Object.keys(ENTRY_TYPE_META) as CarEntryType[]).map((t) => {
-              const count = logs.filter((l) => l.entryType === t).length;
               return (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setFilterType(t)}
-                  className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
-                    filterType === t
-                      ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
-                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
-                  }`}
+                <div
+                  key="interventi"
+                  ref={isTutto ? getTuttoSectionRef('interventi') : undefined}
+                  className={`space-y-3 ${reorderCls}`}
                 >
-                  {ENTRY_TYPE_META[t].shortLabel} ({count})
-                </button>
-              );
-            })}
-          </div>
+                  {/* Horizontal Thumb-Swipeable Filter Bar */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setFilterType('all')}
+                      className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                        filterType === 'all'
+                          ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      Tutti ({logs.length})
+                    </button>
+                    {(Object.keys(ENTRY_TYPE_META) as CarEntryType[]).map((t) => {
+                      const count = logs.filter((l) => l.entryType === t).length;
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setFilterType(t)}
+                          className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                            filterType === t
+                              ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+                              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+                          }`}
+                        >
+                          {ENTRY_TYPE_META[t].shortLabel} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
 
-          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                Storico Interventi &amp; Spese ({sortedLogs.length})
-              </h2>
+                  <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+                    <div
+                      {...(isTutto ? getTuttoHeaderHoldProps('interventi', visibleTuttoSections) : {})}
+                      className={`px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 ${
+                        isTutto ? 'select-none' : ''
+                      }`}
+                    >
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                        {isTutto && (
+                          <span
+                            role="presentation"
+                            data-section-grip="true"
+                            onClick={(e) => e.stopPropagation()}
+                            title="Trascina per riordinare la sezione"
+                            aria-label="Trascina per riordinare Storico Interventi"
+                            className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </span>
+                        )}
+                        <Wrench className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                        Storico Interventi &amp; Spese ({sortedLogs.length})
+                      </h2>
               {totals.totalCost > 0 && (
                 <span className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums">
                   Totale: <strong className="text-slate-900 dark:text-slate-100">{formatEur(totals.totalCost)}</strong>
@@ -2537,9 +2937,13 @@ export function CarView({
                 })}
               </div>
             )}
+                </div>
+                </div>
+              );
+            })}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ==================== MODAL / BOTTOM SHEET: MODIFICA POLIZZA ==================== */}
       {editingPolicy && !readOnly && (
@@ -3608,6 +4012,23 @@ export function CarView({
       <DocumentPreviewModal
         target={previewDocTarget}
         onClose={() => setPreviewDocTarget(null)}
+      />
+      <SectionDragOverlay
+        dragState={panoramicaDragState}
+        visibleIds={visiblePanoramicaSections}
+        sectionMetaMap={panoramicaDragMetaMap}
+        initialIndex={panoramicaDragInitialIndexRef.current}
+        slotPitch={panoramicaDragSlotPitch}
+        getDragSlotRef={getPanoramicaDragSlotRef}
+      />
+
+      <SectionDragOverlay
+        dragState={tuttoDragState}
+        visibleIds={visibleTuttoSections}
+        sectionMetaMap={tuttoDragMetaMap}
+        initialIndex={tuttoDragInitialIndexRef.current}
+        slotPitch={tuttoDragSlotPitch}
+        getDragSlotRef={getTuttoDragSlotRef}
       />
     </div>
   );

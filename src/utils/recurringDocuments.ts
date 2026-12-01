@@ -97,7 +97,7 @@ export interface RecurringTemplateStatusSummary {
   statusLabel: string;
 }
 
-const ITALIAN_MONTHS = [
+export const ITALIAN_MONTHS = [
   'Gennaio',
   'Febbraio',
   'Marzo',
@@ -112,7 +112,7 @@ const ITALIAN_MONTHS = [
   'Dicembre',
 ];
 
-const ITALIAN_MONTHS_SHORT = [
+export const ITALIAN_MONTHS_SHORT = [
   'Gen',
   'Feb',
   'Mar',
@@ -126,6 +126,335 @@ const ITALIAN_MONTHS_SHORT = [
   'Nov',
   'Dic',
 ];
+
+const ITALIAN_MONTH_NAME_PATTERN =
+  '(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre|gen|feb|mar|apr|mag|giu|lug|ago|sett?|ott|nov|dic)';
+
+function italianMonthTokenToNumber(token: string): number | null {
+  const norm = token
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  if (!norm) return null;
+  if (norm === 'sett') return 9;
+  for (let i = 0; i < ITALIAN_MONTHS.length; i++) {
+    if (
+      norm === ITALIAN_MONTHS[i].toLowerCase() ||
+      norm === ITALIAN_MONTHS_SHORT[i].toLowerCase()
+    ) {
+      return i + 1;
+    }
+  }
+  return null;
+}
+
+export interface ParsedPayslipMetadata {
+  isPayslip: boolean;
+  year: number | null;
+  month: number | null;
+  monthName: string | null;
+  specialTag: 'Tredicesima' | 'Quattordicesima' | null;
+  provider: string;
+  title: string;
+  issueDate: string;
+}
+
+export function isCedolinoDocument(doc: {
+  referenceCode?: string;
+  title?: string;
+  fileName?: string;
+  notes?: string;
+  provider?: string;
+}): boolean {
+  const ref = (doc.referenceCode || '').trim();
+  const recId = parseRecurringDocumentRef(ref);
+  if (recId === 'cedolino') return true;
+  if (recId && recId !== 'cedolino') return false;
+  if (/^(RES|AUTO|ART):/i.test(ref)) return false;
+
+  const hay = [doc.title, doc.fileName, doc.provider, doc.notes]
+    .filter(Boolean)
+    .join(' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (!hay.trim()) return false;
+  if (/\bcud\b|certificazione\s*unica|\bmodello\s*cu\b|\b730\b/.test(hay)) {
+    return false;
+  }
+  return /cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|prospetto\s*(?:di\s*)?paga|libro\s*unico\s*(?:del\s*lavoro)?|noipa|\bstipendi[oi]\b/.test(
+    hay
+  );
+}
+
+function findMatchingDateInText(text: string, year: number, month: number): string | null {
+  const regex = /\b(0?[1-9]|[12]\d|3[01])[\/\-.](0?[1-9]|1[0-2])[\/\-.](20[1-3]\d)\b/g;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null) {
+    const day = Number(m[1]);
+    const mon = Number(m[2]);
+    const yr = Number(m[3]);
+    if (yr === year && mon === month && day >= 1 && day <= 31) {
+      return `${String(day).padStart(2, '0')}/${String(mon).padStart(2, '0')}/${yr}`;
+    }
+  }
+  return null;
+}
+
+function extractPayslipEmployerProvider(rawText: string, normalizedHay: string): string {
+  if (/\bnoipa\b/.test(normalizedHay)) return 'NoiPA';
+
+  const lines = rawText
+    .split(/\r?\n+/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter((l) => l.length >= 3 && l.length <= 90);
+
+  for (const line of lines.slice(0, 45)) {
+    const labelMatch = line.match(
+      /^(?:azienda|ragione\s*sociale|datore\s*di\s*lavoro|societ[aà]|ditta|ente)\s*[:\-–]?\s+(.+)$/i
+    );
+    if (labelMatch?.[1]) {
+      const candidate = labelMatch[1]
+        .replace(/\b(?:p\.?\s*iva|c\.?\s*f\.?|cod\.?\s*fisc\.?).*$/i, '')
+        .trim();
+      if (
+        candidate.length >= 3 &&
+        !/^(?:cedolino|busta|paga|mese|periodo|dipendente|matricola)/i.test(candidate)
+      ) {
+        return candidate.slice(0, 80);
+      }
+    }
+
+    if (
+      /\b(?:s\.?\s*r\.?\s*l\.?\s*s?|s\.?\s*p\.?\s*a\.?|s\.?\s*a\.?\s*s\.?|s\.?\s*n\.?\s*c\.?|s\.?\s*c\.?\s*a\.?\s*r\.?\s*l\.?|societ[aà]\s+cooperativa)\b\.?$/i.test(
+        line
+      ) &&
+      !/studio|consulente|elaborazione\s*paghe|software|zucchetti|teamsystem/i.test(line)
+    ) {
+      const cleaned = line
+        .replace(/\b(?:p\.?\s*iva|c\.?\s*f\.?).*$/i, '')
+        .trim();
+      if (cleaned.length >= 4 && cleaned.length <= 75) {
+        return cleaned;
+      }
+    }
+  }
+
+  return 'Datore di Lavoro';
+}
+
+export function parsePayslipDocumentText(
+  textContent: string,
+  fileName = ''
+): ParsedPayslipMetadata {
+  const rawCombined = [textContent || '', fileName || ''].filter(Boolean).join('\n');
+  const normText = (textContent || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const normFile = (fileName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const hay = `${normText}\n${normFile}`.trim();
+
+  const emptyResult: ParsedPayslipMetadata = {
+    isPayslip: false,
+    year: null,
+    month: null,
+    monthName: null,
+    specialTag: null,
+    provider: 'Datore di Lavoro',
+    title: 'Cedolino / Busta Paga',
+    issueDate: '',
+  };
+
+  if (!hay) return emptyResult;
+
+  const isCuOr730 =
+    /\bcertificazione\s*unica\b|\bmodello\s*(?:cu|730|redditi)\b|\b730\s*precompilat/.test(hay);
+
+  const hasPrimaryMarker =
+    /cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|prospetto\s*(?:di\s*)?paga|libro\s*unico\s*(?:del\s*lavoro)?|\bnoipa\b/.test(
+      hay
+    );
+
+  const secondaryMarkers = [
+    /netto\s*(?:a\s*pagare|in\s*busta|del\s*mese)/,
+    /totale\s*competenze/,
+    /totale\s*trattenute/,
+    /imponibile\s*(?:inps|irpef|fiscale)/,
+    /periodo\s*(?:di\s*paga|di\s*retribuzione|di\s*riferimento)/,
+    /mese\s*(?:di\s*retribuzione|di\s*competenza)/,
+    /detrazioni\s*(?:lavoro\s*)?dipendent/,
+    /retribuzione\s*(?:globale|mensile|di\s*fatto|lorda)/,
+    /paga\s*base|contingenza|scatti\s*anzianit/,
+    /\bt\.?\s*f\.?\s*r\.?\s*(?:maturato|fondo|quota)/,
+    /\bstipendi[oi]\b/,
+  ];
+  const secondaryHits = secondaryMarkers.reduce((acc, rx) => acc + (rx.test(hay) ? 1 : 0), 0);
+
+  const isPayslip =
+    (hasPrimaryMarker && !isCuOr730) || (!isCuOr730 && secondaryHits >= 2);
+
+  if (!isPayslip) {
+    return emptyResult;
+  }
+
+  // Mask personal / hire dates so they aren't confused with payslip period
+  const maskedText = normText.replace(
+    /\b(?:nat[oa]\s*(?:il|a)?|data\s*(?:di\s*)?nascita|data\s*(?:di\s*)?assunzione|assunt[oa]\s*(?:il)?|data\s*(?:di\s*)?cessazione|fine\s*rapporto|scadenza\s*contratto)\b[^;\n]{0,45}/g,
+    ' '
+  );
+
+  let month: number | null = null;
+  let year: number | null = null;
+  let specialTag: 'Tredicesima' | 'Quattordicesima' | null = null;
+
+  const extractMonthYearFromSegment = (seg: string): { m: number | null; y: number | null } => {
+    const cleanSeg = seg.replace(/[_-]+/g, ' ');
+    const nameYear = cleanSeg.match(
+      new RegExp(`\\b(${ITALIAN_MONTH_NAME_PATTERN})\\b\\s*(?:[\\/\\-.\\s]|del|anno)?\\s*(20[1-3]\\d)\\b`, 'i')
+    );
+    if (nameYear) {
+      const m = italianMonthTokenToNumber(nameYear[1]);
+      const y = Number(nameYear[2]);
+      if (m && y) return { m, y };
+    }
+    const yearName = cleanSeg.match(
+      new RegExp(`\\b(20[1-3]\\d)\\b\\s*(?:[\\/\\-.\\s])+\\s*(${ITALIAN_MONTH_NAME_PATTERN})\\b`, 'i')
+    );
+    if (yearName) {
+      const m = italianMonthTokenToNumber(yearName[2]);
+      const y = Number(yearName[1]);
+      if (m && y) return { m, y };
+    }
+    const mmYyyy = cleanSeg.match(/\b(0?[1-9]|1[0-2])\s*[\/\-.]\s*(20[1-3]\d)\b/);
+    if (mmYyyy) {
+      return { m: Number(mmYyyy[1]), y: Number(mmYyyy[2]) };
+    }
+    const yyyyMm = cleanSeg.match(/\b(20[1-3]\d)\s*[\/\-.]\s*(0?[1-9]|1[0-2])\b/);
+    if (yyyyMm) {
+      return { m: Number(yyyyMm[2]), y: Number(yyyyMm[1]) };
+    }
+    const yyyymm = cleanSeg.match(/\b(20[1-3]\d)(0[1-9]|1[0-2])\b/);
+    if (yyyymm) {
+      return { m: Number(yyyymm[2]), y: Number(yyyymm[1]) };
+    }
+    return { m: null, y: null };
+  };
+
+  // Priority 1: Explicit competence / period context in PDF text
+  const periodAnchorRegex =
+    /\b(?:mese\s*(?:di\s*)?(?:retribuzione|competenza|paga)|periodo\s*(?:di\s*)?(?:paga|retribuzione|riferimento)|competenza|mensilita|rata|prospetto\s*(?:di\s*)?paga|cedolino|busta\s*paga|anno\s*e\s*mese|mese\s*[\/e]\s*anno)\b([^\n]{0,70})/g;
+  let anchorMatch: RegExpExecArray | null;
+  while ((anchorMatch = periodAnchorRegex.exec(maskedText)) !== null) {
+    const windowStr = `${anchorMatch[0]} ${maskedText.slice(
+      anchorMatch.index,
+      anchorMatch.index + 120
+    )}`;
+    if (/tredicesima|13[aª°]?\s*mensilit/i.test(windowStr)) {
+      specialTag = 'Tredicesima';
+    } else if (/quattordicesima|14[aª°]?\s*mensilit/i.test(windowStr)) {
+      specialTag = 'Quattordicesima';
+    }
+    const found = extractMonthYearFromSegment(windowStr);
+    if (found.m && found.y) {
+      month = found.m;
+      year = found.y;
+      break;
+    }
+    // Check explicit "Mese: Febbraio ... Anno: 2026"
+    const sepMonth = windowStr.match(new RegExp(`\\b(${ITALIAN_MONTH_NAME_PATTERN})\\b`, 'i'));
+    const sepYear = windowStr.match(/\b(20[1-3]\d)\b/);
+    if (sepMonth && sepYear) {
+      const m = italianMonthTokenToNumber(sepMonth[1]);
+      if (m) {
+        month = m;
+        year = Number(sepYear[1]);
+        break;
+      }
+    }
+  }
+
+  // Priority 2: MonthName + Year in top header of PDF text
+  if (!month || !year) {
+    const headerSlice = maskedText.slice(0, 2200);
+    const foundHeader = extractMonthYearFromSegment(headerSlice);
+    if (foundHeader.m && foundHeader.y) {
+      month = foundHeader.m;
+      year = foundHeader.y;
+    }
+  }
+
+  // Priority 3: MonthName / YYYYMM in fileName
+  if (!month || !year) {
+    if (/tredicesima|13[aª°]?/i.test(normFile)) specialTag = specialTag || 'Tredicesima';
+    else if (/quattordicesima|14[aª°]?/i.test(normFile)) specialTag = specialTag || 'Quattordicesima';
+    const foundFile = extractMonthYearFromSegment(normFile);
+    if (foundFile.m && foundFile.y) {
+      month = foundFile.m;
+      year = foundFile.y;
+    }
+  }
+
+  // Priority 4: Full DD/MM/YYYY date in top PDF text (ignoring masked birth/hire dates)
+  if (!month || !year) {
+    const headerDateSlice = maskedText.slice(0, 2200);
+    const fullDateMatch = headerDateSlice.match(
+      /\b(?:0?[1-9]|[12]\d|3[01])[\/\-.](0?[1-9]|1[0-2])[\/\-.](20[1-3]\d)\b/
+    );
+    if (fullDateMatch) {
+      month = Number(fullDateMatch[1]);
+      year = Number(fullDateMatch[2]);
+    }
+  }
+
+  // Priority 5: Partial month or year fallback
+  if (!year) {
+    const ym = `${maskedText.slice(0, 2500)} ${normFile}`.match(/\b(20[1-3]\d)\b/);
+    if (ym) year = Number(ym[1]);
+  }
+  if (!month) {
+    const mm = `${maskedText.slice(0, 1500)} ${normFile}`.match(
+      new RegExp(`\\b(${ITALIAN_MONTH_NAME_PATTERN})\\b`, 'i')
+    );
+    if (mm) month = italianMonthTokenToNumber(mm[1]);
+  }
+
+  const monthName = month ? ITALIAN_MONTHS[month - 1] : null;
+  let title = 'Cedolino / Busta Paga';
+  if (monthName && year) {
+    title = `Cedolino ${monthName} ${year}`;
+  } else if (specialTag && year) {
+    title = `Cedolino ${specialTag} ${year}`;
+  } else if (year) {
+    title = `Cedolino ${year}`;
+  } else if (monthName) {
+    title = `Cedolino ${monthName}`;
+  }
+
+  let issueDate = '';
+  if (month && year) {
+    issueDate =
+      findMatchingDateInText(rawCombined, year, month) ||
+      `01/${String(month).padStart(2, '0')}/${year}`;
+  }
+
+  const provider = extractPayslipEmployerProvider(textContent || '', hay);
+
+  return {
+    isPayslip: true,
+    year,
+    month,
+    monthName,
+    specialTag,
+    provider,
+    title: title.slice(0, 80),
+    issueDate,
+  };
+}
 
 export const BUILTIN_RECURRING_DOC_TEMPLATES: RecurringDocumentTemplate[] = [
   {
@@ -590,36 +919,45 @@ export function matchRecurringTemplateIdForDocument(
   return null;
 }
 
-function extractMonthAndYearFromDoc(doc: HomeDocumentRecord): {
+export function extractMonthAndYearFromDoc(doc: HomeDocumentRecord): {
   year: number | null;
   month: number | null;
   sortMs: number;
 } {
   const dateParts = parseItalianDateParts(doc.issueDate);
   const issueMs = parseItalianDateMs(doc.issueDate);
-  let year: number | null = dateParts?.year ?? null;
-  let month: number | null = dateParts?.month ?? null;
 
   const text = `${doc.title} ${doc.fileName || ''} ${doc.notes || ''}`
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 
-  if (!year) {
-    const ym = text.match(/\b(20[1-9]\d)\b/);
-    if (ym) year = Number(ym[1]);
-  }
+  let textYear: number | null = null;
+  const ym = text.match(/\b(20[1-9]\d)\b/);
+  if (ym) textYear = Number(ym[1]);
 
-  if (!month) {
-    for (let i = 0; i < ITALIAN_MONTHS.length; i++) {
-      const full = ITALIAN_MONTHS[i].toLowerCase();
-      const short = ITALIAN_MONTHS_SHORT[i].toLowerCase();
-      if (new RegExp(`\\b${full}\\b`).test(text) || new RegExp(`\\b${short}\\b`).test(text)) {
-        month = i + 1;
-        break;
-      }
+  let textMonth: number | null = null;
+  for (let i = 0; i < ITALIAN_MONTHS.length; i++) {
+    const full = ITALIAN_MONTHS[i].toLowerCase();
+    const short = ITALIAN_MONTHS_SHORT[i].toLowerCase();
+    if (new RegExp(`\\b${full}\\b`).test(text) || new RegExp(`\\b${short}\\b`).test(text)) {
+      textMonth = i + 1;
+      break;
     }
   }
+
+  // For cedolini / buste paga, the competence month & year in the title/filename takes priority
+  // over an upload date or next-month payment date in issueDate.
+  if (isCedolinoDocument(doc) && textYear && textMonth) {
+    const matchingIssueMs =
+      dateParts && dateParts.year === textYear && dateParts.month === textMonth && issueMs
+        ? issueMs
+        : new Date(textYear, textMonth - 1, 1).getTime();
+    return { year: textYear, month: textMonth, sortMs: matchingIssueMs };
+  }
+
+  const year = dateParts?.year ?? textYear;
+  const month = dateParts?.month ?? textMonth;
 
   const fallbackMs =
     issueMs ?? (year ? new Date(year, month ? month - 1 : 0, 1).getTime() : 0);

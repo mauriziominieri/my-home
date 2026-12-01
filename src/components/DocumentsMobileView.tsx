@@ -2475,7 +2475,9 @@ export function DocumentsMobileView({
                     ? 'Imposta Chiave Segreta Vault'
                     : vaultCryptoState.unlocked
                       ? 'Vault cifrato sbloccato: gestisci o blocca'
-                      : 'Vault bloccato: inserisci chiave'
+                      : vaultCryptoState.biometricsEnrolled
+                        ? 'Vault bloccato: sblocca con Face ID / Touch ID'
+                        : 'Vault bloccato: inserisci chiave'
                 }
                 className={`relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl border active:scale-95 transition-transform ${
                   !vaultCryptoState.configured

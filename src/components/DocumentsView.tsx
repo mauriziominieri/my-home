@@ -93,11 +93,9 @@ import {
   getVaultFile,
   getWaterBillFileKey,
   inferArticleAttachmentType,
-  isEnergyLabelDocument,
   isGenuineInsuranceDocument,
   isOctopusContractRecord,
   isProductUserManualAttachment,
-  isUserManualDocument,
   listLocalCachedVaultKeys,
   listVaultFileMetadata,
   matchResearchProductForDocument,
@@ -115,10 +113,13 @@ import {
 } from '../utils/documentVault';
 import { useVaultCryptoState } from '../hooks/useVaultCryptoState';
 import {
+  canPromptVaultBiometricsNow,
   classifySensitiveDocumentLocally,
   getVaultCryptoState,
   isSensitiveDocumentCandidate,
   isVaultLockedError,
+  unlockVaultWithBiometrics,
+  VaultBiometricCancelledError,
   VaultE2eeConfig,
   VaultLockedReason,
 } from '../utils/vaultCrypto';
@@ -149,9 +150,14 @@ import { SwipeableSheet } from './SwipeableSheet';
 import { DocumentsMobileView } from './DocumentsMobileView';
 import { VaultLockModal, VaultLockModalMode } from './VaultLockModal';
 import {
+  buildRecurringDocumentRef,
   buildRecurringStatusSummaries,
   buildUploadPrefillForRecurringTemplate,
   DEFAULT_RECURRING_DOCS_CONFIG,
+  isCedolinoDocument,
+  ITALIAN_MONTHS,
+  ParsedPayslipMetadata,
+  parsePayslipDocumentText,
   parseRecurringDocumentRef,
   RecurringDocumentsConfig,
   resolveRecurringTemplates,
@@ -911,11 +917,6 @@ export function DocumentsView({
   const vaultUnlockResolverRef = useRef<((unlocked: boolean) => void) | null>(null);
   const vaultUnlockCallbackRef = useRef<(() => void) | null>(null);
 
-  // Hygiene cleanup banner states
-  const [cleaningHygiene, setCleaningHygiene] = useState(false);
-  const [hygieneProgress, setHygieneProgress] = useState<{ done: number; total: number } | null>(null);
-  const [hygieneBannerDismissed, setHygieneBannerDismissed] = useState(false);
-
   // Smart Auto-Import states (Files + Link)
   const [autoImporting, setAutoImporting] = useState(false);
   const [importProgressLabel, setImportProgressLabel] = useState<string | null>(null);
@@ -1377,8 +1378,41 @@ export function DocumentsView({
     onUnlocked?: () => void
   ) {
     const snap = getVaultCryptoState();
+    const activeVaultUid = ownerUid || auth.currentUser?.uid || snap.uid || null;
     const mode: VaultLockModalMode =
       preferredMode || (!snap.configured ? 'setup' : !snap.unlocked ? 'unlock' : 'manage');
+
+    if (
+      mode === 'unlock' &&
+      !snap.unlocked &&
+      snap.configured &&
+      activeVaultUid &&
+      canPromptVaultBiometricsNow(activeVaultUid)
+    ) {
+      // Trigger Face ID / Touch ID immediately from the user click gesture before opening any keyboard sheet
+      void (async () => {
+        try {
+          await unlockVaultWithBiometrics({ uid: activeVaultUid });
+          setStatusNotice('Vault Documenti sbloccato con Face ID / Touch ID.');
+          onUnlocked?.();
+        } catch (err) {
+          const fallbackMsg =
+            err instanceof VaultBiometricCancelledError
+              ? reasonMessage || 'Verifica biometrica non completata: inserisci la Chiave Segreta Vault.'
+              : err instanceof Error
+                ? err.message
+                : reasonMessage || null;
+          vaultUnlockCallbackRef.current = onUnlocked || null;
+          setVaultModalState({
+            open: true,
+            mode: 'unlock',
+            reasonMessage: fallbackMsg,
+          });
+        }
+      })();
+      return;
+    }
+
     vaultUnlockCallbackRef.current = onUnlocked || null;
     setVaultModalState({ open: true, mode, reasonMessage: reasonMessage || null });
   }
@@ -1389,6 +1423,43 @@ export function DocumentsView({
   ): Promise<boolean> {
     const snap = getVaultCryptoState();
     if (snap.configured && snap.unlocked) return Promise.resolve(true);
+
+    const activeVaultUid = ownerUid || auth.currentUser?.uid || snap.uid || null;
+    if (
+      reason === 'locked' &&
+      snap.configured &&
+      !snap.unlocked &&
+      activeVaultUid &&
+      canPromptVaultBiometricsNow(activeVaultUid)
+    ) {
+      return (async () => {
+        try {
+          await unlockVaultWithBiometrics({ uid: activeVaultUid });
+          return true;
+        } catch (err) {
+          const fallbackMsg =
+            err instanceof VaultBiometricCancelledError
+              ? reasonMessage || 'Verifica biometrica non completata: inserisci la Chiave Segreta Vault.'
+              : err instanceof Error
+                ? err.message
+                : reasonMessage;
+          if (vaultUnlockResolverRef.current) {
+            vaultUnlockResolverRef.current(false);
+          }
+          return new Promise<boolean>((resolve) => {
+            vaultUnlockResolverRef.current = resolve;
+            setVaultModalState({
+              open: true,
+              mode: 'unlock',
+              reasonMessage:
+                fallbackMsg ||
+                'Inserisci la tua Chiave Segreta Vault per sbloccare questo documento cifrato.',
+            });
+          });
+        }
+      })();
+    }
+
     if (vaultUnlockResolverRef.current) {
       vaultUnlockResolverRef.current(false);
     }
@@ -1469,22 +1540,139 @@ export function DocumentsView({
     setShowForm(true);
   }
 
-  function openUploadForRecurringTemplate(
+  function openCedolinoDraftInForm(
+    file: File | null,
+    templateProvider: string | undefined,
+    parsed: ParsedPayslipMetadata
+  ) {
+    resetForm();
+    if (file) {
+      setPendingFile(file);
+    }
+    setTitle(parsed.title);
+    setCategory('Identità & Fisco');
+    setProvider(
+      parsed.provider && parsed.provider !== 'Datore di Lavoro'
+        ? parsed.provider
+        : templateProvider || 'Datore di Lavoro'
+    );
+    setIssueDate(parsed.issueDate || '');
+    setExpiryDate('');
+    setPreservedInternalRef(buildRecurringDocumentRef('cedolino'));
+    setPinned(false);
+    setDocEncrypted(true);
+    setShowForm(true);
+    setStatusNotice(
+      parsed.month && parsed.year
+        ? `Cedolino riconosciuto (${parsed.title}) e protetto con cifratura E2EE.`
+        : 'Cedolino rilevato: imposta Mese e Anno della busta paga (cifratura E2EE già attiva).'
+    );
+  }
+
+  async function openUploadForRecurringTemplate(
     template: ResolvedRecurringTemplate,
     file: File | null
   ) {
+    if (template.id === 'cedolino' && file && !readOnly) {
+      setStatusNotice('Analisi e cifratura cedolino in corso...');
+      try {
+        let extractedText = '';
+        const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+        if (isPdf) {
+          try {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            extractedText = await extractPdfTextFromBytes(bytes, 4);
+          } catch {
+            extractedText = '';
+          }
+        }
+        const parsed = parsePayslipDocumentText(extractedText, file.name);
+        const effectiveParsed: ParsedPayslipMetadata = parsed.isPayslip
+          ? parsed
+          : {
+              ...parsed,
+              isPayslip: true,
+              provider: template.provider || 'Datore di Lavoro',
+            };
+
+        if (effectiveParsed.month && effectiveParsed.year) {
+          if (!getVaultCryptoState().unlocked) {
+            const unlockedOk = await requestVaultUnlockAsync(
+              getVaultCryptoState().configured ? 'locked' : 'setup_required',
+              `Sblocca o imposta la Chiave Vault per cifrare "${effectiveParsed.title}" prima del salvataggio.`
+            );
+            if (!unlockedOk) {
+              openCedolinoDraftInForm(file, template.provider, effectiveParsed);
+              return;
+            }
+          }
+
+          const attachmentKey = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const stored = await saveVaultFile(
+            attachmentKey,
+            file,
+            file.name,
+            file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+            undefined,
+            { encrypt: true }
+          );
+          if (!stored.cloudSynced && !stored.savedLocallyOnly) {
+            throw new Error('Impossibile salvare il cedolino cifrato.');
+          }
+          const finalProvider =
+            effectiveParsed.provider && effectiveParsed.provider !== 'Datore di Lavoro'
+              ? effectiveParsed.provider
+              : template.provider || 'Datore di Lavoro';
+          await onAddDocument({
+            title: effectiveParsed.title,
+            category: 'Identità & Fisco',
+            provider: finalProvider.slice(0, 80),
+            referenceCode: buildRecurringDocumentRef('cedolino'),
+            issueDate:
+              effectiveParsed.issueDate ||
+              `01/${String(effectiveParsed.month).padStart(2, '0')}/${effectiveParsed.year}`,
+            expiryDate: undefined,
+            fileName: stored.fileName,
+            fileMime: stored.mimeType || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+            fileSize: stored.size,
+            attachmentKey,
+            pinned: false,
+            encrypted: true,
+          });
+          await reloadVaultMeta();
+          const monthLabel = ITALIAN_MONTHS[effectiveParsed.month - 1];
+          setStatusNotice(
+            `${effectiveParsed.title} cifrato (E2EE) e salvato automaticamente in Periodici → Cedolini (${effectiveParsed.year} · ${monthLabel}).`
+          );
+          return;
+        }
+
+        openCedolinoDraftInForm(file, template.provider, effectiveParsed);
+        return;
+      } catch (err) {
+        setStatusNotice(
+          err instanceof Error
+            ? err.message
+            : 'Errore durante l’analisi o cifratura automatica del cedolino.'
+        );
+        return;
+      }
+    }
+
     resetForm();
     const prefill = buildUploadPrefillForRecurringTemplate(template);
     setTitle(prefill.title);
     setCategory(prefill.category);
     setProvider(prefill.provider);
     setIssueDate(prefill.issueDate);
-    setExpiryDate(prefill.expiryDate);
+    setExpiryDate(template.id === 'cedolino' ? '' : prefill.expiryDate);
     setPreservedInternalRef(prefill.referenceCode);
     setPinned(prefill.pinned);
     setDocEncrypted(true);
     if (file) {
-      void handleFormFileSelected(file);
+      void handleFormFileSelected(file, {
+        forcedCedolino: template.id === 'cedolino',
+      });
     }
     setShowForm(true);
   }
@@ -1519,7 +1707,7 @@ export function DocumentsView({
     setLinkSectionOpen(Boolean((doc.cloudUrl || '').trim()));
     setRemoveCurrentAttachment(false);
     setIssueDate(doc.issueDate || '');
-    setExpiryDate(doc.expiryDate || '');
+    setExpiryDate(isCedolinoDocument(doc) ? '' : doc.expiryDate || '');
     setCloudUrl(doc.cloudUrl || '');
     setNotes(doc.notes || '');
     setPinned(Boolean(doc.pinned));
@@ -1543,26 +1731,80 @@ export function DocumentsView({
     setShowForm(true);
   }
 
-  async function handleFormFileSelected(file: File | null) {
+  async function handleFormFileSelected(
+    file: File | null,
+    opts?: { forcedCedolino?: boolean }
+  ) {
     manuallyTrimmedFileRef.current = null;
     if (!file) {
       setPendingFile(null);
       return;
     }
+    setPendingFile(file);
     const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    const currentlyCedolino =
+      Boolean(opts?.forcedCedolino) ||
+      parseRecurringDocumentRef(preservedInternalRef) === 'cedolino';
+
+    if (isPdf) {
+      let extractedText = '';
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        extractedText = await extractPdfTextFromBytes(bytes, 4);
+      } catch {
+        extractedText = '';
+      }
+      const parsedPayslip = parsePayslipDocumentText(extractedText, file.name);
+      if (parsedPayslip.isPayslip || currentlyCedolino) {
+        setPreservedInternalRef(buildRecurringDocumentRef('cedolino'));
+        setCategory('Identità & Fisco');
+        if (parsedPayslip.isPayslip || !title.trim() || /^cedolino\b/i.test(title.trim())) {
+          setTitle(parsedPayslip.title);
+        }
+        if (parsedPayslip.provider && parsedPayslip.provider !== 'Datore di Lavoro') {
+          setProvider(parsedPayslip.provider);
+        } else if (!provider.trim() || provider.trim() === 'Casa') {
+          setProvider('Datore di Lavoro');
+        }
+        if (parsedPayslip.issueDate) {
+          setIssueDate(parsedPayslip.issueDate);
+        }
+        setExpiryDate('');
+        setReferenceCode('');
+        setLinkedResearchId('');
+        setProductPickerOpen(false);
+        setProductPickerQuery('');
+        setLinkSectionOpen(false);
+        setDocEncrypted(true);
+        setDocEncryptedManual(false);
+        setStatusNotice(
+          parsedPayslip.month && parsedPayslip.year
+            ? `Cedolino riconosciuto (${parsedPayslip.title}): cifratura E2EE attiva e posizionamento automatico in Periodici → Cedolini (${parsedPayslip.year} · ${ITALIAN_MONTHS[parsedPayslip.month - 1]}).`
+            : 'Cedolino riconosciuto: cifratura E2EE attivata automaticamente.'
+        );
+        return;
+      }
+    } else if (currentlyCedolino) {
+      setExpiryDate('');
+      setLinkedResearchId('');
+      setProductPickerOpen(false);
+      setDocEncrypted(true);
+      setDocEncryptedManual(false);
+      return;
+    }
+
     const shouldAutoTrim =
       isPdf &&
+      !currentlyCedolino &&
       (Boolean(linkedResearchId && (linkedDocType === 'manuale' || linkedDocType === 'altro')) ||
-        category === 'Altro' ||
+        category === 'Manuali & Istruzioni' ||
         /(?:manual|istruzion|guida|libretto|uso|manutenzione|montagg|user\s*guide)/i.test(
           `${title} ${file.name}`
         ));
     if (!shouldAutoTrim) {
-      setPendingFile(file);
       return;
     }
 
-    setPendingFile(file);
     const preTrim = await autoTrimMultilingualManualPdf(file);
     if (preTrim.trimmed && preTrim.extract) {
       setPendingFile(preTrim.file);
@@ -1719,7 +1961,18 @@ export function DocumentsView({
           `${title} ${pendingFile?.name || ''} ${notes}`
         );
 
+      const isCedolinoSubmit =
+        parseRecurringDocumentRef(preservedInternalRef) === 'cedolino' ||
+        isCedolinoDocument({
+          referenceCode: preservedInternalRef || referenceCode,
+          title,
+          fileName: pendingFile?.name || editingDoc?.fileName,
+          notes,
+          provider,
+        });
+
       const isSensitiveUpload =
+        isCedolinoSubmit ||
         docEncrypted ||
         isSensitiveDocumentCandidate({
           category,
@@ -1729,7 +1982,7 @@ export function DocumentsView({
           notes,
           provider,
         });
-      const shouldEncryptAttachment = Boolean(pendingFile && docEncrypted);
+      const shouldEncryptAttachment = Boolean(pendingFile && (docEncrypted || isCedolinoSubmit));
 
       if (pendingFile) {
         if (shouldEncryptAttachment && !getVaultCryptoState().unlocked) {
@@ -1748,7 +2001,7 @@ export function DocumentsView({
           pendingFile.type === 'application/pdf' || /\.pdf$/i.test(pendingFile.name);
         const isImage = pendingFile.type.startsWith('image/');
         let scannedCarImageBase64 = '';
-        if (isPdf && isCarCandidateForUpload) {
+        if (isPdf && isCarCandidateForUpload && !isCedolinoSubmit) {
           try {
             const bytes = new Uint8Array(await pendingFile.arrayBuffer());
             extractedCarPdfText = (await extractPdfTextFromBytes(bytes, 10)).trim();
@@ -1797,6 +2050,7 @@ export function DocumentsView({
         const isManuallyCustomized = manuallyTrimmedFileRef.current === pendingFile;
         if (
           isPdf &&
+          !isCedolinoSubmit &&
           !isManuallyCustomized &&
           (Boolean(linkedResearchId && (linkedDocType === 'manuale' || linkedDocType === 'altro')) ||
             category === 'Manuali & Istruzioni' ||
@@ -1850,29 +2104,35 @@ export function DocumentsView({
         fileSize = undefined;
       }
 
-      const linkedProductObj = linkedResearchId
-        ? researchesMap.get(linkedResearchId)
-        : undefined;
+      const linkedProductObj =
+        !isCedolinoSubmit && linkedResearchId
+          ? researchesMap.get(linkedResearchId)
+          : undefined;
       const cleanManualRef = /^(RES|AUTO|ART|REC):/i.test(referenceCode.trim())
         ? ''
         : referenceCode.trim().slice(0, 80);
-      const effectiveReferenceCode = linkedResearchId
-        ? buildResearchDocumentRef(linkedResearchId, linkedDocType)
-        : cleanManualRef || preservedInternalRef || undefined;
+      const effectiveReferenceCode = isCedolinoSubmit
+        ? buildRecurringDocumentRef('cedolino')
+        : linkedResearchId
+          ? buildResearchDocumentRef(linkedResearchId, linkedDocType)
+          : cleanManualRef || preservedInternalRef || undefined;
       let effectiveProviderInput = provider.trim();
       let effectiveIssueDate = issueDate.trim().slice(0, 20) || undefined;
-      let effectiveExpiryDate = expiryDate.trim().slice(0, 20) || undefined;
+      let effectiveExpiryDate = isCedolinoSubmit
+        ? undefined
+        : expiryDate.trim().slice(0, 20) || undefined;
       let parsedCarDataForSync: ParsedCarStructuredData | undefined = extractedCarAiData;
       let extractedCarSummaryList: string[] = [];
 
       if (
-        category === 'Auto & Veicoli' ||
-        category === 'Assicurazioni' ||
-        extractedCarAiData ||
-        isCarLinkedDocument(
-          { title, category, provider: effectiveProviderInput, referenceCode: effectiveReferenceCode, notes },
-          carPlate
-        )
+        !isCedolinoSubmit &&
+        (category === 'Auto & Veicoli' ||
+          category === 'Assicurazioni' ||
+          extractedCarAiData ||
+          isCarLinkedDocument(
+            { title, category, provider: effectiveProviderInput, referenceCode: effectiveReferenceCode, notes },
+            carPlate
+          ))
       ) {
         const hintText = [extractedCarPdfText, title, notes].filter(Boolean).join('\n');
         const inferredSlot = inferCarDocumentSlot(fileName || title, hintText, 'altro');
@@ -1898,28 +2158,30 @@ export function DocumentsView({
       const effectiveProvider = (
         effectiveProviderInput ||
         linkedProductObj?.brand ||
-        (linkedResearchId ? 'Prodotti' : 'Casa')
+        (isCedolinoSubmit ? 'Datore di Lavoro' : linkedResearchId ? 'Prodotti' : 'Casa')
       ).slice(0, 80);
 
       const payload: Omit<HomeDocumentRecord, 'id'> = {
         title: title.trim().slice(0, 80),
-        category,
+        category: isCedolinoSubmit ? 'Identità & Fisco' : category,
         provider: effectiveProvider,
         referenceCode: effectiveReferenceCode,
         issueDate: effectiveIssueDate,
         expiryDate: effectiveExpiryDate,
-        cloudUrl: cloudUrl.trim() || undefined,
+        cloudUrl: isCedolinoSubmit ? undefined : cloudUrl.trim() || undefined,
         fileName,
         fileMime,
         fileSize,
         attachmentKey,
         pinned,
         notes: notes.trim() || undefined,
-        linkedReminderId: editingDoc?.linkedReminderId,
+        linkedReminderId: isCedolinoSubmit ? undefined : editingDoc?.linkedReminderId,
         encrypted:
           Boolean(
             attachmentKey &&
-              (shouldEncryptAttachment || (!pendingFile && !removeCurrentAttachment && (docEncrypted || editingDoc?.encrypted)))
+              (isCedolinoSubmit ||
+                shouldEncryptAttachment ||
+                (!pendingFile && !removeCurrentAttachment && (docEncrypted || editingDoc?.encrypted)))
           ) || undefined,
       };
 
@@ -2392,6 +2654,19 @@ export function DocumentsView({
       notes?: string;
     }
   ): { product: ProductResearchRecord | null; attachType: ArticleAttachmentType } {
+    if (
+      parseRecurringDocumentRef(classification?.referenceCode) === 'cedolino' ||
+      isCedolinoDocument({
+        referenceCode: classification?.referenceCode,
+        title: hints.title || classification?.title,
+        fileName: hints.fileName,
+        provider: hints.provider || classification?.provider,
+        notes: hints.notes,
+      })
+    ) {
+      return { product: null, attachType: 'altro' };
+    }
+
     let product: ProductResearchRecord | null = null;
     if (choice === 'none') {
       product = null;
@@ -2478,20 +2753,39 @@ export function DocumentsView({
             })
           : normalizedClsCat;
 
+    const isCedolinoClassified =
+      parseRecurringDocumentRef(classification.referenceCode) === 'cedolino' ||
+      isCedolinoDocument({
+        referenceCode: classification.referenceCode,
+        title: cleanTitle,
+        fileName: file.name,
+        notes: classification.notes,
+        provider: cleanProviderBase,
+      });
+    const effectiveMatchedProduct = isCedolinoClassified ? null : matchedProduct;
+    if (isCedolinoClassified) {
+      effectiveCategory = 'Identità & Fisco';
+    }
+
     let cleanProvider = cleanProviderBase;
     let effectiveIssueDate =
       classification.issueDate?.trim().slice(0, 20) ||
-      (matchedProduct ? new Date().toLocaleDateString('it-IT') : undefined);
-    let effectiveExpiryDate = classification.expiryDate?.trim().slice(0, 20) || undefined;
-    let effectiveReferenceCode = matchedProduct
-      ? buildResearchDocumentRef(matchedProduct.id, effectiveType)
-      : classification.referenceCode?.trim().slice(0, 80) || undefined;
+      (effectiveMatchedProduct ? new Date().toLocaleDateString('it-IT') : undefined);
+    let effectiveExpiryDate = isCedolinoClassified
+      ? undefined
+      : classification.expiryDate?.trim().slice(0, 20) || undefined;
+    let effectiveReferenceCode = isCedolinoClassified
+      ? buildRecurringDocumentRef('cedolino')
+      : effectiveMatchedProduct
+        ? buildResearchDocumentRef(effectiveMatchedProduct.id, effectiveType)
+        : classification.referenceCode?.trim().slice(0, 80) || undefined;
 
     let parsedCarDataForSync: ParsedCarStructuredData | undefined = classification.carData;
     let carSummary: string[] = [];
 
     if (
-      !matchedProduct &&
+      !isCedolinoClassified &&
+      !effectiveMatchedProduct &&
       (Boolean(classification.carData) ||
         effectiveCategory === 'Auto & Veicoli' ||
         effectiveCategory === 'Assicurazioni' ||
@@ -2569,18 +2863,21 @@ export function DocumentsView({
       }
     }
 
-    const autoPinned = isProductUserManualAttachment(
-      matchedProduct ? effectiveType : undefined,
-      cleanTitle,
-      pinHintText
-    );
+    const autoPinned = isCedolinoClassified
+      ? false
+      : isProductUserManualAttachment(
+          effectiveMatchedProduct ? effectiveType : undefined,
+          cleanTitle,
+          pinHintText
+        );
     let fileToStore = file;
     let trimNoteSuffix = '';
     const isPdfSource = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     if (
+      !isCedolinoClassified &&
       isPdfSource &&
       (effectiveType === 'manuale' ||
-        (matchedProduct && effectiveType === 'altro') ||
+        (effectiveMatchedProduct && effectiveType === 'altro') ||
         effectiveCategory === 'Manuali & Istruzioni')
     ) {
       const trimmed = await autoTrimMultilingualManualPdf(file);
@@ -2597,15 +2894,17 @@ export function DocumentsView({
       .join(' · ')
       .slice(0, 180);
 
-    const shouldEncryptDoc = isSensitiveDocumentCandidate({
-      category: effectiveCategory,
-      referenceCode: effectiveReferenceCode,
-      title: cleanTitle,
-      fileName: fileToStore.name,
-      notes: combinedNotes,
-      provider: cleanProvider,
-      textContent: extractedText,
-    });
+    const shouldEncryptDoc =
+      isCedolinoClassified ||
+      isSensitiveDocumentCandidate({
+        category: effectiveCategory,
+        referenceCode: effectiveReferenceCode,
+        title: cleanTitle,
+        fileName: fileToStore.name,
+        notes: combinedNotes,
+        provider: cleanProvider,
+        textContent: extractedText,
+      });
 
     if (shouldEncryptDoc && !getVaultCryptoState().unlocked) {
       const unlockedOk = await requestVaultUnlockAsync(
@@ -2960,7 +3259,10 @@ export function DocumentsView({
                 : '';
             summary.push({
               fileName: file.name,
-              destination: `Documenti · ${savedInfo.category}${importSyncTag}`,
+              destination:
+                parseRecurringDocumentRef(classification.referenceCode) === 'cedolino'
+                  ? 'Periodici · Cedolini · Vault E2EE'
+                  : `Documenti · ${savedInfo.category}${importSyncTag}`,
               detail: `${savedInfo.docTitle} (${savedInfo.provider})${carFieldsSuffix}`,
               status: 'ok',
             });
@@ -4445,130 +4747,6 @@ export function DocumentsView({
     }
   }
 
-  const documentHygieneAudit = useMemo(() => {
-    const energyLabels: HomeDocumentRecord[] = [];
-    const falseInsurances: HomeDocumentRecord[] = [];
-    const unpinnedManuals: HomeDocumentRecord[] = [];
-    const updatesById = new Map<
-      string,
-      {
-        doc: HomeDocumentRecord;
-        nextCategory: HomeDocumentCategory;
-        nextRefCode?: string;
-        nextPinned: boolean;
-      }
-    >();
-
-    for (const d of documents) {
-      if (isEnergyLabelDocument(d)) {
-        energyLabels.push(d);
-        continue;
-      }
-
-      const resRef = parseResearchDocumentRef(d.referenceCode);
-      const isMarkedInsurance =
-        d.category === 'Assicurazioni' || resRef?.docType === 'garanzia_extra_family';
-      const isFalseInsurance = isMarkedInsurance && !isGenuineInsuranceDocument(d);
-      const isManual = isUserManualDocument(d);
-      const needsManualUpdate =
-        isManual && (!d.pinned || d.category !== 'Manuali & Istruzioni');
-
-      if (isFalseInsurance) falseInsurances.push(d);
-      if (needsManualUpdate) unpinnedManuals.push(d);
-
-      if (isFalseInsurance || needsManualUpdate) {
-        const nextCategory: HomeDocumentCategory = isManual
-          ? 'Manuali & Istruzioni'
-          : isFalseInsurance
-            ? suggestCleanCategoryForDocument(d)
-            : d.category;
-        let nextRefCode = d.referenceCode;
-        if (resRef && resRef.docType === 'garanzia_extra_family' && isFalseInsurance) {
-          const repairedType: ArticleAttachmentType = isManual
-            ? 'manuale'
-            : inferArticleAttachmentType(`${d.title} ${d.fileName || ''} ${d.notes || ''}`);
-          nextRefCode = buildResearchDocumentRef(
-            resRef.researchId,
-            repairedType === 'garanzia_extra_family' ? 'altro' : repairedType
-          );
-        }
-        updatesById.set(d.id, {
-          doc: d,
-          nextCategory,
-          nextRefCode,
-          nextPinned: isManual ? true : d.pinned,
-        });
-      }
-    }
-
-    return {
-      energyLabels,
-      falseInsurances,
-      unpinnedManuals,
-      updates: [...updatesById.values()],
-      totalActions: energyLabels.length + updatesById.size,
-    };
-  }, [documents]);
-
-  async function handleRunDocumentHygieneCleanup() {
-    if (readOnly || cleaningHygiene || documentHygieneAudit.totalActions === 0) return;
-    setCleaningHygiene(true);
-    setStatusNotice(null);
-    const total = documentHygieneAudit.totalActions;
-    let done = 0;
-    let deletedEnergy = 0;
-    let updatedDocs = 0;
-    let failed = 0;
-    setHygieneProgress({ done: 0, total });
-
-    try {
-      for (const d of documentHygieneAudit.energyLabels) {
-        try {
-          if (d.attachmentKey) {
-            await deleteVaultFile(d.attachmentKey);
-          }
-          await onDeleteDocument(d.id);
-          deletedEnergy += 1;
-        } catch {
-          failed += 1;
-        }
-        done += 1;
-        setHygieneProgress({ done, total });
-      }
-
-      for (const item of documentHygieneAudit.updates) {
-        try {
-          const { id: _ignoredId, ...rest } = item.doc;
-          await onUpdateDocument(item.doc.id, {
-            ...rest,
-            category: item.nextCategory,
-            referenceCode: item.nextRefCode,
-            pinned: item.nextPinned,
-          });
-          updatedDocs += 1;
-        } catch {
-          failed += 1;
-        }
-        done += 1;
-        setHygieneProgress({ done, total });
-      }
-
-      await reloadVaultMeta();
-      const parts: string[] = [];
-      if (deletedEnergy > 0) parts.push(`${deletedEnergy} etichette energetiche rimosse`);
-      if (updatedDocs > 0) parts.push(`${updatedDocs} documenti aggiornati (categorie corrette e manuali nei preferiti)`);
-      if (failed > 0) parts.push(`${failed} non riusciti`);
-      setStatusNotice(
-        parts.length > 0
-          ? `Pulizia archivio completata: ${parts.join(', ')}.`
-          : 'Archivio documenti già pulito e allineato.'
-      );
-    } finally {
-      setCleaningHygiene(false);
-      setHygieneProgress(null);
-    }
-  }
-
   function formatStorageStatusLabel(localFile?: VaultFileMeta): string {
     if (!localFile) return '';
     const isPdf =
@@ -4578,7 +4756,7 @@ export function DocumentsView({
   }
 
   function formatExpiryNotice(doc: HomeDocumentRecord): { text: string; tone: 'expired' | 'soon' | 'ok' } | null {
-    if (!doc.expiryDate) return null;
+    if (!doc.expiryDate || isCedolinoDocument(doc)) return null;
     const ms = parseDocExpiryMs(doc.expiryDate);
     if (ms === null) return { text: `Scad. ${doc.expiryDate}`, tone: 'ok' };
     if (ms < expiryStats.todayStartMs) {
@@ -5011,7 +5189,9 @@ export function DocumentsView({
                     ? 'Imposta Chiave Vault'
                     : vaultCryptoState.unlocked
                       ? `Vault Attivo · Gestisci${vaultStats.encryptedCount > 0 ? ` (${vaultStats.encryptedCount})` : ''}`
-                      : 'Vault Bloccato · Sblocca'}
+                      : vaultCryptoState.biometricsEnrolled
+                        ? 'Vault Bloccato · Sblocca con Biometria'
+                        : 'Vault Bloccato · Sblocca'}
                 </span>
               </button>
             </div>
@@ -5250,59 +5430,6 @@ export function DocumentsView({
                   </span>
                 </div>
               ))}
-            </div>
-          </div>
-        )}
-
-        {!readOnly && !hygieneBannerDismissed && documentHygieneAudit.totalActions > 0 && (
-          <div className="bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/35 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0 space-y-0.5">
-              <div className="text-xs font-bold text-amber-950 dark:text-amber-100 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span>Pulizia e riordino automatico archivio ({documentHygieneAudit.totalActions})</span>
-              </div>
-              <p className="text-[11px] text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
-                {[
-                  documentHygieneAudit.energyLabels.length > 0
-                    ? `${documentHygieneAudit.energyLabels.length} etichette energetiche da rimuovere`
-                    : '',
-                  documentHygieneAudit.falseInsurances.length > 0
-                    ? `${documentHygieneAudit.falseInsurances.length} documenti non assicurativi segnati come Assicurazioni`
-                    : '',
-                  documentHygieneAudit.unpinnedManuals.length > 0
-                    ? `${documentHygieneAudit.unpinnedManuals.length} manuali utente da mettere nei preferiti e riordinare`
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={cleaningHygiene}
-                onClick={() => void handleRunDocumentHygieneCleanup()}
-                className="min-h-[42px] md:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-slate-950 transition-colors disabled:opacity-60 whitespace-nowrap"
-              >
-                {cleaningHygiene ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {cleaningHygiene && hygieneProgress
-                    ? `Sistema ${hygieneProgress.done}/${hygieneProgress.total}...`
-                    : `Sistema tutto (${documentHygieneAudit.totalActions})`}
-                </span>
-              </button>
-              <button
-                type="button"
-                aria-label="Nascondi avviso pulizia"
-                onClick={() => setHygieneBannerDismissed(true)}
-                className="min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 md:w-8 md:h-8 flex items-center justify-center text-amber-700/70 hover:text-amber-950 dark:text-amber-300/70 dark:hover:text-amber-100 rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
           </div>
         )}
@@ -6224,7 +6351,7 @@ export function DocumentsView({
                       <Share2 className="w-4 h-4" />
                     </button>
 
-                    {!readOnly && editable && isPdfDocumentCandidate(doc, localFile) && (
+                    {!readOnly && editable && isPdfDocumentCandidate(doc, localFile) && !isCedolinoDocument(doc) && (
                       <button
                         type="button"
                         onClick={() => openPdfTrimForDocument(doc, fileKey)}
@@ -6537,7 +6664,7 @@ export function DocumentsView({
 
                     {!readOnly && (editable || deletable) && (
                       <div className="flex items-center gap-0.5">
-                        {editable && isPdfDocumentCandidate(doc, localFile) && (
+                        {editable && isPdfDocumentCandidate(doc, localFile) && !isCedolinoDocument(doc) && (
                           <button
                             type="button"
                             onClick={() => openPdfTrimForDocument(doc, fileKey)}
@@ -7998,9 +8125,43 @@ export function DocumentsView({
 
       {/* ==================== ADD / EDIT MODAL (Responsive Sheet on Mobile, Dialog on Desktop) ==================== */}
       {showForm && !readOnly && (() => {
-        const linkedProduct = linkedResearchId
-          ? researchesMap.get(linkedResearchId)
-          : undefined;
+        const isCedolinoForm =
+          parseRecurringDocumentRef(preservedInternalRef) === 'cedolino' ||
+          isCedolinoDocument({
+            referenceCode: preservedInternalRef || referenceCode,
+            title,
+            fileName: pendingFile?.name || editingDoc?.fileName,
+            notes,
+            provider,
+          });
+        const parsedFormDate = parseItalianDateParts(issueDate);
+        const titleLowerNorm = title
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        const titleYearMatch = titleLowerNorm.match(/\b(20[1-3]\d)\b/);
+        let titleMonthNum: number | null = null;
+        for (let i = 0; i < ITALIAN_MONTHS.length; i++) {
+          if (new RegExp(`\\b${ITALIAN_MONTHS[i].toLowerCase()}\\b`).test(titleLowerNorm)) {
+            titleMonthNum = i + 1;
+            break;
+          }
+        }
+        const formCedolinoMonth =
+          titleMonthNum ?? parsedFormDate?.month ?? new Date().getMonth() + 1;
+        const formCedolinoYear =
+          (titleYearMatch ? Number(titleYearMatch[1]) : null) ??
+          parsedFormDate?.year ??
+          new Date().getFullYear();
+        const currentCalYear = new Date().getFullYear();
+        const cedolinoYearOptions = Array.from(
+          { length: Math.max(12, currentCalYear + 2 - 2016) },
+          (_, idx) => currentCalYear + 1 - idx
+        );
+        const linkedProduct =
+          !isCedolinoForm && linkedResearchId
+            ? researchesMap.get(linkedResearchId)
+            : undefined;
         const hasExistingAttachedFile = Boolean(
           editingDoc?.fileName && !removeCurrentAttachment
         );
@@ -8024,6 +8185,15 @@ export function DocumentsView({
               .some((f) => String(f).toLowerCase().includes(qProd));
           })
           .slice(0, 8);
+
+        const handleCedolinoPeriodChange = (nextMonth: number, nextYear: number) => {
+          const day = parsedFormDate?.day && parsedFormDate.month === nextMonth && parsedFormDate.year === nextYear
+            ? String(parsedFormDate.day).padStart(2, '0')
+            : '01';
+          setIssueDate(`${day}/${String(nextMonth).padStart(2, '0')}/${nextYear}`);
+          setTitle(`Cedolino ${ITALIAN_MONTHS[nextMonth - 1]} ${nextYear}`);
+          setExpiryDate('');
+        };
 
         return (
           <SwipeableSheet
@@ -8088,6 +8258,20 @@ export function DocumentsView({
               </div>
 
               <div className="flex-1 overflow-y-auto p-5 space-y-4 text-sm md:text-xs">
+                {isCedolinoForm && (
+                  <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-500/30 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="font-semibold">
+                        Cedolino / Busta Paga · Cifratura E2EE automatica
+                      </div>
+                      <div className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90 mt-0.5">
+                        Posizionato automaticamente in Periodici → Cedolini per anno e mese ({formCedolinoYear} · {ITALIAN_MONTHS[formCedolinoMonth - 1]}), senza scadenza o collegamenti superflui.
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* 1. FILE & QUICK ACTIONS SECTION */}
                 <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -8099,7 +8283,9 @@ export function DocumentsView({
                             ? 'Nuovo file pronto per il salvataggio'
                             : hasExistingAttachedFile
                               ? 'File allegato'
-                              : 'Allega file (PDF, foto, documento)'}
+                              : isCedolinoForm
+                                ? 'Carica PDF del cedolino'
+                                : 'Allega file (PDF, foto, documento)'}
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
@@ -8166,12 +8352,14 @@ export function DocumentsView({
 
                   {/* Direct utilities for current file (Visualizza / Scarica / Solo IT) */}
                   {((!pendingFile && canPreviewExisting && editingDoc && existingSharePayload) ||
-                    (pendingFile &&
-                      (pendingFile.type === 'application/pdf' || /\.pdf$/i.test(pendingFile.name))) ||
-                    (!pendingFile &&
-                      hasExistingAttachedFile &&
-                      editingDoc &&
-                      isPdfDocumentCandidate(editingDoc, existingLocalMeta))) && (
+                    (!isCedolinoForm &&
+                      ((pendingFile &&
+                        (pendingFile.type === 'application/pdf' ||
+                          /\.pdf$/i.test(pendingFile.name))) ||
+                        (!pendingFile &&
+                          hasExistingAttachedFile &&
+                          editingDoc &&
+                          isPdfDocumentCandidate(editingDoc, existingLocalMeta))))) && (
                     <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
                       {!pendingFile && editingDoc && canPreviewExisting && existingSharePayload && (
                         <>
@@ -8206,62 +8394,72 @@ export function DocumentsView({
                         </>
                       )}
 
-                      {((pendingFile &&
-                        (pendingFile.type === 'application/pdf' ||
-                          /\.pdf$/i.test(pendingFile.name))) ||
-                        (!pendingFile &&
-                          hasExistingAttachedFile &&
-                          editingDoc &&
-                          isPdfDocumentCandidate(editingDoc, existingLocalMeta))) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (pendingFile) {
-                              setTrimPdfModal({
-                                target: {
-                                  title: title.trim() || pendingFile.name,
-                                  fileName: pendingFile.name,
-                                  file: pendingFile,
-                                },
-                                isPendingFormFile: true,
-                              });
-                            } else if (editingDoc) {
-                              openPdfTrimForDocument(editingDoc, editingDoc.attachmentKey);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-brand-50 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-500/25"
-                        >
-                          <Scissors className="w-3.5 h-3.5" />
-                          <span>Solo IT (riduci PDF)</span>
-                        </button>
-                      )}
+                      {!isCedolinoForm &&
+                        ((pendingFile &&
+                          (pendingFile.type === 'application/pdf' ||
+                            /\.pdf$/i.test(pendingFile.name))) ||
+                          (!pendingFile &&
+                            hasExistingAttachedFile &&
+                            editingDoc &&
+                            isPdfDocumentCandidate(editingDoc, existingLocalMeta))) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (pendingFile) {
+                                setTrimPdfModal({
+                                  target: {
+                                    title: title.trim() || pendingFile.name,
+                                    fileName: pendingFile.name,
+                                    file: pendingFile,
+                                  },
+                                  isPendingFormFile: true,
+                                });
+                              } else if (editingDoc) {
+                                openPdfTrimForDocument(editingDoc, editingDoc.attachmentKey);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-brand-50 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-500/25"
+                          >
+                            <Scissors className="w-3.5 h-3.5" />
+                            <span>Solo IT (riduci PDF)</span>
+                          </button>
+                        )}
                     </div>
                   )}
 
                   {pendingFile && (
                     <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                      <label className="flex items-start gap-2 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={docEncrypted}
-                          onChange={(e) => {
-                            setDocEncrypted(e.target.checked);
-                            setDocEncryptedManual(true);
-                          }}
-                          className="h-4 w-4 mt-0.5 rounded accent-emerald-600 dark:accent-emerald-400 shrink-0"
-                        />
-                        <span className="flex-1 leading-snug">
-                          <span className="font-semibold inline-flex items-center gap-1">
-                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                            <span>Proteggi con cifratura End-to-End AES-256 (consigliato per documenti sensibili)</span>
+                      {isCedolinoForm ? (
+                        <div className="flex items-start gap-2 text-[11px] text-emerald-700 dark:text-emerald-300">
+                          <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span className="leading-snug font-medium">
+                            Cifratura End-to-End AES-256 obbligatoria e attiva per tutti i cedolini.
                           </span>
-                          {autoSensitiveDetected && docEncrypted && (
-                            <span className="block text-[10px] text-emerald-700 dark:text-emerald-300 mt-0.5">
-                              Attivata automaticamente: rilevato documento personale, fiscale o lavorativo.
+                        </div>
+                      ) : (
+                        <label className="flex items-start gap-2 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={docEncrypted}
+                            onChange={(e) => {
+                              setDocEncrypted(e.target.checked);
+                              setDocEncryptedManual(true);
+                            }}
+                            className="h-4 w-4 mt-0.5 rounded accent-emerald-600 dark:accent-emerald-400 shrink-0"
+                          />
+                          <span className="flex-1 leading-snug">
+                            <span className="font-semibold inline-flex items-center gap-1">
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span>Proteggi con cifratura End-to-End AES-256 (consigliato per documenti sensibili)</span>
                             </span>
-                          )}
-                        </span>
-                      </label>
+                            {autoSensitiveDetected && docEncrypted && (
+                              <span className="block text-[10px] text-emerald-700 dark:text-emerald-300 mt-0.5">
+                                Attivata automaticamente: rilevato documento personale, fiscale o lavorativo.
+                              </span>
+                            )}
+                          </span>
+                        </label>
+                      )}
 
                       <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
                         <input
@@ -8275,154 +8473,242 @@ export function DocumentsView({
                     </div>
                   )}
 
-                  {/* Collapsible external URL */}
-                  {linkSectionOpen ? (
-                    <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                          Link esterno / URL sorgente
-                        </label>
-                        {!cloudUrl.trim() && (
-                          <button
-                            type="button"
-                            onClick={() => setLinkSectionOpen(false)}
-                            className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                          >
-                            Nascondi
-                          </button>
-                        )}
+                  {/* Collapsible external URL (hidden on streamlined cedolino flow unless already populated) */}
+                  {(!isCedolinoForm || cloudUrl.trim()) &&
+                    (linkSectionOpen ? (
+                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            Link esterno / URL sorgente
+                          </label>
+                          {!cloudUrl.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => setLinkSectionOpen(false)}
+                              className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                            >
+                              Nascondi
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="url"
+                          value={cloudUrl}
+                          onChange={(e) => setCloudUrl(e.target.value)}
+                          placeholder="https://..."
+                          className="w-full min-h-[40px] md:min-h-0 px-3 py-1.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        />
                       </div>
-                      <input
-                        type="url"
-                        value={cloudUrl}
-                        onChange={(e) => setCloudUrl(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full min-h-[40px] md:min-h-0 px-3 py-1.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
-                  ) : (
-                    <div className="pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setLinkSectionOpen(true)}
-                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-brand-700 dark:text-brand-300 hover:underline"
-                      >
-                        <Link2 className="w-3.5 h-3.5" />
-                        <span>Aggiungi link esterno / Cloud</span>
-                      </button>
-                    </div>
-                  )}
+                    ) : (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setLinkSectionOpen(true)}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-brand-700 dark:text-brand-300 hover:underline"
+                        >
+                          <Link2 className="w-3.5 h-3.5" />
+                          <span>Aggiungi link esterno / Cloud</span>
+                        </button>
+                      </div>
+                    ))}
                 </div>
 
                 {/* 2. ESSENTIAL FIELDS */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="space-y-1 sm:col-span-2">
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      Titolo documento *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={80}
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      placeholder="Es. Manuale Lavatrice Bosch / Polizza Casa"
-                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                    />
-                  </div>
+                {isCedolinoForm ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                        Mese di riferimento *
+                      </label>
+                      <select
+                        value={formCedolinoMonth}
+                        onChange={(e) =>
+                          handleCedolinoPeriodChange(Number(e.target.value), formCedolinoYear)
+                        }
+                        className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                      >
+                        {ITALIAN_MONTHS.map((mName, idx) => (
+                          <option key={mName} value={idx + 1}>
+                            {mName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      Categoria *
-                    </label>
-                    <select
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value as HomeDocumentCategory)}
-                      className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
-                    >
-                      {DOCUMENT_CATEGORIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                        Anno *
+                      </label>
+                      <select
+                        value={formCedolinoYear}
+                        onChange={(e) =>
+                          handleCedolinoPeriodChange(formCedolinoMonth, Number(e.target.value))
+                        }
+                        className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                      >
+                        {cedolinoYearOptions.map((yr) => (
+                          <option key={yr} value={yr}>
+                            {yr}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      Marca / Ente / Fornitore
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={provider}
-                      onChange={(e) => setProvider(e.target.value)}
-                      placeholder="Es. Bosch, WindTre, Intesa, Comune..."
-                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                    />
-                  </div>
-                </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                        Titolo cedolino *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={80}
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        placeholder="Es. Cedolino Febbraio 2026"
+                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
 
-                {/* 3. DATES, CODE & NOTES */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      Data documento
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={20}
-                      value={issueDate}
-                      onChange={(e) => setIssueDate(e.target.value)}
-                      placeholder="GG/MM/AAAA"
-                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                    />
-                  </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                        Datore di lavoro / Portale
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={provider}
+                        onChange={(e) => setProvider(e.target.value)}
+                        placeholder="Es. Azienda, NoiPA, Zucchetti..."
+                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
 
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      Scadenza / Rinnovo
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={20}
-                      value={expiryDate}
-                      onChange={(e) => setExpiryDate(e.target.value)}
-                      placeholder="GG/MM/AAAA"
-                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                    />
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                        Note (opzionali)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={180}
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder="Eventuali annotazioni..."
+                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
                   </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div className="space-y-1 sm:col-span-2">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                          Titolo documento *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={80}
+                          value={title}
+                          onChange={(e) => setTitle(e.target.value)}
+                          placeholder="Es. Manuale Lavatrice Bosch / Polizza Casa"
+                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        />
+                      </div>
 
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      Codice / N° Pratica
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={referenceCode}
-                      onChange={(e) => setReferenceCode(e.target.value)}
-                      placeholder="Polizza, pratica o seriale"
-                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                    />
-                  </div>
+                      <div className="space-y-1">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                          Categoria *
+                        </label>
+                        <select
+                          value={category}
+                          onChange={(e) => setCategory(e.target.value as HomeDocumentCategory)}
+                          className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                        >
+                          {DOCUMENT_CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-                  <div className="space-y-1 sm:col-span-3">
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      Note / Dati utili
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={180}
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Annotazioni rapide, IBAN, credenziali, posizione..."
-                      className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                    />
-                  </div>
-                </div>
+                      <div className="space-y-1">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                          Marca / Ente / Fornitore
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={provider}
+                          onChange={(e) => setProvider(e.target.value)}
+                          placeholder="Es. Bosch, WindTre, Intesa, Comune..."
+                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        />
+                      </div>
+                    </div>
 
-                {parseRecurringDocumentRef(preservedInternalRef) && !linkedResearchId && (
+                    {/* 3. DATES, CODE & NOTES */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                      <div className="space-y-1">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                          Data documento
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={20}
+                          value={issueDate}
+                          onChange={(e) => setIssueDate(e.target.value)}
+                          placeholder="GG/MM/AAAA"
+                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                          Scadenza / Rinnovo
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={20}
+                          value={expiryDate}
+                          onChange={(e) => setExpiryDate(e.target.value)}
+                          placeholder="GG/MM/AAAA"
+                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                          Codice / N° Pratica
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={referenceCode}
+                          onChange={(e) => setReferenceCode(e.target.value)}
+                          placeholder="Polizza, pratica o seriale"
+                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        />
+                      </div>
+
+                      <div className="space-y-1 sm:col-span-3">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                          Note / Dati utili
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={180}
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                          placeholder="Annotazioni rapide, IBAN, credenziali, posizione..."
+                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {parseRecurringDocumentRef(preservedInternalRef) && !linkedResearchId && !isCedolinoForm && (
                   <div className="px-3.5 py-2.5 rounded-xl bg-brand-50/75 dark:bg-brand-950/35 border border-brand-200/80 dark:border-brand-500/30 flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2 text-brand-800 dark:text-brand-200 min-w-0">
                       <CalendarClock className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
@@ -8441,7 +8727,7 @@ export function DocumentsView({
                 )}
 
                 {/* 4. SCALABLE PRODUCT ASSOCIATION (OPTIONAL & SEARCHABLE) */}
-                {researches.length > 0 && (
+                {researches.length > 0 && !isCedolinoForm && (
                   <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-2.5">
                     {linkedProduct ? (
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -8897,7 +9183,7 @@ export function DocumentsView({
                       </button>
                     )}
 
-                    {!readOnly && editable && isPdfDocumentCandidate(doc, localFile) && (
+                    {!readOnly && editable && isPdfDocumentCandidate(doc, localFile) && !isCedolinoDocument(doc) && (
                       <button
                         type="button"
                         onClick={() => {

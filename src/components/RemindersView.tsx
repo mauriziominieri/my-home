@@ -15,6 +15,7 @@ import {
   Eye,
   FileText,
   Gauge,
+  GripVertical,
   Landmark,
   LayoutGrid,
   List,
@@ -86,7 +87,9 @@ import {
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { RemindersMobileView } from './RemindersMobileView';
+import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SwipeableSheet } from './SwipeableSheet';
+import { useReorderableSections } from '../hooks/useReorderableSections';
 
 interface RemindersViewProps {
   reminders: HomeReminderRecord[];
@@ -126,6 +129,25 @@ function buildWhatsAppUrl(phoneRaw: string | undefined, text: string): string {
   const encoded = encodeURIComponent(text);
   return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
+
+type RemindersDesktopSectionId =
+  | 'callmebot_banner'
+  | 'triggered_banner'
+  | 'daily_digest'
+  | 'quick_creator'
+  | 'kpis'
+  | 'presets'
+  | 'reminders_list';
+
+const DEFAULT_REMINDERS_DESKTOP_SECTIONS: readonly RemindersDesktopSectionId[] = [
+  'callmebot_banner',
+  'triggered_banner',
+  'daily_digest',
+  'quick_creator',
+  'kpis',
+  'presets',
+  'reminders_list',
+];
 
 function toLocalIsoDate(dt: Date): string {
   const y = dt.getFullYear();
@@ -2111,6 +2133,91 @@ export function RemindersView({
     { id: 'completati', label: 'Completati', count: completedCount },
   ];
 
+  const {
+    sectionOrder: desktopSectionOrder,
+    dragState: desktopDragState,
+    dragInitialIndexRef: desktopDragInitialIndexRef,
+    dragSlotPitch: desktopDragSlotPitch,
+    setVisibleIds: setVisibleDesktopIds,
+    getSectionRef,
+    getDragSlotRef,
+    getHeaderHoldProps,
+  } = useReorderableSections<RemindersDesktopSectionId>(
+    'myhome_reminders_section_order_v1',
+    DEFAULT_REMINDERS_DESKTOP_SECTIONS
+  );
+
+  const visibleDesktopSections = desktopSectionOrder.filter((secId) => {
+    switch (secId) {
+      case 'callmebot_banner':
+        return (
+          notifyConfig.whatsappBotStatus === 'paused' ||
+          notifyConfig.whatsappBotStatus === 'error'
+        );
+      case 'triggered_banner':
+        return triggeredQuickItems.length > 0;
+      case 'daily_digest':
+        return warningItems.length > 0;
+      case 'quick_creator':
+        return !readOnly;
+      case 'kpis':
+        return true;
+      case 'presets':
+        return !readOnly && availablePresets.length > 0;
+      case 'reminders_list':
+        return true;
+    }
+  });
+
+  useEffect(() => {
+    setVisibleDesktopIds(visibleDesktopSections);
+  }, [visibleDesktopSections, setVisibleDesktopIds]);
+
+  const desktopSectionMetaMap: Record<RemindersDesktopSectionId, DragOverlaySectionMeta> = {
+    callmebot_banner: {
+      title: 'Stato Bot WhatsApp',
+      subtitle: 'Avviso CallMeBot',
+      icon: <ShieldAlert className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
+    },
+    triggered_banner: {
+      title: 'Promemoria rapidi attivi',
+      count: triggeredQuickItems.length,
+      icon: <Zap className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+    },
+    daily_digest: {
+      title: 'Notifiche & Avvisi di oggi',
+      count: warningItems.length,
+      icon: <BellRing className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+    },
+    quick_creator: {
+      title: 'Promemoria rapido',
+      subtitle: 'Creazione istantanea',
+      icon: <Zap className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-brand-500/10 text-brand-600 dark:text-brand-400',
+    },
+    kpis: {
+      title: 'Riepilogo Scadenze & Odometro',
+      subtitle: `${activeCount} attivi · ${warningItems.length} in finestra`,
+      icon: <Gauge className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+    },
+    presets: {
+      title: 'Modelli scadenze pronti',
+      count: availablePresets.length,
+      icon: <Sparkles className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-brand-500/10 text-brand-600 dark:text-brand-400',
+    },
+    reminders_list: {
+      title: 'Elenco Promemoria',
+      count: filteredItems.length,
+      icon: <Bell className="w-4 h-4" />,
+      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+    },
+  };
+
   return (
     <div>
       {/* DEDICATED ONE-HAND SMARTPHONE VIEW (< 768px) */}
@@ -2230,23 +2337,44 @@ export function RemindersView({
         </div>
       )}
 
-      {/* ==================== CALLMEBOT WHATSAPP PAUSED / ERROR RECOVERY BANNER ==================== */}
-      {(notifyConfig.whatsappBotStatus === 'paused' ||
-        notifyConfig.whatsappBotStatus === 'error') && (
-        <section
-          role="alert"
-          className="rounded-2xl border border-rose-300 dark:border-rose-500/45 bg-rose-50/95 dark:bg-rose-950/35 p-4 space-y-3"
-        >
-          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-            <div className="space-y-1.5 min-w-0">
-              <div className="flex items-start sm:items-center gap-2 text-xs font-bold text-rose-900 dark:text-rose-100">
-                <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
-                <span>
-                  {notifyConfig.whatsappBotStatus === 'paused'
-                    ? `Bot WhatsApp CallMeBot in pausa (HTTP ${notifyConfig.whatsappBotLastErrorHttp || 208})`
-                    : 'Problema invio notifiche WhatsApp (CallMeBot)'}
-                </span>
-              </div>
+      {/* ==================== SEZIONI DESKTOP RIORDINABILI ==================== */}
+      {visibleDesktopSections.map((secId) => {
+        switch (secId) {
+          case 'callmebot_banner':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                role="alert"
+                className={`rounded-2xl border border-rose-300 dark:border-rose-500/45 bg-rose-50/95 dark:bg-rose-950/35 p-4 space-y-3 transition-all ${
+                  desktopDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                  <div className="space-y-1.5 min-w-0">
+                    <div
+                      {...getHeaderHoldProps(secId, visibleDesktopSections)}
+                      className="flex items-start sm:items-center gap-2 text-xs font-bold text-rose-900 dark:text-rose-100 select-none"
+                    >
+                      <span
+                        role="presentation"
+                        data-section-grip="true"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Trascina per riordinare la sezione"
+                        aria-label="Trascina per riordinare Avviso Bot WhatsApp"
+                        className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-rose-400 hover:text-rose-700 dark:text-rose-300/70 dark:hover:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-900/50 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                      <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
+                      <span>
+                        {notifyConfig.whatsappBotStatus === 'paused'
+                          ? `Bot WhatsApp CallMeBot in pausa (HTTP ${notifyConfig.whatsappBotLastErrorHttp || 208})`
+                          : 'Problema invio notifiche WhatsApp (CallMeBot)'}
+                      </span>
+                    </div>
               <p className="text-xs text-rose-800/95 dark:text-rose-200/90 leading-relaxed">
                 {notifyConfig.whatsappBotStatus === 'paused'
                   ? `CallMeBot ha sospeso temporaneamente l'invio verso il tuo numero (${notifyConfig.whatsappBotResumePhone || '+34 644 99 26 98'}). Prima invia "resume" nella chat WhatsApp del bot, poi verifica qui sotto per riattivare e togliere l'avviso.`
@@ -2308,26 +2436,45 @@ export function RemindersView({
               )}
             </div>
           </div>
-        </section>
-      )}
+              </section>
+            );
 
-      {/* ==================== LIVE TRIGGERED QUICK REMINDERS BANNER ==================== */}
-      {triggeredQuickItems.length > 0 && (
-        <section
-          role="status"
-          className="rounded-2xl border border-amber-300 dark:border-amber-500/45 bg-amber-50/90 dark:bg-amber-950/30 p-4 space-y-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-100">
-              <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span>
-                {triggeredQuickItems.length}{' '}
-                {triggeredQuickItems.length === 1
-                  ? 'promemoria rapido attivo adesso'
-                  : 'promemoria rapidi attivi adesso'}
-              </span>
-            </div>
-          </div>
+          case 'triggered_banner':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                role="status"
+                className={`rounded-2xl border border-amber-300 dark:border-amber-500/45 bg-amber-50/90 dark:bg-amber-950/30 p-4 space-y-3 transition-all ${
+                  desktopDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                <div
+                  {...getHeaderHoldProps(secId, visibleDesktopSections)}
+                  className="flex items-center justify-between gap-2 select-none"
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-100">
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Promemoria rapidi attivi"
+                      className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-amber-500 hover:text-amber-700 dark:text-amber-300/70 dark:hover:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>
+                      {triggeredQuickItems.length}{' '}
+                      {triggeredQuickItems.length === 1
+                        ? 'promemoria rapido attivo adesso'
+                        : 'promemoria rapidi attivi adesso'}
+                    </span>
+                  </div>
+                </div>
           <div className="divide-y divide-amber-200/80 dark:divide-amber-500/20">
             {triggeredQuickItems.map(({ reminder, lifecycle }) => (
               <div
@@ -2377,28 +2524,47 @@ export function RemindersView({
               </div>
             ))}
           </div>
-        </section>
-      )}
+              </section>
+            );
 
-      {/* ==================== DAILY NOTIFICATIONS BANNER ==================== */}
-      {warningItems.length > 0 && (
-        <section
-          className={`rounded-2xl border p-4 space-y-3 ${
-            dueTodayItems.length > 0
-              ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300 dark:border-amber-500/40'
-              : 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-500/35'
-          }`}
-        >
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-start sm:items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
-                <BellRing
-                  className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${
-                    dueTodayItems.length > 0
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-emerald-600 dark:text-emerald-400'
-                  }`}
-                />
+          case 'daily_digest':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                className={`rounded-2xl border p-4 space-y-3 transition-all ${
+                  dueTodayItems.length > 0
+                    ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300 dark:border-amber-500/40'
+                    : 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-500/35'
+                } ${
+                  desktopDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div
+                      {...getHeaderHoldProps(secId, visibleDesktopSections)}
+                      className="flex items-start sm:items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100 select-none"
+                    >
+                      <span
+                        role="presentation"
+                        data-section-grip="true"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Trascina per riordinare la sezione"
+                        aria-label="Trascina per riordinare Notifiche di oggi"
+                        className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                      <BellRing
+                        className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${
+                          dueTodayItems.length > 0
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      />
                 <span>
                   {dueTodayItems.length > 0
                     ? `${dueTodayItems.length} ${
@@ -2474,32 +2640,54 @@ export function RemindersView({
               </div>
             )}
           </div>
-        </section>
-      )}
+              </section>
+            );
 
-      {/* ==================== PROMEMORIA RAPIDO CREATOR ==================== */}
-      {!readOnly && (
-        <form
-          onSubmit={handleSubmitQuickReminder}
-          className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Promemoria rapido
-              </h2>
-            </div>
-            <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-              <span>
-                {qAlertStartDate === todayIso
-                  ? 'Parte oggi'
-                  : `Dal ${formatIsoToItDate(qAlertStartDate)}`}
-                {qDueTime ? ` · ${qDueTime}` : ''}
-                {qRepeatDaily ? ' · ogni giorno' : ' · singolo'}
-              </span>
-            </div>
-          </div>
+          case 'quick_creator':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                className={`transition-all ${
+                  desktopDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                <form
+                  onSubmit={handleSubmitQuickReminder}
+                  className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3"
+                >
+                  <div
+                    {...getHeaderHoldProps(secId, visibleDesktopSections)}
+                    className="flex flex-wrap items-center justify-between gap-2 select-none"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        role="presentation"
+                        data-section-grip="true"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Trascina per riordinare la sezione"
+                        aria-label="Trascina per riordinare Promemoria rapido"
+                        className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                      <Zap className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        Promemoria rapido
+                      </h2>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      <span>
+                        {qAlertStartDate === todayIso
+                          ? 'Parte oggi'
+                          : `Dal ${formatIsoToItDate(qAlertStartDate)}`}
+                        {qDueTime ? ` · ${qDueTime}` : ''}
+                        {qRepeatDaily ? ' · ogni giorno' : ' · singolo'}
+                      </span>
+                    </div>
+                  </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
             <input
@@ -2694,11 +2882,41 @@ export function RemindersView({
               </button>
             </div>
           </div>
-        </form>
-      )}
+                </form>
+              </section>
+            );
 
-      {/* ==================== KPI SUMMARY STRIP ==================== */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          case 'kpis':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                className={`space-y-2 transition-all ${
+                  desktopDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                <div
+                  {...getHeaderHoldProps(secId, visibleDesktopSections)}
+                  className="flex items-center gap-1.5 px-0.5 select-none"
+                >
+                  <span
+                    role="presentation"
+                    data-section-grip="true"
+                    onClick={(e) => e.stopPropagation()}
+                    title="Trascina per riordinare la sezione"
+                    aria-label="Trascina per riordinare Riepilogo Scadenze"
+                    className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                  >
+                    <GripVertical className="w-4 h-4" />
+                  </span>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Riepilogo scadenze &amp; odometro
+                  </h2>
+                </div>
+
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
           <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
             Promemoria attivi
@@ -2746,31 +2964,53 @@ export function RemindersView({
             Archivio senza avvisi
           </div>
         </div>
-      </div>
+                </div>
+              </section>
+            );
 
-      {/* ==================== QUICK PRESETS STRIP ==================== */}
-      {!readOnly && availablePresets.length > 0 && (() => {
-        const stripPresets = getFeaturedReminderPresets(availablePresets, 6);
-        const presentGroups = REMINDER_PRESET_GROUPS.filter((grp) =>
-          availablePresets.some((p) => p.group === grp)
-        );
-        const normalizedPresetQuery = presetSearch.trim().toLowerCase();
-        const filteredCatalogPresets = availablePresets.filter((p) => {
-          if (presetGroupFilter !== 'all' && p.group !== presetGroupFilter) return false;
-          if (normalizedPresetQuery) {
-            const hay = `${p.label} ${p.description} ${p.group} ${p.intervalBadge}`.toLowerCase();
-            if (!hay.includes(normalizedPresetQuery)) return false;
-          }
-          return true;
-        });
+          case 'presets': {
+            const stripPresets = getFeaturedReminderPresets(availablePresets, 6);
+            const presentGroups = REMINDER_PRESET_GROUPS.filter((grp) =>
+              availablePresets.some((p) => p.group === grp)
+            );
+            const normalizedPresetQuery = presetSearch.trim().toLowerCase();
+            const filteredCatalogPresets = availablePresets.filter((p) => {
+              if (presetGroupFilter !== 'all' && p.group !== presetGroupFilter) return false;
+              if (normalizedPresetQuery) {
+                const hay = `${p.label} ${p.description} ${p.group} ${p.intervalBadge}`.toLowerCase();
+                if (!hay.includes(normalizedPresetQuery)) return false;
+              }
+              return true;
+            });
 
-        return (
-          <section className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-              <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
-                <span>Modelli scadenze · apri anteprima e conferma</span>
-              </h2>
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                className={`space-y-2.5 transition-all ${
+                  desktopDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                <div
+                  {...getHeaderHoldProps(secId, visibleDesktopSections)}
+                  className="flex flex-wrap items-center justify-between gap-2 px-0.5 select-none"
+                >
+                  <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Modelli scadenze"
+                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
+                    <span>Modelli scadenze · apri anteprima e conferma</span>
+                  </h2>
               {availablePresets.length > stripPresets.length && (
                 <button
                   type="button"
@@ -2878,15 +3118,40 @@ export function RemindersView({
                 )}
               </div>
             )}
-          </section>
-        );
-      })()}
+              </section>
+            );
+          }
 
-      {/* ==================== SWIPEABLE TABS + SEARCH + DESKTOP SWITCHER ==================== */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5 md:p-1 md:rounded-xl md:bg-slate-100/90 md:dark:bg-slate-900 md:border md:border-slate-200/80 md:dark:border-slate-800">
-          {filterTabs.map((tab) => {
-            const active = filterCategory === tab.id;
+          case 'reminders_list':
+            return (
+              <section
+                key={secId}
+                ref={getSectionRef(secId)}
+                className={`space-y-4 transition-all ${
+                  desktopDragState?.sectionId === secId
+                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                {/* ==================== SWIPEABLE TABS + SEARCH + DESKTOP SWITCHER ==================== */}
+                <div
+                  {...getHeaderHoldProps(secId, visibleDesktopSections)}
+                  className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 select-none"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      role="presentation"
+                      data-section-grip="true"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Trascina per riordinare la sezione"
+                      aria-label="Trascina per riordinare Elenco promemoria"
+                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5 md:p-1 md:rounded-xl md:bg-slate-100/90 md:dark:bg-slate-900 md:border md:border-slate-200/80 md:dark:border-slate-800">
+                      {filterTabs.map((tab) => {
+                        const active = filterCategory === tab.id;
             return (
               <button
                 key={tab.id}
@@ -2904,10 +3169,11 @@ export function RemindersView({
                 </span>
               </button>
             );
-          })}
-        </div>
+                      })}
+                    </div>
+                  </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
           <div className="relative flex-1 lg:w-64">
             <Search className="w-4 h-4 md:w-3.5 md:h-3.5 text-slate-400 dark:text-slate-500 absolute left-3.5 md:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -4009,6 +4275,10 @@ export function RemindersView({
           </div>
         </>
       )}
+              </section>
+            );
+        }
+      })}
 
       </div>
 
@@ -5525,6 +5795,14 @@ export function RemindersView({
       />
 
       <DocumentPreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
+      <SectionDragOverlay
+        dragState={desktopDragState}
+        visibleIds={visibleDesktopSections}
+        sectionMetaMap={desktopSectionMetaMap}
+        initialIndex={desktopDragInitialIndexRef.current}
+        slotPitch={desktopDragSlotPitch}
+        getDragSlotRef={getDragSlotRef}
+      />
     </div>
   );
 }

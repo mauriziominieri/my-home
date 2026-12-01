@@ -1,4 +1,5 @@
 import { HomeArticleRecord, HomeDocumentCategory, HomeDocumentRecord } from '../types/home';
+import { isCedolinoDocument, parsePayslipDocumentText } from './recurringDocuments';
 
 export const VAULT_E2EE_CONFIG_DOC_ID = 'doc_vault_e2ee_config';
 export const SYSTEM_ROOM_DOCUMENTS_CRYPTO = '__documenti__';
@@ -64,6 +65,8 @@ export interface VaultCryptoStateSnapshot {
   uid: string | null;
   autoLockMinutes: number;
   lastActivityAtMs: number | null;
+  biometricsSupported: boolean;
+  biometricsEnrolled: boolean;
 }
 
 interface EncryptedInnerMeta {
@@ -80,7 +83,33 @@ export interface DecryptedVaultPayload {
   originalSize: number;
 }
 
-// ---------- Module memory only (NEVER persisted to localStorage/sessionStorage/IndexedDB) ----------
+// ---------- Module memory only (master key is NEVER persisted in plaintext) ----------
+
+interface StoredBiometricRecord {
+  uid: string;
+  credentialIdB64: string;
+  mode: 'prf' | 'idb-wrapping-key';
+  prfSaltB64?: string;
+  wrappingKey?: CryptoKey;
+  wrappedMasterKeyB64: string;
+  wrapIvB64: string;
+  createdAtMs: number;
+}
+
+const BIOMETRICS_IDB_NAME = 'myhome_vault_biometrics_v1';
+const BIOMETRICS_IDB_STORE = 'credentials';
+
+function detectBiometricsSupportSync(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.credentials?.create) &&
+    Boolean(navigator.credentials?.get) &&
+    typeof window.PublicKeyCredential !== 'undefined' &&
+    typeof globalThis.crypto?.subtle !== 'undefined' &&
+    typeof globalThis.indexedDB !== 'undefined'
+  );
+}
 
 let activeMasterKey: CryptoKey | null = null;
 let activeKeyUid: string | null = null;
@@ -88,6 +117,9 @@ let activeConfig: VaultE2eeConfig | null = null;
 let activeConfigUid: string | null = null;
 let lastActivityAtMs: number | null = null;
 let idleTimerId: ReturnType<typeof setTimeout> | null = null;
+let biometricsSupportedFlag: boolean = detectBiometricsSupportSync();
+let cachedBiometricRecord: StoredBiometricRecord | null = null;
+let biometricsHydrationUid: string | null = null;
 
 const stateListeners = new Set<() => void>();
 
@@ -99,6 +131,121 @@ function notifyCryptoStateChanged(): void {
       // ignore listener errors
     }
   });
+}
+
+function openBiometricsDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof globalThis.indexedDB === 'undefined') {
+      reject(new Error('IndexedDB non disponibile'));
+      return;
+    }
+    const req = globalThis.indexedDB.open(BIOMETRICS_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(BIOMETRICS_IDB_STORE)) {
+        db.createObjectStore(BIOMETRICS_IDB_STORE, { keyPath: 'uid' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Errore apertura archivio biometria'));
+  });
+}
+
+async function idbGetBiometricRecord(uid: string): Promise<StoredBiometricRecord | null> {
+  try {
+    const db = await openBiometricsDb();
+    return await new Promise<StoredBiometricRecord | null>((resolve) => {
+      const tx = db.transaction(BIOMETRICS_IDB_STORE, 'readonly');
+      const store = tx.objectStore(BIOMETRICS_IDB_STORE);
+      const req = store.get(uid);
+      req.onsuccess = () => {
+        const res = req.result as StoredBiometricRecord | undefined;
+        resolve(res && res.uid === uid && res.credentialIdB64 ? res : null);
+      };
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbPutBiometricRecord(record: StoredBiometricRecord): Promise<void> {
+  const db = await openBiometricsDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(BIOMETRICS_IDB_STORE, 'readwrite');
+    const store = tx.objectStore(BIOMETRICS_IDB_STORE);
+    store.put(record);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Errore salvataggio credenziale biometrica'));
+  });
+}
+
+async function idbDeleteBiometricRecord(uid: string): Promise<void> {
+  try {
+    const db = await openBiometricsDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(BIOMETRICS_IDB_STORE, 'readwrite');
+      tx.objectStore(BIOMETRICS_IDB_STORE).delete(uid);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+export async function refreshVaultBiometricsState(uid: string | null): Promise<void> {
+  if (!uid) {
+    const changed = Boolean(cachedBiometricRecord);
+    cachedBiometricRecord = null;
+    biometricsHydrationUid = null;
+    if (changed) notifyCryptoStateChanged();
+    return;
+  }
+
+  let supported = detectBiometricsSupportSync();
+  if (
+    supported &&
+    typeof window !== 'undefined' &&
+    typeof window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable === 'function'
+  ) {
+    try {
+      supported = await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+    } catch {
+      // Keep base sync support status if platform query fails
+    }
+  }
+
+  const record = supported ? await idbGetBiometricRecord(uid) : null;
+  if (activeConfigUid && activeConfigUid !== uid) {
+    return;
+  }
+
+  const prevSupported = biometricsSupportedFlag;
+  const prevEnrolled = Boolean(cachedBiometricRecord);
+  const prevCredId = cachedBiometricRecord?.credentialIdB64 || '';
+
+  biometricsSupportedFlag = supported;
+  cachedBiometricRecord = record;
+
+  if (
+    prevSupported !== supported ||
+    prevEnrolled !== Boolean(record) ||
+    prevCredId !== (record?.credentialIdB64 || '')
+  ) {
+    notifyCryptoStateChanged();
+  }
+}
+
+export function canPromptVaultBiometricsNow(uid?: string | null): boolean {
+  const targetUid = uid || activeConfigUid;
+  return Boolean(
+    targetUid &&
+      biometricsSupportedFlag &&
+      activeConfig &&
+      cachedBiometricRecord &&
+      cachedBiometricRecord.uid === targetUid
+  );
 }
 
 function clearIdleTimer(): void {
@@ -125,12 +272,17 @@ export function touchVaultCryptoActivity(): void {
 }
 
 export function getVaultCryptoState(): VaultCryptoStateSnapshot {
+  const currentUid = activeKeyUid || activeConfigUid;
   return {
     configured: Boolean(activeConfig),
     unlocked: Boolean(activeMasterKey),
-    uid: activeKeyUid || activeConfigUid,
+    uid: currentUid,
     autoLockMinutes: activeConfig?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES,
     lastActivityAtMs,
+    biometricsSupported: biometricsSupportedFlag,
+    biometricsEnrolled: Boolean(
+      currentUid && cachedBiometricRecord && cachedBiometricRecord.uid === currentUid
+    ),
   };
 }
 
@@ -157,13 +309,17 @@ export function syncVaultE2eeContextFromArticles(
   articles: HomeArticleRecord[]
 ): void {
   if (!uid) {
-    const changed = Boolean(activeMasterKey || activeConfig || activeConfigUid);
+    const changed = Boolean(
+      activeMasterKey || activeConfig || activeConfigUid || cachedBiometricRecord
+    );
     clearIdleTimer();
     activeMasterKey = null;
     activeKeyUid = null;
     activeConfig = null;
     activeConfigUid = null;
     lastActivityAtMs = null;
+    cachedBiometricRecord = null;
+    biometricsHydrationUid = null;
     if (changed) notifyCryptoStateChanged();
     return;
   }
@@ -188,6 +344,14 @@ export function syncVaultE2eeContextFromArticles(
       lastActivityAtMs = null;
     }
     notifyCryptoStateChanged();
+  }
+
+  if (biometricsHydrationUid !== uid) {
+    biometricsHydrationUid = uid;
+    if (cachedBiometricRecord && cachedBiometricRecord.uid !== uid) {
+      cachedBiometricRecord = null;
+    }
+    void refreshVaultBiometricsState(uid);
   }
 }
 
@@ -401,10 +565,297 @@ export async function createVaultE2eeSetup(params: {
   activeMasterKey = masterKey;
   activeKeyUid = params.uid;
   lastActivityAtMs = Date.now();
+  cachedBiometricRecord = null;
+  void idbDeleteBiometricRecord(params.uid);
   scheduleIdleAutoLock();
   notifyCryptoStateChanged();
 
   return { config, recoveryKey: recoveryKeyFormatted };
+}
+
+// ---------- WebAuthn Face ID / Touch ID Biometrics ----------
+
+async function derivePrfAesWrappingKey(
+  prfOutput: ArrayBuffer,
+  salt: Uint8Array
+): Promise<CryptoKey> {
+  const subtle = requireSubtleCrypto();
+  const baseKey = await subtle.importKey('raw', prfOutput, 'HKDF', false, ['deriveKey']);
+  return subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: toExactArrayBuffer(salt),
+      info: new TextEncoder().encode('my-home-vault-prf-v1'),
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['wrapKey', 'unwrapKey']
+  );
+}
+
+function isWebAuthnCancelledError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: string }).name || '';
+  return name === 'NotAllowedError' || name === 'AbortError';
+}
+
+export class VaultBiometricCancelledError extends Error {
+  constructor(message = 'Verifica biometrica annullata o non riuscita.') {
+    super(message);
+    this.name = 'VaultBiometricCancelledError';
+  }
+}
+
+export async function enrollVaultBiometrics(params: {
+  uid: string;
+  userDisplayName?: string | null;
+}): Promise<void> {
+  if (!biometricsSupportedFlag || typeof navigator === 'undefined' || !navigator.credentials?.create) {
+    throw new Error('Face ID / Touch ID non è supportato su questo browser o dispositivo.');
+  }
+  const masterKey = activeMasterKey;
+  if (!masterKey || activeKeyUid !== params.uid) {
+    throw new VaultLockedError('locked');
+  }
+
+  // Build parameters synchronously BEFORE calling navigator.credentials.create()
+  // so iOS Safari / WebKit retains the transient user tap gesture!
+  const challenge = randomBytes(32);
+  const userId = randomBytes(16);
+  const prfSalt = randomBytes(32);
+
+  let cred: PublicKeyCredential | null = null;
+  try {
+    cred = (await navigator.credentials.create({
+      publicKey: {
+        challenge: toExactArrayBuffer(challenge),
+        rp: { name: 'my-home Vault' },
+        user: {
+          id: toExactArrayBuffer(userId),
+          name: params.userDisplayName || params.uid,
+          displayName: params.userDisplayName || 'Proprietario my-home',
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          userVerification: 'required',
+          residentKey: 'preferred',
+        },
+        timeout: 60_000,
+        extensions: {
+          prf: {
+            eval: {
+              first: toExactArrayBuffer(prfSalt),
+            },
+          },
+        } as AuthenticationExtensionsClientInputs,
+      },
+    })) as PublicKeyCredential | null;
+  } catch (err) {
+    if (isWebAuthnCancelledError(err)) {
+      throw new VaultBiometricCancelledError(
+        'Attivazione Face ID / Touch ID annullata.'
+      );
+    }
+    throw err instanceof Error
+      ? err
+      : new Error('Impossibile registrare Face ID / Touch ID su questo dispositivo.');
+  }
+
+  if (!cred || !cred.rawId) {
+    throw new Error('Credenziale biometrica non creata.');
+  }
+
+  const subtle = requireSubtleCrypto();
+  const iv = randomBytes(12);
+  const credentialIdB64 = bytesToBase64(new Uint8Array(cred.rawId));
+  const extResults =
+    typeof cred.getClientExtensionResults === 'function'
+      ? (cred.getClientExtensionResults() as {
+          prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } };
+        })
+      : undefined;
+  const prfFirst = extResults?.prf?.results?.first;
+
+  let record: StoredBiometricRecord;
+  if (prfFirst && prfFirst.byteLength >= 16) {
+    const kek = await derivePrfAesWrappingKey(prfFirst, prfSalt);
+    const wrapped = await subtle.wrapKey('raw', masterKey, kek, {
+      name: 'AES-GCM',
+      iv: toExactArrayBuffer(iv),
+    });
+    record = {
+      uid: params.uid,
+      credentialIdB64,
+      mode: 'prf',
+      prfSaltB64: bytesToBase64(prfSalt),
+      wrappedMasterKeyB64: bytesToBase64(new Uint8Array(wrapped)),
+      wrapIvB64: bytesToBase64(iv),
+      createdAtMs: Date.now(),
+    };
+  } else {
+    // Non-extractable AES-GCM wrapping key persisted via IndexedDB structured clone,
+    // strictly gated behind a verified Face ID / Touch ID WebAuthn assertion.
+    const wrappingKey = (await subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['wrapKey', 'unwrapKey']
+    )) as CryptoKey;
+    const wrapped = await subtle.wrapKey('raw', masterKey, wrappingKey, {
+      name: 'AES-GCM',
+      iv: toExactArrayBuffer(iv),
+    });
+    record = {
+      uid: params.uid,
+      credentialIdB64,
+      mode: 'idb-wrapping-key',
+      wrappingKey,
+      wrappedMasterKeyB64: bytesToBase64(new Uint8Array(wrapped)),
+      wrapIvB64: bytesToBase64(iv),
+      createdAtMs: Date.now(),
+    };
+  }
+
+  await idbPutBiometricRecord(record);
+  cachedBiometricRecord = record;
+  notifyCryptoStateChanged();
+}
+
+export async function unlockVaultWithBiometrics(params: {
+  uid: string;
+  config?: VaultE2eeConfig | null;
+}): Promise<void> {
+  // Read cached record & config synchronously BEFORE calling navigator.credentials.get()
+  // so iOS Safari recognizes the user tap gesture immediately!
+  const record = cachedBiometricRecord;
+  const cfg = params.config || activeConfig;
+  if (
+    !biometricsSupportedFlag ||
+    typeof navigator === 'undefined' ||
+    !navigator.credentials?.get ||
+    !record ||
+    record.uid !== params.uid ||
+    !cfg
+  ) {
+    throw new Error('Sblocco biometrico non attivo su questo dispositivo.');
+  }
+
+  const challenge = randomBytes(32);
+  const credentialIdBytes = base64ToBytes(record.credentialIdB64);
+  const prfSaltBytes = record.prfSaltB64 ? base64ToBytes(record.prfSaltB64) : null;
+
+  const publicKeyOptions: PublicKeyCredentialRequestOptions = {
+    challenge: toExactArrayBuffer(challenge),
+    allowCredentials: [
+      {
+        type: 'public-key',
+        id: toExactArrayBuffer(credentialIdBytes),
+      },
+    ],
+    userVerification: 'required',
+    timeout: 60_000,
+    ...(record.mode === 'prf' && prfSaltBytes
+      ? {
+          extensions: {
+            prf: {
+              eval: {
+                first: toExactArrayBuffer(prfSaltBytes),
+              },
+            },
+          } as AuthenticationExtensionsClientInputs,
+        }
+      : {}),
+  };
+
+  let assertion: PublicKeyCredential | null = null;
+  try {
+    assertion = (await navigator.credentials.get({
+      publicKey: publicKeyOptions,
+    })) as PublicKeyCredential | null;
+  } catch (err) {
+    if (isWebAuthnCancelledError(err)) {
+      throw new VaultBiometricCancelledError();
+    }
+    throw err instanceof Error
+      ? err
+      : new Error('Verifica biometrica non riuscita.');
+  }
+
+  if (!assertion) {
+    throw new VaultBiometricCancelledError();
+  }
+
+  const subtle = requireSubtleCrypto();
+  let kek: CryptoKey;
+  if (record.mode === 'prf') {
+    const extResults =
+      typeof assertion.getClientExtensionResults === 'function'
+        ? (assertion.getClientExtensionResults() as {
+            prf?: { results?: { first?: ArrayBuffer } };
+          })
+        : undefined;
+    const prfFirst = extResults?.prf?.results?.first;
+    if (!prfFirst || !prfSaltBytes) {
+      throw new Error('Estensione biometrica PRF non restituita dal dispositivo.');
+    }
+    kek = await derivePrfAesWrappingKey(prfFirst, prfSaltBytes);
+  } else if (record.wrappingKey) {
+    kek = record.wrappingKey;
+  } else {
+    await disableVaultBiometrics(params.uid);
+    throw new Error('Credenziale biometrica locale incompleta: sblocca con la chiave.');
+  }
+
+  let unwrapped: CryptoKey;
+  try {
+    unwrapped = await subtle.unwrapKey(
+      'raw',
+      toExactArrayBuffer(base64ToBytes(record.wrappedMasterKeyB64)),
+      kek,
+      {
+        name: 'AES-GCM',
+        iv: toExactArrayBuffer(base64ToBytes(record.wrapIvB64)),
+      },
+      { name: 'AES-GCM', length: 256 },
+      true,
+      ['encrypt', 'decrypt']
+    );
+  } catch {
+    await disableVaultBiometrics(params.uid);
+    throw new Error(
+      'Chiave biometrica locale non più compatibile: inserisci la Chiave Segreta Vault.'
+    );
+  }
+
+  const ok = await verifyMasterKey(unwrapped, cfg.verifierIv, cfg.verifierCipher);
+  if (!ok) {
+    await disableVaultBiometrics(params.uid);
+    throw new Error(
+      'La Chiave Segreta Vault è cambiata su un altro dispositivo: inserisci la chiave aggiornata.'
+    );
+  }
+
+  activeConfig = cfg;
+  activeConfigUid = params.uid;
+  activeMasterKey = unwrapped;
+  activeKeyUid = params.uid;
+  lastActivityAtMs = Date.now();
+  scheduleIdleAutoLock();
+  notifyCryptoStateChanged();
+}
+
+export async function disableVaultBiometrics(uid: string | null): Promise<void> {
+  if (!uid) return;
+  if (cachedBiometricRecord?.uid === uid) {
+    cachedBiometricRecord = null;
+  }
+  await idbDeleteBiometricRecord(uid);
+  notifyCryptoStateChanged();
 }
 
 export async function unlockVaultWithPassphrase(params: {
@@ -853,7 +1304,7 @@ export async function decryptNoteIfPossible(raw?: string): Promise<string> {
 // ---------- Sensitive Document Classification & Local Zero-AI Pre-Classifier ----------
 
 const SENSITIVE_TEXT_REGEX =
-  /(?:carta\s*(?:d['’]?\s*)?identit|passaport|patente\s*(?:di\s*guida)?|tessera\s*sanitaria|codice\s*fiscale|\bcie\b|\bcud\b|\bcu\s*20\d{2}\b|certificazione\s*unica|cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|noipa|stipendio|\bisee\b|\bdsu\b|giacenza\s*media|saldo\s*al\s*31|\b730\b|dichiarazione\s*(?:dei\s*)?redditi|modello\s*redditi|\bf24\b|\banpr\b|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale|certificato\s*anagrafic|visura\s*catastale|rogito|mutuo|\biban\b|estratto\s*conto|cassetto\s*fiscale|agenzia\s*(?:delle\s*)?entrate|referto|analisi\s*(?:del\s*)?sangue)/i;
+  /(?:carta\s*(?:d['’]?\s*)?identit|passaport|patente\s*(?:di\s*guida)?|tessera\s*sanitaria|codice\s*fiscale|\bcie\b|\bcud\b|\bcu\s*20\d{2}\b|certificazione\s*unica|cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|prospetto\s*(?:di\s*)?paga|libro\s*unico\s*(?:del\s*lavoro)?|netto\s*a\s*pagare|netto\s*in\s*busta|totale\s*competenze|mese\s*di\s*retribuzione|periodo\s*di\s*paga|noipa|stipendio|\bisee\b|\bdsu\b|giacenza\s*media|saldo\s*al\s*31|\b730\b|dichiarazione\s*(?:dei\s*)?redditi|modello\s*redditi|\bf24\b|\banpr\b|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale|certificato\s*anagrafic|visura\s*catastale|rogito|mutuo|\biban\b|estratto\s*conto|cassetto\s*fiscale|agenzia\s*(?:delle\s*)?entrate|referto|analisi\s*(?:del\s*)?sangue)/i;
 
 export function isSensitiveDocumentCandidate(doc: {
   category?: HomeDocumentCategory | string;
@@ -866,6 +1317,10 @@ export function isSensitiveDocumentCandidate(doc: {
 }): boolean {
   if (doc.category === 'Identità & Fisco') return true;
   if (/^REC:/i.test((doc.referenceCode || '').trim())) return true;
+  if (isCedolinoDocument(doc)) return true;
+  if (doc.textContent && parsePayslipDocumentText(doc.textContent, doc.fileName).isPayslip) {
+    return true;
+  }
   const hay = [
     doc.title,
     doc.fileName,
@@ -908,6 +1363,18 @@ export function classifySensitiveDocumentLocally(params: {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 
+  const payslip = parsePayslipDocumentText(params.textContent || '', params.fileName);
+  if (payslip.isPayslip) {
+    return {
+      target: 'document',
+      confidence: 'alta',
+      documentCategory: 'Identità & Fisco',
+      title: payslip.title,
+      provider: payslip.provider,
+      referenceCode: 'REC:cedolino',
+      issueDate: payslip.issueDate || undefined,
+    };
+  }
   if (!SENSITIVE_TEXT_REGEX.test(hay)) {
     return null;
   }
@@ -970,18 +1437,6 @@ export function classifySensitiveDocumentLocally(params: {
       title: `Attestazione ISEE${yearTag ? ` ${yearTag}` : ''}`,
       provider: 'INPS',
       referenceCode: 'REC:isee_inps',
-    };
-  }
-  if (/cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|noipa|stipendio/.test(hay)) {
-    return {
-      target: 'document',
-      confidence: 'alta',
-      documentCategory: 'Identità & Fisco',
-      title: stem.length >= 6 && !/^(?:img|scan|doc|pdf)/i.test(stem)
-        ? stem.slice(0, 80)
-        : `Cedolino / Busta Paga${yearTag ? ` ${yearTag}` : ''}`,
-      provider: /noipa/.test(hay) ? 'NoiPA' : 'Datore di Lavoro',
-      referenceCode: 'REC:cedolino',
     };
   }
   if (/\bcud\b|\bcu\s*20\d{2}\b|certificazione\s*unica/.test(hay)) {

@@ -27,6 +27,9 @@ import { DOCUMENT_CATEGORIES, VaultFileMeta } from '../utils/documentVault';
 import {
   buildRecurringStatusSummaries,
   CustomRecurringDocDefinition,
+  extractMonthAndYearFromDoc,
+  isCedolinoDocument,
+  ITALIAN_MONTHS,
   RecurringCadence,
   RecurringDocOverride,
   RecurringDocumentsConfig,
@@ -121,6 +124,7 @@ export function RecurringDocumentsSection({
   const [cadenceFilter, setCadenceFilter] = useState<CadenceFilter>('all');
   const [expandedGuides, setExpandedGuides] = useState<Record<string, boolean>>({});
   const [expandedHistory, setExpandedHistory] = useState<Record<string, boolean>>({});
+  const [expandedMonthlyYears, setExpandedMonthlyYears] = useState<Record<string, boolean>>({});
   const [savingConfig, setSavingConfig] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
 
@@ -512,51 +516,78 @@ export function RecurringDocumentsSection({
 
               {/* Direct Portal Actions + Quick Upload */}
               <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-                {hasPrimaryUrl ? (
-                  <a
-                    href={tpl.portalUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 md:py-1.5 text-xs font-semibold rounded-xl bg-brand-600 hover:bg-brand-700 text-white dark:bg-brand-400 dark:hover:bg-brand-300 dark:text-slate-950 transition-colors whitespace-nowrap truncate"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{tpl.portalLabel}</span>
-                  </a>
-                ) : !readOnly ? (
-                  <button
-                    type="button"
-                    onClick={() => openCustomizeModal(tpl)}
-                    className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 md:py-1.5 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-slate-200 dark:text-slate-950 transition-colors whitespace-nowrap truncate"
-                  >
-                    <Link2 className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">Imposta link portale</span>
-                  </button>
-                ) : null}
+                {tpl.id === 'cedolino' && !hasPrimaryUrl ? (
+                  <>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => triggerQuickUpload(tpl)}
+                        className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 md:py-1.5 text-xs font-semibold rounded-xl bg-brand-600 hover:bg-brand-700 text-white dark:bg-brand-400 dark:hover:bg-brand-300 dark:text-slate-950 transition-colors whitespace-nowrap truncate"
+                      >
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                        <span>Carica PDF cedolino</span>
+                      </button>
+                    )}
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => openCustomizeModal(tpl)}
+                        className="min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 md:py-1.5 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 transition-colors whitespace-nowrap truncate"
+                      >
+                        <Link2 className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                        <span className="truncate">Link portale</span>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {hasPrimaryUrl ? (
+                      <a
+                        href={tpl.portalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 md:py-1.5 text-xs font-semibold rounded-xl bg-brand-600 hover:bg-brand-700 text-white dark:bg-brand-400 dark:hover:bg-brand-300 dark:text-slate-950 transition-colors whitespace-nowrap truncate"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{tpl.portalLabel}</span>
+                      </a>
+                    ) : !readOnly ? (
+                      <button
+                        type="button"
+                        onClick={() => openCustomizeModal(tpl)}
+                        className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 md:py-1.5 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-slate-200 dark:text-slate-950 transition-colors whitespace-nowrap truncate"
+                      >
+                        <Link2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Imposta link portale</span>
+                      </button>
+                    ) : null}
 
-                {hasSecondaryUrl && (
-                  <a
-                    href={tpl.secondaryPortalUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 md:py-1.5 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 transition-colors whitespace-nowrap truncate"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
-                    <span className="truncate">{tpl.secondaryPortalLabel}</span>
-                  </a>
+                    {hasSecondaryUrl && (
+                      <a
+                        href={tpl.secondaryPortalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 md:py-1.5 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 transition-colors whitespace-nowrap truncate"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                        <span className="truncate">{tpl.secondaryPortalLabel}</span>
+                      </a>
+                    )}
+
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => triggerQuickUpload(tpl)}
+                        className="min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 md:py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 transition-colors whitespace-nowrap truncate"
+                      >
+                        <Upload className="w-3.5 h-3.5 shrink-0 text-brand-600 dark:text-brand-400" />
+                        <span>Carica PDF</span>
+                      </button>
+                    )}
+                  </>
                 )}
 
-                {!readOnly && (
-                  <button
-                    type="button"
-                    onClick={() => triggerQuickUpload(tpl)}
-                    className="min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 md:py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 transition-colors whitespace-nowrap truncate"
-                  >
-                    <Upload className="w-3.5 h-3.5 shrink-0 text-brand-600 dark:text-brand-400" />
-                    <span>Carica PDF</span>
-                  </button>
-                )}
-
-                {!readOnly && (
+                {!readOnly && tpl.id !== 'cedolino' && (
                   <button
                     type="button"
                     onClick={() => onUploadForTemplate(tpl, null)}
@@ -615,7 +646,183 @@ export function RecurringDocumentsSection({
               )}
 
               {/* Archived Documents Matched to This Template */}
-              {matchedDocs.length > 0 && (
+              {matchedDocs.length > 0 && tpl.cadence === 'mensile' && (() => {
+                const yearMap = new Map<string, { label: string; sortYear: number; items: { doc: HomeDocumentRecord; month: number | null }[] }>();
+                for (const doc of matchedDocs) {
+                  const { year, month } = extractMonthAndYearFromDoc(doc);
+                  const yearKey = year ? String(year) : 'altro';
+                  const entry = yearMap.get(yearKey) || {
+                    label: year ? String(year) : 'Senza anno',
+                    sortYear: year || 0,
+                    items: [],
+                  };
+                  entry.items.push({ doc, month });
+                  yearMap.set(yearKey, entry);
+                }
+                const yearGroups = Array.from(yearMap.entries()).sort(
+                  (a, b) => b[1].sortYear - a[1].sortYear
+                );
+
+                return (
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      <span>Archivio per anno e mese</span>
+                      <span className="tabular-nums font-normal">
+                        {matchedDocs.length} {matchedDocs.length === 1 ? 'mensilità' : 'mensilità'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {yearGroups.map(([yearKey, group], yearIdx) => {
+                        const stateKey = `${tpl.id}:${yearKey}`;
+                        const isYearOpen = expandedMonthlyYears[stateKey] ?? yearIdx === 0;
+                        const sortedItems = [...group.items].sort((a, b) => {
+                          const ma = a.month ?? 0;
+                          const mb = b.month ?? 0;
+                          if (ma !== mb) return mb - ma;
+                          return extractMonthAndYearFromDoc(b.doc).sortMs - extractMonthAndYearFromDoc(a.doc).sortMs;
+                        });
+
+                        return (
+                          <div
+                            key={stateKey}
+                            className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 overflow-hidden"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedMonthlyYears((prev) => ({
+                                  ...prev,
+                                  [stateKey]: !(prev[stateKey] ?? yearIdx === 0),
+                                }))
+                              }
+                              aria-expanded={isYearOpen}
+                              className="w-full min-h-[40px] md:min-h-0 px-3 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100/70 dark:hover:bg-slate-900/70 transition-colors"
+                            >
+                              <span className="flex items-center gap-1.5 tabular-nums">
+                                {isYearOpen ? (
+                                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                ) : (
+                                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                )}
+                                <span>Anno {group.label}</span>
+                              </span>
+                              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                                {sortedItems.length} {sortedItems.length === 1 ? 'mese' : 'mesi'}
+                              </span>
+                            </button>
+
+                            {isYearOpen && (
+                              <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border-t border-slate-200/70 dark:border-slate-800">
+                                {sortedItems.map(({ doc, month }) => {
+                                  const localFile = doc.attachmentKey
+                                    ? vaultMeta[doc.attachmentKey]
+                                    : undefined;
+                                  const canOpen = Boolean(
+                                    (!readOnly && (localFile || doc.fileName || doc.attachmentKey)) ||
+                                      doc.cloudUrl
+                                  );
+                                  const monthLabel = month ? ITALIAN_MONTHS[month - 1] : null;
+                                  const isCedolino = tpl.id === 'cedolino' || isCedolinoDocument(doc);
+                                  return (
+                                    <div
+                                      key={doc.id}
+                                      className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          canOpen ? onPreviewDocument(doc) : onEditDocument(doc)
+                                        }
+                                        className="min-w-0 flex-1 text-left hover:text-brand-700 dark:hover:text-brand-300 transition-colors"
+                                      >
+                                        <div className="text-[13px] md:text-xs font-semibold text-slate-800 dark:text-slate-100 truncate flex items-center gap-1.5">
+                                          {monthLabel && (
+                                            <span className="text-[11px] font-semibold text-brand-700 dark:text-brand-300 shrink-0">
+                                              {monthLabel}
+                                            </span>
+                                          )}
+                                          {monthLabel && <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>}
+                                          <span className="truncate">{doc.title}</span>
+                                          {doc.encrypted || localFile?.encrypted ? (
+                                            <ShieldCheck
+                                              aria-label="Protetto E2EE"
+                                              className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0"
+                                            />
+                                          ) : (localFile || doc.attachmentKey) &&
+                                            unencryptedSensitiveDocIds?.has(doc.id) ? (
+                                            <Unlock
+                                              aria-label="Non cifrato"
+                                              className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0"
+                                            />
+                                          ) : null}
+                                        </div>
+                                        <div className="text-xs md:text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                                          {[
+                                            doc.provider && doc.provider !== 'Casa' ? doc.provider : '',
+                                            !isCedolino && doc.expiryDate ? `Scad. ${doc.expiryDate}` : '',
+                                            doc.encrypted || localFile?.encrypted
+                                              ? 'Cifrato E2EE'
+                                              : localFile || doc.attachmentKey
+                                                ? unencryptedSensitiveDocIds?.has(doc.id)
+                                                  ? 'Non cifrato'
+                                                  : 'PDF'
+                                                : doc.cloudUrl
+                                                  ? 'Link'
+                                                  : '',
+                                          ]
+                                            .filter(Boolean)
+                                            .join(' · ') || doc.issueDate}
+                                        </div>
+                                      </button>
+
+                                      <div className="flex items-center gap-0.5 shrink-0">
+                                        {canOpen && (
+                                          <button
+                                            type="button"
+                                            onClick={() => onPreviewDocument(doc)}
+                                            title="Visualizza"
+                                            aria-label={`Visualizza ${doc.title}`}
+                                            className="min-w-[42px] min-h-[42px] md:min-w-0 md:min-h-0 p-1.5 text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-500/15 rounded-lg flex items-center justify-center"
+                                          >
+                                            <Eye className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => onDownloadDocument(doc)}
+                                          title="Scarica"
+                                          aria-label={`Scarica ${doc.title}`}
+                                          className="min-w-[42px] min-h-[42px] md:min-w-0 md:min-h-0 p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-lg flex items-center justify-center"
+                                        >
+                                          <Download className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                                        </button>
+                                        {!readOnly && (
+                                          <button
+                                            type="button"
+                                            onClick={() => onEditDocument(doc)}
+                                            title="Modifica"
+                                            aria-label={`Modifica ${doc.title}`}
+                                            className="min-w-[42px] min-h-[42px] md:min-w-0 md:min-h-0 p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-lg flex items-center justify-center"
+                                          >
+                                            <Pencil className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {matchedDocs.length > 0 && tpl.cadence !== 'mensile' && (
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
                     <span>Copie archiviate</span>
