@@ -684,3 +684,70 @@ export async function autoTrimMultilingualManualPdf(
     return { trimmed: false, file };
   }
 }
+
+/**
+ * Renders the first 1-2 pages of a scanned PDF into a single compact JPEG Data URL
+ * so Gemini Vision can OCR documents without an embedded text layer (e.g., Libretto, Revisione).
+ */
+export async function renderPdfPagesToJpegDataUrl(
+  pdfBytes: Uint8Array,
+  maxPages = 2
+): Promise<string | undefined> {
+  if (typeof document === 'undefined' || !pdfBytes?.byteLength) return undefined;
+  const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+  try {
+    const pdfDoc = await loadingTask.promise;
+    const count = Math.min(Math.max(1, maxPages), pdfDoc.numPages);
+    const renderedCanvases: HTMLCanvasElement[] = [];
+    let maxW = 0;
+    let totalH = 0;
+
+    for (let p = 1; p <= count; p++) {
+      const page = await pdfDoc.getPage(p);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(2.0, Math.max(1.0, 1280 / Math.max(1, baseViewport.width)));
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) continue;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+      renderedCanvases.push(canvas);
+      maxW = Math.max(maxW, canvas.width);
+      totalH += canvas.height;
+    }
+
+    if (renderedCanvases.length === 0 || maxW <= 0 || totalH <= 0) return undefined;
+    if (renderedCanvases.length === 1) {
+      return renderedCanvases[0].toDataURL('image/jpeg', 0.82);
+    }
+
+    const gap = 12;
+    const combined = document.createElement('canvas');
+    combined.width = maxW;
+    combined.height = totalH + gap * (renderedCanvases.length - 1);
+    const combinedCtx = combined.getContext('2d');
+    if (!combinedCtx) return renderedCanvases[0].toDataURL('image/jpeg', 0.82);
+    combinedCtx.fillStyle = '#ffffff';
+    combinedCtx.fillRect(0, 0, combined.width, combined.height);
+
+    let y = 0;
+    for (const c of renderedCanvases) {
+      combinedCtx.drawImage(c, 0, y);
+      y += c.height + gap;
+    }
+    return combined.toDataURL('image/jpeg', 0.8);
+  } catch {
+    return undefined;
+  } finally {
+    try {
+      await loadingTask.destroy();
+    } catch {
+      // ignore destroy error
+    }
+  }
+}
+

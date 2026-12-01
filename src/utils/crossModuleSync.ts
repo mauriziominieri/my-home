@@ -7,6 +7,7 @@ import {
   HomeDocumentCategory,
   HomeDocumentRecord,
   HomeReminderRecord,
+  ParsedCarStructuredData,
 } from '../types/home';
 import {
   buildCarDocumentRef,
@@ -102,19 +103,43 @@ export function isCarRelatedReminder(
   if (plateClean.length >= 5 && hay.replace(/[^a-z0-9]/g, '').includes(plateClean)) {
     return true;
   }
+  const hasCarSpecificKeyword =
+    /\b(?:auto|panda|veicolo|rca|rc\s*auto|bollo\s*auto|revisione|gpl|bombola|gomme|pneumatici|tagliando|meccanico|officina|carrozziere|elettrauto|gommista|fiat)\b/.test(
+      hay
+    ) ||
+    /\bmacchina\b(?!(?:\s+del\s+caff[eè]|\s+da\s+cucire|\s+fotografic|\s+per\s+))/i.test(hay);
   if (
     /\b(?:casa|abitazione|immobile|mutuo|extra\s*family|vita|animali|cane|amazon|vinted)\b/.test(
       hay
     ) &&
-    !/\b(?:auto|panda|veicolo|rca|bollo|revisione|gpl|bombola|gomme|pneumatici|tagliando)\b/.test(
-      hay
-    )
+    !hasCarSpecificKeyword
   ) {
     return false;
   }
-  return /\b(?:assicurazion\w*\s*(?:auto|rca)|polizz\w*\s*(?:auto|rca)|\brca\b|bollo\s*auto|revisione\s*(?:auto|ministeriale)|bombol\w*\s*gpl|serbatoio\s*gpl|bombol\w*\s*metano|tagliando|cambio\s*olio|filtro\s*(?:olio|aria\s*motore|abitacolo|antipolline|carburante)|candele|cinghia\s*(?:di\s*distribuzione|servizi)|batteria\s*auto|liquido\s*(?:freni|refrigerante)|olio\s*cambio|adblue|gas\s*climatizzatore|pastiglie\s*freni|dischi\s*freno|gomme|pneumatici|convergenza|equilibratura|spazzole\s*tergicristallo|kit\s*gonfiaggio|fiat\s*panda|rinnovo\s*patente)\b/i.test(
-    hay
+  return (
+    /\b(?:assicurazion\w*\s*(?:auto|rca)|polizz\w*\s*(?:auto|rca)|\brca\b|\brc\s*auto\b|bollo(?:\s*auto)?(?![^.]*\b(?:casa|catastale|mutuo)\b)|tassa\s*automobil|revisione\s*(?:auto|ministeriale)|bombol\w*\s*gpl|serbatoio\s*gpl|bombol\w*\s*metano|tagliando|cambio\s*olio|filtro\s*(?:olio|aria\s*motore|abitacolo|antipolline|carburante)|candele|cinghia\s*(?:di\s*distribuzione|servizi)|batteria\s*auto|liquido\s*(?:freni|refrigerante)|olio\s*cambio|adblue|gas\s*climatizzatore|pastiglie\s*freni|dischi\s*freno|frizione|ammortizzator\w*|parabrezza|gomme|pneumatici|pressione\s*gomme|convergenza|equilibratura|spazzole\s*tergicristall\w*|tergicristall\w*|kit\s*gonfiaggio|fiat\s*panda|rinnovo\s*patente|meccanico|officina|carrozziere|elettrauto|gommista|lavaggio\s*auto)\b/i.test(
+      hay
+    ) || /\bmacchina\b(?!(?:\s+del\s+caff[eè]|\s+da\s+cucire|\s+fotografic|\s+per\s+))/i.test(hay)
   );
+}
+
+export function inferSmartCarCategoryForQuickReminder(
+  title: string,
+  notes?: string,
+  carPlate?: string
+): HomeReminderRecord['category'] {
+  if (!isCarRelatedReminder({ category: 'altro', title, notes }, carPlate)) {
+    return 'altro';
+  }
+  const hay = `${title} ${notes || ''}`.toLowerCase();
+  if (
+    /\b(?:assicuraz|polizz|rca|rc\s*auto|conte\.it|bollo|tassa\s*automobil|revisione|patente|multa|bombol\w*\s*(?:gpl|metano)|scadenza\s*(?:auto|polizza))\b/.test(
+      hay
+    )
+  ) {
+    return 'auto_pagamento';
+  }
+  return 'auto_manutenzione';
 }
 
 export function inferCarDeadlineKey(
@@ -194,6 +219,8 @@ export interface CarSyncPlanFromReminder {
   profilePatch?: Partial<CarProfile>;
   policyPatch?: Partial<CarInsurancePolicy>;
   carLogUpsert?: { id: string; payload: Omit<CarLogEntry, 'id'> };
+  documentUpsert?: { id: string; isNew: boolean; payload: Omit<HomeDocumentRecord, 'id'> };
+  reminderPatch?: Partial<HomeReminderRecord>;
 }
 
 export function buildCarSyncFromReminder(params: {
@@ -203,9 +230,21 @@ export function buildCarSyncFromReminder(params: {
   carProfile: CarProfile;
   carPolicy: CarInsurancePolicy;
   carLogs: CarLogEntry[];
+  existingDocuments?: HomeDocumentRecord[];
+  skipAutoDocCreation?: boolean;
   todayIso: string;
 }): CarSyncPlanFromReminder {
-  const { reminderId, reminder, prevReminder, carProfile, carPolicy, carLogs, todayIso } = params;
+  const {
+    reminderId,
+    reminder,
+    prevReminder,
+    carProfile,
+    carPolicy,
+    carLogs,
+    existingDocuments = [],
+    skipAutoDocCreation = false,
+    todayIso,
+  } = params;
   if (!isCarRelatedReminder(reminder, carProfile.plate)) {
     return {};
   }
@@ -399,10 +438,171 @@ export function buildCarSyncFromReminder(params: {
     };
   }
 
+  const reminderPatch: Partial<HomeReminderRecord> = {};
+  if (key && reminder.sourceCarDeadlineKey !== key) {
+    reminderPatch.sourceCarDeadlineKey = key;
+  }
+  if (carLogUpsert && reminder.sourceCarLogId !== carLogUpsert.id) {
+    reminderPatch.sourceCarLogId = carLogUpsert.id;
+  }
+
+  let documentUpsert: { id: string; isNew: boolean; payload: Omit<HomeDocumentRecord, 'id'> } | undefined;
+  const cleanPlate =
+    (carProfile.plate || 'EA218ES').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'EA218ES';
+  const linkedDoc =
+    (reminder.sourceDocId
+      ? existingDocuments.find((d) => d.id === reminder.sourceDocId)
+      : undefined) ||
+    existingDocuments.find((d) => {
+      if (d.linkedReminderId !== reminderId) return false;
+      const slot = parseCarDocumentRef(d.referenceCode)?.slotType;
+      return slot !== 'quietanza' && slot !== 'attestato_rischio';
+    });
+
+  if (linkedDoc) {
+    const linkedSlot = parseCarDocumentRef(linkedDoc.referenceCode)?.slotType;
+    const isHistoricalCopy =
+      linkedSlot === 'quietanza' || linkedSlot === 'attestato_rischio';
+    if (!isHistoricalCopy) {
+      const { id: docId, ...docRest } = linkedDoc;
+      const isReminderScheduleCard =
+        docId.startsWith('doc_rem_') ||
+        (!linkedDoc.fileName && !linkedDoc.fileSize && !linkedDoc.cloudUrl);
+
+      if (isReminderScheduleCard) {
+        const syncedCategory: HomeDocumentCategory =
+          key === 'insurance'
+            ? 'Assicurazioni'
+            : key === 'license'
+              ? 'Identità & Fisco'
+              : 'Auto & Veicoli';
+        const syncedProvider = (
+          key === 'insurance'
+            ? extractCompanyFromText(`${reminder.title} ${reminder.notes || ''}`) ||
+              carProfile.insuranceCompany ||
+              'Assicurazione Auto'
+            : carProfile.brand
+              ? `${carProfile.brand} ${cleanPlate}`
+              : `Auto ${cleanPlate}`
+        ).slice(0, 80);
+        const syncedTitle = reminder.title.trim().slice(0, 80);
+        const syncedIssue = startIt || linkedDoc.issueDate || toItDateSafe(todayIso);
+        const syncedExpiry = dueIt || linkedDoc.expiryDate;
+        const syncedNotes = [
+          reminder.notes?.trim() || '',
+          typeof reminder.paidPriceEur === 'number' && reminder.paidPriceEur > 0
+            ? `Importo: € ${reminder.paidPriceEur.toFixed(2).replace('.', ',')}`
+            : '',
+          'Scheda sincronizzata da Promemoria (puoi allegare PDF o ricevuta)',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+          .slice(0, 180);
+
+        if (
+          linkedDoc.title !== syncedTitle ||
+          linkedDoc.category !== syncedCategory ||
+          linkedDoc.provider !== syncedProvider ||
+          (syncedIssue || '') !== (linkedDoc.issueDate || '') ||
+          (syncedExpiry || '') !== (linkedDoc.expiryDate || '') ||
+          (linkedDoc.notes || '') !== syncedNotes ||
+          linkedDoc.linkedReminderId !== reminderId
+        ) {
+          documentUpsert = {
+            id: docId,
+            isNew: false,
+            payload: {
+              ...docRest,
+              title: syncedTitle,
+              category: syncedCategory,
+              provider: syncedProvider,
+              referenceCode:
+                linkedDoc.referenceCode || buildCarDocumentRef('altro', cleanPlate),
+              issueDate: syncedIssue,
+              expiryDate: syncedExpiry,
+              linkedReminderId: reminderId,
+              notes: syncedNotes,
+            },
+          };
+        }
+      } else {
+        const nextExpiry = dueIt || linkedDoc.expiryDate;
+        const needsLink = linkedDoc.linkedReminderId !== reminderId;
+        const needsExpiryUpdate = Boolean(dueIt) && dueIt !== (linkedDoc.expiryDate || '');
+        if (needsLink || needsExpiryUpdate) {
+          documentUpsert = {
+            id: docId,
+            isNew: false,
+            payload: {
+              ...docRest,
+              expiryDate: nextExpiry,
+              linkedReminderId: reminderId,
+            },
+          };
+        }
+      }
+      if (reminder.sourceDocId !== docId) {
+        reminderPatch.sourceDocId = docId;
+      }
+    }
+  } else if (
+    !skipAutoDocCreation &&
+    (!prevReminder || !isCarRelatedReminder(prevReminder, carProfile.plate))
+  ) {
+    const syncedDocId = `doc_rem_${cleanRemIdSlug}`.slice(0, 80);
+    const alreadyExistsById = existingDocuments.some((d) => d.id === syncedDocId);
+    const syncedCategory: HomeDocumentCategory =
+      key === 'insurance'
+        ? 'Assicurazioni'
+        : key === 'license'
+          ? 'Identità & Fisco'
+          : 'Auto & Veicoli';
+    const syncedProvider = (
+      key === 'insurance'
+        ? extractCompanyFromText(`${reminder.title} ${reminder.notes || ''}`) ||
+          carProfile.insuranceCompany ||
+          'Assicurazione Auto'
+        : carProfile.brand
+          ? `${carProfile.brand} ${cleanPlate}`
+          : `Auto ${cleanPlate}`
+    ).slice(0, 80);
+    const syncedNotes = [
+      reminder.notes?.trim() || '',
+      typeof reminder.paidPriceEur === 'number' && reminder.paidPriceEur > 0
+        ? `Importo: € ${reminder.paidPriceEur.toFixed(2).replace('.', ',')}`
+        : '',
+      'Scheda sincronizzata da Promemoria (puoi allegare PDF o ricevuta)',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+      .slice(0, 180);
+
+    documentUpsert = {
+      id: syncedDocId,
+      isNew: !alreadyExistsById,
+      payload: {
+        title: reminder.title.trim().slice(0, 80),
+        category: syncedCategory,
+        provider: syncedProvider,
+        referenceCode: buildCarDocumentRef('altro', cleanPlate),
+        issueDate: startIt || toItDateSafe(todayIso),
+        expiryDate: dueIt || undefined,
+        linkedReminderId: reminderId,
+        pinned: false,
+        notes: syncedNotes,
+      },
+    };
+    if (reminder.sourceDocId !== syncedDocId) {
+      reminderPatch.sourceDocId = syncedDocId;
+    }
+  }
+
   return {
     profilePatch: Object.keys(profilePatch).length > 0 ? profilePatch : undefined,
     policyPatch: Object.keys(policyPatch).length > 0 ? policyPatch : undefined,
     carLogUpsert,
+    documentUpsert,
+    reminderPatch: Object.keys(reminderPatch).length > 0 ? reminderPatch : undefined,
   };
 }
 
@@ -579,6 +779,9 @@ export interface DocumentCrossSyncPlan {
   profilePatch?: Partial<CarProfile>;
   policyPatch?: Partial<CarInsurancePolicy>;
   reminderUpsert?: { id?: string; payload: Omit<HomeReminderRecord, 'id'> };
+  extraReminderUpserts?: Array<{ id?: string; payload: Omit<HomeReminderRecord, 'id'> }>;
+  carLogUpsert?: { id: string; payload: Omit<CarLogEntry, 'id'> };
+  extractedSummary?: string[];
 }
 
 export function buildSyncPlanFromDocument(params: {
@@ -586,16 +789,30 @@ export function buildSyncPlanFromDocument(params: {
   doc: Omit<HomeDocumentRecord, 'id'>;
   prevDoc?: HomeDocumentRecord;
   existingReminders: HomeReminderRecord[];
+  existingCarLogs?: CarLogEntry[];
   carProfile: CarProfile;
   carPolicy: CarInsurancePolicy;
   todayIso: string;
   extractedText?: string;
+  carData?: ParsedCarStructuredData;
 }): DocumentCrossSyncPlan {
-  const { docId, doc, prevDoc, existingReminders, carProfile, carPolicy, todayIso, extractedText } =
-    params;
+  const {
+    docId,
+    doc,
+    prevDoc,
+    existingReminders,
+    existingCarLogs = [],
+    carProfile,
+    carPolicy,
+    todayIso,
+    extractedText,
+    carData,
+  } = params;
   const fullDoc: HomeDocumentRecord = { id: docId, ...doc };
   const plate = (carProfile.plate || 'EA218ES').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'EA218ES';
-  const isCarDoc = isCarLinkedDocument(fullDoc, plate);
+  const isCarDoc =
+    isCarLinkedDocument(fullDoc, plate) ||
+    Boolean(carData && Object.values(carData).some((v) => v !== undefined && v !== ''));
 
   const enrichedDoc: Omit<HomeDocumentRecord, 'id'> = { ...doc };
 
@@ -607,6 +824,8 @@ export function buildSyncPlanFromDocument(params: {
 
   let profilePatch: Partial<CarProfile> | undefined;
   let policyPatch: Partial<CarInsurancePolicy> | undefined;
+  let carLogUpsert: { id: string; payload: Omit<CarLogEntry, 'id'> } | undefined;
+  let extractedSummary: string[] | undefined;
 
   if (isCarDoc) {
     const inferredSlot = inferCarDocumentSlot(
@@ -621,14 +840,36 @@ export function buildSyncPlanFromDocument(params: {
     const parsed = parseCarDocumentText(
       extractedText || [doc.title, doc.provider, doc.notes].filter(Boolean).join('\n'),
       doc.fileName || doc.title,
-      inferredSlot
+      inferredSlot,
+      carData
     );
+    if (parsed.extractedSummary.length > 0) {
+      extractedSummary = parsed.extractedSummary;
+    }
+    if (!enrichedDoc.issueDate && parsed.issueDate) {
+      enrichedDoc.issueDate = parsed.issueDate.slice(0, 20);
+    }
+    if (!enrichedDoc.expiryDate && parsed.expiryDate) {
+      enrichedDoc.expiryDate = parsed.expiryDate.slice(0, 20);
+    }
 
     const pPatch: Partial<CarProfile> = { ...parsed.profilePatch };
     const polPatch: Partial<CarInsurancePolicy> = { ...parsed.policyPatch };
 
-    const expiryIt = toItDateSafe(doc.expiryDate);
-    const issueIt = toItDateSafe(doc.issueDate);
+    // Protect existing plate & never regress current odometer with older revision certs
+    if (carProfile.plate && pPatch.plate && pPatch.plate !== plate) {
+      delete pPatch.plate;
+    }
+    if (
+      typeof pPatch.currentKm === 'number' &&
+      typeof carProfile.currentKm === 'number' &&
+      pPatch.currentKm <= carProfile.currentKm
+    ) {
+      delete pPatch.currentKm;
+    }
+
+    const expiryIt = toItDateSafe(enrichedDoc.expiryDate);
+    const issueIt = toItDateSafe(enrichedDoc.issueDate);
     const hay = [doc.title, doc.provider, doc.fileName, doc.notes].filter(Boolean).join(' ').toLowerCase();
 
     if (inferredSlot === 'polizza_contratto' || inferredSlot === 'certificato_assicurazione' || inferredSlot === 'quietanza' || inferredSlot === 'attestato_rischio' || inferredSlot === 'carta_verde' || doc.category === 'Assicurazioni') {
@@ -672,6 +913,23 @@ export function buildSyncPlanFromDocument(params: {
 
     if (Object.keys(cleanProfilePatch).length > 0) profilePatch = cleanProfilePatch;
     if (Object.keys(cleanPolicyPatch).length > 0) policyPatch = cleanPolicyPatch;
+
+    if (parsed.carLogDraft) {
+      const cleanDocSlug = docId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+      const deterministicLogId = `car_log_doc_${cleanDocSlug}`.slice(0, 80);
+      const alreadySameEvent = existingCarLogs.some(
+        (l) =>
+          l.id === deterministicLogId ||
+          (l.date === parsed.carLogDraft!.date &&
+            l.title.toLowerCase() === parsed.carLogDraft!.title.toLowerCase())
+      );
+      if (!alreadySameEvent) {
+        carLogUpsert = {
+          id: deterministicLogId,
+          payload: parsed.carLogDraft,
+        };
+      }
+    }
   }
 
   // Sync to Promemoria
@@ -707,9 +965,13 @@ export function buildSyncPlanFromDocument(params: {
   if (matchedReminder) {
     // Update linked reminder if the document carries explicit expiry/issue changes or isn't linked yet
     const { id: remId, ...remRest } = matchedReminder;
+    const isQuietanzaDoc =
+      rule.deadlineKey === 'insurance' &&
+      (parseCarDocumentRef(enrichedDoc.referenceCode)?.slotType === 'quietanza' ||
+        /\bquietanza\b/i.test(`${doc.title} ${doc.fileName || ''}`));
     const isAttachmentFromReminder =
       Boolean(doc.linkedReminderId === remId) ||
-      parseArticleDocumentRef(doc.referenceCode)?.articleId === remId;
+      Boolean(parseArticleDocumentRef(doc.referenceCode)?.articleId === remId);
     const explicitExpiryIso = toIsoDateSafe(doc.expiryDate);
     const currentRemDueIso = computeReminderLifecycle(
       matchedReminder,
@@ -717,26 +979,29 @@ export function buildSyncPlanFromDocument(params: {
       carProfile.currentKm
     ).dueDateIso;
 
-    const shouldUpdateMatched =
+    const shouldUpdateDates =
       !isAttachmentFromReminder ||
       (docDatesChanged && Boolean(explicitExpiryIso) && explicitExpiryIso !== currentRemDueIso);
+    const shouldLinkSourceDoc =
+      !matchedReminder.sourceDocId && !isQuietanzaDoc && !parseArticleDocumentRef(doc.referenceCode);
+    const shouldAttachQuietanza =
+      isQuietanzaDoc && matchedReminder.quietanzaDocId !== docId;
 
-    if (shouldUpdateMatched) {
-      const nextStart = toIsoDateSafe(doc.issueDate) || matchedReminder.startDate || rule.startIso;
+    if (shouldUpdateDates || shouldLinkSourceDoc || shouldAttachQuietanza) {
+      const nextStart = shouldUpdateDates
+        ? toIsoDateSafe(doc.issueDate) || matchedReminder.startDate || rule.startIso
+        : matchedReminder.startDate;
       const computedEnd = shiftIsoDate(
         nextStart,
         matchedReminder.durationYears || rule.durationYears,
         matchedReminder.durationMonths || rule.durationMonths,
         matchedReminder.durationDays || rule.durationDays
       );
-      const nextCustomEnd =
-        explicitExpiryIso && explicitExpiryIso !== computedEnd
+      const nextCustomEnd = shouldUpdateDates
+        ? explicitExpiryIso && explicitExpiryIso !== computedEnd
           ? explicitExpiryIso
-          : matchedReminder.customEndDate;
-      const isQuietanzaDoc =
-        rule.deadlineKey === 'insurance' &&
-        (parseCarDocumentRef(enrichedDoc.referenceCode)?.slotType === 'quietanza' ||
-          /\bquietanza\b/i.test(`${doc.title} ${doc.fileName || ''}`));
+          : matchedReminder.customEndDate
+        : matchedReminder.customEndDate;
 
       reminderUpsert = {
         id: remId,
@@ -744,8 +1009,13 @@ export function buildSyncPlanFromDocument(params: {
           ...remRest,
           startDate: nextStart,
           customEndDate: nextCustomEnd,
-          sourceDocId: docId,
-          sourceCarDeadlineKey: matchedReminder.sourceCarDeadlineKey || rule.deadlineKey || undefined,
+          sourceDocId: isQuietanzaDoc
+            ? matchedReminder.sourceDocId || docId
+            : shouldLinkSourceDoc || shouldUpdateDates
+              ? docId
+              : matchedReminder.sourceDocId,
+          sourceCarDeadlineKey:
+            matchedReminder.sourceCarDeadlineKey || rule.deadlineKey || undefined,
           ...(isQuietanzaDoc
             ? {
                 quietanzaDocId: docId,
@@ -806,12 +1076,52 @@ export function buildSyncPlanFromDocument(params: {
     };
   }
 
+  let extraReminderUpserts:
+    | Array<{ id?: string; payload: Omit<HomeReminderRecord, 'id'> }>
+    | undefined;
+  if (isCarDoc && (profilePatch || policyPatch)) {
+    const nextProfileState: Omit<CarProfile, 'id'> = {
+      ...carProfile,
+      ...(profilePatch || {}),
+    };
+    const nextPolicyState: CarInsurancePolicy = {
+      ...carPolicy,
+      ...(policyPatch || {}),
+    };
+    const primaryKey = reminderUpsert?.payload.sourceCarDeadlineKey;
+    const primaryId = reminderUpsert?.id;
+    const secondary = buildRemindersSyncFromCarUpdate({
+      prevProfile: carProfile,
+      nextProfile: nextProfileState,
+      prevPolicy: carPolicy,
+      nextPolicy: nextPolicyState,
+      existingReminders,
+      todayIso,
+    }).filter((u) => {
+      if (primaryId && u.id && u.id === primaryId) return false;
+      if (primaryKey && u.payload.sourceCarDeadlineKey === primaryKey) return false;
+      return true;
+    });
+    if (secondary.length > 0) {
+      extraReminderUpserts = secondary.map((u) => ({
+        ...u,
+        payload: {
+          ...u.payload,
+          sourceDocId: u.payload.sourceDocId || docId,
+        },
+      }));
+    }
+  }
+
   return {
     isCarDoc,
     enrichedDoc,
     profilePatch,
     policyPatch,
     reminderUpsert,
+    extraReminderUpserts,
+    carLogUpsert,
+    extractedSummary,
   };
 }
 
@@ -1124,6 +1434,176 @@ export function buildRemindersSyncFromCarUpdate(params: {
           completed: false,
           renewalCount: 0,
           sourceCarDeadlineKey: 'battery',
+          notes: 'Sincronizzato da scheda Macchina',
+        },
+      });
+    }
+  }
+
+  // 7. Timing Belt
+  const nextBeltIso = toIsoDateSafe(nextProfile.timingBeltDate);
+  const prevBeltIso = toIsoDateSafe(prevProfile?.timingBeltDate);
+  if (
+    nextBeltIso &&
+    (nextBeltIso !== prevBeltIso || nextProfile.timingBeltKm !== prevProfile?.timingBeltKm)
+  ) {
+    const existing = findExistingByKey('timing_belt');
+    if (existing) {
+      const { id, ...rest } = existing;
+      upserts.push({
+        id,
+        payload: {
+          ...rest,
+          startDate: nextBeltIso,
+          startKm: nextProfile.timingBeltKm ?? rest.startKm,
+          sourceCarDeadlineKey: 'timing_belt',
+        },
+      });
+    } else {
+      upserts.push({
+        payload: {
+          title: `Cinghia di distribuzione (${plate})`,
+          category: 'auto_manutenzione',
+          startDate: nextBeltIso,
+          durationYears: 5,
+          durationMonths: 0,
+          durationDays: 0,
+          trackKm: true,
+          startKm: nextProfile.timingBeltKm ?? nextProfile.currentKm,
+          intervalKm: 100000,
+          notifyEnabled: true,
+          leadMonths: 2,
+          leadDays: 0,
+          notifyEmail: true,
+          notifyWhatsapp: false,
+          renewable: true,
+          completed: false,
+          renewalCount: 0,
+          sourceCarDeadlineKey: 'timing_belt',
+          notes: 'Sincronizzato da scheda Macchina',
+        },
+      });
+    }
+  }
+
+  // 8. Spark Plugs
+  const nextPlugsIso = toIsoDateSafe(nextProfile.sparkPlugsDate);
+  const prevPlugsIso = toIsoDateSafe(prevProfile?.sparkPlugsDate);
+  if (
+    nextPlugsIso &&
+    (nextPlugsIso !== prevPlugsIso || nextProfile.sparkPlugsKm !== prevProfile?.sparkPlugsKm)
+  ) {
+    const existing = findExistingByKey('spark_plugs');
+    if (existing) {
+      const { id, ...rest } = existing;
+      upserts.push({
+        id,
+        payload: {
+          ...rest,
+          startDate: nextPlugsIso,
+          startKm: nextProfile.sparkPlugsKm ?? rest.startKm,
+          sourceCarDeadlineKey: 'spark_plugs',
+        },
+      });
+    } else {
+      upserts.push({
+        payload: {
+          title: `Cambio candele (${plate})`,
+          category: 'auto_manutenzione',
+          startDate: nextPlugsIso,
+          durationYears: 3,
+          durationMonths: 0,
+          durationDays: 0,
+          trackKm: true,
+          startKm: nextProfile.sparkPlugsKm ?? nextProfile.currentKm,
+          intervalKm: 40000,
+          notifyEnabled: true,
+          leadMonths: 1,
+          leadDays: 0,
+          notifyEmail: true,
+          notifyWhatsapp: false,
+          renewable: true,
+          completed: false,
+          renewalCount: 0,
+          sourceCarDeadlineKey: 'spark_plugs',
+          notes: 'Sincronizzato da scheda Macchina',
+        },
+      });
+    }
+  }
+
+  // 9. Brake Fluid
+  const nextBrakeIso = toIsoDateSafe(nextProfile.brakeFluidDate);
+  const prevBrakeIso = toIsoDateSafe(prevProfile?.brakeFluidDate);
+  if (nextBrakeIso && nextBrakeIso !== prevBrakeIso) {
+    const existing = findExistingByKey('brake_fluid');
+    if (existing) {
+      const { id, ...rest } = existing;
+      upserts.push({
+        id,
+        payload: {
+          ...rest,
+          startDate: nextBrakeIso,
+          sourceCarDeadlineKey: 'brake_fluid',
+        },
+      });
+    } else {
+      upserts.push({
+        payload: {
+          title: `Liquido freni (${plate})`,
+          category: 'auto_manutenzione',
+          startDate: nextBrakeIso,
+          durationYears: 2,
+          durationMonths: 0,
+          durationDays: 0,
+          notifyEnabled: true,
+          leadMonths: 1,
+          leadDays: 0,
+          notifyEmail: true,
+          notifyWhatsapp: false,
+          renewable: true,
+          completed: false,
+          renewalCount: 0,
+          sourceCarDeadlineKey: 'brake_fluid',
+          notes: 'Sincronizzato da scheda Macchina',
+        },
+      });
+    }
+  }
+
+  // 10. Coolant
+  const nextCoolantIso = toIsoDateSafe(nextProfile.coolantDate);
+  const prevCoolantIso = toIsoDateSafe(prevProfile?.coolantDate);
+  if (nextCoolantIso && nextCoolantIso !== prevCoolantIso) {
+    const existing = findExistingByKey('coolant');
+    if (existing) {
+      const { id, ...rest } = existing;
+      upserts.push({
+        id,
+        payload: {
+          ...rest,
+          startDate: nextCoolantIso,
+          sourceCarDeadlineKey: 'coolant',
+        },
+      });
+    } else {
+      upserts.push({
+        payload: {
+          title: `Liquido refrigerante (${plate})`,
+          category: 'auto_manutenzione',
+          startDate: nextCoolantIso,
+          durationYears: 4,
+          durationMonths: 0,
+          durationDays: 0,
+          notifyEnabled: true,
+          leadMonths: 1,
+          leadDays: 0,
+          notifyEmail: true,
+          notifyWhatsapp: false,
+          renewable: true,
+          completed: false,
+          renewalCount: 0,
+          sourceCarDeadlineKey: 'coolant',
           notes: 'Sincronizzato da scheda Macchina',
         },
       });

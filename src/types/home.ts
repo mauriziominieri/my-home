@@ -328,6 +328,64 @@ export type CarDocumentSlotType =
   | 'libretto_circolazione'
   | 'altro';
 
+export interface ParsedCarStructuredData {
+  documentKind?:
+    | 'libretto'
+    | 'revisione'
+    | 'bollo'
+    | 'polizza'
+    | 'quietanza'
+    | 'attestato'
+    | 'carta_verde'
+    | 'gpl'
+    | 'manutenzione'
+    | 'patente'
+    | 'altro';
+  plate?: string;
+  vin?: string;
+  brand?: string;
+  model?: string;
+  registrationDate?: string;
+  year?: string;
+  fuelType?: string;
+  engine?: string;
+  euroClass?: string;
+  tireSize?: string;
+  currentKm?: number;
+  revisionDate?: string;
+  revisionResult?: string;
+  revisioneExpiry?: string;
+  bolloExpiry?: string;
+  bolloPaidEur?: number;
+  lpgSystemBrand?: string;
+  lpgTankLiters?: number;
+  lpgTankExpiry?: string;
+  insuranceCompany?: string;
+  policyNumber?: string;
+  insuranceStartDate?: string;
+  insuranceExpiry?: string;
+  totalPremiumEur?: number;
+  classCu?: string;
+  classInternal?: string;
+  annualKm?: number;
+  vehicleValueEur?: number;
+  overnightParking?: string;
+  paymentFrequency?: string;
+  oilSpec?: string;
+  lastOilChangeDate?: string;
+  lastOilChangeKm?: number;
+  batterySpec?: string;
+  batteryInstalledDate?: string;
+  timingBeltDate?: string;
+  timingBeltKm?: number;
+  sparkPlugsDate?: string;
+  sparkPlugsKm?: number;
+  brakeFluidDate?: string;
+  coolantDate?: string;
+  workshop?: string;
+  maintenanceCostEur?: number;
+}
+
 export type ArticleAttachmentType =
   | 'manuale'
   | 'scontrino_fattura'

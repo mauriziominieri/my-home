@@ -6554,14 +6554,25 @@ async function startServer() {
     }
 
     if (
-      /(?:libretto\s*(?:di\s*)?circolazione|bollo\s*auto|revisione\s*(?:auto|veicolo)|carta\s*(?:di\s*)?circolazione)/i.test(hay)
+      /(?:libretto\s*(?:di\s*)?circolazione|documento\s*unico(?:\s+di\s+circolazione)?|carta\s*(?:di\s*)?circolazione|certificato\s*(?:di\s*)?revisione|revisione\s*(?:auto|veicolo|periodica)|esito\s*[:#-]?\s*regolare|bollo\s*auto|tassa\s*automobilistica|(?:bombola|serbatoio|collaudo)\s*gpl|portale\s*dell['’]?automobilista|ea\s*218\s*es)/i.test(
+        hay
+      )
     ) {
+      const isRev = /certificato\s*(?:di\s*)?revisione|esito\s*(?:della\s*)?revisione|revisione\s*periodica/i.test(hay);
+      const isLib = /carta\s*(?:di\s*)?circolazione|documento\s*unico|libretto/i.test(hay);
+      const isBollo = /bollo\s*auto|tassa\s*automobilistica/i.test(hay);
       return {
         target: 'document' as const,
         confidence: 'media' as const,
         documentCategory: 'Auto & Veicoli' as const,
-        title: cleanName || 'Documento Veicolo',
-        provider: 'Auto / Motorizzazione',
+        title: isRev
+          ? 'Certificato di Revisione Auto'
+          : isLib
+            ? 'Carta di Circolazione Auto'
+            : isBollo
+              ? 'Bollo Auto'
+              : cleanName || 'Documento Veicolo',
+        provider: isBollo ? 'Regione / ACI Bollo' : 'Motorizzazione / Auto',
         notes: 'Classificato automaticamente in Auto & Veicoli.',
         usedAi: false,
       };
@@ -6939,9 +6950,12 @@ async function startServer() {
         '- "Manuali & Istruzioni": manuali utente, guide di montaggio/manutenzione, libretti istruzioni.',
         '- "Acquisti & Garanzie": scontrini, fatture acquisto, ricevute ordini, garanzie prodotto.',
         '- "Assicurazioni": SOLO vere polizze assicurative (auto RCA, casa incendio/scoppio, vita, infortuni, polizza Extra Family). MAI usare "Assicurazioni" per manuali, schede tecniche o certificati CE!',
-        '- "Auto & Veicoli": libretto di circolazione, bollo, revisione, documenti auto (tranne polizza RCA che va in "Assicurazioni").',
+        '- "Auto & Veicoli": libretto / carta di circolazione, documento unico, certificato di revisione, bollo auto, certificato impianto/bombola GPL, tagliandi/fatture officina (tranne polizza RCA che va in "Assicurazioni").',
         'Valori ammessi per "attachmentType": "manuale" | "scontrino_fattura" | "garanzia_extra_family" | "targhetta_pnc" | "altro".',
         'Valori ammessi per "confidence": "alta" | "media" | "bassa".',
+        'Se il documento riguarda un VEICOLO (Carta di circolazione / Libretto EU con codici A, B, D.1, D.3, E, P.1, P.2, P.3, V.9, Certificato di Revisione con esito/km/prossima revisione, Bollo, Polizza/Quietanza RCA, Impianto GPL o Fattura officina), compila anche l\'oggetto opzionale "carData" con tutti i dati leggibili:',
+        '- Carta di circolazione: plate (A), registrationDate (B in GG/MM/AAAA), brand (D.1), model (D.3), vin (E telaio 17 char), engine (P.1 cc / P.2 kW), fuelType (P.3 es. "Ibrido (Benzina / GPL)" o "Benzina"), euroClass (V.9 es. "Euro 5"), tireSize, lpgSystemBrand, lpgTankLiters, lpgTankExpiry, eventuali revisionDate/revisioneExpiry sul retro.',
+        '- Certificato di revisione: plate, vin, revisionDate (GG/MM/AAAA), revisionResult ("REGOLARE" ecc.), currentKm (numero intero km rilevati al contachilometri), revisioneExpiry (scadenza prossima revisione in GG/MM/AAAA; se assente ma c\'e\' revisionDate, +2 anni fine mese).',
         'Schema JSON:',
         '{',
         '  "target": "bill_luce" | "bill_acqua" | "bill_tari" | "document",',
@@ -6955,7 +6969,8 @@ async function startServer() {
         '  "issueDate": "GG/MM/AAAA o stringa vuota",',
         '  "expiryDate": "GG/MM/AAAA o stringa vuota",',
         '  "notes": "breve descrizione max 150 caratteri",',
-        '  "bill": { "supplier": "", "offerName": "", "invoiceOrNoticeNumber": "", "issueDate": "", "dueDate": "", "period": "", "year": 2026, "totalPaid": 0, "kwh": 0, "canoneTv": 0, "cubicMeters": 0, "fixedCostEur": 0 }',
+        '  "bill": { "supplier": "", "offerName": "", "invoiceOrNoticeNumber": "", "issueDate": "", "dueDate": "", "period": "", "year": 2026, "totalPaid": 0, "kwh": 0, "canoneTv": 0, "cubicMeters": 0, "fixedCostEur": 0 },',
+        '  "carData": { "documentKind": "libretto|revisione|bollo|polizza|quietanza|attestato|carta_verde|gpl|manutenzione|patente|altro", "plate": "", "vin": "", "brand": "", "model": "", "registrationDate": "", "year": "", "fuelType": "", "engine": "", "euroClass": "", "tireSize": "", "currentKm": 0, "revisionDate": "", "revisionResult": "", "revisioneExpiry": "", "bolloExpiry": "", "bolloPaidEur": 0, "lpgSystemBrand": "", "lpgTankLiters": 0, "lpgTankExpiry": "", "insuranceCompany": "", "policyNumber": "", "insuranceStartDate": "", "insuranceExpiry": "", "totalPremiumEur": 0, "classCu": "", "oilSpec": "", "lastOilChangeDate": "", "lastOilChangeKm": 0, "batterySpec": "", "batteryInstalledDate": "", "workshop": "", "maintenanceCostEur": 0 }',
         '}',
         `Nome file: ${effectiveName}`,
         cloudUrl ? `URL sorgente: ${cloudUrl}` : '',
@@ -7053,6 +7068,75 @@ async function startServer() {
             | 'altro')
         : deterministicAttachType;
 
+      const rawCarData =
+        parsed.carData && typeof parsed.carData === 'object'
+          ? (parsed.carData as Record<string, unknown>)
+          : null;
+      const carStr = (k: string, maxLen = 80) =>
+        typeof rawCarData?.[k] === 'string' && rawCarData[k].trim()
+          ? rawCarData[k].trim().slice(0, maxLen)
+          : undefined;
+      const carNum = (k: string, min = 0, max = 999_999) => {
+        const val = Number(rawCarData?.[k]);
+        return Number.isFinite(val) && val > min && val <= max ? Math.round(val * 100) / 100 : undefined;
+      };
+      const validCarKinds = new Set([
+        'libretto',
+        'revisione',
+        'bollo',
+        'polizza',
+        'quietanza',
+        'attestato',
+        'carta_verde',
+        'gpl',
+        'manutenzione',
+        'patente',
+        'altro',
+      ]);
+      const sanitizedCarData = rawCarData
+        ? {
+            documentKind: validCarKinds.has(String(rawCarData.documentKind || ''))
+              ? String(rawCarData.documentKind)
+              : undefined,
+            plate: carStr('plate', 16)?.replace(/\s+/g, '').toUpperCase(),
+            vin: carStr('vin', 24)?.replace(/[^A-Z0-9]/gi, '').toUpperCase(),
+            brand: carStr('brand', 40),
+            model: carStr('model', 80),
+            registrationDate: carStr('registrationDate', 20),
+            year: carStr('year', 8),
+            fuelType: carStr('fuelType', 40),
+            engine: carStr('engine', 60),
+            euroClass: carStr('euroClass', 24),
+            tireSize: carStr('tireSize', 80),
+            currentKm: carNum('currentKm', 99, 999_999),
+            revisionDate: carStr('revisionDate', 20),
+            revisionResult: carStr('revisionResult', 24),
+            revisioneExpiry: carStr('revisioneExpiry', 20),
+            bolloExpiry: carStr('bolloExpiry', 20),
+            bolloPaidEur: carNum('bolloPaidEur', 10, 5000),
+            lpgSystemBrand: carStr('lpgSystemBrand', 40),
+            lpgTankLiters: carNum('lpgTankLiters', 10, 150),
+            lpgTankExpiry: carStr('lpgTankExpiry', 20),
+            insuranceCompany: carStr('insuranceCompany', 60),
+            policyNumber: carStr('policyNumber', 40),
+            insuranceStartDate: carStr('insuranceStartDate', 20),
+            insuranceExpiry: carStr('insuranceExpiry', 20),
+            totalPremiumEur: carNum('totalPremiumEur', 50, 20000),
+            classCu: carStr('classCu', 8),
+            oilSpec: carStr('oilSpec', 24),
+            lastOilChangeDate: carStr('lastOilChangeDate', 20),
+            lastOilChangeKm: carNum('lastOilChangeKm', 99, 999_999),
+            batterySpec: carStr('batterySpec', 32),
+            batteryInstalledDate: carStr('batteryInstalledDate', 20),
+            workshop: carStr('workshop', 60),
+            maintenanceCostEur: carNum('maintenanceCostEur', 1, 20000),
+          }
+        : undefined;
+      const hasUsefulCarData = Boolean(
+        sanitizedCarData &&
+          Object.values(sanitizedCarData).some((v) => v !== undefined && v !== '')
+      );
+
       res.json({
         target,
         confidence,
@@ -7078,6 +7162,7 @@ async function startServer() {
             ? parsed.notes.trim().slice(0, 180)
             : fallback.notes,
         bill: parsed.bill && typeof parsed.bill === 'object' ? parsed.bill : undefined,
+        carData: hasUsefulCarData ? sanitizedCarData : undefined,
         usedAi: true,
       });
     } catch (error) {

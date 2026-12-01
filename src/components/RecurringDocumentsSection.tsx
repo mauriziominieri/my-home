@@ -722,7 +722,7 @@ export function RecurringDocumentsSection({
           disabled={savingConfig}
           onSubmit={handleSaveCustomize}
           onDismiss={() => setEditingTemplate(null)}
-          backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full md:max-w-lg max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={`Personalizza ${editingTemplate.title}`}
         >
@@ -928,7 +928,7 @@ export function RecurringDocumentsSection({
           disabled={savingConfig}
           onSubmit={handleCreateCustomTemplate}
           onDismiss={() => setShowNewCustomModal(false)}
-          backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full md:max-w-lg max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel="Nuovo documento periodico"
         >

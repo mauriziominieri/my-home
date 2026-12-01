@@ -65,7 +65,10 @@ import {
   ReminderPresetGroup,
   ReminderTemplatePreset,
 } from '../utils/remindersStore';
-import { isCarRelatedReminder } from '../utils/crossModuleSync';
+import {
+  inferSmartCarCategoryForQuickReminder,
+  isCarRelatedReminder,
+} from '../utils/crossModuleSync';
 import { formatFileSize } from '../utils/documentVault';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
@@ -687,7 +690,11 @@ export function RemindersMobileView({
 
     const payload: Omit<HomeReminderRecord, 'id'> = {
       title: cleanTitle.slice(0, 80),
-      category: 'altro',
+      category: inferSmartCarCategoryForQuickReminder(
+        cleanTitle,
+        qNotes.trim() || undefined,
+        carProfile.plate
+      ),
       startDate: todayIso,
       durationYears: 0,
       durationMonths: 0,

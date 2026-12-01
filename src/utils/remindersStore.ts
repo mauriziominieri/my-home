@@ -120,16 +120,28 @@ function diffDays(fromDt: Date, toDt: Date): number {
 }
 
 export function isCarInsuranceReminder(
-  reminder: Pick<HomeReminderRecord, 'title' | 'category'>
+  reminder: Pick<HomeReminderRecord, 'title' | 'category'> & {
+    notes?: string;
+    sourceCarDeadlineKey?: HomeReminderRecord['sourceCarDeadlineKey'];
+  }
 ): boolean {
-  const titleLower = (reminder.title || '').toLowerCase();
+  if (reminder.sourceCarDeadlineKey === 'insurance') return true;
+  if (reminder.category === 'casa_mutuo' || reminder.category === 'reso_garanzia') return false;
+  const hay = `${reminder.title || ''} ${reminder.notes || ''}`.toLowerCase();
+  if (
+    /\b(?:casa|abitazione|immobile|mutuo|vita|animali|cane|amazon|vinted)\b/.test(hay) &&
+    !/\b(?:auto|veicolo|panda|rca|rc\s*auto|conte\.it)\b/.test(hay) &&
+    reminder.category !== 'auto_pagamento'
+  ) {
+    return false;
+  }
   if (
     reminder.category === 'auto_pagamento' &&
-    /(assicurazion|rca|polizza|conte)/i.test(titleLower)
+    /(assicurazion|rca|polizza|conte)/i.test(hay)
   ) {
     return true;
   }
-  return /(assicurazione\s*(auto|rca)|polizza\s*(auto|rca)|rca\s*auto)/i.test(titleLower);
+  return /(assicurazione\s*(auto|rca)|polizza\s*(auto|rca)|rca\s*auto)/i.test(hay);
 }
 
 export function isCarBatteryReminder(
@@ -143,7 +155,7 @@ export function isCarBatteryReminder(
 }
 
 export function getReminderRenewButtonMeta(
-  reminder: Pick<HomeReminderRecord, 'title' | 'category'>
+  reminder: Pick<HomeReminderRecord, 'title' | 'category' | 'notes' | 'sourceCarDeadlineKey'>
 ): {
   shortLabel: string;
   desktopListLabel: string;
@@ -860,6 +872,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
+      sourceCarDeadlineKey: 'bollo',
       notes: 'Ogni 1 anno — Scadenza fissa annuale (regione di residenza)',
     }),
   },
@@ -885,6 +898,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
+      sourceCarDeadlineKey: 'insurance',
       notes: 'Ogni 1 anno (o semestrale) — 15 giorni di tolleranza dopo la scadenza',
     }),
   },
@@ -910,6 +924,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
+      sourceCarDeadlineKey: 'revisione',
       notes: 'Prima dopo 4 anni, poi ogni 2 anni — Entro la fine del mese di immatricolazione/revisione',
     }),
   },
@@ -934,6 +949,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
+      sourceCarDeadlineKey: 'lpg_tank',
       notes: 'Ogni 10 anni — Sostituzione obbligatoria del serbatoio GPL (con aggiornamento libretto)',
     }),
   },
@@ -982,6 +998,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
+      sourceCarDeadlineKey: 'license',
       notes: 'Ogni 10 anni (fino a 50 anni) — Poi ogni 5 anni (50–70), ogni 3 (70–80), ogni 2 (>80)',
     }),
   },
@@ -1012,6 +1029,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
+      sourceCarDeadlineKey: 'oil',
       notes: 'Ogni 1–2 anni / 15.000–30.000 km — Dipende dal tipo di olio (sintetico/LongLife) e uso',
     }),
   },
@@ -1147,6 +1165,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
+      sourceCarDeadlineKey: 'spark_plugs',
       notes: 'Ogni 3–4 anni / 30.000–60.000 km — Solo benzina/GPL/metano (fino a 90.000 km se all’iridio)',
     }),
   },
@@ -1176,6 +1195,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
+      sourceCarDeadlineKey: 'timing_belt',
       notes: 'Ogni 5–6 anni / 100.000–160.000 km — Non serve se il motore ha la catena (salvo usura)',
     }),
   },
@@ -1229,6 +1249,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
+      sourceCarDeadlineKey: 'battery',
       capacityPct: carProfile.batteryCapacityPct,
       capacityCheckedDate: normalizeReminderDateIso(carProfile.batteryCapacityDate) || undefined,
       notes: 'Ogni 3–5 anni — Dura meno con tragitti brevi o sistemi Start&Stop',
@@ -1257,6 +1278,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
+      sourceCarDeadlineKey: 'brake_fluid',
       notes: 'Ogni 2 anni — Assorbe umidità nel tempo perdendo efficacia',
     }),
   },
@@ -1281,6 +1303,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
+      sourceCarDeadlineKey: 'coolant',
       notes: 'Ogni 4–5 anni — Controllo livello ad ogni tagliando',
     }),
   },
@@ -1668,33 +1691,53 @@ const PRESET_TITLE_MATCHERS: Record<string, RegExp> = {
   car_kit_gonfiaggio: /kit\s*gonfiaggio|sigillante/i,
 };
 
+const PRESET_TO_CAR_DEADLINE_KEY: Record<string, NonNullable<HomeReminderRecord['sourceCarDeadlineKey']>> = {
+  car_bollo: 'bollo',
+  car_insurance: 'insurance',
+  car_revisione: 'revisione',
+  car_bombola_gpl: 'lpg_tank',
+  car_patente: 'license',
+  car_oil: 'oil',
+  car_candele: 'spark_plugs',
+  car_distribuzione: 'timing_belt',
+  car_battery: 'battery',
+  car_liquido_freni: 'brake_fluid',
+  car_liquido_refrigerante: 'coolant',
+  car_gomme_sostituzione: 'tires',
+};
+
 export function isReminderPresetAlreadyPresent(
   presetKey: string,
-  reminders: Pick<HomeReminderRecord, 'title' | 'category'>[]
+  reminders: Pick<HomeReminderRecord, 'title' | 'category' | 'completed' | 'sourceCarDeadlineKey'>[]
 ): boolean {
-  if (presetKey === 'amazon_return' || presetKey === 'iphone_return') return false;
+  const activeReminders = reminders.filter((r) => !r.completed);
+  if (presetKey === 'amazon_return') return false;
+  const deadlineKey = PRESET_TO_CAR_DEADLINE_KEY[presetKey];
+  if (deadlineKey && activeReminders.some((r) => r.sourceCarDeadlineKey === deadlineKey)) {
+    return true;
+  }
   if (presetKey === 'car_battery') {
-    return reminders.some((r) => isCarBatteryReminder(r));
+    return activeReminders.some((r) => isCarBatteryReminder(r));
   }
   if (presetKey === 'car_insurance') {
-    return reminders.some((r) => isCarInsuranceReminder(r));
+    return activeReminders.some((r) => isCarInsuranceReminder(r));
   }
   if (presetKey === 'car_oil') {
-    return reminders.some(
+    return activeReminders.some(
       (r) =>
         (r.category === 'auto_manutenzione' && /cambio\s*olio|\bolio\s*motore\b/i.test(r.title)) ||
         /cambio\s*olio/i.test(r.title)
     );
   }
   if (presetKey === 'car_bollo') {
-    return reminders.some(
+    return activeReminders.some(
       (r) =>
         (r.category === 'auto_pagamento' && /\bbollo\b/i.test(r.title)) ||
         /\bbollo\s*auto\b/i.test(r.title)
     );
   }
   if (presetKey === 'mortgage_30y') {
-    return reminders.some(
+    return activeReminders.some(
       (r) =>
         (r.category === 'casa_mutuo' && /\bmutuo\b/i.test(r.title)) ||
         /\bmutuo\b/i.test(r.title)
@@ -1702,7 +1745,7 @@ export function isReminderPresetAlreadyPresent(
   }
   const matcher = PRESET_TITLE_MATCHERS[presetKey];
   if (matcher) {
-    return reminders.some((r) => matcher.test(r.title));
+    return activeReminders.some((r) => matcher.test(r.title));
   }
   return false;
 }
@@ -1760,7 +1803,7 @@ export function getFeaturedReminderPresets(
 }
 
 export function getAvailableReminderPresets(
-  reminders: Pick<HomeReminderRecord, 'title' | 'category'>[]
+  reminders: Pick<HomeReminderRecord, 'title' | 'category' | 'completed' | 'sourceCarDeadlineKey'>[]
 ): ReminderTemplatePreset[] {
   return REMINDER_PRESETS.filter(
     (preset) => preset.alwaysAllowMultiple || !isReminderPresetAlreadyPresent(preset.key, reminders)

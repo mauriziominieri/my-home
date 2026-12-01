@@ -105,6 +105,7 @@ import {
   HomeReminderRecord,
   HomeSystemConfig,
   NavSection,
+  ParsedCarStructuredData,
   ProductResearchCategory,
   ProductResearchRecord,
   ProductResearchStatus,
@@ -5562,7 +5563,10 @@ export default function App() {
       .filter((a) => a.room === SYSTEM_ROOM_REMINDERS && a.id !== REMINDERS_CONFIG_DOC_ID)
       .map(articleToReminder)
       .filter((r): r is HomeReminderRecord => Boolean(r));
-    return { profile, effectiveProfile, policy, logs, reminders: rems };
+    const docs = articles
+      .filter((a) => a.room === SYSTEM_ROOM_DOCUMENTS && a.id !== RECURRING_DOCS_CONFIG_DOC_ID)
+      .map(articleToHomeDocument);
+    return { profile, effectiveProfile, policy, logs, reminders: rems, documents: docs };
   }
 
   async function applyReminderUpserts(
@@ -5973,13 +5977,23 @@ export default function App() {
         );
       }
     }
+    if (syncPlan.extraReminderUpserts && syncPlan.extraReminderUpserts.length > 0) {
+      await applyReminderUpserts(syncPlan.extraReminderUpserts);
+    }
+    if (syncPlan.carLogUpsert) {
+      await handleUpdateArticle(
+        syncPlan.carLogUpsert.id,
+        carLogToArticlePayload(syncPlan.carLogUpsert.payload)
+      );
+    }
   }
 
   async function syncReminderSideEffects(
     reminderId: string,
     reminder: Omit<HomeReminderRecord, 'id'>,
     prevReminder: HomeReminderRecord | undefined,
-    snap: ReturnType<typeof getLatestCarSnapshot>
+    snap: ReturnType<typeof getLatestCarSnapshot>,
+    options?: { skipAutoDocCreation?: boolean }
   ) {
     const carSync = buildCarSyncFromReminder({
       reminderId,
@@ -5988,6 +6002,8 @@ export default function App() {
       carProfile: snap.effectiveProfile,
       carPolicy: snap.policy,
       carLogs: snap.logs,
+      existingDocuments: snap.documents,
+      skipAutoDocCreation: options?.skipAutoDocCreation,
       todayIso,
     });
     if (carSync.profilePatch) {
@@ -6013,6 +6029,27 @@ export default function App() {
         carLogToArticlePayload(carSync.carLogUpsert.payload)
       );
     }
+    if (carSync.documentUpsert) {
+      if (carSync.documentUpsert.isNew) {
+        await handleAddArticle(
+          homeDocumentToArticlePayload(carSync.documentUpsert.payload),
+          'doc',
+          undefined,
+          { forcedId: carSync.documentUpsert.id }
+        );
+      } else {
+        await handleUpdateArticle(
+          carSync.documentUpsert.id,
+          homeDocumentToArticlePayload(carSync.documentUpsert.payload)
+        );
+      }
+    }
+    if (carSync.reminderPatch) {
+      await handleUpdateArticle(
+        reminderId,
+        reminderToArticlePayload({ ...reminder, ...carSync.reminderPatch })
+      );
+    }
     if (reminder.quietanzaDocId) {
       const qArt = latestHomeArticlesRef.current.find((a) => a.id === reminder.quietanzaDocId);
       if (qArt && qArt.room === SYSTEM_ROOM_DOCUMENTS) {
@@ -6030,7 +6067,11 @@ export default function App() {
 
   async function handleAddDocument(
     docItem: Omit<HomeDocumentRecord, 'id'>,
-    options?: { isOlderVersion?: boolean; extractedText?: string }
+    options?: {
+      isOlderVersion?: boolean;
+      extractedText?: string;
+      carData?: ParsedCarStructuredData;
+    }
   ) {
     const docId = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const snap = getLatestCarSnapshot();
@@ -6038,10 +6079,12 @@ export default function App() {
       docId,
       doc: docItem,
       existingReminders: snap.reminders,
+      existingCarLogs: snap.logs,
       carProfile: snap.effectiveProfile,
       carPolicy: snap.policy,
       todayIso,
       extractedText: options?.extractedText,
+      carData: options?.carData,
     });
     let preAllocatedRemId: string | undefined;
     if (syncPlan.reminderUpsert && !syncPlan.reminderUpsert.id) {
@@ -6058,7 +6101,11 @@ export default function App() {
     return createdDocId;
   }
 
-  async function handleUpdateDocument(id: string, docItem: Omit<HomeDocumentRecord, 'id'>) {
+  async function handleUpdateDocument(
+    id: string,
+    docItem: Omit<HomeDocumentRecord, 'id'>,
+    options?: { extractedText?: string; carData?: ParsedCarStructuredData }
+  ) {
     const prevArt = latestHomeArticlesRef.current.find((a) => a.id === id);
     const prevDoc = prevArt ? articleToHomeDocument(prevArt) : undefined;
     const snap = getLatestCarSnapshot();
@@ -6067,9 +6114,12 @@ export default function App() {
       doc: docItem,
       prevDoc,
       existingReminders: snap.reminders,
+      existingCarLogs: snap.logs,
       carProfile: snap.effectiveProfile,
       carPolicy: snap.policy,
       todayIso,
+      extractedText: options?.extractedText,
+      carData: options?.carData,
     });
     let preAllocatedRemId: string | undefined;
     if (syncPlan.reminderUpsert && !syncPlan.reminderUpsert.id) {
@@ -6084,11 +6134,14 @@ export default function App() {
     await handleUpdateArticle(RECURRING_DOCS_CONFIG_DOC_ID, recurringConfigToArticlePayload(cfg));
   }
 
-  async function handleAddReminder(reminder: Omit<HomeReminderRecord, 'id'>): Promise<string | undefined> {
+  async function handleAddReminder(
+    reminder: Omit<HomeReminderRecord, 'id'>,
+    options?: { skipAutoDocCreation?: boolean }
+  ): Promise<string | undefined> {
     const snap = getLatestCarSnapshot();
     const createdId = await handleAddArticle(reminderToArticlePayload(reminder), 'rem');
     if (createdId) {
-      await syncReminderSideEffects(createdId, reminder, undefined, snap);
+      await syncReminderSideEffects(createdId, reminder, undefined, snap, options);
     }
     return createdId;
   }
@@ -6116,7 +6169,12 @@ export default function App() {
   async function handleUploadLinkedDocument(
     docItem: Omit<HomeDocumentRecord, 'id'>,
     file: File,
-    options?: { isOlderVersion?: boolean; replacesDocId?: string; extractedText?: string }
+    options?: {
+      isOlderVersion?: boolean;
+      replacesDocId?: string;
+      extractedText?: string;
+      carData?: ParsedCarStructuredData;
+    }
   ): Promise<HomeDocumentRecord> {
     if (!user) throw new Error('Accedi per archiviare il documento su Firebase.');
     const isOlderVersion = Boolean(options?.isOlderVersion);
@@ -6131,10 +6189,12 @@ export default function App() {
       docId,
       doc: docItem,
       existingReminders: snap.reminders,
+      existingCarLogs: snap.logs,
       carProfile: snap.effectiveProfile,
       carPolicy: snap.policy,
       todayIso,
       extractedText: options?.extractedText,
+      carData: options?.carData,
     });
     let preAllocatedRemId: string | undefined;
     if (syncPlan.reminderUpsert && !syncPlan.reminderUpsert.id) {
@@ -7187,7 +7247,34 @@ export default function App() {
         });
       }
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+        latestHomeArticlesRef.current = latestHomeArticlesRef.current.filter((a) => a.id !== docId);
         setHomeArticles((prev) => prev.filter((a) => a.id !== docId));
+      }
+      // Clean up dangling references on any reminder that pointed to this deleted document
+      const linkedRems = latestHomeArticlesRef.current
+        .filter((a) => a.room === SYSTEM_ROOM_REMINDERS && a.id !== REMINDERS_CONFIG_DOC_ID)
+        .map(articleToReminder)
+        .filter((r): r is HomeReminderRecord =>
+          Boolean(r && (r.sourceDocId === docId || r.quietanzaDocId === docId))
+        );
+      for (const rem of linkedRems) {
+        const { id: remId, ...remRest } = rem;
+        await handleUpdateArticle(
+          remId,
+          reminderToArticlePayload({
+            ...remRest,
+            sourceDocId: rem.sourceDocId === docId ? undefined : rem.sourceDocId,
+            ...(rem.quietanzaDocId === docId
+              ? {
+                  quietanzaDocId: undefined,
+                  quietanzaFileKey: undefined,
+                  quietanzaFileName: undefined,
+                  quietanzaFileMime: undefined,
+                  quietanzaFileSize: undefined,
+                }
+              : {}),
+          })
+        );
       }
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, path);
@@ -7286,9 +7373,52 @@ export default function App() {
               : `${fileNamesToDelete.length || keysToDelete.length} file allegati`,
         });
       }
+      const deletedIds = new Set([id, ...linkedDocs.map((d) => d.id)]);
+      latestHomeArticlesRef.current = latestHomeArticlesRef.current.filter(
+        (a) => !deletedIds.has(a.id)
+      );
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
-        const deletedIds = new Set([id, ...linkedDocs.map((d) => d.id)]);
         setHomeArticles((prev) => prev.filter((a) => !deletedIds.has(a.id)));
+      }
+
+      // Cross-module cleanup when deleting a reminder or a car log
+      if (article?.room === SYSTEM_ROOM_REMINDERS) {
+        const remDocs = homeDocuments.filter(
+          (d) => d.linkedReminderId === id && !linkedDocs.some((ld) => ld.id === d.id)
+        );
+        for (const rDoc of remDocs) {
+          const isPlaceholderScheduleDoc =
+            rDoc.id.startsWith('doc_rem_') &&
+            !rDoc.fileName &&
+            !rDoc.fileSize &&
+            !rDoc.cloudUrl &&
+            !rDoc.notes?.includes('Caricato');
+          if (isPlaceholderScheduleDoc) {
+            await handleDeleteLinkedDocument(rDoc.id);
+          } else {
+            const { id: rDocId, ...rDocRest } = rDoc;
+            await handleUpdateArticle(
+              rDocId,
+              homeDocumentToArticlePayload({ ...rDocRest, linkedReminderId: undefined })
+            );
+          }
+        }
+      } else if (
+        article?.room === SYSTEM_ROOM_CAR &&
+        id !== CAR_PROFILE_ID &&
+        id !== CAR_POLICY_ID
+      ) {
+        const logLinkedRems = latestHomeArticlesRef.current
+          .filter((a) => a.room === SYSTEM_ROOM_REMINDERS && a.id !== REMINDERS_CONFIG_DOC_ID)
+          .map(articleToReminder)
+          .filter((r): r is HomeReminderRecord => Boolean(r && r.sourceCarLogId === id));
+        for (const rem of logLinkedRems) {
+          const { id: remId, ...remRest } = rem;
+          await handleUpdateArticle(
+            remId,
+            reminderToArticlePayload({ ...remRest, sourceCarLogId: undefined })
+          );
+        }
       }
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, path);
@@ -7341,7 +7471,7 @@ export default function App() {
   return (
     <div
       className={`min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex transition-colors duration-150 ${
-        activeNav === 'spesa' || activeNav === 'promemoria'
+        activeNav === 'spesa' || activeNav === 'promemoria' || activeNav === 'documenti'
           ? 'max-md:h-dvh max-md:overflow-hidden'
           : ''
       }`}
@@ -7469,12 +7599,12 @@ export default function App() {
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 md:hidden flex">
+        <div className="fixed inset-0 z-[95] md:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm"
+            className="fixed inset-0 z-[95] bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-64 max-w-[80vw] bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-50">
+          <div className="relative w-64 max-w-[80vw] bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-[96]">
             <div className="min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
               <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">my-home</span>
               <button
@@ -7540,7 +7670,7 @@ export default function App() {
         className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ${
           sidebarPinned ? 'md:pl-60' : 'md:pl-14'
         } ${
-          activeNav === 'spesa' || activeNav === 'promemoria'
+          activeNav === 'spesa' || activeNav === 'promemoria' || activeNav === 'documenti'
             ? 'max-md:min-h-0 max-md:overflow-hidden'
             : ''
         }`}
@@ -8074,7 +8204,7 @@ export default function App() {
 
         <main
           className={`flex-1 min-w-0 overflow-x-hidden max-w-[1800px] w-full mx-auto ${
-            activeNav === 'spesa' || activeNav === 'promemoria'
+            activeNav === 'spesa' || activeNav === 'promemoria' || activeNav === 'documenti'
               ? 'max-md:min-h-0 max-md:overflow-y-auto max-md:overscroll-contain'
               : ''
           } ${

@@ -76,8 +76,11 @@ import {
   ReminderPresetGroup,
   ReminderTemplatePreset,
 } from '../utils/remindersStore';
+import { extractPdfTextFromBytes } from '../utils/billImporter';
+import { inferCarDocumentSlot, parseCarDocumentText } from '../utils/carInsuranceParser';
 import {
   inferCarDocMetaForReminder,
+  inferSmartCarCategoryForQuickReminder,
   isCarRelatedReminder,
 } from '../utils/crossModuleSync';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
@@ -99,13 +102,16 @@ interface RemindersViewProps {
   onSignIn?: () => void;
   onOpenCar?: () => void;
   onOpenDocuments?: () => void;
-  onAddReminder: (reminder: Omit<HomeReminderRecord, 'id'>) => Promise<string | void>;
+  onAddReminder: (
+    reminder: Omit<HomeReminderRecord, 'id'>,
+    options?: { skipAutoDocCreation?: boolean }
+  ) => Promise<string | void>;
   onUpdateReminder: (id: string, reminder: Omit<HomeReminderRecord, 'id'>) => Promise<void>;
   onDeleteReminder: (id: string) => Promise<void>;
   onUploadLinkedDocument?: (
     docItem: Omit<HomeDocumentRecord, 'id'>,
     file: File,
-    options?: { isOlderVersion?: boolean; replacesDocId?: string }
+    options?: { isOlderVersion?: boolean; replacesDocId?: string; extractedText?: string }
   ) => Promise<HomeDocumentRecord>;
   onDeleteLinkedDocument?: (docId: string) => Promise<void>;
   onSaveNotifyConfig: (cfg: ReminderNotificationConfig) => Promise<void>;
@@ -983,7 +989,7 @@ export function RemindersView({
 
     const payload: Omit<HomeReminderRecord, 'id'> = {
       title: qTitle.trim().slice(0, 80),
-      category: 'altro',
+      category: inferSmartCarCategoryForQuickReminder(qTitle, qNotes, carProfile.plate),
       startDate: todayIso,
       durationYears: 0,
       durationMonths: 0,
@@ -1199,8 +1205,25 @@ export function RemindersView({
     }
     const baseFileName = file.name.replace(/\.[^/.]+$/, '').trim();
     const isCarDoc = isCarRelatedReminder(meta, carProfile.plate);
+    let extractedText = '';
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    if (isPdf && isCarDoc) {
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        extractedText = (await extractPdfTextFromBytes(bytes, 10)).trim();
+      } catch {
+        extractedText = '';
+      }
+    }
     const carDocMeta = isCarDoc
       ? inferCarDocMetaForReminder(meta, carProfile.plate)
+      : null;
+    const parsedCar = isCarDoc
+      ? parseCarDocumentText(
+          extractedText || [meta.title, meta.notes].filter(Boolean).join('\n'),
+          file.name,
+          carDocMeta?.slotType || inferCarDocumentSlot(file.name, extractedText, 'altro')
+        )
       : null;
 
     return await onUploadLinkedDocument(
@@ -1209,12 +1232,14 @@ export function RemindersView({
         category: carDocMeta ? carDocMeta.category : resolveReminderDocCategory(meta.category),
         provider:
           meta.bankName?.trim() ||
+          parsedCar?.provider ||
           (isCarDoc
             ? carProfile.insuranceCompany || `${carProfile.brand} ${carProfile.plate}`
             : meta.category === 'casa_mutuo'
               ? 'Mutuo Casa'
               : REMINDER_CATEGORY_META[meta.category]?.shortLabel || 'Promemoria'),
-        issueDate: normalizeReminderDateIso(meta.startDate) || todayIso,
+        issueDate: parsedCar?.issueDate || normalizeReminderDateIso(meta.startDate) || todayIso,
+        expiryDate: parsedCar?.expiryDate,
         referenceCode: carDocMeta
           ? carDocMeta.referenceCode
           : buildArticleDocumentRef(reminderId, 'altro'),
@@ -1222,7 +1247,8 @@ export function RemindersView({
         pinned: false,
         notes: `Documento allegato al promemoria (${meta.title})`,
       },
-      file
+      file,
+      extractedText ? { extractedText } : undefined
     );
   }
 
@@ -1305,6 +1331,16 @@ export function RemindersView({
     const effectiveTrackKm = isKmRelevantForm && fTrackKm;
     const effectiveRenewable = isRenewableRelevantForm && fRenewable;
     const effectiveBankName = isMortgageForm ? fBankName.trim().slice(0, 80) || undefined : undefined;
+    const nextDurationYears = Math.max(0, Number(fDurationYears) || 0);
+    const nextDurationMonths = Math.max(0, Number(fDurationMonths) || 0);
+    const nextDurationDays = Math.max(0, Number(fDurationDays) || 0);
+    const preserveExistingCustomEnd =
+      Boolean(existing?.customEndDate) &&
+      normStart === existing?.startDate &&
+      nextDurationYears === (existing?.durationYears ?? 0) &&
+      nextDurationMonths === (existing?.durationMonths ?? 0) &&
+      nextDurationDays === (existing?.durationDays ?? 0);
+
     const payload: Omit<HomeReminderRecord, 'id'> = fIsQuick
       ? {
           title: fTitle.trim(),
@@ -1330,16 +1366,24 @@ export function RemindersView({
           completedDate: existing?.completedDate,
           renewalCount: existing?.renewalCount ?? 0,
           lastNotifiedDate: existing?.lastNotifiedDate,
+          sourceDocId: existing?.sourceDocId,
+          sourceCarDeadlineKey: existing?.sourceCarDeadlineKey,
+          sourceCarLogId: existing?.sourceCarLogId,
+          quietanzaDocId: existing?.quietanzaDocId,
+          quietanzaFileKey: existing?.quietanzaFileKey,
+          quietanzaFileName: existing?.quietanzaFileName,
+          quietanzaFileMime: existing?.quietanzaFileMime,
+          quietanzaFileSize: existing?.quietanzaFileSize,
           notes: fNotes.trim() || undefined,
         }
       : {
           title: fTitle.trim(),
           category: fCategory,
           startDate: normStart,
-          durationYears: Math.max(0, Number(fDurationYears) || 0),
-          durationMonths: Math.max(0, Number(fDurationMonths) || 0),
-          durationDays: Math.max(0, Number(fDurationDays) || 0),
-          customEndDate: undefined,
+          durationYears: nextDurationYears,
+          durationMonths: nextDurationMonths,
+          durationDays: nextDurationDays,
+          customEndDate: preserveExistingCustomEnd ? existing?.customEndDate : undefined,
           trackKm: effectiveTrackKm,
           startKm: effectiveTrackKm && fStartKm.trim() ? Number(fStartKm) : undefined,
           intervalKm: effectiveTrackKm && fIntervalKm.trim() ? Number(fIntervalKm) : undefined,
@@ -1356,6 +1400,9 @@ export function RemindersView({
           paidPriceEur: parsePaidPriceInput(fPaidPriceEur),
           bankName: effectiveBankName,
           lastRenewalDate: existing?.lastRenewalDate,
+          sourceDocId: existing?.sourceDocId,
+          sourceCarDeadlineKey: existing?.sourceCarDeadlineKey,
+          sourceCarLogId: existing?.sourceCarLogId,
           quietanzaDocId: existing?.quietanzaDocId,
           quietanzaFileKey: existing?.quietanzaFileKey,
           quietanzaFileName: existing?.quietanzaFileName,
@@ -1382,7 +1429,9 @@ export function RemindersView({
       if (editingId) {
         await onUpdateReminder(editingId, payload);
       } else {
-        const createdId = await onAddReminder(payload);
+        const createdId = await onAddReminder(payload, {
+          skipAutoDocCreation: fPendingFiles.length > 0,
+        });
         if (createdId && fPendingFiles.length > 0 && onUploadLinkedDocument) {
           let uploadedCount = 0;
           for (const file of fPendingFiles) {
@@ -1393,6 +1442,8 @@ export function RemindersView({
                 category: payload.category,
                 startDate: payload.startDate,
                 bankName: payload.bankName,
+                notes: payload.notes,
+                sourceCarDeadlineKey: payload.sourceCarDeadlineKey,
               },
               file
             );
@@ -1439,19 +1490,34 @@ export function RemindersView({
     }
     const plate = (carProfile.plate || 'EA218ES').trim().toUpperCase();
     const cleanDate = normalizeReminderDateIso(docDateIso) || todayIso;
+    let extractedText = '';
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    if (isPdf) {
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        extractedText = (await extractPdfTextFromBytes(bytes, 10)).trim();
+      } catch {
+        extractedText = '';
+      }
+    }
+    const parsedCar = parseCarDocumentText(extractedText || item.title, file.name, 'quietanza');
     return await onUploadLinkedDocument(
       {
         title: `Quietanza ${item.title} (${formatIsoToItDate(cleanDate)})`.slice(0, 120),
         category: 'Assicurazioni',
-        provider: carProfile.insuranceCompany || 'Assicurazione Auto',
-        issueDate: cleanDate,
+        provider: parsedCar.provider || carProfile.insuranceCompany || 'Assicurazione Auto',
+        issueDate: parsedCar.issueDate || cleanDate,
+        expiryDate: parsedCar.expiryDate,
         referenceCode: buildCarDocumentRef('quietanza', plate),
         linkedReminderId: item.id,
         pinned: false,
         notes: `Quietanza di pagamento allegata da Promemoria (${item.title})`,
       },
       file,
-      replacesDocId ? { replacesDocId } : undefined
+      {
+        ...(replacesDocId ? { replacesDocId } : {}),
+        ...(extractedText ? { extractedText } : {}),
+      }
     );
   }
 

@@ -39,8 +39,11 @@ import {
   CarProfile,
   HomeDocumentRecord,
   HomeReminderRecord,
+  ParsedCarStructuredData,
 } from '../types/home';
+import { resolveApiUrl } from '../utils/apiBase';
 import { extractPdfTextFromBytes } from '../utils/billImporter';
+import { renderPdfPagesToJpegDataUrl } from '../utils/pdfItalianExtractor';
 import {
   buildCarDocumentRef,
   parseCarDocumentRef,
@@ -87,7 +90,7 @@ interface CarViewProps {
   onUploadCarDocument: (
     docItem: Omit<HomeDocumentRecord, 'id'>,
     file: File,
-    options?: { extractedText?: string }
+    options?: { extractedText?: string; carData?: ParsedCarStructuredData }
   ) => Promise<void>;
   onDeleteCarDocument: (docId: string) => Promise<void>;
   onAddLog: (entry: Omit<CarLogEntry, 'id'>) => Promise<void>;
@@ -499,20 +502,74 @@ export function CarView({
     setDocNotice(null);
     try {
       let extractedText = '';
-      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+      let imageBase64 = '';
+      const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      if (isPdf) {
         try {
           const bytes = new Uint8Array(await file.arrayBuffer());
           extractedText = (await extractPdfTextFromBytes(bytes, 10)).trim();
+          if (extractedText.length < 60) {
+            imageBase64 = (await renderPdfPagesToJpegDataUrl(bytes, 2)) || '';
+          }
         } catch {
           extractedText = '';
+        }
+      } else if (file.type.startsWith('image/')) {
+        try {
+          imageBase64 = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(file);
+          });
+        } catch {
+          imageBase64 = '';
         }
       } else if (file.type.startsWith('text/')) {
         extractedText = await file.text();
       }
 
-      const parsed = parseCarDocumentText(extractedText, file.name, pendingSlotUpload);
+      const initialParsed = parseCarDocumentText(extractedText, file.name, pendingSlotUpload);
+      let aiCarData: ParsedCarStructuredData | undefined;
+      if (imageBase64 || initialParsed.extractedSummary.length < 2) {
+        const classifyApiUrl = resolveApiUrl('/api/documents/classify');
+        if (classifyApiUrl) {
+          try {
+            const clsResp = await fetch(classifyApiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                fileName: file.name,
+                mimeType: file.type || (isPdf ? 'application/pdf' : 'image/jpeg'),
+                textContent: extractedText.slice(0, 18_000),
+                imageBase64: imageBase64 || undefined,
+              }),
+            });
+            if (clsResp.ok) {
+              const clsJson = (await clsResp.json()) as { carData?: ParsedCarStructuredData };
+              if (clsJson?.carData) aiCarData = clsJson.carData;
+            }
+          } catch {
+            // Fallback seamlessly to local parser
+          }
+        }
+      }
+
+      const parsed = parseCarDocumentText(extractedText, file.name, pendingSlotUpload, aiCarData);
+      const safeProfilePatch: Partial<CarProfile> = { ...parsed.profilePatch };
+      if (profile.plate && safeProfilePatch.plate && safeProfilePatch.plate !== profile.plate.toUpperCase()) {
+        delete safeProfilePatch.plate;
+      }
+      if (
+        typeof safeProfilePatch.currentKm === 'number' &&
+        typeof profile.currentKm === 'number' &&
+        safeProfilePatch.currentKm <= profile.currentKm
+      ) {
+        delete safeProfilePatch.currentKm;
+      }
+
       const hasPolicyUpdates = Object.keys(parsed.policyPatch).length > 0;
-      const hasProfileUpdates = Object.keys(parsed.profilePatch).length > 0;
+      const hasProfileUpdates = Object.keys(safeProfilePatch).length > 0;
 
       if (hasPolicyUpdates) {
         const mergedCoverages = [...insurancePolicy.coverages];
@@ -537,20 +594,24 @@ export function CarView({
       if (hasProfileUpdates) {
         await onSaveProfile({
           ...profile,
-          ...parsed.profilePatch,
+          ...safeProfilePatch,
         });
       }
 
+      const isInsuranceSlot =
+        parsed.detectedSlotType === 'certificato_assicurazione' ||
+        parsed.detectedSlotType === 'polizza_contratto' ||
+        parsed.detectedSlotType === 'attestato_rischio' ||
+        parsed.detectedSlotType === 'carta_verde' ||
+        parsed.detectedSlotType === 'quietanza';
+
       const docPayload: Omit<HomeDocumentRecord, 'id'> = {
         title: parsed.documentTitle,
-        category:
-          parsed.detectedSlotType === 'libretto_circolazione'
-            ? 'Auto & Veicoli'
-            : 'Assicurazioni',
-        provider: parsed.provider || insurancePolicy.company || 'ConTe.it',
+        category: isInsuranceSlot ? 'Assicurazioni' : 'Auto & Veicoli',
+        provider: parsed.provider || insurancePolicy.company || 'Auto / Veicolo',
         referenceCode: buildCarDocumentRef(parsed.detectedSlotType, profile.plate),
         issueDate: parsed.issueDate || new Date().toLocaleDateString('it-IT'),
-        expiryDate: parsed.expiryDate || insurancePolicy.endDate,
+        expiryDate: parsed.expiryDate || (isInsuranceSlot ? insurancePolicy.endDate : undefined),
         fileName: file.name,
         fileMime: file.type || 'application/pdf',
         fileSize: file.size,
@@ -564,6 +625,7 @@ export function CarView({
 
       await onUploadCarDocument(docPayload, file, {
         extractedText: extractedText || undefined,
+        carData: parsed.carData,
       });
 
       setDocNotice({
@@ -578,7 +640,7 @@ export function CarView({
             : [
                 'File salvato nel vault sicuro (accessibile anche nella sezione Documenti).',
               ]),
-          'Sincronizzato automaticamente con Documenti e Promemoria.',
+          'Sincronizzato automaticamente con Macchina, Documenti e Promemoria.',
         ],
       });
     } catch (err) {
@@ -785,10 +847,10 @@ export function CarView({
       .filter((r) => !r.completed)
       .map((reminder) => ({
         reminder,
-        lifecycle: computeReminderLifecycle(reminder, todayIso),
+        lifecycle: computeReminderLifecycle(reminder, todayIso, totals.displayKm),
       }))
       .sort((a, b) => a.lifecycle.remainingDays - b.lifecycle.remainingDays);
-  }, [carReminders, todayIso]);
+  }, [carReminders, todayIso, totals.displayKm]);
 
   const otherCarDocuments = useMemo(() => {
     const slotTypes = new Set(CAR_DOCUMENT_SLOTS.map((s) => s.slotType));
@@ -1499,6 +1561,22 @@ export function CarView({
                           )}
                           {reminder.intervalKm !== undefined && (
                             <span>· Ogni {reminder.intervalKm.toLocaleString('it-IT')} km</span>
+                          )}
+                          {reminder.trackKm && lifecycle.kmRemaining !== undefined && (
+                            <span
+                              className={
+                                lifecycle.kmRemaining <= 0
+                                  ? 'font-semibold text-rose-600 dark:text-rose-400'
+                                  : lifecycle.kmRemaining <= 1500
+                                    ? 'font-semibold text-amber-700 dark:text-amber-300'
+                                    : ''
+                              }
+                            >
+                              ·{' '}
+                              {lifecycle.kmRemaining <= 0
+                                ? `Oltre soglia km (+${Math.abs(lifecycle.kmRemaining).toLocaleString('it-IT')} km)`
+                                : `Tra ${lifecycle.kmRemaining.toLocaleString('it-IT')} km`}
+                            </span>
                           )}
                         </div>
                       </div>
