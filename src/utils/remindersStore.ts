@@ -1,10 +1,12 @@
 import {
   CarProfile,
   HomeArticleRecord,
+  HomeDocumentRecord,
   HomeReminderRecord,
   ReminderCategory,
   ReminderNotificationConfig,
 } from '../types/home';
+import { parseArticleDocumentRef } from './carGroceryStore';
 
 export const SYSTEM_ROOM_REMINDERS = '__promemoria__';
 export const REMINDERS_CONFIG_DOC_ID = 'rem_notify_config';
@@ -115,6 +117,97 @@ function diffDays(fromDt: Date, toDt: Date): number {
   const utcFrom = Date.UTC(fromDt.getFullYear(), fromDt.getMonth(), fromDt.getDate());
   const utcTo = Date.UTC(toDt.getFullYear(), toDt.getMonth(), toDt.getDate());
   return Math.round((utcTo - utcFrom) / 86_400_000);
+}
+
+export function isCarInsuranceReminder(
+  reminder: Pick<HomeReminderRecord, 'title' | 'category'>
+): boolean {
+  const titleLower = (reminder.title || '').toLowerCase();
+  if (
+    reminder.category === 'auto_pagamento' &&
+    /(assicurazion|rca|polizza|conte)/i.test(titleLower)
+  ) {
+    return true;
+  }
+  return /(assicurazione\s*(auto|rca)|polizza\s*(auto|rca)|rca\s*auto)/i.test(titleLower);
+}
+
+export function isCarBatteryReminder(
+  reminder: Pick<HomeReminderRecord, 'title' | 'category'>
+): boolean {
+  const titleLower = (reminder.title || '').toLowerCase();
+  if (reminder.category === 'auto_manutenzione' && /\bbatteria\b/i.test(titleLower)) {
+    return true;
+  }
+  return /\bbatteria\b.*\bauto\b|\bauto\b.*\bbatteria\b/i.test(titleLower);
+}
+
+export function getReminderRenewButtonMeta(
+  reminder: Pick<HomeReminderRecord, 'title' | 'category'>
+): {
+  shortLabel: string;
+  desktopListLabel: string;
+  gridLabel: string;
+  sheetLabel: string;
+  counterWord: string;
+  actionPastLabel: string;
+  tooltip: string;
+} {
+  if (isCarInsuranceReminder(reminder)) {
+    return {
+      shortLabel: 'Rinnovata',
+      desktopListLabel: 'Rinnovata',
+      gridLabel: 'Rinnovata',
+      sheetLabel: 'Rinnovata (nuovo ciclo)...',
+      counterWord: 'Rinnovata',
+      actionPastLabel: 'rinnovata',
+      tooltip: 'Conferma rinnovo assicurazione e inserisci importo/quietanza',
+    };
+  }
+  if (reminder.category === 'auto_manutenzione' || isCarBatteryReminder(reminder)) {
+    return {
+      shortLabel: 'Sostituita',
+      desktopListLabel: 'Sostituita',
+      gridLabel: 'Sostituita (nuovo ciclo)',
+      sheetLabel: 'Sostituita oggi (nuovo ciclo)',
+      counterWord: 'Sostituita',
+      actionPastLabel: 'sostituita',
+      tooltip: 'Segna sostituita oggi e avvia nuovo ciclo',
+    };
+  }
+  return {
+    shortLabel: 'Rinnova',
+    desktopListLabel: 'Rinnovato oggi',
+    gridLabel: 'Effettuato oggi (nuovo ciclo)',
+    sheetLabel: 'Effettuato oggi (nuovo ciclo)',
+    counterWord: 'Rinnovato',
+    actionPastLabel: 'rinnovato',
+    tooltip: 'Segna effettuato oggi e avvia nuovo ciclo',
+  };
+}
+
+export function formatReminderPaidEur(amount?: number): string {
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) return '';
+  const rounded = Math.round(amount * 100) / 100;
+  if (Math.abs(rounded - Math.round(rounded)) < 0.005) {
+    return `${Math.round(rounded).toLocaleString('it-IT')} €`;
+  }
+  return `${rounded.toLocaleString('it-IT', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} €`;
+}
+
+export function getLinkedDocumentsForReminder(
+  documents: HomeDocumentRecord[] = [],
+  reminderId?: string | null,
+  excludeDocId?: string
+): HomeDocumentRecord[] {
+  if (!reminderId) return [];
+  return documents.filter((d) => {
+    if (excludeDocId && d.id === excludeDocId) return false;
+    return parseArticleDocumentRef(d.referenceCode)?.articleId === reminderId;
+  });
 }
 
 export function addDaysToIso(iso: string, days: number): string {
@@ -517,6 +610,43 @@ export function articleToReminder(article: HomeArticleRecord): HomeReminderRecor
         completedDate: parsed.completedDate || undefined,
         renewalCount: typeof parsed.renewalCount === 'number' ? parsed.renewalCount : 0,
         lastNotifiedDate: parsed.lastNotifiedDate || undefined,
+        paidPriceEur:
+          typeof parsed.paidPriceEur === 'number' &&
+          Number.isFinite(parsed.paidPriceEur) &&
+          parsed.paidPriceEur >= 0
+            ? Math.round(parsed.paidPriceEur * 100) / 100
+            : typeof article.purchasePriceEur === 'number' &&
+                Number.isFinite(article.purchasePriceEur) &&
+                article.purchasePriceEur >= 0
+              ? Math.round(article.purchasePriceEur * 100) / 100
+              : undefined,
+        bankName:
+          typeof parsed.bankName === 'string' && parsed.bankName.trim()
+            ? parsed.bankName.trim().slice(0, 80)
+            : undefined,
+        lastRenewalDate: normalizeReminderDateIso(parsed.lastRenewalDate) || undefined,
+        quietanzaDocId:
+          typeof parsed.quietanzaDocId === 'string' && parsed.quietanzaDocId.trim()
+            ? parsed.quietanzaDocId.trim().slice(0, 80)
+            : undefined,
+        quietanzaFileKey:
+          typeof parsed.quietanzaFileKey === 'string' && parsed.quietanzaFileKey.trim()
+            ? parsed.quietanzaFileKey.trim().slice(0, 80)
+            : undefined,
+        quietanzaFileName:
+          typeof parsed.quietanzaFileName === 'string' && parsed.quietanzaFileName.trim()
+            ? parsed.quietanzaFileName.trim().slice(0, 140)
+            : undefined,
+        quietanzaFileMime:
+          typeof parsed.quietanzaFileMime === 'string' && parsed.quietanzaFileMime.trim()
+            ? parsed.quietanzaFileMime.trim().slice(0, 80)
+            : undefined,
+        quietanzaFileSize:
+          typeof parsed.quietanzaFileSize === 'number' &&
+          Number.isFinite(parsed.quietanzaFileSize) &&
+          parsed.quietanzaFileSize > 0
+            ? Math.round(parsed.quietanzaFileSize)
+            : undefined,
         capacityPct:
           typeof parsed.capacityPct === 'number' && Number.isFinite(parsed.capacityPct)
             ? Math.min(100, Math.max(0, Math.round(parsed.capacityPct * 10) / 10))
@@ -543,6 +673,12 @@ export function articleToReminder(article: HomeArticleRecord): HomeReminderRecor
     notifyWhatsapp: false,
     renewable: true,
     completed: false,
+    paidPriceEur:
+      typeof article.purchasePriceEur === 'number' &&
+      Number.isFinite(article.purchasePriceEur) &&
+      article.purchasePriceEur >= 0
+        ? Math.round(article.purchasePriceEur * 100) / 100
+        : undefined,
     notes: article.notes || undefined,
   };
 }
@@ -552,7 +688,31 @@ export function reminderToArticlePayload(
 ): Omit<HomeArticleRecord, 'id'> {
   const startIso = normalizeReminderDateIso(reminder.startDate) || toIsoLocal(new Date());
   const dueIso = computeReminderLifecycle({ ...reminder, id: 'preview', startDate: startIso }, startIso).dueDateIso;
-  const serialized = JSON.stringify({ ...reminder, startDate: startIso }).slice(0, 12_000);
+  const cleanPaid =
+    typeof reminder.paidPriceEur === 'number' &&
+    Number.isFinite(reminder.paidPriceEur) &&
+    reminder.paidPriceEur >= 0
+      ? Math.min(1_000_000, Math.round(reminder.paidPriceEur * 100) / 100)
+      : undefined;
+  const cleanBank = reminder.bankName?.trim().slice(0, 80) || undefined;
+  const normalizedReminder: Omit<HomeReminderRecord, 'id'> = {
+    ...reminder,
+    startDate: startIso,
+    paidPriceEur: cleanPaid,
+    bankName: cleanBank,
+    lastRenewalDate: normalizeReminderDateIso(reminder.lastRenewalDate) || undefined,
+    quietanzaDocId: reminder.quietanzaDocId?.trim() || undefined,
+    quietanzaFileKey: reminder.quietanzaFileKey?.trim() || undefined,
+    quietanzaFileName: reminder.quietanzaFileName?.trim() || undefined,
+    quietanzaFileMime: reminder.quietanzaFileMime?.trim() || undefined,
+    quietanzaFileSize:
+      typeof reminder.quietanzaFileSize === 'number' &&
+      Number.isFinite(reminder.quietanzaFileSize) &&
+      reminder.quietanzaFileSize > 0
+        ? Math.round(reminder.quietanzaFileSize)
+        : undefined,
+  };
+  const serialized = JSON.stringify(normalizedReminder).slice(0, 12_000);
   const cleanNotes = reminder.notes?.trim().slice(0, 240);
   return {
     name: reminder.title.trim().slice(0, 80) || 'Promemoria',
@@ -562,10 +722,15 @@ export function reminderToArticlePayload(
     room: SYSTEM_ROOM_REMINDERS,
     familyWarranty: Boolean(reminder.notifyEnabled),
     purchaseDate: formatIsoToItDate(startIso).slice(0, 20),
+    purchasePriceEur: cleanPaid,
     warrantyEnd: formatIsoToItDate(dueIso).slice(0, 20),
     specs: `NOTIFY:${reminder.notifyEnabled ? 'ON' : 'OFF'}|LEAD:${reminder.leadMonths}M${reminder.leadDays}D|DONE:${reminder.completed ? 1 : 0}${
       reminder.isQuick ? `|QUICK:${reminder.repeatDaily ? 'DAILY' : 'ONCE'}` : ''
-    }${typeof reminder.capacityPct === 'number' ? `|CAP:${reminder.capacityPct}%` : ''}`.slice(
+    }${cleanPaid !== undefined ? `|PAG:${cleanPaid}` : ''}${
+      cleanBank ? `|BANK:${cleanBank.slice(0, 32)}` : ''
+    }${
+      typeof reminder.capacityPct === 'number' ? `|CAP:${reminder.capacityPct}%` : ''
+    }`.slice(
       0,
       240
     ),
@@ -578,14 +743,19 @@ export interface ReminderTemplatePreset {
   key: string;
   label: string;
   description: string;
-  build: (todayIso: string, carProfile: CarProfile) => Omit<HomeReminderRecord, 'id'>;
+  alwaysAllowMultiple?: boolean;
+  build: (
+    todayIso: string,
+    carProfile: CarProfile,
+    customItemName?: string
+  ) => Omit<HomeReminderRecord, 'id'>;
 }
 
 export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
   {
     key: 'car_battery',
     label: 'Batteria Auto (4,5 anni)',
-    description: 'Monitoraggio batteria auto · durata 4 anni e 6 mesi · capacità % e preavviso personalizzabile',
+    description: 'Monitoraggio batteria auto · durata 4 anni e 6 mesi · capacità %',
     build: (todayIso, carProfile) => ({
       title: `Batteria Auto (${carProfile.brand} ${carProfile.plate})`,
       category: 'auto_manutenzione',
@@ -603,30 +773,39 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewalCount: 0,
       capacityPct: carProfile.batteryCapacityPct,
       capacityCheckedDate: normalizeReminderDateIso(carProfile.batteryCapacityDate) || undefined,
-      notes: 'Durata media 4 anni e mezzo. Avviso quotidiano fino alla sostituzione.',
+      notes: undefined,
     }),
   },
   {
-    key: 'iphone_return',
-    label: 'Restituzione iPhone (2 anni)',
-    description: 'Reso/riscatto dispositivo entro 2 anni · avviso 2 mesi prima',
-    build: (todayIso) => ({
-      title: 'Restituzione iPhone',
-      category: 'reso_garanzia',
-      startDate: todayIso,
-      durationYears: 2,
-      durationMonths: 0,
-      durationDays: 0,
-      notifyEnabled: true,
-      leadMonths: 2,
-      leadDays: 0,
-      notifyEmail: true,
-      notifyWhatsapp: true,
-      renewable: false,
-      completed: false,
-      renewalCount: 0,
-      notes: 'Controlla condizioni dispositivo e scadenza restituzione/permuta.',
-    }),
+    key: 'amazon_return',
+    label: 'Restituzione Amazon (2 anni)',
+    description: 'Reso articolo Amazon entro 2 anni · Email + WhatsApp 3 mesi prima',
+    alwaysAllowMultiple: true,
+    build: (todayIso, _carProfile, customItemName) => {
+      const cleanName = (customItemName || '').trim();
+      const title = cleanName
+        ? /^restituzione/i.test(cleanName)
+          ? cleanName.slice(0, 80)
+          : `Restituzione Amazon · ${cleanName}`.slice(0, 80)
+        : 'Restituzione Amazon';
+      return {
+        title,
+        category: 'reso_garanzia',
+        startDate: todayIso,
+        durationYears: 2,
+        durationMonths: 0,
+        durationDays: 0,
+        notifyEnabled: true,
+        leadMonths: 3,
+        leadDays: 0,
+        notifyEmail: true,
+        notifyWhatsapp: true,
+        renewable: false,
+        completed: false,
+        renewalCount: 0,
+        notes: undefined,
+      };
+    },
   },
   {
     key: 'mortgage_30y',
@@ -647,7 +826,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: false,
       completed: false,
       renewalCount: 0,
-      notes: 'Monitoraggio avanzamento piano di ammortamento trentennale (nessuna notifica).',
+      notes: undefined,
     }),
   },
   {
@@ -672,9 +851,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewable: true,
       completed: false,
       renewalCount: 0,
-      notes: carProfile.oilSpec
-        ? `Olio ${carProfile.oilSpec} + filtro olio.`
-        : 'Cambio olio motore e filtro olio (verifica specifica e km in auto).',
+      notes: undefined,
     }),
   },
   {
@@ -701,7 +878,7 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
         renewable: true,
         completed: false,
         renewalCount: 0,
-        notes: `Targa ${carProfile.plate} · Verifica preventivi prima della scadenza.`,
+        notes: undefined,
       };
     },
   },
@@ -709,26 +886,74 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
     key: 'car_bollo',
     label: 'Bollo Auto Annuale',
     description: 'Tassa automobilistica annuale con avviso 1 mese prima',
-    build: (todayIso, carProfile) => ({
-      title: `Pagamento Bollo Auto (${carProfile.plate})`,
-      category: 'auto_pagamento',
-      startDate: todayIso,
-      durationYears: 1,
-      durationMonths: 0,
-      durationDays: 0,
-      customEndDate: normalizeReminderDateIso(carProfile.bolloExpiry) || undefined,
-      notifyEnabled: true,
-      leadMonths: 1,
-      leadDays: 0,
-      notifyEmail: true,
-      notifyWhatsapp: false,
-      renewable: true,
-      completed: false,
-      renewalCount: 0,
-      notes: 'Verifica eventuali riduzioni regionali per impianto GPL.',
-    }),
+    build: (todayIso, carProfile) => {
+      const endIso = normalizeReminderDateIso(carProfile.bolloExpiry);
+      const startIso = endIso
+        ? toIsoLocal(addDurationToDate(parseIsoLocalDate(endIso)!, -1, 0, 0))
+        : todayIso;
+      return {
+        title: `Pagamento Bollo Auto (${carProfile.plate})`,
+        category: 'auto_pagamento',
+        startDate: startIso,
+        durationYears: 1,
+        durationMonths: 0,
+        durationDays: 0,
+        notifyEnabled: true,
+        leadMonths: 1,
+        leadDays: 0,
+        notifyEmail: true,
+        notifyWhatsapp: false,
+        renewable: true,
+        completed: false,
+        renewalCount: 0,
+        notes: undefined,
+      };
+    },
   },
 ];
+
+export function isReminderPresetAlreadyPresent(
+  presetKey: string,
+  reminders: Pick<HomeReminderRecord, 'title' | 'category'>[]
+): boolean {
+  if (presetKey === 'amazon_return' || presetKey === 'iphone_return') return false;
+  if (presetKey === 'car_battery') {
+    return reminders.some((r) => isCarBatteryReminder(r));
+  }
+  if (presetKey === 'car_insurance') {
+    return reminders.some((r) => isCarInsuranceReminder(r));
+  }
+  if (presetKey === 'car_oil') {
+    return reminders.some(
+      (r) =>
+        (r.category === 'auto_manutenzione' && /\bolio\b/i.test(r.title)) ||
+        /cambio\s*olio/i.test(r.title)
+    );
+  }
+  if (presetKey === 'car_bollo') {
+    return reminders.some(
+      (r) =>
+        (r.category === 'auto_pagamento' && /\bbollo\b/i.test(r.title)) ||
+        /\bbollo\s*auto\b/i.test(r.title)
+    );
+  }
+  if (presetKey === 'mortgage_30y') {
+    return reminders.some(
+      (r) =>
+        (r.category === 'casa_mutuo' && /\bmutuo\b/i.test(r.title)) ||
+        /\bmutuo\b/i.test(r.title)
+    );
+  }
+  return false;
+}
+
+export function getAvailableReminderPresets(
+  reminders: Pick<HomeReminderRecord, 'title' | 'category'>[]
+): ReminderTemplatePreset[] {
+  return REMINDER_PRESETS.filter(
+    (preset) => preset.alwaysAllowMultiple || !isReminderPresetAlreadyPresent(preset.key, reminders)
+  );
+}
 
 export function buildDailyReminderDigestText(
   items: { reminder: HomeReminderRecord; lifecycle: ReminderLifecycleInfo }[],
@@ -775,6 +1000,9 @@ export function buildDailyReminderDigestText(
           reminder.capacityCheckedDate ? ` (al ${formatIsoToItDate(reminder.capacityCheckedDate)})` : ''
         }`
       );
+    }
+    if (reminder.bankName) {
+      lines.push(`   Banca: ${reminder.bankName}`);
     }
     if (reminder.notes) {
       lines.push(`   Note: ${reminder.notes}`);

@@ -487,6 +487,14 @@ export interface HomeReminderRecord {
   completedDate?: string;
   renewalCount?: number;
   lastNotifiedDate?: string; // YYYY-MM-DD
+  paidPriceEur?: number;
+  bankName?: string;
+  lastRenewalDate?: string; // YYYY-MM-DD
+  quietanzaDocId?: string;
+  quietanzaFileKey?: string;
+  quietanzaFileName?: string;
+  quietanzaFileMime?: string;
+  quietanzaFileSize?: number;
   capacityPct?: number; // 0-100 (es. stato capacità batteria auto)
   capacityCheckedDate?: string; // YYYY-MM-DD
   notes?: string;

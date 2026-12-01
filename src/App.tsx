@@ -531,6 +531,7 @@ import {
   groceryProductToArticlePayload,
   isCarLinkedDocument,
   parseArticleDocumentRef,
+  parseCarDocumentRef,
   parseGroceryShoppingListDoc,
   parseResearchDocumentRef,
   SPESA_PUSH_SUBSCRIPTIONS_DOC_ID,
@@ -5830,8 +5831,8 @@ export default function App() {
     await handleUpdateArticle(RECURRING_DOCS_CONFIG_DOC_ID, recurringConfigToArticlePayload(cfg));
   }
 
-  async function handleAddReminder(reminder: Omit<HomeReminderRecord, 'id'>) {
-    await handleAddArticle(reminderToArticlePayload(reminder), 'rem');
+  async function handleAddReminder(reminder: Omit<HomeReminderRecord, 'id'>): Promise<string | undefined> {
+    return await handleAddArticle(reminderToArticlePayload(reminder), 'rem');
   }
 
   async function handleUpdateReminder(id: string, reminder: Omit<HomeReminderRecord, 'id'>) {
@@ -5854,7 +5855,7 @@ export default function App() {
     docItem: Omit<HomeDocumentRecord, 'id'>,
     file: File,
     options?: { isOlderVersion?: boolean; replacesDocId?: string }
-  ) {
+  ): Promise<HomeDocumentRecord> {
     if (!user) throw new Error('Accedi per archiviare il documento su Firebase.');
     const isOlderVersion = Boolean(options?.isOlderVersion);
     const basePath = `users/${user.uid}/homeArticles`;
@@ -5865,6 +5866,7 @@ export default function App() {
 
     const resRef = parseResearchDocumentRef(docItem.referenceCode);
     const artRef = parseArticleDocumentRef(docItem.referenceCode);
+    const carRef = parseCarDocumentRef(docItem.referenceCode);
     const parentRes = resRef
       ? productResearches.find((r) => r.id === resRef.researchId)
       : undefined;
@@ -5883,7 +5885,13 @@ export default function App() {
             groupSection: 'Archivio',
             groupTitle: parentArt?.name || 'Documento collegato',
           }
-        : undefined;
+        : carRef
+          ? {
+              groupKey: `car:${carRef.plate}`,
+              groupSection: 'Macchina',
+              groupTitle: `Auto ${carRef.plate}`,
+            }
+          : undefined;
 
     const stored = await saveVaultFile(
       attachmentKey,
@@ -5907,13 +5915,16 @@ export default function App() {
       );
     }
 
-    const articlePayload = homeDocumentToArticlePayload({
+    const uploadedRecord: HomeDocumentRecord = {
       ...docItem,
+      id: docId,
       attachmentKey,
       fileName: stored.fileName,
       fileMime: stored.mimeType,
       fileSize: stored.size,
-    });
+    };
+
+    const articlePayload = homeDocumentToArticlePayload(uploadedRecord);
 
     const payload: Record<string, unknown> = {
       ownerId: user.uid,
@@ -5942,7 +5953,13 @@ export default function App() {
         changedFields: ['__new__'],
         changedDetails: [
           isOlderVersion ? 'Versione vecchia inclusa' : '',
-          resRef?.docType ? `Tipo: ${resRef.docType}` : artRef?.docType ? `Tipo: ${artRef.docType}` : '',
+          resRef?.docType
+            ? `Tipo: ${resRef.docType}`
+            : artRef?.docType
+              ? `Tipo: ${artRef.docType}`
+              : carRef?.slotType
+                ? `Tipo: ${carRef.slotType}`
+                : '',
           `File: ${stored.fileName}`,
         ].filter(Boolean),
         ...(docItem.cloudUrl?.trim() ? { sourceCloudUrl: docItem.cloudUrl.trim() } : {}),
@@ -5962,6 +5979,7 @@ export default function App() {
               ]
         );
       }
+      return uploadedRecord;
     } catch (error) {
       await deleteVaultFiles([attachmentKey], user.uid);
       handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
@@ -7888,7 +7906,9 @@ export default function App() {
               onUpdateDocument={handleUpdateDocument}
               onDeleteDocument={handleDeleteLinkedDocument}
               onSaveRecurringConfig={handleSaveRecurringDocsConfig}
-              onUploadLinkedDocument={handleUploadLinkedDocument}
+              onUploadLinkedDocument={async (docItem, file) => {
+                await handleUploadLinkedDocument(docItem, file);
+              }}
               onAddElectricityBill={handleAddElectricityBill}
               onAddWaterBill={handleAddWaterBill}
               onUpdateWaterBill={handleUpdateWaterBill}
@@ -7911,7 +7931,9 @@ export default function App() {
               onSignIn={handleSignIn}
               onSaveProfile={handleSaveCarProfile}
               onSaveInsurancePolicy={handleSaveCarPolicy}
-              onUploadCarDocument={handleUploadLinkedDocument}
+              onUploadCarDocument={async (docItem, file) => {
+                await handleUploadLinkedDocument(docItem, file);
+              }}
               onDeleteCarDocument={handleDeleteLinkedDocument}
               onAddLog={handleAddCarLog}
               onUpdateLog={handleUpdateCarLog}
@@ -7925,6 +7947,8 @@ export default function App() {
               reminders={reminders}
               notifyConfig={reminderNotifyConfig}
               carProfile={effectiveCarProfileForReminders}
+              carDocuments={carDocuments}
+              allDocuments={homeDocuments}
               todayIso={todayIso}
               ownerUid={activeUid}
               readOnly={!canEdit}
@@ -7934,6 +7958,8 @@ export default function App() {
               onAddReminder={handleAddReminder}
               onUpdateReminder={handleUpdateReminder}
               onDeleteReminder={handleDeleteArticle}
+              onUploadLinkedDocument={handleUploadLinkedDocument}
+              onDeleteLinkedDocument={handleDeleteLinkedDocument}
               onSaveNotifyConfig={handleSaveReminderNotifyConfig}
               onSendDailyDigestEmail={(items) => handleSendReminderDigestEmail(items, false)}
               onMarkNotifiedToday={handleMarkRemindersNotifiedToday}

@@ -9,12 +9,19 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Euro,
   ExternalLink,
+  Eye,
+  FileText,
   Gauge,
+  Landmark,
   LayoutGrid,
   List,
+  Loader2,
   Mail,
   MessageCircle,
+  Package,
+  Paperclip,
   Pencil,
   Plus,
   RefreshCw,
@@ -23,6 +30,7 @@ import {
   Search,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Trash2,
   X,
@@ -30,19 +38,33 @@ import {
 } from 'lucide-react';
 import {
   CarProfile,
+  HomeDocumentCategory,
+  HomeDocumentRecord,
   HomeReminderRecord,
   ReminderCategory,
   ReminderNotificationConfig,
 } from '../types/home';
 import { auth } from '../firebase';
 import { resolveApiUrl } from '../utils/apiBase';
+import { buildArticleDocumentRef, buildCarDocumentRef } from '../utils/carGroceryStore';
+import {
+  buildDocumentSharePayload,
+  formatFileSize,
+  MAX_CLOUD_FILE_BYTES,
+} from '../utils/documentVault';
 import {
   addDaysToIso,
+  addDurationToDate,
   buildDailyReminderDigestText,
   computeLocalTargetMs,
   computeReminderLifecycle,
   formatIsoToItDate,
+  formatReminderPaidEur,
   formatTimeHHMM,
+  getAvailableReminderPresets,
+  getLinkedDocumentsForReminder,
+  getReminderRenewButtonMeta,
+  isCarInsuranceReminder,
   normalizeReminderDateIso,
   normalizeTimeHHMM,
   REMINDER_CATEGORY_META,
@@ -51,6 +73,7 @@ import {
   ReminderTemplatePreset,
 } from '../utils/remindersStore';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { RemindersMobileView } from './RemindersMobileView';
 import { SwipeableSheet } from './SwipeableSheet';
 
@@ -58,15 +81,23 @@ interface RemindersViewProps {
   reminders: HomeReminderRecord[];
   notifyConfig: ReminderNotificationConfig;
   carProfile: CarProfile;
+  carDocuments?: HomeDocumentRecord[];
+  allDocuments?: HomeDocumentRecord[];
   todayIso: string;
   ownerUid?: string | null;
   readOnly?: boolean;
   isGmailConnected: boolean;
   sendingEmail: boolean;
   onSignIn?: () => void;
-  onAddReminder: (reminder: Omit<HomeReminderRecord, 'id'>) => Promise<void>;
+  onAddReminder: (reminder: Omit<HomeReminderRecord, 'id'>) => Promise<string | void>;
   onUpdateReminder: (id: string, reminder: Omit<HomeReminderRecord, 'id'>) => Promise<void>;
   onDeleteReminder: (id: string) => Promise<void>;
+  onUploadLinkedDocument?: (
+    docItem: Omit<HomeDocumentRecord, 'id'>,
+    file: File,
+    options?: { isOlderVersion?: boolean; replacesDocId?: string }
+  ) => Promise<HomeDocumentRecord>;
+  onDeleteLinkedDocument?: (docId: string) => Promise<void>;
   onSaveNotifyConfig: (cfg: ReminderNotificationConfig) => Promise<void>;
   onSendDailyDigestEmail: (
     dueItems: { reminder: HomeReminderRecord; lifecycle: ReminderLifecycleInfo }[]
@@ -210,10 +241,233 @@ export type EnrichedReminderEntry = {
   lifecycle: ReminderLifecycleInfo;
 };
 
+export interface ResolvedQuietanzaInfo {
+  hasQuietanza: boolean;
+  linkedDoc?: HomeDocumentRecord;
+  attachmentKey?: string;
+  fileName: string;
+  fileMime?: string;
+  fileSize?: number;
+}
+
+export function resolveReminderQuietanza(
+  reminder: HomeReminderRecord,
+  carDocuments: HomeDocumentRecord[] = []
+): ResolvedQuietanzaInfo | null {
+  const matchedDoc =
+    (reminder.quietanzaDocId
+      ? carDocuments.find((d) => d.id === reminder.quietanzaDocId)
+      : undefined) ||
+    (reminder.quietanzaFileKey
+      ? carDocuments.find((d) => d.attachmentKey === reminder.quietanzaFileKey)
+      : undefined);
+
+  const attachmentKey = matchedDoc?.attachmentKey || reminder.quietanzaFileKey;
+  const fileName =
+    matchedDoc?.fileName || reminder.quietanzaFileName || matchedDoc?.title || '';
+  if (!matchedDoc && !attachmentKey && !fileName) {
+    return null;
+  }
+  return {
+    hasQuietanza: Boolean(attachmentKey || matchedDoc),
+    linkedDoc: matchedDoc,
+    attachmentKey,
+    fileName: fileName || 'Quietanza assicurazione',
+    fileMime: matchedDoc?.fileMime || reminder.quietanzaFileMime,
+    fileSize: matchedDoc?.fileSize ?? reminder.quietanzaFileSize,
+  };
+}
+
+function parsePaidPriceInput(raw: string): number | undefined {
+  let clean = raw.trim().replace(/\s+/g, '');
+  if (!clean) return undefined;
+  if (clean.includes('.') && clean.includes(',')) {
+    clean = clean.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(clean)) {
+    clean = clean.replace(/\./g, '');
+  } else {
+    clean = clean.replace(',', '.');
+  }
+  const n = Number(clean);
+  if (!Number.isFinite(n) || n < 0) return undefined;
+  return Math.min(10_000_000, Math.round(n * 100) / 100);
+}
+
+type ToggleAccent = 'emerald' | 'sky' | 'brand' | 'indigo';
+
+const SWITCH_ACCENT_STYLES: Record<
+  ToggleAccent,
+  {
+    rowActive: string;
+    iconActive: string;
+    trackActive: string;
+    checkBadgeActive: string;
+  }
+> = {
+  emerald: {
+    rowActive:
+      'bg-emerald-50/75 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/35',
+    iconActive: 'text-emerald-600 dark:text-emerald-400',
+    trackActive: 'bg-emerald-600 dark:bg-emerald-400',
+    checkBadgeActive:
+      'bg-emerald-600 dark:bg-emerald-400 border-emerald-600 dark:border-emerald-400 text-white dark:text-slate-950',
+  },
+  sky: {
+    rowActive: 'bg-sky-50/75 dark:bg-sky-500/10 border-sky-200 dark:border-sky-500/35',
+    iconActive: 'text-sky-600 dark:text-sky-400',
+    trackActive: 'bg-sky-600 dark:bg-sky-400',
+    checkBadgeActive:
+      'bg-sky-600 dark:bg-sky-400 border-sky-600 dark:border-sky-400 text-white dark:text-slate-950',
+  },
+  brand: {
+    rowActive:
+      'bg-brand-50/70 dark:bg-brand-500/10 border-brand-200 dark:border-brand-500/35',
+    iconActive: 'text-brand-600 dark:text-brand-400',
+    trackActive: 'bg-brand-600 dark:bg-brand-400',
+    checkBadgeActive:
+      'bg-brand-600 dark:bg-brand-400 border-brand-600 dark:border-brand-400 text-white dark:text-slate-950',
+  },
+  indigo: {
+    rowActive:
+      'bg-indigo-50/75 dark:bg-indigo-500/10 border-indigo-200 dark:border-indigo-500/35',
+    iconActive: 'text-indigo-600 dark:text-indigo-400',
+    trackActive: 'bg-indigo-600 dark:bg-indigo-400',
+    checkBadgeActive:
+      'bg-indigo-600 dark:bg-indigo-400 border-indigo-600 dark:border-indigo-400 text-white dark:text-slate-950',
+  },
+};
+
+function StyledSwitchRow({
+  checked,
+  onChange,
+  label,
+  subtitle,
+  icon,
+  accent = 'emerald',
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  subtitle?: string;
+  icon?: React.ReactNode;
+  accent?: ToggleAccent;
+}) {
+  const styles = SWITCH_ACCENT_STYLES[accent];
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`w-full min-h-[44px] px-3 py-2 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+        checked
+          ? styles.rowActive
+          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+      }`}
+    >
+      <div className="flex items-center gap-2.5 min-w-0">
+        {icon && (
+          <span
+            className={`shrink-0 transition-colors ${
+              checked ? styles.iconActive : 'text-slate-400 dark:text-slate-500'
+            }`}
+          >
+            {icon}
+          </span>
+        )}
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-snug">
+            {label}
+          </div>
+          {subtitle && (
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug truncate">
+              {subtitle}
+            </div>
+          )}
+        </div>
+      </div>
+      <span
+        aria-hidden="true"
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+          checked ? styles.trackActive : 'bg-slate-300 dark:bg-slate-700'
+        }`}
+      >
+        <span
+          className={`inline-block h-4 w-4 rounded-full bg-white dark:bg-slate-950 shadow-xs transition-transform duration-200 ${
+            checked ? 'translate-x-4' : 'translate-x-0'
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
+function ChannelToggleCard({
+  checked,
+  onChange,
+  label,
+  icon,
+  accent = 'sky',
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  icon: React.ReactNode;
+  accent?: ToggleAccent;
+}) {
+  const styles = SWITCH_ACCENT_STYLES[accent];
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`min-h-[42px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
+        checked
+          ? styles.rowActive
+          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 opacity-80'
+      }`}
+    >
+      <span className="inline-flex items-center gap-2 min-w-0">
+        <span
+          className={`shrink-0 transition-colors ${
+            checked ? styles.iconActive : 'text-slate-400 dark:text-slate-500'
+          }`}
+        >
+          {icon}
+        </span>
+        <span
+          className={`text-xs truncate ${
+            checked
+              ? 'font-semibold text-slate-900 dark:text-slate-100'
+              : 'font-medium text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          {label}
+        </span>
+      </span>
+      <span
+        aria-hidden="true"
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+          checked ? styles.trackActive : 'bg-slate-300 dark:bg-slate-700'
+        }`}
+      >
+        <span
+          className={`inline-block h-4 w-4 rounded-full bg-white dark:bg-slate-950 shadow-xs transition-transform duration-200 ${
+            checked ? 'translate-x-4' : 'translate-x-0'
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
 export function RemindersView({
   reminders,
   notifyConfig,
   carProfile,
+  carDocuments = [],
+  allDocuments = [],
   todayIso,
   readOnly = false,
   isGmailConnected,
@@ -222,6 +476,8 @@ export function RemindersView({
   onAddReminder,
   onUpdateReminder,
   onDeleteReminder,
+  onUploadLinkedDocument,
+  onDeleteLinkedDocument,
   onSaveNotifyConfig,
   onSendDailyDigestEmail,
   onMarkNotifiedToday,
@@ -270,6 +526,39 @@ export function RemindersView({
   const [deleting, setDeleting] = useState(false);
   const [mobileActionTarget, setMobileActionTarget] = useState<EnrichedReminderEntry | null>(null);
 
+  const [renewInsuranceTarget, setRenewInsuranceTarget] = useState<HomeReminderRecord | null>(null);
+  const [renewDateIso, setRenewDateIso] = useState(todayIso);
+  const [renewPaidPrice, setRenewPaidPrice] = useState('');
+  const [renewQuietanzaFile, setRenewQuietanzaFile] = useState<File | null>(null);
+  const [renewingInsurance, setRenewingInsurance] = useState(false);
+
+  const [uploadingQuietanzaId, setUploadingQuietanzaId] = useState<string | null>(null);
+  const [uploadingDocReminderId, setUploadingDocReminderId] = useState<string | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<DocumentPreviewTarget | null>(null);
+  const [pendingDeleteQuietanza, setPendingDeleteQuietanza] = useState<HomeReminderRecord | null>(null);
+  const [deletingQuietanza, setDeletingQuietanza] = useState(false);
+  const [pendingDeleteLinkedDoc, setPendingDeleteLinkedDoc] = useState<{
+    doc: HomeDocumentRecord;
+    reminderTitle: string;
+  } | null>(null);
+  const [deletingLinkedDoc, setDeletingLinkedDoc] = useState(false);
+
+  const quietanzaInputRef = useRef<HTMLInputElement | null>(null);
+  const quietanzaTargetRef = useRef<HomeReminderRecord | null>(null);
+  const renewQuietanzaInputRef = useRef<HTMLInputElement | null>(null);
+  const modalDocInputRef = useRef<HTMLInputElement | null>(null);
+  const linkedDocInputRef = useRef<HTMLInputElement | null>(null);
+  const linkedDocTargetRef = useRef<HomeReminderRecord | null>(null);
+
+  const [showAmazonReturnModal, setShowAmazonReturnModal] = useState(false);
+  const [amazonItemName, setAmazonItemName] = useState('');
+  const [amazonStartDate, setAmazonStartDate] = useState(todayIso);
+  const [amazonLeadMonths, setAmazonLeadMonths] = useState('3');
+  const [amazonNotifyEmail, setAmazonNotifyEmail] = useState(true);
+  const [amazonNotifyWhatsapp, setAmazonNotifyWhatsapp] = useState(true);
+  const [amazonNotes, setAmazonNotes] = useState('');
+  const [savingAmazonReturn, setSavingAmazonReturn] = useState(false);
+
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err' | 'info'; text: string } | null>(null);
 
   // Quick Reminder Creator states
@@ -296,13 +585,13 @@ export function RemindersView({
   const [verifyingWhatsappBot, setVerifyingWhatsappBot] = useState(false);
 
   // Form states
+  const [fPresetKey, setFPresetKey] = useState<string | null>(null);
   const [fTitle, setFTitle] = useState('');
   const [fCategory, setFCategory] = useState<ReminderCategory>('auto_manutenzione');
   const [fStartDate, setFStartDate] = useState(todayIso);
   const [fDurationYears, setFDurationYears] = useState('1');
   const [fDurationMonths, setFDurationMonths] = useState('0');
   const [fDurationDays, setFDurationDays] = useState('0');
-  const [fCustomEndDate, setFCustomEndDate] = useState('');
   const [fIsQuick, setFIsQuick] = useState(false);
   const [fDueTime, setFDueTime] = useState('');
   const [fAlertStartDate, setFAlertStartDate] = useState(() => addDaysToIso(todayIso, 1));
@@ -318,9 +607,12 @@ export function RemindersView({
   const [fNotifyEmail, setFNotifyEmail] = useState(false);
   const [fNotifyWhatsapp, setFNotifyWhatsapp] = useState(true);
   const [fRenewable, setFRenewable] = useState(true);
+  const [fPaidPriceEur, setFPaidPriceEur] = useState('');
+  const [fBankName, setFBankName] = useState('');
   const [fCapacityPct, setFCapacityPct] = useState('');
   const [fCapacityCheckedDate, setFCapacityCheckedDate] = useState('');
   const [fNotes, setFNotes] = useState('');
+  const [fPendingFiles, setFPendingFiles] = useState<File[]>([]);
 
   const enrichedReminders = useMemo<EnrichedReminderEntry[]>(() => {
     return reminders
@@ -436,20 +728,55 @@ export function RemindersView({
     });
   }, [enrichedReminders, filterCategory, normalizedQuery]);
 
+  const availablePresets = useMemo(
+    () => getAvailableReminderPresets(reminders),
+    [reminders]
+  );
+
   const digestPayload = useMemo(() => {
     const items = dueTodayItems.length > 0 ? dueTodayItems : warningItems;
     return buildDailyReminderDigestText(items, carProfile);
   }, [dueTodayItems, warningItems, carProfile]);
 
+  const isMortgageForm = !fIsQuick && (fCategory === 'casa_mutuo' || fPresetKey === 'mortgage_30y');
+  const isBatteryForm =
+    !fIsQuick &&
+    (fPresetKey === 'car_battery' || /\bbatteria\b/i.test(fTitle) || fCapacityPct.trim().length > 0);
+  const isKmRelevantForm = !fIsQuick && ((fCategory === 'auto_manutenzione' && !isBatteryForm) || fTrackKm);
+  const isRenewableRelevantForm =
+    !fIsQuick &&
+    ((fCategory !== 'casa_mutuo' && fCategory !== 'reso_garanzia') || fRenewable);
+  const isInsuranceForm =
+    !fIsQuick &&
+    (fPresetKey === 'car_insurance' ||
+      isCarInsuranceReminder({ title: fTitle, category: fCategory }));
+
+  function handleFormCategoryChange(nextCategory: ReminderCategory) {
+    setFCategory(nextCategory);
+    if (nextCategory !== 'auto_manutenzione') {
+      setFTrackKm(false);
+      if (!/\bbatteria\b/i.test(fTitle)) {
+        setFCapacityPct('');
+        setFCapacityCheckedDate('');
+      }
+    }
+    if (nextCategory === 'casa_mutuo' || nextCategory === 'reso_garanzia') {
+      setFRenewable(false);
+    }
+    if (nextCategory !== 'casa_mutuo') {
+      setFBankName('');
+    }
+  }
+
   function applyPresetToForm(preset: ReminderTemplatePreset) {
     const built = preset.build(todayIso, carProfile);
-    setFTitle(built.title);
+    setFPresetKey(preset.key);
+    setFTitle(preset.key === 'amazon_return' ? '' : built.title);
     setFCategory(built.category);
     setFStartDate(built.startDate);
     setFDurationYears(String(built.durationYears ?? 0));
     setFDurationMonths(String(built.durationMonths ?? 0));
     setFDurationDays(String(built.durationDays ?? 0));
-    setFCustomEndDate(built.customEndDate || '');
     setFIsQuick(Boolean(built.isQuick));
     setFDueTime(built.dueTime || '');
     setFAlertStartDate(built.alertStartDate || built.startDate || todayIso);
@@ -463,9 +790,12 @@ export function RemindersView({
     setFNotifyEmail(built.notifyEmail);
     setFNotifyWhatsapp(built.notifyWhatsapp);
     setFRenewable(built.renewable);
+    setFPaidPriceEur(typeof built.paidPriceEur === 'number' ? String(built.paidPriceEur) : '');
+    setFBankName(built.bankName || '');
     setFCapacityPct(built.capacityPct !== undefined ? String(built.capacityPct) : '');
     setFCapacityCheckedDate(built.capacityCheckedDate || '');
     setFNotes(built.notes || '');
+    setFPendingFiles([]);
   }
 
   function openNewForm(preset?: ReminderTemplatePreset, prefillTitle?: string) {
@@ -473,13 +803,13 @@ export function RemindersView({
     if (preset) {
       applyPresetToForm(preset);
     } else {
+      setFPresetKey(null);
       setFTitle(prefillTitle || '');
       setFCategory('auto_manutenzione');
       setFStartDate(todayIso);
       setFDurationYears('1');
       setFDurationMonths('0');
       setFDurationDays('0');
-      setFCustomEndDate('');
       setFIsQuick(false);
       setFDueTime('');
       setFAlertStartDate(addDaysToIso(todayIso, 1));
@@ -493,9 +823,12 @@ export function RemindersView({
       setFNotifyEmail(false);
       setFNotifyWhatsapp(true);
       setFRenewable(true);
+      setFPaidPriceEur('');
+      setFBankName('');
       setFCapacityPct('');
       setFCapacityCheckedDate('');
       setFNotes('');
+      setFPendingFiles([]);
     }
     setShowForm(true);
   }
@@ -507,13 +840,13 @@ export function RemindersView({
       ? normalizeReminderDateIso(carProfile.batteryCapacityDate)
       : '';
     setEditingId(item.id);
+    setFPresetKey(null);
     setFTitle(item.title);
     setFCategory(item.category);
     setFStartDate(item.startDate);
     setFDurationYears(String(item.durationYears ?? 0));
     setFDurationMonths(String(item.durationMonths ?? 0));
     setFDurationDays(String(item.durationDays ?? 0));
-    setFCustomEndDate(item.customEndDate || '');
     setFIsQuick(Boolean(item.isQuick));
     setFDueTime(item.dueTime || '');
     setFAlertStartDate(item.alertStartDate || item.customEndDate || item.startDate);
@@ -527,6 +860,8 @@ export function RemindersView({
     setFNotifyEmail(item.notifyEmail);
     setFNotifyWhatsapp(item.notifyWhatsapp);
     setFRenewable(item.renewable);
+    setFPaidPriceEur(typeof item.paidPriceEur === 'number' ? String(item.paidPriceEur) : '');
+    setFBankName(item.bankName || '');
     setFCapacityPct(
       item.capacityPct !== undefined
         ? String(item.capacityPct)
@@ -536,6 +871,7 @@ export function RemindersView({
     );
     setFCapacityCheckedDate(item.capacityCheckedDate || fallbackCapDate || '');
     setFNotes(item.notes || '');
+    setFPendingFiles([]);
     setShowForm(true);
   }
 
@@ -724,25 +1060,219 @@ export function RemindersView({
     });
   }
 
-  async function handleQuickAddPreset(preset: ReminderTemplatePreset) {
+  function openAmazonReturnModal() {
     if (readOnly) return;
+    setAmazonItemName('');
+    setAmazonStartDate(todayIso);
+    setAmazonLeadMonths('3');
+    setAmazonNotifyEmail(true);
+    setAmazonNotifyWhatsapp(true);
+    setAmazonNotes('');
+    setShowAmazonReturnModal(true);
+  }
+
+  async function handleSubmitAmazonReturn(e: React.FormEvent) {
+    e.preventDefault();
+    if (readOnly) return;
+    const cleanName = amazonItemName.trim();
+    if (!cleanName) {
+      setNotice({
+        tone: 'err',
+        text: "Inserisci il nome dell'articolo da restituire su Amazon.",
+      });
+      return;
+    }
+    const cleanStart = normalizeReminderDateIso(amazonStartDate) || todayIso;
+    const preset = REMINDER_PRESETS.find((p) => p.key === 'amazon_return');
+    const basePayload = preset
+      ? preset.build(cleanStart, carProfile, cleanName)
+      : {
+          title: `Restituzione Amazon · ${cleanName}`.slice(0, 80),
+          category: 'reso_garanzia' as ReminderCategory,
+          startDate: cleanStart,
+          durationYears: 2,
+          durationMonths: 0,
+          durationDays: 0,
+          notifyEnabled: true,
+          leadMonths: 3,
+          leadDays: 0,
+          notifyEmail: true,
+          notifyWhatsapp: true,
+          renewable: false,
+          completed: false,
+          renewalCount: 0,
+          notes: undefined,
+        };
+    const leadM = Math.max(0, Math.min(24, Number(amazonLeadMonths) || 0));
+    const hasChannels = amazonNotifyEmail || amazonNotifyWhatsapp;
+    const payload: Omit<HomeReminderRecord, 'id'> = {
+      ...basePayload,
+      startDate: cleanStart,
+      notifyEnabled: hasChannels,
+      leadMonths: leadM,
+      leadDays: 0,
+      notifyEmail: amazonNotifyEmail,
+      notifyWhatsapp: amazonNotifyWhatsapp,
+      notes: amazonNotes.trim() || undefined,
+    };
+
+    setSavingAmazonReturn(true);
     setNotice(null);
-    const payload = preset.build(todayIso, carProfile);
-    await onAddReminder(payload);
-    setNotice({
-      tone: 'ok',
-      text: `Promemoria "${payload.title}" creato con i parametri consigliati. Puoi modificarlo in qualsiasi momento.`,
+    try {
+      await onAddReminder(payload);
+      const dueIso = computeReminderLifecycle(
+        { id: 'preview', ...payload },
+        cleanStart,
+        carProfile.currentKm
+      ).dueDateIso;
+      setShowAmazonReturnModal(false);
+      setAmazonItemName('');
+      setAmazonNotes('');
+      setNotice({
+        tone: 'ok',
+        text: `"${payload.title}" creato (scadenza 2 anni il ${formatIsoToItDate(dueIso)}${
+          hasChannels ? ` · avviso ${leadM} mesi prima` : ''
+        }).`,
+      });
+    } finally {
+      setSavingAmazonReturn(false);
+    }
+  }
+
+  function handleQuickAddPreset(preset: ReminderTemplatePreset) {
+    if (readOnly) return;
+    if (preset.key === 'amazon_return') {
+      openAmazonReturnModal();
+      return;
+    }
+    openNewForm(preset);
+  }
+
+  function resolveReminderDocCategory(category: ReminderCategory): HomeDocumentCategory {
+    if (category === 'casa_mutuo') return 'Casa & Mutuo';
+    if (category === 'auto_pagamento') return 'Assicurazioni';
+    if (category === 'auto_manutenzione') return 'Auto & Veicoli';
+    if (category === 'reso_garanzia') return 'Acquisti & Garanzie';
+    return 'Altro';
+  }
+
+  async function uploadDocumentForReminder(
+    reminderId: string,
+    meta: { title: string; category: ReminderCategory; startDate: string; bankName?: string },
+    file: File
+  ): Promise<HomeDocumentRecord | null> {
+    if (file.size > MAX_CLOUD_FILE_BYTES) {
+      setNotice({
+        tone: 'err',
+        text: `"${file.name}" supera il limite di ${formatFileSize(MAX_CLOUD_FILE_BYTES)}.`,
+      });
+      return null;
+    }
+    if (!onUploadLinkedDocument) {
+      setNotice({
+        tone: 'err',
+        text: 'Archivio documenti non disponibile al momento.',
+      });
+      return null;
+    }
+    const baseFileName = file.name.replace(/\.[^/.]+$/, '').trim();
+    return await onUploadLinkedDocument(
+      {
+        title: (baseFileName || `Allegato ${meta.title}`).slice(0, 120),
+        category: resolveReminderDocCategory(meta.category),
+        provider:
+          meta.bankName?.trim() ||
+          (meta.category === 'casa_mutuo'
+            ? 'Mutuo Casa'
+            : REMINDER_CATEGORY_META[meta.category]?.shortLabel || 'Promemoria'),
+        issueDate: normalizeReminderDateIso(meta.startDate) || todayIso,
+        referenceCode: buildArticleDocumentRef(reminderId, 'altro'),
+        pinned: false,
+        notes: `Documento allegato al promemoria (${meta.title})`,
+      },
+      file
+    );
+  }
+
+  async function handleAttachReminderDocument(item: HomeReminderRecord, file: File) {
+    if (readOnly) return;
+    setUploadingDocReminderId(item.id);
+    setNotice(null);
+    try {
+      const uploaded = await uploadDocumentForReminder(item.id, item, file);
+      if (uploaded) {
+        setNotice({
+          tone: 'ok',
+          text: `Documento "${uploaded.fileName || file.name}" allegato a "${item.title}" e salvato in Documenti.`,
+        });
+      }
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Errore durante il caricamento del documento.',
+      });
+    } finally {
+      setUploadingDocReminderId(null);
+    }
+  }
+
+  function handlePreviewLinkedDocument(item: HomeReminderRecord, linkedDoc: HomeDocumentRecord) {
+    if (!linkedDoc.attachmentKey) {
+      setNotice({
+        tone: 'err',
+        text: 'File del documento non trovato in archivio.',
+      });
+      return;
+    }
+    setPreviewTarget({
+      title: linkedDoc.title || linkedDoc.fileName || item.title,
+      subtitle: [
+        item.title,
+        linkedDoc.provider || null,
+        linkedDoc.fileName || null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      attachmentKey: linkedDoc.attachmentKey,
+      fileName: linkedDoc.fileName || linkedDoc.title || 'Documento',
+      mimeType: linkedDoc.fileMime,
+      sharePayload: buildDocumentSharePayload(linkedDoc),
+      readOnly,
     });
+  }
+
+  async function confirmDeleteLinkedDoc() {
+    if (!pendingDeleteLinkedDoc || readOnly || !onDeleteLinkedDocument) return;
+    setDeletingLinkedDoc(true);
+    setNotice(null);
+    try {
+      const { doc: targetDoc, reminderTitle } = pendingDeleteLinkedDoc;
+      await onDeleteLinkedDocument(targetDoc.id);
+      setPendingDeleteLinkedDoc(null);
+      setNotice({
+        tone: 'info',
+        text: `Documento "${targetDoc.fileName || targetDoc.title}" rimosso da "${reminderTitle}".`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Errore rimozione documento allegato.',
+      });
+    } finally {
+      setDeletingLinkedDoc(false);
+    }
   }
 
   async function handleSubmitForm(e: React.FormEvent) {
     e.preventDefault();
     if (!fTitle.trim() || readOnly) return;
     const normStart = normalizeReminderDateIso(fStartDate) || todayIso;
-    const normCustomEnd = normalizeReminderDateIso(fCustomEndDate) || undefined;
     const normAlertStart = normalizeReminderDateIso(fAlertStartDate) || todayIso;
     const normDueTime = normalizeTimeHHMM(fDueTime) || undefined;
     const existing = editingId ? reminders.find((r) => r.id === editingId) : undefined;
+    const effectiveTrackKm = isKmRelevantForm && fTrackKm;
+    const effectiveRenewable = isRenewableRelevantForm && fRenewable;
+    const effectiveBankName = isMortgageForm ? fBankName.trim().slice(0, 80) || undefined : undefined;
     const payload: Omit<HomeReminderRecord, 'id'> = fIsQuick
       ? {
           title: fTitle.trim(),
@@ -777,27 +1307,41 @@ export function RemindersView({
           durationYears: Math.max(0, Number(fDurationYears) || 0),
           durationMonths: Math.max(0, Number(fDurationMonths) || 0),
           durationDays: Math.max(0, Number(fDurationDays) || 0),
-          customEndDate: normCustomEnd,
-          trackKm: fTrackKm,
-          startKm: fTrackKm && fStartKm.trim() ? Number(fStartKm) : undefined,
-          intervalKm: fTrackKm && fIntervalKm.trim() ? Number(fIntervalKm) : undefined,
+          customEndDate: undefined,
+          trackKm: effectiveTrackKm,
+          startKm: effectiveTrackKm && fStartKm.trim() ? Number(fStartKm) : undefined,
+          intervalKm: effectiveTrackKm && fIntervalKm.trim() ? Number(fIntervalKm) : undefined,
           notifyEnabled: fNotifyEnabled,
           leadMonths: Math.max(0, Number(fLeadMonths) || 0),
           leadDays: Math.max(0, Number(fLeadDays) || 0),
           notifyEmail: fNotifyEnabled && fNotifyEmail,
           notifyWhatsapp: fNotifyEnabled && fNotifyWhatsapp,
-          renewable: fRenewable,
+          renewable: effectiveRenewable,
           completed: existing?.completed ?? false,
           completedDate: existing?.completedDate,
           renewalCount: existing?.renewalCount ?? 0,
           lastNotifiedDate: existing?.lastNotifiedDate,
-          capacityPct: (() => {
-            const clean = fCapacityPct.trim().replace(',', '.');
-            if (!clean) return undefined;
-            const n = Number(clean);
-            return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n * 10) / 10)) : undefined;
-          })(),
-          capacityCheckedDate: normalizeReminderDateIso(fCapacityCheckedDate) || undefined,
+          paidPriceEur: parsePaidPriceInput(fPaidPriceEur),
+          bankName: effectiveBankName,
+          lastRenewalDate: existing?.lastRenewalDate,
+          quietanzaDocId: existing?.quietanzaDocId,
+          quietanzaFileKey: existing?.quietanzaFileKey,
+          quietanzaFileName: existing?.quietanzaFileName,
+          quietanzaFileMime: existing?.quietanzaFileMime,
+          quietanzaFileSize: existing?.quietanzaFileSize,
+          capacityPct: isBatteryForm
+            ? (() => {
+                const clean = fCapacityPct.trim().replace(',', '.');
+                if (!clean) return undefined;
+                const n = Number(clean);
+                return Number.isFinite(n)
+                  ? Math.min(100, Math.max(0, Math.round(n * 10) / 10))
+                  : undefined;
+              })()
+            : undefined,
+          capacityCheckedDate: isBatteryForm
+            ? normalizeReminderDateIso(fCapacityCheckedDate) || undefined
+            : undefined,
           notes: fNotes.trim() || undefined,
         };
 
@@ -806,18 +1350,305 @@ export function RemindersView({
       if (editingId) {
         await onUpdateReminder(editingId, payload);
       } else {
-        await onAddReminder(payload);
+        const createdId = await onAddReminder(payload);
+        if (createdId && fPendingFiles.length > 0 && onUploadLinkedDocument) {
+          let uploadedCount = 0;
+          for (const file of fPendingFiles) {
+            const uploaded = await uploadDocumentForReminder(
+              createdId,
+              {
+                title: payload.title,
+                category: payload.category,
+                startDate: payload.startDate,
+                bankName: payload.bankName,
+              },
+              file
+            );
+            if (uploaded) uploadedCount += 1;
+          }
+          if (uploadedCount > 0) {
+            setNotice({
+              tone: 'ok',
+              text: `"${payload.title}" creato con ${uploadedCount} ${
+                uploadedCount === 1 ? 'documento allegato' : 'documenti allegati'
+              }.`,
+            });
+          }
+        }
       }
       setShowForm(false);
       setEditingId(null);
+      setFPresetKey(null);
+      setFPendingFiles([]);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function uploadQuietanzaDocument(
+    item: HomeReminderRecord,
+    file: File,
+    docDateIso: string,
+    replacesDocId?: string
+  ): Promise<HomeDocumentRecord | null> {
+    if (file.size > MAX_CLOUD_FILE_BYTES) {
+      setNotice({
+        tone: 'err',
+        text: `"${file.name}" supera il limite di ${formatFileSize(MAX_CLOUD_FILE_BYTES)}.`,
+      });
+      return null;
+    }
+    if (!onUploadLinkedDocument) {
+      setNotice({
+        tone: 'err',
+        text: 'Archivio documenti non disponibile al momento.',
+      });
+      return null;
+    }
+    const plate = (carProfile.plate || 'EA218ES').trim().toUpperCase();
+    const cleanDate = normalizeReminderDateIso(docDateIso) || todayIso;
+    return await onUploadLinkedDocument(
+      {
+        title: `Quietanza ${item.title} (${formatIsoToItDate(cleanDate)})`.slice(0, 120),
+        category: 'Assicurazioni',
+        provider: carProfile.insuranceCompany || 'Assicurazione Auto',
+        issueDate: cleanDate,
+        referenceCode: buildCarDocumentRef('quietanza', plate),
+        pinned: false,
+        notes: `Quietanza di pagamento allegata da Promemoria (${item.title})`,
+      },
+      file,
+      replacesDocId ? { replacesDocId } : undefined
+    );
+  }
+
+  async function handleAttachQuietanza(item: HomeReminderRecord, file: File) {
+    if (readOnly) return;
+    setUploadingQuietanzaId(item.id);
+    setNotice(null);
+    try {
+      const previousMeta = resolveReminderQuietanza(item, carDocuments);
+      const docDateIso = item.lastRenewalDate || item.startDate || todayIso;
+      const uploaded = await uploadQuietanzaDocument(
+        item,
+        file,
+        docDateIso,
+        previousMeta?.linkedDoc?.id
+      );
+      if (!uploaded) return;
+
+      const { id, ...rest } = item;
+      await onUpdateReminder(id, {
+        ...rest,
+        quietanzaDocId: uploaded.id,
+        quietanzaFileKey: uploaded.attachmentKey || undefined,
+        quietanzaFileName: uploaded.fileName || file.name,
+        quietanzaFileMime: uploaded.fileMime || file.type || undefined,
+        quietanzaFileSize: uploaded.fileSize ?? file.size,
+      });
+
+      if (previousMeta?.linkedDoc?.id && previousMeta.linkedDoc.id !== uploaded.id && onDeleteLinkedDocument) {
+        try {
+          await onDeleteLinkedDocument(previousMeta.linkedDoc.id);
+        } catch {
+          // ignore cleanup failure on replaced version
+        }
+      }
+
+      setNotice({
+        tone: 'ok',
+        text: `Quietanza "${uploaded.fileName || file.name}" allegata a "${item.title}" e salvata in Documenti.`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Errore durante il caricamento della quietanza.',
+      });
+    } finally {
+      setUploadingQuietanzaId(null);
+    }
+  }
+
+  function handlePreviewQuietanza(item: HomeReminderRecord) {
+    const qMeta = resolveReminderQuietanza(item, carDocuments);
+    if (!qMeta || !qMeta.attachmentKey) {
+      setNotice({
+        tone: 'err',
+        text: 'File della quietanza non trovato in archivio.',
+      });
+      return;
+    }
+    const syntheticDoc: HomeDocumentRecord = qMeta.linkedDoc || {
+      id: item.quietanzaDocId || `rem-q-${item.id}`,
+      title: `Quietanza ${item.title}`,
+      category: 'Assicurazioni',
+      provider: carProfile.insuranceCompany || 'Assicurazione Auto',
+      issueDate: item.lastRenewalDate || item.startDate,
+      attachmentKey: qMeta.attachmentKey,
+      fileName: qMeta.fileName,
+      fileMime: qMeta.fileMime,
+      fileSize: qMeta.fileSize,
+      pinned: false,
+    };
+    setPreviewTarget({
+      title: `Quietanza · ${item.title}`,
+      subtitle: [
+        qMeta.fileName,
+        typeof item.paidPriceEur === 'number'
+          ? `Pagata ${formatReminderPaidEur(item.paidPriceEur)}`
+          : null,
+        item.lastRenewalDate ? `Rinnovo ${formatIsoToItDate(item.lastRenewalDate)}` : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      attachmentKey: qMeta.attachmentKey,
+      fileName: qMeta.fileName,
+      mimeType: qMeta.fileMime,
+      sharePayload: buildDocumentSharePayload(syntheticDoc),
+      readOnly,
+    });
+  }
+
+  async function confirmDeleteQuietanza() {
+    if (!pendingDeleteQuietanza || readOnly) return;
+    setDeletingQuietanza(true);
+    setNotice(null);
+    try {
+      const target = pendingDeleteQuietanza;
+      const qMeta = resolveReminderQuietanza(target, carDocuments);
+      const { id, ...rest } = target;
+      await onUpdateReminder(id, {
+        ...rest,
+        quietanzaDocId: undefined,
+        quietanzaFileKey: undefined,
+        quietanzaFileName: undefined,
+        quietanzaFileMime: undefined,
+        quietanzaFileSize: undefined,
+      });
+      if (qMeta?.linkedDoc?.id && onDeleteLinkedDocument) {
+        await onDeleteLinkedDocument(qMeta.linkedDoc.id);
+      }
+      setPendingDeleteQuietanza(null);
+      setNotice({
+        tone: 'info',
+        text: `Quietanza rimossa da "${target.title}".`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Errore rimozione quietanza.',
+      });
+    } finally {
+      setDeletingQuietanza(false);
+    }
+  }
+
+  function openRenewInsuranceDialog(item: HomeReminderRecord) {
+    if (readOnly) return;
+    setRenewInsuranceTarget(item);
+    setRenewDateIso(todayIso);
+    setRenewPaidPrice('');
+    setRenewQuietanzaFile(null);
+  }
+
+  function openRenewOrCycle(item: HomeReminderRecord) {
+    if (readOnly) return;
+    if (isCarInsuranceReminder(item)) {
+      openRenewInsuranceDialog(item);
+      return;
+    }
+    void handleRenewCycle(item);
+  }
+
+  async function confirmRenewCarInsurance(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    if (!renewInsuranceTarget || readOnly) return;
+    const trimmedPrice = renewPaidPrice.trim();
+    const parsedPrice = parsePaidPriceInput(renewPaidPrice);
+    if (trimmedPrice && parsedPrice === undefined) {
+      setNotice({
+        tone: 'err',
+        text: 'Inserisci un importo valido in euro (es. 511 oppure 511,32).',
+      });
+      return;
+    }
+
+    const cleanDate = normalizeReminderDateIso(renewDateIso) || todayIso;
+    const item = renewInsuranceTarget;
+
+    setRenewingInsurance(true);
+    setNotice(null);
+    try {
+      let uploadedDoc: HomeDocumentRecord | null = null;
+      if (renewQuietanzaFile) {
+        uploadedDoc = await uploadQuietanzaDocument(item, renewQuietanzaFile, cleanDate);
+        if (!uploadedDoc) {
+          setRenewingInsurance(false);
+          return;
+        }
+      }
+
+      const { id, ...rest } = item;
+      const updatedCycle: Omit<HomeReminderRecord, 'id'> = {
+        ...rest,
+        startDate: cleanDate,
+        customEndDate: undefined,
+        durationYears:
+          (item.durationYears || 0) + (item.durationMonths || 0) + (item.durationDays || 0) > 0
+            ? item.durationYears
+            : 1,
+        startKm: item.trackKm ? (carProfile.currentKm ?? item.startKm) : item.startKm,
+        completed: false,
+        completedDate: undefined,
+        lastNotifiedDate: undefined,
+        capacityPct: undefined,
+        capacityCheckedDate: undefined,
+        renewalCount: (item.renewalCount || 0) + 1,
+        paidPriceEur: parsedPrice,
+        lastRenewalDate: cleanDate,
+        quietanzaDocId: uploadedDoc ? uploadedDoc.id : undefined,
+        quietanzaFileKey: uploadedDoc ? uploadedDoc.attachmentKey || undefined : undefined,
+        quietanzaFileName: uploadedDoc
+          ? uploadedDoc.fileName || renewQuietanzaFile?.name || undefined
+          : undefined,
+        quietanzaFileMime: uploadedDoc
+          ? uploadedDoc.fileMime || renewQuietanzaFile?.type || undefined
+          : undefined,
+        quietanzaFileSize: uploadedDoc
+          ? uploadedDoc.fileSize ?? renewQuietanzaFile?.size
+          : undefined,
+      };
+      await onUpdateReminder(id, updatedCycle);
+      const nextDueIso = computeReminderLifecycle(
+        { id, ...updatedCycle },
+        cleanDate,
+        carProfile.currentKm
+      ).dueDateIso;
+
+      setRenewInsuranceTarget(null);
+      setRenewQuietanzaFile(null);
+      setNotice({
+        tone: 'ok',
+        text: `"${item.title}" rinnovata dal ${formatIsoToItDate(cleanDate)} al ${formatIsoToItDate(
+          nextDueIso
+        )}${parsedPrice !== undefined ? ` · Pagata ${formatReminderPaidEur(parsedPrice)}` : ''}${
+          uploadedDoc ? ' · Quietanza allegata' : ''
+        }.`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Errore durante il rinnovo della polizza.',
+      });
+    } finally {
+      setRenewingInsurance(false);
     }
   }
 
   async function handleRenewCycle(item: HomeReminderRecord) {
     if (readOnly) return;
     const { id, ...rest } = item;
+    const renewMeta = getReminderRenewButtonMeta(item);
     await onUpdateReminder(id, {
       ...rest,
       startDate: todayIso,
@@ -831,7 +1662,9 @@ export function RemindersView({
     });
     setNotice({
       tone: 'ok',
-      text: `"${item.title}" rinnovato da oggi (${formatIsoToItDate(todayIso)}): nuovo ciclo avviato.`,
+      text: `"${item.title}": ${renewMeta.actionPastLabel} oggi (${formatIsoToItDate(
+        todayIso
+      )}), nuovo ciclo avviato.`,
     });
   }
 
@@ -1136,6 +1969,18 @@ export function RemindersView({
       `${reminder.title}`,
       `Scadenza: ${formatIsoToItDate(lifecycle.dueDateIso)} · ${lifecycle.remainingHumanLabel} (${pct}%)`,
     ];
+    if (reminder.bankName) {
+      lines.push(`Banca: ${reminder.bankName}`);
+    }
+    if (typeof reminder.paidPriceEur === 'number') {
+      const lbl =
+        reminder.category === 'casa_mutuo'
+          ? 'Importo'
+          : isCarInsuranceReminder(reminder)
+            ? 'Pagata'
+            : 'Pagato';
+      lines.push(`${lbl}: ${formatReminderPaidEur(reminder.paidPriceEur)}`);
+    }
     if (lifecycle.kmProgressPct !== undefined && reminder.intervalKm) {
       lines.push(
         `Km: ${lifecycle.kmElapsed?.toLocaleString('it-IT')}/${reminder.intervalKm.toLocaleString('it-IT')} km`
@@ -1179,6 +2024,10 @@ export function RemindersView({
         digestBody={digestPayload.body}
         notifyConfig={notifyConfig}
         carProfile={carProfile}
+        carDocuments={carDocuments}
+        allDocuments={allDocuments}
+        uploadingQuietanzaId={uploadingQuietanzaId}
+        uploadingDocReminderId={uploadingDocReminderId}
         todayIso={todayIso}
         readOnly={readOnly}
         isGmailConnected={isGmailConnected}
@@ -1196,9 +2045,19 @@ export function RemindersView({
         onOpenActionsSheet={(entry) => setMobileActionTarget(entry)}
         onAddQuickReminder={handleAddQuickReminderDirect}
         onQuickAddPreset={handleQuickAddPreset}
+        onOpenAmazonReturnModal={openAmazonReturnModal}
         onCompleteQuickToday={handleCompleteQuickToday}
         onSnoozeQuickOneHour={handleSnoozeQuickOneHour}
         onRenewCycle={handleRenewCycle}
+        onRequestRenewCarInsurance={openRenewInsuranceDialog}
+        onAttachQuietanza={handleAttachQuietanza}
+        onPreviewQuietanza={handlePreviewQuietanza}
+        onRequestDeleteQuietanza={(item) => setPendingDeleteQuietanza(item)}
+        onAttachDocument={handleAttachReminderDocument}
+        onPreviewLinkedDoc={handlePreviewLinkedDocument}
+        onRequestDeleteLinkedDoc={(item, linkedDoc) =>
+          setPendingDeleteLinkedDoc({ doc: linkedDoc, reminderTitle: item.title })
+        }
         onToggleCompleted={handleToggleCompleted}
         onRestoreReminderSnapshot={handleRestoreReminderSnapshot}
         onSendEmailNow={handleSendEmailNow}
@@ -1789,39 +2648,26 @@ export function RemindersView({
       </div>
 
       {/* ==================== QUICK PRESETS STRIP ==================== */}
-      {!readOnly && (
+      {!readOnly && availablePresets.length > 0 && (
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2 px-0.5">
             <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
-              <span>Modelli pronti · aggiungi in 1 tocco o personalizza</span>
+              <span>Modelli scadenze · apri anteprima e conferma</span>
             </h2>
           </div>
           <div className="flex md:flex-wrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 pb-0.5">
-            {REMINDER_PRESETS.map((preset) => (
-              <div
+            {availablePresets.map((preset) => (
+              <button
                 key={preset.key}
-                className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 overflow-hidden shrink-0"
+                type="button"
+                onClick={() => handleQuickAddPreset(preset)}
+                title={preset.description}
+                className="min-h-[42px] md:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
-                <button
-                  type="button"
-                  onClick={() => void handleQuickAddPreset(preset)}
-                  title={preset.description}
-                  className="min-h-[42px] md:min-h-[34px] px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>{preset.label}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openNewForm(preset)}
-                  title="Personalizza prima di salvare"
-                  aria-label={`Personalizza ${preset.label}`}
-                  className="min-w-[44px] min-h-[44px] md:min-w-[32px] md:min-h-[34px] flex items-center justify-center text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 border-l border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>{preset.label}</span>
+              </button>
             ))}
           </div>
         </section>
@@ -1939,6 +2785,7 @@ export function RemindersView({
                 {filteredItems.map(({ reminder, lifecycle }) => {
                   const catMeta =
                     REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
+                  const renewMeta = getReminderRenewButtonMeta(reminder);
                   const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
                   const isBattery = /\bbatteria\b/i.test(reminder.title);
                   const capPct =
@@ -2014,7 +2861,7 @@ export function RemindersView({
                             <>
                               <span aria-hidden="true">·</span>
                               <span className="font-mono tabular-nums">
-                                Rinnovato {reminder.renewalCount}x
+                                {renewMeta.counterWord} {reminder.renewalCount}x
                               </span>
                             </>
                           )}
@@ -2042,6 +2889,160 @@ export function RemindersView({
                         <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                           {reminder.title}
                         </h3>
+                        {(() => {
+                          const qMeta = resolveReminderQuietanza(reminder, carDocuments);
+                          const isUploadingQ = uploadingQuietanzaId === reminder.id;
+                          const linkedDocs = getLinkedDocumentsForReminder(
+                            allDocuments,
+                            reminder.id,
+                            reminder.quietanzaDocId
+                          );
+                          const isUploadingDoc = uploadingDocReminderId === reminder.id;
+                          const canQuickAttachDoc =
+                            !readOnly &&
+                            !reminder.isQuick &&
+                            (reminder.category === 'casa_mutuo' || linkedDocs.length > 0);
+                          const paidLabel =
+                            reminder.category === 'casa_mutuo'
+                              ? 'Importo'
+                              : isCarInsuranceReminder(reminder)
+                                ? 'Pagata'
+                                : 'Pagato';
+                          const hasMetaRow =
+                            Boolean(reminder.bankName) ||
+                            typeof reminder.paidPriceEur === 'number' ||
+                            Boolean(reminder.lastRenewalDate) ||
+                            Boolean(qMeta) ||
+                            isCarInsuranceReminder(reminder) ||
+                            linkedDocs.length > 0 ||
+                            canQuickAttachDoc;
+                          if (!hasMetaRow) return null;
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {reminder.bankName && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                                  <Landmark className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" />
+                                  <span className="max-w-[160px] truncate">{reminder.bankName}</span>
+                                </span>
+                              )}
+                              {typeof reminder.paidPriceEur === 'number' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
+                                  <Euro className="w-3 h-3 shrink-0" />
+                                  <span>{paidLabel} {formatReminderPaidEur(reminder.paidPriceEur)}</span>
+                                </span>
+                              )}
+                              {reminder.lastRenewalDate && (
+                                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                  Rinnovo {formatIsoToItDate(reminder.lastRenewalDate)}
+                                </span>
+                              )}
+                              {qMeta ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePreviewQuietanza(reminder)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 transition-colors"
+                                    title={`Apri quietanza: ${qMeta.fileName}`}
+                                  >
+                                    <FileText className="w-3 h-3 shrink-0" />
+                                    <span className="max-w-[160px] truncate">{qMeta.fileName}</span>
+                                  </button>
+                                  {!readOnly && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={isUploadingQ}
+                                        onClick={() => {
+                                          quietanzaTargetRef.current = reminder;
+                                          quietanzaInputRef.current?.click();
+                                        }}
+                                        title="Sostituisci quietanza"
+                                        className="p-1 rounded-md text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                                      >
+                                        {isUploadingQ ? (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        ) : (
+                                          <Paperclip className="w-3 h-3" />
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isUploadingQ}
+                                        onClick={() => setPendingDeleteQuietanza(reminder)}
+                                        title="Rimuovi quietanza"
+                                        className="p-1 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </>
+                                  )}
+                                </span>
+                              ) : !readOnly && isCarInsuranceReminder(reminder) ? (
+                                <button
+                                  type="button"
+                                  disabled={isUploadingQ}
+                                  onClick={() => {
+                                    quietanzaTargetRef.current = reminder;
+                                    quietanzaInputRef.current?.click();
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-dashed border-sky-300 dark:border-sky-500/40 bg-sky-50/60 dark:bg-sky-500/10 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100/70 dark:hover:bg-sky-500/20 disabled:opacity-50"
+                                >
+                                  {isUploadingQ ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Paperclip className="w-3 h-3" />
+                                  )}
+                                  <span>{isUploadingQ ? 'Caricamento...' : 'Allega quietanza'}</span>
+                                </button>
+                              ) : null}
+
+                              {linkedDocs.map((doc) => (
+                                <span key={doc.id} className="inline-flex items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePreviewLinkedDocument(reminder, doc)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/35 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 transition-colors"
+                                    title={`Apri documento: ${doc.fileName || doc.title}`}
+                                  >
+                                    <FileText className="w-3 h-3 shrink-0" />
+                                    <span className="max-w-[140px] truncate">{doc.fileName || doc.title}</span>
+                                  </button>
+                                  {!readOnly && onDeleteLinkedDocument && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPendingDeleteLinkedDoc({ doc, reminderTitle: reminder.title })
+                                      }
+                                      title="Rimuovi documento allegato"
+                                      className="p-1 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </span>
+                              ))}
+
+                              {canQuickAttachDoc && (
+                                <button
+                                  type="button"
+                                  disabled={isUploadingDoc}
+                                  onClick={() => {
+                                    linkedDocTargetRef.current = reminder;
+                                    linkedDocInputRef.current?.click();
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                                >
+                                  {isUploadingDoc ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Paperclip className="w-3 h-3" />
+                                  )}
+                                  <span>{isUploadingDoc ? 'Caricamento...' : 'Allega doc'}</span>
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                         {reminder.notes && (
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                             {reminder.notes}
@@ -2134,12 +3135,12 @@ export function RemindersView({
                           {reminder.renewable && (
                             <button
                               type="button"
-                              onClick={() => void handleRenewCycle(reminder)}
-                              title="Segna effettuato oggi e avvia nuovo ciclo"
+                              onClick={() => openRenewOrCycle(reminder)}
+                              title={renewMeta.tooltip}
                               className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
                             >
                               <RefreshCw className="w-3 h-3" />
-                              <span>Rinnovato oggi</span>
+                              <span>{renewMeta.desktopListLabel}</span>
                             </button>
                           )}
                           {(!reminder.renewable || reminder.completed) && (
@@ -2194,6 +3195,7 @@ export function RemindersView({
                 {filteredItems.map(({ reminder, lifecycle }) => {
                   const catMeta =
                     REMINDER_CATEGORY_META[reminder.category] || REMINDER_CATEGORY_META.altro;
+                  const renewMeta = getReminderRenewButtonMeta(reminder);
                   const pctRounded = Math.round(lifecycle.effectiveProgressPct * 10) / 10;
                   const isBattery = /\bbatteria\b/i.test(reminder.title);
                   const capPct =
@@ -2267,7 +3269,7 @@ export function RemindersView({
                               <>
                                 <span aria-hidden="true">·</span>
                                 <span className="font-mono tabular-nums">
-                                  Rinnovato {reminder.renewalCount}x
+                                  {renewMeta.counterWord} {reminder.renewalCount}x
                                 </span>
                               </>
                             )}
@@ -2275,6 +3277,36 @@ export function RemindersView({
                           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                             {reminder.title}
                           </h3>
+                          {(reminder.bankName ||
+                            typeof reminder.paidPriceEur === 'number' ||
+                            reminder.lastRenewalDate) && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {reminder.bankName && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                                  <Landmark className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" />
+                                  <span className="max-w-[160px] truncate">{reminder.bankName}</span>
+                                </span>
+                              )}
+                              {typeof reminder.paidPriceEur === 'number' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
+                                  <Euro className="w-3 h-3 shrink-0" />
+                                  <span>
+                                    {reminder.category === 'casa_mutuo'
+                                      ? 'Importo'
+                                      : isCarInsuranceReminder(reminder)
+                                        ? 'Pagata'
+                                        : 'Pagato'}{' '}
+                                    {formatReminderPaidEur(reminder.paidPriceEur)}
+                                  </span>
+                                </span>
+                              )}
+                              {reminder.lastRenewalDate && (
+                                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                  Rinnovo {formatIsoToItDate(reminder.lastRenewalDate)}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {!readOnly && (
@@ -2433,6 +3465,173 @@ export function RemindersView({
                         </p>
                       )}
 
+                      {(() => {
+                        const qMeta = resolveReminderQuietanza(reminder, carDocuments);
+                        const isUploadingQ = uploadingQuietanzaId === reminder.id;
+                        const linkedDocs = getLinkedDocumentsForReminder(
+                          allDocuments,
+                          reminder.id,
+                          reminder.quietanzaDocId
+                        );
+                        const isUploadingDoc = uploadingDocReminderId === reminder.id;
+                        const canQuickAttachDoc =
+                          !readOnly &&
+                          !reminder.isQuick &&
+                          (reminder.category === 'casa_mutuo' || linkedDocs.length > 0);
+                        if (!qMeta && !isCarInsuranceReminder(reminder) && linkedDocs.length === 0 && !canQuickAttachDoc) {
+                          return null;
+                        }
+                        return (
+                          <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5">
+                            {qMeta ? (
+                              <div className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 bg-sky-50/75 dark:bg-sky-500/10 border border-sky-200/80 dark:border-sky-500/25">
+                                <button
+                                  type="button"
+                                  onClick={() => handlePreviewQuietanza(reminder)}
+                                  className="min-w-0 flex-1 flex items-center gap-2 text-left hover:opacity-85 transition-opacity"
+                                >
+                                  <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-sky-900 dark:text-sky-100 truncate">
+                                      {qMeta.fileName}
+                                    </div>
+                                    <div className="text-[10px] text-sky-700/80 dark:text-sky-300/80">
+                                      Quietanza{qMeta.fileSize ? ` · ${formatFileSize(qMeta.fileSize)}` : ''} · Clicca per aprire
+                                    </div>
+                                  </div>
+                                </button>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePreviewQuietanza(reminder)}
+                                    title="Apri quietanza"
+                                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-500/35 text-[11px] font-semibold text-sky-700 dark:text-sky-300 inline-flex items-center gap-1"
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                    <span>Apri</span>
+                                  </button>
+                                  {!readOnly && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={isUploadingQ}
+                                        onClick={() => {
+                                          quietanzaTargetRef.current = reminder;
+                                          quietanzaInputRef.current?.click();
+                                        }}
+                                        title="Sostituisci quietanza"
+                                        className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-sky-600 disabled:opacity-50"
+                                      >
+                                        {isUploadingQ ? (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                          <Paperclip className="w-3.5 h-3.5" />
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isUploadingQ}
+                                        onClick={() => setPendingDeleteQuietanza(reminder)}
+                                        title="Rimuovi quietanza"
+                                        className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-100 disabled:opacity-50"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            ) : !readOnly && isCarInsuranceReminder(reminder) ? (
+                              <button
+                                type="button"
+                                disabled={isUploadingQ}
+                                onClick={() => {
+                                  quietanzaTargetRef.current = reminder;
+                                  quietanzaInputRef.current?.click();
+                                }}
+                                className="w-full min-h-[36px] px-3 py-1.5 rounded-xl border border-dashed border-sky-300 dark:border-sky-500/40 bg-sky-50/50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-sky-100/70 dark:hover:bg-sky-500/20 transition-colors disabled:opacity-50"
+                              >
+                                {isUploadingQ ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Paperclip className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isUploadingQ ? 'Caricamento quietanza...' : 'Allega quietanza (PDF o foto)'}</span>
+                              </button>
+                            ) : null}
+
+                            {linkedDocs.map((doc) => (
+                              <div
+                                key={doc.id}
+                                className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 bg-indigo-50/75 dark:bg-indigo-500/10 border border-indigo-200/80 dark:border-indigo-500/25"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handlePreviewLinkedDocument(reminder, doc)}
+                                  className="min-w-0 flex-1 flex items-center gap-2 text-left hover:opacity-85 transition-opacity"
+                                >
+                                  <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-indigo-950 dark:text-indigo-100 truncate">
+                                      {doc.fileName || doc.title}
+                                    </div>
+                                    <div className="text-[10px] text-indigo-700/80 dark:text-indigo-300/80">
+                                      Documento allegato{doc.fileSize ? ` · ${formatFileSize(doc.fileSize)}` : ''}
+                                    </div>
+                                  </div>
+                                </button>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePreviewLinkedDocument(reminder, doc)}
+                                    title="Apri documento"
+                                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-500/35 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1"
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                    <span>Apri</span>
+                                  </button>
+                                  {!readOnly && onDeleteLinkedDocument && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPendingDeleteLinkedDoc({ doc, reminderTitle: reminder.title })
+                                      }
+                                      title="Rimuovi documento allegato"
+                                      className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-100"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+
+                            {canQuickAttachDoc && (
+                              <button
+                                type="button"
+                                disabled={isUploadingDoc}
+                                onClick={() => {
+                                  linkedDocTargetRef.current = reminder;
+                                  linkedDocInputRef.current?.click();
+                                }}
+                                className="w-full min-h-[36px] px-3 py-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-slate-700 dark:text-slate-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+                              >
+                                {isUploadingDoc ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Paperclip className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {isUploadingDoc
+                                    ? 'Caricamento documento...'
+                                    : 'Allega documento (PDF o foto)'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px]">
                         <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
                           {reminder.notifyEnabled && (
@@ -2483,11 +3682,12 @@ export function RemindersView({
                             {reminder.renewable && (
                               <button
                                 type="button"
-                                onClick={() => void handleRenewCycle(reminder)}
+                                onClick={() => openRenewOrCycle(reminder)}
+                                title={renewMeta.tooltip}
                                 className="min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap"
                               >
                                 <RefreshCw className="w-3 h-3" />
-                                Effettuato oggi (nuovo ciclo)
+                                <span>{renewMeta.gridLabel}</span>
                               </button>
                             )}
                             {(!reminder.renewable || reminder.completed) && (
@@ -2532,7 +3732,13 @@ export function RemindersView({
       </div>
 
       {/* ==================== PORTALED MODALS & BOTTOM SHEETS (ABOVE MOBILE DOCK) ==================== */}
-      {(mobileActionTarget || (showForm && !readOnly) || pendingDelete) &&
+      {(mobileActionTarget ||
+        (showForm && !readOnly) ||
+        (showAmazonReturnModal && !readOnly) ||
+        pendingDelete ||
+        (renewInsuranceTarget && !readOnly) ||
+        (pendingDeleteQuietanza && !readOnly) ||
+        (pendingDeleteLinkedDoc && !readOnly)) &&
         (() => {
           const modalsPortalNode = (
             <>
@@ -2568,6 +3774,30 @@ export function RemindersView({
                       )}`
                     : `Scade ${formatIsoToItDate(mobileActionTarget.lifecycle.dueDateIso)}`}
                 </div>
+                {(mobileActionTarget.reminder.bankName ||
+                  typeof mobileActionTarget.reminder.paidPriceEur === 'number') && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    {mobileActionTarget.reminder.bankName && (
+                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                        <Landmark className="w-3 h-3 text-slate-500 dark:text-slate-400" />
+                        <span>{mobileActionTarget.reminder.bankName}</span>
+                      </div>
+                    )}
+                    {typeof mobileActionTarget.reminder.paidPriceEur === 'number' && (
+                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                        <Euro className="w-3 h-3" />
+                        <span>
+                          {mobileActionTarget.reminder.category === 'casa_mutuo'
+                            ? 'Importo'
+                            : isCarInsuranceReminder(mobileActionTarget.reminder)
+                              ? 'Pagata'
+                              : 'Pagato'}{' '}
+                          {formatReminderPaidEur(mobileActionTarget.reminder.paidPriceEur)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               <button
                 type="button"
@@ -2621,14 +3851,86 @@ export function RemindersView({
                   onClick={() => {
                     const target = mobileActionTarget.reminder;
                     setMobileActionTarget(null);
-                    void handleRenewCycle(target);
+                    openRenewOrCycle(target);
                   }}
                   className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 text-white text-sm font-semibold"
                 >
                   <RefreshCw className="w-4 h-4 shrink-0" />
-                  <span>Effettuato oggi (nuovo ciclo)</span>
+                  <span>{getReminderRenewButtonMeta(mobileActionTarget.reminder).sheetLabel}</span>
                 </button>
               )}
+
+              {(() => {
+                const target = mobileActionTarget.reminder;
+                const qMeta = resolveReminderQuietanza(target, carDocuments);
+                const linkedDocs = getLinkedDocumentsForReminder(
+                  allDocuments,
+                  target.id,
+                  target.quietanzaDocId
+                );
+                const showQuietanzaActions = Boolean(qMeta) || (!readOnly && isCarInsuranceReminder(target));
+                const showDocUploadAction = !readOnly && !target.isQuick && !isCarInsuranceReminder(target);
+                if (!showQuietanzaActions && linkedDocs.length === 0 && !showDocUploadAction) return null;
+                return (
+                  <>
+                    {qMeta && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileActionTarget(null);
+                          handlePreviewQuietanza(target);
+                        }}
+                        className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 text-sm font-semibold"
+                      >
+                        <Eye className="w-4 h-4 shrink-0" />
+                        <span className="truncate">Apri quietanza ({qMeta.fileName})</span>
+                      </button>
+                    )}
+                    {showQuietanzaActions && !readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileActionTarget(null);
+                          quietanzaTargetRef.current = target;
+                          quietanzaInputRef.current?.click();
+                        }}
+                        className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
+                      >
+                        <Paperclip className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                        <span>{qMeta ? 'Sostituisci file quietanza' : 'Allega quietanza (PDF o foto)'}</span>
+                      </button>
+                    )}
+                    {linkedDocs.map((doc) => (
+                      <button
+                        key={doc.id}
+                        type="button"
+                        onClick={() => {
+                          setMobileActionTarget(null);
+                          handlePreviewLinkedDocument(target, doc);
+                        }}
+                        className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 text-sm font-semibold"
+                      >
+                        <Eye className="w-4 h-4 shrink-0" />
+                        <span className="truncate">Apri {doc.fileName || doc.title}</span>
+                      </button>
+                    ))}
+                    {showDocUploadAction && onUploadLinkedDocument && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileActionTarget(null);
+                          linkedDocTargetRef.current = target;
+                          linkedDocInputRef.current?.click();
+                        }}
+                        className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
+                      >
+                        <Paperclip className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        <span>Allega documento (PDF o foto)</span>
+                      </button>
+                    )}
+                  </>
+                );
+              })()}
 
               {!readOnly && (
                 <button
@@ -2735,26 +4037,6 @@ export function RemindersView({
             </div>
 
             <div className="p-4 sm:p-5 space-y-4 overflow-y-auto text-xs">
-              {!editingId && (
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    Compila rapidamente da un modello:
-                  </div>
-                  <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
-                    {REMINDER_PRESETS.map((preset) => (
-                      <button
-                        key={`modal-${preset.key}`}
-                        type="button"
-                        onClick={() => applyPresetToForm(preset)}
-                        className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl whitespace-nowrap shrink-0 transition-colors"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1 sm:col-span-2 block">
                   <span className="text-slate-600 dark:text-slate-400 font-medium">
@@ -2764,7 +4046,15 @@ export function RemindersView({
                     type="text"
                     required
                     maxLength={80}
-                    placeholder="Es. Batteria Auto / Restituzione iPhone / Mutuo Casa"
+                    placeholder={
+                      isMortgageForm
+                        ? 'Es. Mutuo Casa'
+                        : isBatteryForm
+                          ? 'Es. Batteria Auto'
+                          : isInsuranceForm
+                            ? 'Es. Assicurazione Auto'
+                            : 'Es. Batteria Auto / Restituzione iPhone / Mutuo Casa'
+                    }
                     value={fTitle}
                     onChange={(e) => setFTitle(e.target.value)}
                     className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
@@ -2775,7 +4065,7 @@ export function RemindersView({
                   <span className="text-slate-600 dark:text-slate-400 font-medium">Categoria</span>
                   <select
                     value={fCategory}
-                    onChange={(e) => setFCategory(e.target.value as ReminderCategory)}
+                    onChange={(e) => handleFormCategoryChange(e.target.value as ReminderCategory)}
                     className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
                   >
                     {(Object.keys(REMINDER_CATEGORY_META) as ReminderCategory[]).map((cat) => (
@@ -2802,7 +4092,9 @@ export function RemindersView({
                 ) : (
                   <label className="space-y-1 block">
                     <span className="text-slate-600 dark:text-slate-400 font-medium">
-                      Data inizio / ultimo cambio *
+                      {fCategory === 'auto_manutenzione'
+                        ? 'Data inizio / ultimo cambio *'
+                        : 'Data inizio *'}
                     </span>
                     <input
                       type="date"
@@ -2829,235 +4121,513 @@ export function RemindersView({
                     />
                   </label>
 
-                  <div className="space-y-2 flex flex-col justify-center">
-                    <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={fRepeatDaily}
-                        onChange={(e) => setFRepeatDaily(e.target.checked)}
-                        className="w-4 h-4 rounded accent-emerald-600 shrink-0"
+                  <div className="space-y-2.5 flex flex-col justify-center">
+                    <StyledSwitchRow
+                      checked={fRepeatDaily}
+                      onChange={setFRepeatDaily}
+                      label="Ripeti ogni giorno"
+                      subtitle="Dalla data di partenza scelta"
+                      icon={<Repeat className="w-4 h-4" />}
+                      accent="emerald"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <ChannelToggleCard
+                        checked={fNotifyEmail}
+                        onChange={setFNotifyEmail}
+                        label="Email"
+                        icon={<Mail className="w-3.5 h-3.5" />}
+                        accent="sky"
                       />
-                      <span>Ripeti ogni giorno dalla data di partenza</span>
-                    </label>
-                    <div className="flex items-center gap-4">
-                      <label className="flex items-center gap-2 min-h-[32px] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={fNotifyEmail}
-                          onChange={(e) => setFNotifyEmail(e.target.checked)}
-                          className="w-4 h-4 rounded accent-sky-600"
-                        />
-                        <span className="text-slate-700 dark:text-slate-300">Avviso Email</span>
-                      </label>
-                      <label className="flex items-center gap-2 min-h-[32px] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={fNotifyWhatsapp}
-                          onChange={(e) => setFNotifyWhatsapp(e.target.checked)}
-                          className="w-4 h-4 rounded accent-emerald-600"
-                        />
-                        <span className="text-slate-700 dark:text-slate-300">Avviso WhatsApp</span>
-                      </label>
+                      <ChannelToggleCard
+                        checked={fNotifyWhatsapp}
+                        onChange={setFNotifyWhatsapp}
+                        label="WhatsApp"
+                        icon={<MessageCircle className="w-3.5 h-3.5" />}
+                        accent="emerald"
+                      />
                     </div>
                   </div>
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                    <label className="space-y-1 block">
-                      <span className="text-slate-600 dark:text-slate-400 font-medium">Anni</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="60"
-                        value={fDurationYears}
-                        onChange={(e) => setFDurationYears(e.target.value)}
-                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                      />
-                    </label>
-
-                    <label className="space-y-1 block">
-                      <span className="text-slate-600 dark:text-slate-400 font-medium">+ Mesi</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="11"
-                        value={fDurationMonths}
-                        onChange={(e) => setFDurationMonths(e.target.value)}
-                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                      />
-                    </label>
-
-                    <label className="space-y-1 block">
-                      <span className="text-slate-600 dark:text-slate-400 font-medium">+ Giorni</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="365"
-                        value={fDurationDays}
-                        onChange={(e) => setFDurationDays(e.target.value)}
-                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                      />
-                    </label>
-
-                    <label className="space-y-1 col-span-3 sm:col-span-1 block">
-                      <span className="text-slate-600 dark:text-slate-400 font-medium">
-                        Scadenza fissa (opz.)
-                      </span>
-                      <input
-                        type="date"
-                        value={normalizeReminderDateIso(fCustomEndDate)}
-                        onChange={(e) => setFCustomEndDate(e.target.value)}
-                        className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-                    {/* Notification Preferences */}
-                    <div className="space-y-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
-                      <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <label className="space-y-1 block">
+                        <span className="text-slate-600 dark:text-slate-400 font-medium">Anni</span>
                         <input
-                          type="checkbox"
-                          checked={fNotifyEnabled}
-                          onChange={(e) => setFNotifyEnabled(e.target.checked)}
-                          className="w-4 h-4 rounded accent-brand-600 shrink-0"
+                          type="number"
+                          min="0"
+                          max="60"
+                          value={fDurationYears}
+                          onChange={(e) => setFDurationYears(e.target.value)}
+                          className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
                         />
-                        <span>Attiva notifiche prima della scadenza</span>
                       </label>
 
-                      {fNotifyEnabled && (
-                        <div className="grid grid-cols-2 gap-2.5">
-                          <label className="space-y-1 block">
-                            <span className="text-slate-600 dark:text-slate-400">Mesi prima</span>
-                            <input
-                              type="number"
-                              min="0"
-                              max="24"
-                              value={fLeadMonths}
-                              onChange={(e) => setFLeadMonths(e.target.value)}
-                              className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                            />
-                          </label>
-                          <label className="space-y-1 block">
-                            <span className="text-slate-600 dark:text-slate-400">+ Giorni prima</span>
-                            <input
-                              type="number"
-                              min="0"
-                              max="90"
-                              value={fLeadDays}
-                              onChange={(e) => setFLeadDays(e.target.value)}
-                              className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                            />
-                          </label>
-                          <label className="flex items-center gap-2 min-h-[40px] cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={fNotifyEmail}
-                              onChange={(e) => setFNotifyEmail(e.target.checked)}
-                              className="w-4 h-4 rounded accent-sky-600"
-                            />
-                            <span className="text-slate-700 dark:text-slate-300">Avviso Email</span>
-                          </label>
-                          <label className="flex items-center gap-2 min-h-[40px] cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={fNotifyWhatsapp}
-                              onChange={(e) => setFNotifyWhatsapp(e.target.checked)}
-                              className="w-4 h-4 rounded accent-emerald-600"
-                            />
-                            <span className="text-slate-700 dark:text-slate-300">Avviso WhatsApp</span>
-                          </label>
-                        </div>
-                      )}
+                      <label className="space-y-1 block">
+                        <span className="text-slate-600 dark:text-slate-400 font-medium">+ Mesi</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="11"
+                          value={fDurationMonths}
+                          onChange={(e) => setFDurationMonths(e.target.value)}
+                          className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                        />
+                      </label>
+
+                      <label className="space-y-1 block">
+                        <span className="text-slate-600 dark:text-slate-400 font-medium">+ Giorni</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="365"
+                          value={fDurationDays}
+                          onChange={(e) => setFDurationDays(e.target.value)}
+                          className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                        />
+                      </label>
                     </div>
-
-                    {/* Renewal, KM, Battery Capacity, Notes */}
-                    <div className="space-y-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
-                      <div className="space-y-1.5">
-                        <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={fRenewable}
-                            onChange={(e) => setFRenewable(e.target.checked)}
-                            className="w-4 h-4 rounded accent-emerald-600 shrink-0"
-                          />
-                          <span>Ciclo rinnovabile (riparte al cambio)</span>
-                        </label>
-                        <label className="flex items-center gap-2.5 min-h-[36px] font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={fTrackKm}
-                            onChange={(e) => setFTrackKm(e.target.checked)}
-                            className="w-4 h-4 rounded accent-sky-600 shrink-0"
-                          />
-                          <span>Controlla anche i chilometri auto</span>
-                        </label>
-                      </div>
-
-                      {fTrackKm && (
-                        <div className="grid grid-cols-2 gap-2.5">
-                          <label className="space-y-1 block">
-                            <span className="text-slate-600 dark:text-slate-400">Km ultimo cambio</span>
-                            <input
-                              type="number"
-                              value={fStartKm}
-                              onChange={(e) => setFStartKm(e.target.value)}
-                              className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                            />
-                          </label>
-                          <label className="space-y-1 block">
-                            <span className="text-slate-600 dark:text-slate-400">Intervallo km</span>
-                            <input
-                              type="number"
-                              value={fIntervalKm}
-                              onChange={(e) => setFIntervalKm(e.target.value)}
-                              className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                            />
-                          </label>
+                    {(() => {
+                      const cleanStart = normalizeReminderDateIso(fStartDate) || todayIso;
+                      const previewLife = computeReminderLifecycle(
+                        {
+                          id: 'form-preview',
+                          title: fTitle || 'Promemoria',
+                          category: fCategory,
+                          startDate: cleanStart,
+                          durationYears: Math.max(0, Number(fDurationYears) || 0),
+                          durationMonths: Math.max(0, Number(fDurationMonths) || 0),
+                          durationDays: Math.max(0, Number(fDurationDays) || 0),
+                          notifyEnabled: fNotifyEnabled,
+                          leadMonths: Math.max(0, Number(fLeadMonths) || 0),
+                          leadDays: Math.max(0, Number(fLeadDays) || 0),
+                          notifyEmail: fNotifyEmail,
+                          notifyWhatsapp: fNotifyWhatsapp,
+                          renewable: isRenewableRelevantForm && fRenewable,
+                          completed: false,
+                        },
+                        todayIso,
+                        carProfile.currentKm
+                      );
+                      return (
+                        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 text-[11px] text-slate-600 dark:text-slate-300 font-mono tabular-nums">
+                          <span>Scadenza calcolata</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {formatIsoToItDate(previewLife.dueDateIso)} · {previewLife.durationLabel}
+                          </span>
                         </div>
-                      )}
-
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <label className="space-y-1 block">
-                          <span className="text-slate-600 dark:text-slate-400">Capacità % (opz.)</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="0.5"
-                            placeholder="Es. 36"
-                            value={fCapacityPct}
-                            onChange={(e) => setFCapacityPct(e.target.value)}
-                            className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                          />
-                        </label>
-                        <label className="space-y-1 block">
-                          <span className="text-slate-600 dark:text-slate-400">Data misura</span>
-                          <input
-                            type="date"
-                            value={normalizeReminderDateIso(fCapacityCheckedDate)}
-                            onChange={(e) => setFCapacityCheckedDate(e.target.value)}
-                            className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
-                          />
-                        </label>
-                      </div>
-                    </div>
+                      );
+                    })()}
                   </div>
+
+                  {(() => {
+                    const showExtraOptionsCard =
+                      isRenewableRelevantForm || isKmRelevantForm || isBatteryForm;
+                    return (
+                      <div
+                        className={`grid grid-cols-1 ${
+                          showExtraOptionsCard ? 'md:grid-cols-2' : ''
+                        } gap-3 pt-2 border-t border-slate-200 dark:border-slate-800`}
+                      >
+                        {/* Notification Preferences */}
+                        <div className="space-y-2.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
+                          <StyledSwitchRow
+                            checked={fNotifyEnabled}
+                            onChange={setFNotifyEnabled}
+                            label="Avvisi prima della scadenza"
+                            subtitle={
+                              fNotifyEnabled
+                                ? 'Notifiche attive nella finestra'
+                                : 'Solo barra vita, nessuna notifica'
+                            }
+                            icon={<Bell className="w-4 h-4" />}
+                            accent="brand"
+                          />
+
+                          {fNotifyEnabled && (
+                            <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                              <label className="space-y-1 block">
+                                <span className="text-slate-600 dark:text-slate-400">Mesi prima</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="24"
+                                  value={fLeadMonths}
+                                  onChange={(e) => setFLeadMonths(e.target.value)}
+                                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                                />
+                              </label>
+                              <label className="space-y-1 block">
+                                <span className="text-slate-600 dark:text-slate-400">+ Giorni prima</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="90"
+                                  value={fLeadDays}
+                                  onChange={(e) => setFLeadDays(e.target.value)}
+                                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                                />
+                              </label>
+                              <ChannelToggleCard
+                                checked={fNotifyEmail}
+                                onChange={setFNotifyEmail}
+                                label="Email"
+                                icon={<Mail className="w-3.5 h-3.5" />}
+                                accent="sky"
+                              />
+                              <ChannelToggleCard
+                                checked={fNotifyWhatsapp}
+                                onChange={setFNotifyWhatsapp}
+                                label="WhatsApp"
+                                icon={<MessageCircle className="w-3.5 h-3.5" />}
+                                accent="emerald"
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Context-Specific Options (Renewable / KM / Battery Capacity) */}
+                        {showExtraOptionsCard && (
+                          <div className="space-y-2.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
+                            {(isRenewableRelevantForm || isKmRelevantForm) && (
+                              <div className="space-y-2">
+                                {isRenewableRelevantForm && (
+                                  <StyledSwitchRow
+                                    checked={fRenewable}
+                                    onChange={setFRenewable}
+                                    label="Ciclo rinnovabile"
+                                    subtitle="Riparte automaticamente al rinnovo o sostituzione"
+                                    icon={<RefreshCw className="w-4 h-4" />}
+                                    accent="emerald"
+                                  />
+                                )}
+                                {isKmRelevantForm && (
+                                  <StyledSwitchRow
+                                    checked={fTrackKm}
+                                    onChange={setFTrackKm}
+                                    label="Controlla chilometri auto"
+                                    subtitle="Avvisa anche al raggiungimento dei km"
+                                    icon={<Gauge className="w-4 h-4" />}
+                                    accent="sky"
+                                  />
+                                )}
+                              </div>
+                            )}
+
+                            {isKmRelevantForm && fTrackKm && (
+                              <div className="grid grid-cols-2 gap-2.5">
+                                <label className="space-y-1 block">
+                                  <span className="text-slate-600 dark:text-slate-400">Km ultimo cambio</span>
+                                  <input
+                                    type="number"
+                                    value={fStartKm}
+                                    onChange={(e) => setFStartKm(e.target.value)}
+                                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                                  />
+                                </label>
+                                <label className="space-y-1 block">
+                                  <span className="text-slate-600 dark:text-slate-400">Intervallo km</span>
+                                  <input
+                                    type="number"
+                                    value={fIntervalKm}
+                                    onChange={(e) => setFIntervalKm(e.target.value)}
+                                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                                  />
+                                </label>
+                              </div>
+                            )}
+
+                            {isBatteryForm && (
+                              <div className="grid grid-cols-2 gap-2.5">
+                                <label className="space-y-1 block">
+                                  <span className="text-slate-600 dark:text-slate-400">Capacità % (opz.)</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    step="0.5"
+                                    placeholder="Es. 36"
+                                    value={fCapacityPct}
+                                    onChange={(e) => setFCapacityPct(e.target.value)}
+                                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                                  />
+                                </label>
+                                <label className="space-y-1 block">
+                                  <span className="text-slate-600 dark:text-slate-400">Data misura</span>
+                                  <input
+                                    type="date"
+                                    value={normalizeReminderDateIso(fCapacityCheckedDate)}
+                                    onChange={(e) => setFCapacityCheckedDate(e.target.value)}
+                                    className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                                  />
+                                </label>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </>
               )}
 
-              <label className="block space-y-1">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">Note (opz.)</span>
-                <input
-                  type="text"
-                  maxLength={240}
-                  placeholder="Dettagli, modello ricambio, importo rata, condizioni..."
-                  value={fNotes}
-                  onChange={(e) => setFNotes(e.target.value)}
-                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
-                />
-              </label>
+              {/* Polished Economic Details, Bank (for Mortgage), Notes & Attachments Card */}
+              <div className="bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 space-y-3">
+                {!fIsQuick && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {isMortgageForm && (
+                      <label className="block space-y-1">
+                        <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                          Banca mutuo (opz.)
+                        </span>
+                        <div className="relative">
+                          <Landmark className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            maxLength={80}
+                            placeholder="Es. Intesa Sanpaolo, UniCredit, ING..."
+                            value={fBankName}
+                            onChange={(e) => setFBankName(e.target.value)}
+                            className="w-full h-11 md:h-9 pl-9 pr-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+                          />
+                        </div>
+                      </label>
+                    )}
+
+                    <label className="block space-y-1">
+                      <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                        {isMortgageForm ? 'Importo mutuo (€) (opz.)' : 'Importo pagato (€) (opz.)'}
+                      </span>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 font-mono font-bold text-xs pointer-events-none">
+                          €
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder={
+                            isMortgageForm
+                              ? 'Es. 200000'
+                              : isInsuranceForm
+                                ? 'Es. 511'
+                                : isBatteryForm
+                                  ? 'Es. 120'
+                                  : 'Es. 150'
+                          }
+                          value={fPaidPriceEur}
+                          onChange={(e) => setFPaidPriceEur(e.target.value)}
+                          className="w-full h-11 md:h-9 pl-8 pr-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl font-mono tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+                        />
+                      </div>
+                    </label>
+
+                    {editingId &&
+                      (() => {
+                        const editedItem = reminders.find((r) => r.id === editingId);
+                        if (!editedItem) return null;
+                        const qMeta = resolveReminderQuietanza(editedItem, carDocuments);
+                        if (!qMeta && !isCarInsuranceReminder(editedItem)) return null;
+                        const isUploadingQ = uploadingQuietanzaId === editedItem.id;
+                        return (
+                          <div className="space-y-1">
+                            <span className="text-slate-700 dark:text-slate-300 font-semibold block">
+                              Quietanza di pagamento
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {qMeta && (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePreviewQuietanza(editedItem)}
+                                  className="flex-1 min-w-0 h-11 md:h-9 px-3 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 font-semibold inline-flex items-center gap-1.5 truncate"
+                                >
+                                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">{qMeta.fileName}</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={isUploadingQ}
+                                onClick={() => {
+                                  quietanzaTargetRef.current = editedItem;
+                                  quietanzaInputRef.current?.click();
+                                }}
+                                className={`${
+                                  qMeta ? 'px-3' : 'w-full px-3'
+                                } h-11 md:h-9 rounded-xl border border-dashed border-sky-300 dark:border-sky-500/40 bg-sky-50/50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50`}
+                              >
+                                {isUploadingQ ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                ) : (
+                                  <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                                <span>{qMeta ? 'Sostituisci' : 'Allega quietanza'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                  </div>
+                )}
+
+                <label className="block space-y-1">
+                  <span className="text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                    <span>Note (opz.)</span>
+                  </span>
+                  <textarea
+                    rows={2}
+                    maxLength={240}
+                    placeholder={
+                      isMortgageForm
+                        ? 'Tasso fisso/variabile, importo rata mensile, riferimenti pratica...'
+                        : 'Dettagli, modello ricambio, condizioni...'
+                    }
+                    value={fNotes}
+                    onChange={(e) => setFNotes(e.target.value)}
+                    className="w-full px-3 py-2 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500 resize-none leading-relaxed"
+                  />
+                </label>
+
+                {!fIsQuick && onUploadLinkedDocument && (
+                  <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1.5">
+                        <Paperclip className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                        <span>Documenti allegati (PDF o foto, opz.)</span>
+                      </span>
+                    </div>
+
+                    {!editingId ? (
+                      <div className="space-y-1.5">
+                        {fPendingFiles.map((file, idx) => (
+                          <div
+                            key={`${file.name}-${file.size}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {file.name}
+                                </div>
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                  {formatFileSize(file.size)} · Verrà salvato in Documenti
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFPendingFiles((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label={`Rimuovi ${file.name}`}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => modalDocInputRef.current?.click()}
+                          className="w-full min-h-[42px] md:min-h-[36px] px-3 py-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {fPendingFiles.length > 0
+                              ? 'Allega un altro documento'
+                              : isMortgageForm
+                                ? 'Allega contratto mutuo, piano ammortamento o altri file'
+                                : 'Allega documenti (PDF o foto)'}
+                          </span>
+                        </button>
+                      </div>
+                    ) : (
+                      (() => {
+                        const editedItem = reminders.find((r) => r.id === editingId);
+                        if (!editedItem) return null;
+                        const linkedDocs = getLinkedDocumentsForReminder(
+                          allDocuments,
+                          editedItem.id,
+                          editedItem.quietanzaDocId
+                        );
+                        const isUploadingDoc = uploadingDocReminderId === editedItem.id;
+                        return (
+                          <div className="space-y-1.5">
+                            {linkedDocs.map((doc) => (
+                              <div
+                                key={doc.id}
+                                className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-500/35"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handlePreviewLinkedDocument(editedItem, doc)}
+                                  className="min-w-0 flex-1 flex items-center gap-2 text-left"
+                                >
+                                  <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                      {doc.fileName || doc.title}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                      {doc.fileSize ? formatFileSize(doc.fileSize) : 'Salvato in Documenti'}
+                                    </div>
+                                  </div>
+                                </button>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePreviewLinkedDocument(editedItem, doc)}
+                                    className="px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold"
+                                  >
+                                    Apri
+                                  </button>
+                                  {onDeleteLinkedDocument && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPendingDeleteLinkedDoc({
+                                          doc,
+                                          reminderTitle: editedItem.title,
+                                        })
+                                      }
+                                      aria-label={`Rimuovi ${doc.fileName || doc.title}`}
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              disabled={isUploadingDoc}
+                              onClick={() => {
+                                linkedDocTargetRef.current = editedItem;
+                                linkedDocInputRef.current?.click();
+                              }}
+                              className="w-full min-h-[42px] md:min-h-[36px] px-3 py-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                            >
+                              {isUploadingDoc ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              ) : (
+                                <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>
+                                {isUploadingDoc
+                                  ? 'Caricamento documento...'
+                                  : 'Allega documento (PDF o foto)'}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })()
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 bg-white dark:bg-slate-900 shrink-0">
@@ -3076,6 +4646,454 @@ export function RemindersView({
                 {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Crea promemoria'}
               </button>
             </div>
+        </SwipeableSheet>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: CONFERMA RINNOVO ASSICURAZIONE ==================== */}
+      {renewInsuranceTarget && !readOnly && (
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="md"
+          disabled={renewingInsurance}
+          onSubmit={confirmRenewCarInsurance}
+          onDismiss={() => {
+            if (!renewingInsurance) {
+              setRenewInsuranceTarget(null);
+              setRenewQuietanzaFile(null);
+            }
+          }}
+          backdropClassName="fixed inset-0 z-[90] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-lg bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl flex flex-col max-h-[min(92dvh,100%)] overflow-hidden animate-sheet-slide-up"
+          ariaLabel={`Conferma rinnovo ${renewInsuranceTarget.title}`}
+        >
+          <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
+
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0">
+                <ShieldCheck className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                  Conferma rinnovo assicurazione
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {renewInsuranceTarget.title}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={renewingInsurance}
+              aria-label="Chiudi conferma rinnovo"
+              onClick={() => {
+                setRenewInsuranceTarget(null);
+                setRenewQuietanzaFile(null);
+              }}
+              className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-4 overflow-y-auto text-xs">
+            <div className="rounded-2xl border border-amber-200 dark:border-amber-500/35 bg-amber-50/80 dark:bg-amber-500/10 px-3.5 py-3 space-y-1">
+              <div className="font-bold text-amber-900 dark:text-amber-100 text-[13px] md:text-xs">
+                Sei sicuro? Hai già provveduto al rinnovo?
+              </div>
+              <p className="text-amber-800/90 dark:text-amber-200/90 leading-relaxed">
+                Confermando verrà avviato il nuovo ciclo annuale (
+                {(() => {
+                  const cleanDate = normalizeReminderDateIso(renewDateIso) || todayIso;
+                  const nextDue = computeReminderLifecycle(
+                    {
+                      ...renewInsuranceTarget,
+                      startDate: cleanDate,
+                      customEndDate: undefined,
+                      durationYears:
+                        (renewInsuranceTarget.durationYears || 0) +
+                          (renewInsuranceTarget.durationMonths || 0) +
+                          (renewInsuranceTarget.durationDays || 0) >
+                        0
+                          ? renewInsuranceTarget.durationYears
+                          : 1,
+                    },
+                    cleanDate,
+                    carProfile.currentKm
+                  ).dueDateIso;
+                  return `dal ${formatIsoToItDate(cleanDate)} → ${formatIsoToItDate(nextDue)}`;
+                })()}
+                ).
+                {resolveReminderQuietanza(renewInsuranceTarget, carDocuments)
+                  ? " L'eventuale quietanza precedente resterà comunque salvata in Documenti."
+                  : ''}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                  Quanto l&apos;hai pagata? (€)
+                </span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  placeholder="Es. 511"
+                  value={renewPaidPrice}
+                  onChange={(e) => setRenewPaidPrice(e.target.value)}
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl font-mono font-bold text-slate-900 dark:text-slate-100"
+                />
+                {typeof renewInsuranceTarget.paidPriceEur === 'number' && (
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                    Importo precedente: {formatReminderPaidEur(renewInsuranceTarget.paidPriceEur)}
+                  </span>
+                )}
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                  Data rinnovo / decorrenza *
+                </span>
+                <input
+                  type="date"
+                  required
+                  value={normalizeReminderDateIso(renewDateIso) || todayIso}
+                  onChange={(e) => setRenewDateIso(e.target.value)}
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-slate-700 dark:text-slate-300 font-semibold block">
+                Allega file quietanza (PDF o foto, opzionale)
+              </span>
+              {renewQuietanzaFile ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-sky-200 dark:border-sky-500/35 bg-sky-50/80 dark:bg-sky-500/10 px-3 py-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-sky-900 dark:text-sky-100 truncate">
+                        {renewQuietanzaFile.name}
+                      </div>
+                      <div className="text-[11px] text-sky-700/80 dark:text-sky-300/80">
+                        {formatFileSize(renewQuietanzaFile.size)}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={renewingInsurance}
+                    onClick={() => setRenewQuietanzaFile(null)}
+                    aria-label="Rimuovi file selezionato"
+                    className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 dark:hover:text-rose-400"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={renewingInsurance}
+                  onClick={() => renewQuietanzaInputRef.current?.click()}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-dashed border-sky-300 dark:border-sky-500/45 bg-sky-50/50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 font-semibold inline-flex items-center justify-center gap-2 hover:bg-sky-100/70 dark:hover:bg-sky-500/20 transition-colors"
+                >
+                  <Paperclip className="w-4 h-4 shrink-0" />
+                  <span>Seleziona quietanza da allegare</span>
+                </button>
+              )}
+              <input
+                ref={renewQuietanzaInputRef}
+                type="file"
+                accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  e.target.value = '';
+                  if (file && file.size > MAX_CLOUD_FILE_BYTES) {
+                    setNotice({
+                      tone: 'err',
+                      text: `"${file.name}" supera il limite di ${formatFileSize(MAX_CLOUD_FILE_BYTES)}.`,
+                    });
+                    return;
+                  }
+                  setRenewQuietanzaFile(file);
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 bg-white dark:bg-slate-900 shrink-0">
+            <button
+              type="button"
+              disabled={renewingInsurance}
+              onClick={() => {
+                setRenewInsuranceTarget(null);
+                setRenewQuietanzaFile(null);
+              }}
+              className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
+            >
+              Annulla
+            </button>
+            <button
+              type="submit"
+              disabled={renewingInsurance}
+              className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+            >
+              {renewingInsurance && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{renewingInsurance ? 'Salvataggio...' : 'Sì, ho già rinnovato'}</span>
+            </button>
+          </div>
+        </SwipeableSheet>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: RESTITUZIONE AMAZON (2 ANNI) ==================== */}
+      {showAmazonReturnModal && !readOnly && (
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="md"
+          disabled={savingAmazonReturn}
+          onSubmit={handleSubmitAmazonReturn}
+          onDismiss={() => {
+            if (!savingAmazonReturn) setShowAmazonReturnModal(false);
+          }}
+          backdropClassName="fixed inset-0 z-[90] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-lg bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl flex flex-col max-h-[min(92dvh,100%)] overflow-hidden animate-sheet-slide-up"
+          ariaLabel="Nuova restituzione Amazon 2 anni"
+        >
+          <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
+
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 rounded-xl bg-violet-100 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 shrink-0">
+                <Package className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                  Restituzione Amazon (2 anni)
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  Avviso Email e WhatsApp attivi di default 3 mesi prima
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={savingAmazonReturn}
+              aria-label="Chiudi"
+              onClick={() => setShowAmazonReturnModal(false)}
+              className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-4 overflow-y-auto text-xs">
+            <label className="block space-y-1">
+              <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                Nome articolo *
+              </span>
+              <input
+                type="text"
+                required
+                autoFocus
+                maxLength={65}
+                placeholder="Es. iPhone 17 Pro, AirPods, MacBook..."
+                value={amazonItemName}
+                onChange={(e) => setAmazonItemName(e.target.value)}
+                className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                  Data ordine / consegna *
+                </span>
+                <input
+                  type="date"
+                  required
+                  value={normalizeReminderDateIso(amazonStartDate) || todayIso}
+                  onChange={(e) => setAmazonStartDate(e.target.value)}
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100 dark:[color-scheme:dark]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                  Preavviso (mesi prima)
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  max="24"
+                  value={amazonLeadMonths}
+                  onChange={(e) => setAmazonLeadMonths(e.target.value)}
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-slate-900 dark:text-slate-100"
+                />
+              </label>
+            </div>
+
+            <div className="rounded-xl border border-violet-200 dark:border-violet-500/30 bg-violet-50/70 dark:bg-violet-500/10 px-3 py-2 text-[11px] font-mono text-violet-900 dark:text-violet-200 flex items-center justify-between gap-2">
+              <span>Scadenza 2 anni:</span>
+              <span className="font-bold">
+                {(() => {
+                  const cleanStart = normalizeReminderDateIso(amazonStartDate) || todayIso;
+                  const [y, m, d] = cleanStart.split('-').map(Number);
+                  const dueDt = addDurationToDate(new Date(y, m - 1, d), 2, 0, 0);
+                  const dueIso = `${dueDt.getFullYear()}-${String(dueDt.getMonth() + 1).padStart(
+                    2,
+                    '0'
+                  )}-${String(dueDt.getDate()).padStart(2, '0')}`;
+                  return formatIsoToItDate(dueIso);
+                })()}
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-slate-700 dark:text-slate-300 font-semibold block">
+                Canali di notifica automatici
+              </span>
+              <div className="grid grid-cols-2 gap-2.5">
+                <ChannelToggleCard
+                  checked={amazonNotifyEmail}
+                  onChange={setAmazonNotifyEmail}
+                  label="Avviso Email"
+                  icon={<Mail className="w-3.5 h-3.5" />}
+                  accent="sky"
+                />
+                <ChannelToggleCard
+                  checked={amazonNotifyWhatsapp}
+                  onChange={setAmazonNotifyWhatsapp}
+                  label="Avviso WhatsApp"
+                  icon={<MessageCircle className="w-3.5 h-3.5" />}
+                  accent="emerald"
+                />
+              </div>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-slate-600 dark:text-slate-400 font-medium">Note (opz.)</span>
+              <input
+                type="text"
+                maxLength={240}
+                placeholder="Numero ordine, dettagli..."
+                value={amazonNotes}
+                onChange={(e) => setAmazonNotes(e.target.value)}
+                className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+              />
+            </label>
+          </div>
+
+          <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 bg-white dark:bg-slate-900 shrink-0">
+            <button
+              type="button"
+              disabled={savingAmazonReturn}
+              onClick={() => setShowAmazonReturnModal(false)}
+              className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
+            >
+              Annulla
+            </button>
+            <button
+              type="submit"
+              disabled={savingAmazonReturn || !amazonItemName.trim()}
+              className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+            >
+              {savingAmazonReturn && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{savingAmazonReturn ? 'Salvataggio...' : 'Salva restituzione'}</span>
+            </button>
+          </div>
+        </SwipeableSheet>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: ELIMINA QUIETANZA ==================== */}
+      {pendingDeleteQuietanza && !readOnly && (
+        <SwipeableSheet
+          mobileBreakpoint="md"
+          disabled={deletingQuietanza}
+          onDismiss={() => setPendingDeleteQuietanza(null)}
+          backdropClassName="fixed inset-0 z-[90] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 animate-sheet-slide-up"
+          ariaLabel={`Rimuovere quietanza da ${pendingDeleteQuietanza.title}`}
+        >
+          <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100">
+                Rimuovere la quietanza allegata?
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Il file verrà scollegato dal promemoria &quot;{pendingDeleteQuietanza.title}&quot; e rimosso dall&apos;archivio.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              disabled={deletingQuietanza}
+              onClick={() => setPendingDeleteQuietanza(null)}
+              className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+            >
+              Annulla
+            </button>
+            <button
+              type="button"
+              disabled={deletingQuietanza}
+              onClick={() => void confirmDeleteQuietanza()}
+              className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl disabled:opacity-50"
+            >
+              {deletingQuietanza ? 'Rimozione...' : 'Rimuovi'}
+            </button>
+          </div>
+        </SwipeableSheet>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: ELIMINA DOCUMENTO ALLEGATO ==================== */}
+      {pendingDeleteLinkedDoc && !readOnly && (
+        <SwipeableSheet
+          mobileBreakpoint="md"
+          disabled={deletingLinkedDoc}
+          onDismiss={() => setPendingDeleteLinkedDoc(null)}
+          backdropClassName="fixed inset-0 z-[90] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 animate-sheet-slide-up"
+          ariaLabel={`Rimuovere ${pendingDeleteLinkedDoc.doc.fileName || pendingDeleteLinkedDoc.doc.title}`}
+        >
+          <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100">
+                Rimuovere il documento allegato?
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Il file &quot;{pendingDeleteLinkedDoc.doc.fileName || pendingDeleteLinkedDoc.doc.title}&quot; verrà rimosso dal promemoria &quot;{pendingDeleteLinkedDoc.reminderTitle}&quot; e dall&apos;archivio Documenti.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              disabled={deletingLinkedDoc}
+              onClick={() => setPendingDeleteLinkedDoc(null)}
+              className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+            >
+              Annulla
+            </button>
+            <button
+              type="button"
+              disabled={deletingLinkedDoc}
+              onClick={() => void confirmDeleteLinkedDoc()}
+              className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl disabled:opacity-50"
+            >
+              {deletingLinkedDoc ? 'Rimozione...' : 'Rimuovi'}
+            </button>
+          </div>
         </SwipeableSheet>
       )}
 
@@ -3129,6 +5147,67 @@ export function RemindersView({
             ? createPortal(modalsPortalNode, document.body)
             : modalsPortalNode;
         })()}
+
+      <input
+        ref={quietanzaInputRef}
+        type="file"
+        accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          const target = quietanzaTargetRef.current;
+          quietanzaTargetRef.current = null;
+          if (file && target) {
+            void handleAttachQuietanza(target, file);
+          }
+        }}
+      />
+
+      <input
+        ref={linkedDocInputRef}
+        type="file"
+        accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          const target = linkedDocTargetRef.current;
+          linkedDocTargetRef.current = null;
+          if (file && target) {
+            void handleAttachReminderDocument(target, file);
+          }
+        }}
+      />
+
+      <input
+        ref={modalDocInputRef}
+        type="file"
+        multiple
+        accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
+        className="sr-only"
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []);
+          e.target.value = '';
+          if (files.length === 0) return;
+          const valid: File[] = [];
+          for (const f of files) {
+            if (f.size > MAX_CLOUD_FILE_BYTES) {
+              setNotice({
+                tone: 'err',
+                text: `"${f.name}" supera il limite di ${formatFileSize(MAX_CLOUD_FILE_BYTES)}.`,
+              });
+              continue;
+            }
+            valid.push(f);
+          }
+          if (valid.length > 0) {
+            setFPendingFiles((prev) => [...prev, ...valid]);
+          }
+        }}
+      />
+
+      <DocumentPreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
     </div>
   );
 }

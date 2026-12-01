@@ -10,13 +10,20 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Clock,
+  Euro,
   ExternalLink,
+  Eye,
+  FileText,
   Gauge,
   History,
+  Landmark,
   ListFilter,
+  Loader2,
   Mail,
   MessageCircle,
+  Paperclip,
   Pencil,
   Plus,
   RefreshCw,
@@ -26,11 +33,13 @@ import {
   ShieldAlert,
   Sparkles,
   Tag,
+  Trash2,
   X,
   Zap,
 } from 'lucide-react';
 import {
   CarProfile,
+  HomeDocumentRecord,
   HomeReminderRecord,
   ReminderCategory,
   ReminderNotificationConfig,
@@ -39,20 +48,26 @@ import {
   addDaysToIso,
   computeLocalTargetMs,
   formatIsoToItDate,
+  formatReminderPaidEur,
   formatTimeHHMM,
+  getAvailableReminderPresets,
+  getLinkedDocumentsForReminder,
+  getReminderRenewButtonMeta,
+  isCarInsuranceReminder,
   normalizeReminderDateIso,
   normalizeTimeHHMM,
   REMINDER_CATEGORY_META,
-  REMINDER_PRESETS,
   ReminderLifecycleInfo,
   ReminderTemplatePreset,
 } from '../utils/remindersStore';
+import { formatFileSize } from '../utils/documentVault';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import {
   BatteryCellVisual,
   EnrichedReminderEntry,
   getBatteryCapacityMeta,
+  resolveReminderQuietanza,
 } from './RemindersView';
 import { SwipeableSheet } from './SwipeableSheet';
 
@@ -151,6 +166,10 @@ interface RemindersMobileViewProps {
   digestBody: string;
   notifyConfig: ReminderNotificationConfig;
   carProfile: CarProfile;
+  carDocuments: HomeDocumentRecord[];
+  allDocuments?: HomeDocumentRecord[];
+  uploadingQuietanzaId: string | null;
+  uploadingDocReminderId?: string | null;
   todayIso: string;
   readOnly: boolean;
   isGmailConnected: boolean;
@@ -164,13 +183,21 @@ interface RemindersMobileViewProps {
   onChangeFilterCategory: (next: ReminderFilterTab) => void;
   onSignIn?: () => void;
   onOpenNewForm: (preset?: ReminderTemplatePreset, prefillTitle?: string) => void;
+  onOpenAmazonReturnModal: () => void;
   onOpenEditForm: (item: HomeReminderRecord) => void;
   onOpenActionsSheet: (entry: EnrichedReminderEntry) => void;
   onAddQuickReminder: (payload: Omit<HomeReminderRecord, 'id'>) => Promise<void>;
-  onQuickAddPreset: (preset: ReminderTemplatePreset) => Promise<void>;
+  onQuickAddPreset: (preset: ReminderTemplatePreset) => void | Promise<void>;
   onCompleteQuickToday: (item: HomeReminderRecord) => Promise<void>;
   onSnoozeQuickOneHour: (item: HomeReminderRecord) => Promise<void>;
   onRenewCycle: (item: HomeReminderRecord) => Promise<void>;
+  onRequestRenewCarInsurance: (item: HomeReminderRecord) => void;
+  onAttachQuietanza: (item: HomeReminderRecord, file: File) => Promise<void>;
+  onPreviewQuietanza: (item: HomeReminderRecord) => void;
+  onRequestDeleteQuietanza: (item: HomeReminderRecord) => void;
+  onAttachDocument?: (item: HomeReminderRecord, file: File) => Promise<void>;
+  onPreviewLinkedDoc?: (item: HomeReminderRecord, doc: HomeDocumentRecord) => void;
+  onRequestDeleteLinkedDoc?: (item: HomeReminderRecord, doc: HomeDocumentRecord) => void;
   onToggleCompleted: (item: HomeReminderRecord) => Promise<void>;
   onRestoreReminderSnapshot: (snapshot: HomeReminderRecord) => Promise<void>;
   onSendEmailNow: () => Promise<void>;
@@ -189,6 +216,10 @@ export function RemindersMobileView({
   digestBody,
   notifyConfig,
   carProfile,
+  carDocuments,
+  allDocuments = [],
+  uploadingQuietanzaId,
+  uploadingDocReminderId = null,
   todayIso,
   readOnly,
   isGmailConnected,
@@ -202,6 +233,7 @@ export function RemindersMobileView({
   onChangeFilterCategory,
   onSignIn,
   onOpenNewForm,
+  onOpenAmazonReturnModal,
   onOpenEditForm,
   onOpenActionsSheet,
   onAddQuickReminder,
@@ -209,6 +241,13 @@ export function RemindersMobileView({
   onCompleteQuickToday,
   onSnoozeQuickOneHour,
   onRenewCycle,
+  onRequestRenewCarInsurance,
+  onAttachQuietanza,
+  onPreviewQuietanza,
+  onRequestDeleteQuietanza,
+  onAttachDocument,
+  onPreviewLinkedDoc,
+  onRequestDeleteLinkedDoc,
   onToggleCompleted,
   onRestoreReminderSnapshot,
   onSendEmailNow,
@@ -270,6 +309,10 @@ export function RemindersMobileView({
   const dragAllowedRef = useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+  const quietanzaInputRef = useRef<HTMLInputElement | null>(null);
+  const quietanzaTargetRef = useRef<HomeReminderRecord | null>(null);
+  const linkedDocInputRef = useRef<HTMLInputElement | null>(null);
+  const linkedDocTargetRef = useRef<HomeReminderRecord | null>(null);
 
   // Long-press haptics state
   const longPressTimerRef = useRef<number | null>(null);
@@ -688,7 +731,8 @@ export function RemindersMobileView({
     }
   }
 
-  // Stats & category counts
+  // Stats, available presets & category counts
+  const availablePresets = useMemo(() => getAvailableReminderPresets(reminders), [reminders]);
   const activeCount = useMemo(() => reminders.filter((r) => !r.completed).length, [reminders]);
   const quickActiveCount = useMemo(
     () => reminders.filter((r) => r.isQuick && !r.completed).length,
@@ -911,6 +955,11 @@ export function RemindersMobileView({
   async function handleOneTapPrimary(reminder: HomeReminderRecord, e: React.MouseEvent) {
     e.stopPropagation();
     if (readOnly) return;
+    if (reminder.renewable && isCarInsuranceReminder(reminder)) {
+      triggerHaptic('selection');
+      onRequestRenewCarInsurance(reminder);
+      return;
+    }
     const snapshot = { ...reminder };
     triggerHaptic('success');
 
@@ -920,8 +969,9 @@ export function RemindersMobileView({
       return;
     }
     if (reminder.renewable) {
+      const renewMeta = getReminderRenewButtonMeta(reminder);
       await onRenewCycle(reminder);
-      triggerUndoToast(`"${reminder.title}" rinnovato`, snapshot);
+      triggerUndoToast(`"${reminder.title}" ${renewMeta.actionPastLabel}`, snapshot);
       return;
     }
     await onToggleCompleted(reminder);
@@ -1058,27 +1108,28 @@ export function RemindersMobileView({
             >
               {/* 1-Hand Quick Reminder Timing & Repeat Panel */}
               {!readOnly && (
-                <div className="space-y-2.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+                <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-950/75 p-3 space-y-2.5">
+                  {/* Top Header & Live Tabular Summary */}
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-tight text-slate-900 dark:text-slate-100">
                       <Zap className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
                       <span>Quando avvisare</span>
                     </span>
-                    <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    <span className="text-[11px] font-mono tabular-nums font-medium text-slate-600 dark:text-slate-300">
                       {qAlertStartDate === todayIso ? 'Oggi' : formatIsoToItDate(qAlertStartDate)}
                       {qDueTime ? ` · ${qDueTime}` : ''}
                       {qRepeatDaily ? ' · Ogni giorno' : ''}
                     </span>
                   </div>
 
-                  {/* Quick One-Tap Timing Chips: 1, 3, 6, 12, Domani, Data */}
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Tier 1A: Unified Segmented Track for Relative Hours */}
+                  <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-200/80 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
                     {(
                       [
-                        { key: '1h', hours: 1, label: '1h' },
-                        { key: '3h', hours: 3, label: '3h' },
-                        { key: '6h', hours: 6, label: '6h' },
-                        { key: '12h', hours: 12, label: '12h' },
+                        { key: '1h', hours: 1, label: '+1h' },
+                        { key: '3h', hours: 3, label: '+3h' },
+                        { key: '6h', hours: 6, label: '+6h' },
+                        { key: '12h', hours: 12, label: '+12h' },
                       ] as const
                     ).map((btn) => {
                       const active = qPresetKey === btn.key;
@@ -1086,48 +1137,70 @@ export function RemindersMobileView({
                         <button
                           key={btn.key}
                           type="button"
+                          aria-pressed={active}
                           {...keepKeyboardProps}
                           onClick={() => applyQuickHoursPreset(btn.hours, btn.key)}
-                          className={`min-h-[40px] px-3 text-xs font-bold rounded-xl border transition-colors ${
+                          className={`min-h-[38px] rounded-lg text-xs font-semibold tabular-nums transition-all duration-150 whitespace-nowrap ${
                             active
-                              ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
-                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                              ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                           }`}
                         >
                           {btn.label}
                         </button>
                       );
                     })}
+                  </div>
 
+                  {/* Tier 1B: Balanced 2-Column Split for Domani & Custom Date/Time */}
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
+                      aria-pressed={qPresetKey === 'tomorrow'}
                       {...keepKeyboardProps}
                       onClick={applyQuickTomorrowPreset}
-                      className={`min-h-[40px] px-3 text-xs font-bold rounded-xl border transition-colors ${
+                      className={`min-h-[42px] px-3 rounded-xl border flex items-center justify-between gap-2 text-xs transition-colors ${
                         qPresetKey === 'tomorrow'
-                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
-                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 border-slate-900 dark:border-white font-semibold shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 font-medium'
                       }`}
                     >
-                      Domani
+                      <span className="truncate">Domani</span>
+                      <span
+                        className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                          qPresetKey === 'tomorrow'
+                            ? 'opacity-80'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      >
+                        09:00
+                      </span>
                     </button>
 
                     <button
                       type="button"
+                      aria-expanded={showDateTimeRow}
                       {...keepKeyboardProps}
                       onClick={() => {
                         triggerHaptic('light');
                         setShowDateTimeRow((prev) => !prev);
                         restoreKeyboardIfNeeded();
                       }}
-                      className={`min-h-[40px] px-2.5 text-xs font-semibold rounded-xl border inline-flex items-center gap-1 transition-colors ${
+                      className={`min-h-[42px] px-3 rounded-xl border flex items-center justify-between gap-2 text-xs transition-colors ${
                         showDateTimeRow || qPresetKey === 'custom'
-                          ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-500/40'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                          ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-500/40 font-semibold'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 font-medium'
                       }`}
                     >
-                      <Calendar className="w-3.5 h-3.5" />
-                      <span>Data</span>
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <Calendar className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Data e ora</span>
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                          showDateTimeRow ? 'rotate-180' : ''
+                        }`}
+                      />
                     </button>
                   </div>
 
@@ -1166,81 +1239,80 @@ export function RemindersMobileView({
                     </div>
                   )}
 
-                  {/* Repeat Daily + Optional Note + Channels */}
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Tier 2: Balanced 2-Column Options (Daily Repeat Switch + Note) */}
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      aria-pressed={qRepeatDaily}
+                      role="switch"
+                      aria-checked={qRepeatDaily}
                       {...keepKeyboardProps}
                       onClick={() => {
                         triggerHaptic('selection');
                         setQRepeatDaily((prev) => !prev);
                         restoreKeyboardIfNeeded();
                       }}
-                      className={`min-h-[38px] px-3 text-xs font-semibold rounded-xl border inline-flex items-center gap-1.5 transition-colors ${
+                      className={`min-h-[42px] px-3 rounded-xl border flex items-center justify-between gap-2 text-xs transition-colors ${
                         qRepeatDaily
-                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                          ? 'bg-emerald-50/85 dark:bg-emerald-500/12 text-emerald-900 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40 font-semibold'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 font-medium'
                       }`}
                     >
-                      <Repeat className="w-3.5 h-3.5 shrink-0" />
-                      <span>{qRepeatDaily ? 'Ogni giorno: SÌ' : 'Ogni giorno'}</span>
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <Repeat
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            qRepeatDaily
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-slate-400 dark:text-slate-500'
+                          }`}
+                        />
+                        <span className="truncate">Ogni giorno</span>
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                          qRepeatDaily
+                            ? 'bg-emerald-600 dark:bg-emerald-400'
+                            : 'bg-slate-300 dark:bg-slate-700'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3 w-3 rounded-full bg-white dark:bg-slate-950 shadow-xs transition-transform duration-150 ${
+                            qRepeatDaily ? 'translate-x-3' : 'translate-x-0'
+                          }`}
+                        />
+                      </span>
                     </button>
 
                     <button
                       type="button"
+                      aria-expanded={showNoteInput}
                       {...keepKeyboardProps}
                       onClick={() => {
                         triggerHaptic('light');
                         setShowNoteInput((prev) => !prev);
                         restoreKeyboardIfNeeded();
                       }}
-                      className={`min-h-[38px] px-3 text-xs font-semibold rounded-xl border inline-flex items-center gap-1 transition-colors ${
+                      className={`min-h-[42px] px-3 rounded-xl border flex items-center justify-between gap-2 text-xs transition-colors ${
                         showNoteInput || qNotes.trim()
-                          ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-500/40'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                          ? 'bg-sky-50/85 dark:bg-sky-500/12 text-sky-900 dark:text-sky-200 border-sky-300 dark:border-sky-500/40 font-semibold'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 font-medium'
                       }`}
                     >
-                      <Pencil className="w-3 h-3 shrink-0" />
-                      <span>{qNotes.trim() ? 'Nota ✓' : '+ Nota'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-pressed={qNotifyEmail}
-                      {...keepKeyboardProps}
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setQNotifyEmail((prev) => !prev);
-                        restoreKeyboardIfNeeded();
-                      }}
-                      className={`min-h-[38px] px-2.5 text-xs font-semibold rounded-xl border inline-flex items-center gap-1 transition-colors ${
-                        qNotifyEmail
-                          ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-500/40'
-                          : 'bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      <Mail className="w-3 h-3" />
-                      <span>Email</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-pressed={qNotifyWhatsapp}
-                      {...keepKeyboardProps}
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setQNotifyWhatsapp((prev) => !prev);
-                        restoreKeyboardIfNeeded();
-                      }}
-                      className={`min-h-[38px] px-2.5 text-xs font-semibold rounded-xl border inline-flex items-center gap-1 transition-colors ${
-                        qNotifyWhatsapp
-                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40'
-                          : 'bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      <MessageCircle className="w-3 h-3" />
-                      <span>WA</span>
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <Pencil
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            showNoteInput || qNotes.trim()
+                              ? 'text-sky-600 dark:text-sky-400'
+                              : 'text-slate-400 dark:text-slate-500'
+                          }`}
+                        />
+                        <span className="truncate">
+                          {qNotes.trim() ? 'Nota aggiunta' : 'Aggiungi nota'}
+                        </span>
+                      </span>
+                      {qNotes.trim() && (
+                        <Check className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                      )}
                     </button>
                   </div>
 
@@ -1256,21 +1328,106 @@ export function RemindersMobileView({
                     />
                   )}
 
+                  {/* Tier 3: Unified Notification Channels Bar (zero orphan buttons) */}
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 pl-0.5 shrink-0">
+                      <Bell className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                      <span>Avvisa su</span>
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 w-[206px] sm:w-[228px]">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={qNotifyEmail}
+                        {...keepKeyboardProps}
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setQNotifyEmail((prev) => !prev);
+                          restoreKeyboardIfNeeded();
+                        }}
+                        className={`min-h-[34px] px-2.5 rounded-lg border inline-flex items-center justify-between gap-1.5 text-xs transition-colors ${
+                          qNotifyEmail
+                            ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-500/40 font-semibold'
+                            : 'bg-slate-50 dark:bg-slate-950/70 text-slate-400 dark:text-slate-500 border-slate-200/80 dark:border-slate-800 font-medium'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <Mail className="w-3 h-3 shrink-0" />
+                          <span>Email</span>
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                            qNotifyEmail
+                              ? 'bg-sky-600 dark:bg-sky-400'
+                              : 'bg-slate-300 dark:bg-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3 w-3 rounded-full bg-white dark:bg-slate-950 shadow-xs transition-transform duration-150 ${
+                              qNotifyEmail ? 'translate-x-3' : 'translate-x-0'
+                            }`}
+                          />
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={qNotifyWhatsapp}
+                        {...keepKeyboardProps}
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setQNotifyWhatsapp((prev) => !prev);
+                          restoreKeyboardIfNeeded();
+                        }}
+                        className={`min-h-[34px] px-2.5 rounded-lg border inline-flex items-center justify-between gap-1.5 text-xs transition-colors ${
+                          qNotifyWhatsapp
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40 font-semibold'
+                            : 'bg-slate-50 dark:bg-slate-950/70 text-slate-400 dark:text-slate-500 border-slate-200/80 dark:border-slate-800 font-medium'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <MessageCircle className="w-3 h-3 shrink-0" />
+                          <span>WA</span>
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                            qNotifyWhatsapp
+                              ? 'bg-emerald-600 dark:bg-emerald-400'
+                              : 'bg-slate-300 dark:bg-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3 w-3 rounded-full bg-white dark:bg-slate-950 shadow-xs transition-transform duration-150 ${
+                              qNotifyWhatsapp ? 'translate-x-3' : 'translate-x-0'
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Primary Save CTA when typing */}
                   {drawerQuery.trim() && (
                     <button
                       type="button"
                       disabled={qSaving}
                       onClick={() => void submitQuickReminderFromDrawer()}
-                      className="w-full min-h-[46px] px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 text-white dark:text-slate-950 font-bold text-sm flex items-center justify-between gap-2 active:scale-[0.98] transition-transform disabled:opacity-50"
+                      className="w-full min-h-[46px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold text-sm flex items-center justify-between gap-2.5 shadow-sm active:scale-[0.99] transition-all disabled:opacity-50"
                     >
-                      <span className="truncate">
-                        {qSaving
-                          ? 'Salvataggio...'
-                          : `+ Salva "${drawerQuery.trim()}"`}
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <Plus className="w-4 h-4 shrink-0 stroke-[2.5]" />
+                        <span className="truncate">
+                          {qSaving
+                            ? 'Salvataggio...'
+                            : `Salva "${drawerQuery.trim()}"`}
+                        </span>
                       </span>
-                      <span className="text-[11px] font-mono opacity-90 shrink-0">
+                      <span className="px-2 py-0.5 rounded-md bg-black/10 dark:bg-slate-950/15 text-[11px] font-mono tabular-nums shrink-0">
                         {qAlertStartDate === todayIso ? 'Oggi' : formatIsoToItDate(qAlertStartDate)}
-                        {qDueTime ? ` ${qDueTime}` : ''}
+                        {qDueTime ? ` · ${qDueTime}` : ''}
                       </span>
                     </button>
                   )}
@@ -1330,38 +1487,29 @@ export function RemindersMobileView({
                   <div className="space-y-2">
                     <div className="flex items-center justify-between px-1">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        Modelli scadenze · 1 tocco
+                        Modelli scadenze · anteprima
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          closeDrawer();
-                          onOpenNewForm();
-                        }}
-                        className="text-xs font-bold text-brand-600 dark:text-brand-400 inline-flex items-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Completo</span>
-                      </button>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
-                      {REMINDER_PRESETS.map((preset) => (
+                      {availablePresets.map((preset) => (
                         <button
                           key={`dp-${preset.key}`}
                           type="button"
-                          {...keepKeyboardProps}
                           onClick={() => {
-                            triggerHaptic('success');
-                            void onQuickAddPreset(preset);
-                            showSheetToast(`"${preset.label}" aggiunto`);
-                            restoreKeyboardIfNeeded();
+                            triggerHaptic('light');
+                            closeDrawer();
+                            if (preset.key === 'amazon_return') {
+                              onOpenAmazonReturnModal();
+                            } else {
+                              onOpenNewForm(preset);
+                            }
                           }}
-                          className="min-h-[46px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-left flex items-center gap-2 active:scale-[0.97] transition-transform"
+                          className="min-h-[46px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-left flex items-center justify-between gap-1.5 active:scale-[0.97] transition-transform"
                         >
-                          <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                           <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 line-clamp-2 leading-tight">
                             {preset.label}
                           </span>
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
                         </button>
                       ))}
                     </div>
@@ -1729,48 +1877,35 @@ export function RemindersMobileView({
               )}
 
               <div className="pt-1 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                Aggiungi subito da un modello
+                Scegli un modello (anteprima e conferma)
               </div>
 
-              {REMINDER_PRESETS.map((preset) => (
-                <div
+              {availablePresets.map((preset) => (
+                <button
                   key={`m-preset-${preset.key}`}
-                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center overflow-hidden"
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setActivePicker(null);
+                    if (preset.key === 'amazon_return') {
+                      onOpenAmazonReturnModal();
+                    } else {
+                      onOpenNewForm(preset);
+                    }
+                  }}
+                  className="w-full min-h-[52px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-left flex items-center justify-between gap-2.5 active:bg-slate-100 dark:active:bg-slate-800 transition-colors"
                 >
-                  <button
-                    type="button"
-                    disabled={readOnly}
-                    onClick={() => {
-                      triggerHaptic('success');
-                      setActivePicker(null);
-                      void onQuickAddPreset(preset);
-                    }}
-                    className="flex-1 min-w-0 min-h-[52px] px-3.5 py-2 text-left flex items-center gap-2.5 active:bg-slate-100 dark:active:bg-slate-800"
-                  >
-                    <Plus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                        {preset.label}
-                      </span>
-                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {preset.description}
-                      </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                      {preset.label}
                     </span>
-                  </button>
-                  {!readOnly && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActivePicker(null);
-                        onOpenNewForm(preset);
-                      }}
-                      aria-label={`Personalizza ${preset.label}`}
-                      className="min-w-[46px] min-h-[52px] flex items-center justify-center border-l border-slate-200 dark:border-slate-800 text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 shrink-0"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {preset.description}
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
+                </button>
               ))}
             </div>
           )}
@@ -2221,11 +2356,12 @@ export function RemindersMobileView({
                   ? 'text-amber-700 dark:text-amber-300'
                   : 'text-slate-700 dark:text-slate-300';
 
+            const renewMeta = getReminderRenewButtonMeta(reminder);
             const primaryBtnLabel =
               reminder.isQuick && reminder.repeatDaily && !reminder.completed
                 ? 'Fatto'
                 : reminder.renewable
-                  ? 'Rinnova'
+                  ? renewMeta.shortLabel
                   : reminder.completed
                     ? 'Riapri'
                     : 'Fatto';
@@ -2281,7 +2417,9 @@ export function RemindersMobileView({
                       {(reminder.renewalCount || 0) > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">{reminder.renewalCount}x</span>
+                          <span className="font-mono tabular-nums">
+                            {renewMeta.counterWord} {reminder.renewalCount}x
+                          </span>
                         </>
                       )}
                     </div>
@@ -2289,6 +2427,37 @@ export function RemindersMobileView({
                     <h3 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
                       {reminder.title}
                     </h3>
+
+                    {(reminder.bankName ||
+                      typeof reminder.paidPriceEur === 'number' ||
+                      reminder.lastRenewalDate) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {reminder.bankName && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                            <Landmark className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" />
+                            <span className="max-w-[140px] truncate">{reminder.bankName}</span>
+                          </span>
+                        )}
+                        {typeof reminder.paidPriceEur === 'number' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
+                            <Euro className="w-3 h-3 shrink-0" />
+                            <span>
+                              {reminder.category === 'casa_mutuo'
+                                ? 'Importo'
+                                : isCarInsuranceReminder(reminder)
+                                  ? 'Pagata'
+                                  : 'Pagato'}{' '}
+                              {formatReminderPaidEur(reminder.paidPriceEur)}
+                            </span>
+                          </span>
+                        )}
+                        {reminder.lastRenewalDate && (
+                          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            Rinnovo {formatIsoToItDate(reminder.lastRenewalDate)}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {reminder.notes && (
                       <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
@@ -2396,11 +2565,228 @@ export function RemindersMobileView({
                     </span>
                   </div>
                 )}
+
+                {/* Quietanza / Documenti allegati */}
+                {(() => {
+                  const qMeta = resolveReminderQuietanza(reminder, carDocuments);
+                  const showQuietanzaBar = Boolean(qMeta) || isCarInsuranceReminder(reminder);
+                  const isUploadingQ = uploadingQuietanzaId === reminder.id;
+                  const linkedDocs = getLinkedDocumentsForReminder(
+                    allDocuments,
+                    reminder.id,
+                    reminder.quietanzaDocId
+                  );
+                  const isUploadingDoc = uploadingDocReminderId === reminder.id;
+                  const canQuickAttachDoc =
+                    !readOnly &&
+                    !reminder.isQuick &&
+                    Boolean(onAttachDocument) &&
+                    (reminder.category === 'casa_mutuo' || linkedDocs.length > 0);
+                  if (!showQuietanzaBar && linkedDocs.length === 0 && !canQuickAttachDoc) return null;
+
+                  return (
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5">
+                      {showQuietanzaBar &&
+                        (qMeta ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              data-no-longpress="true"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                triggerHaptic('light');
+                                onPreviewQuietanza(reminder);
+                              }}
+                              className="min-w-0 flex-1 min-h-[38px] inline-flex items-center gap-2 text-left rounded-xl px-2 py-1 bg-sky-50/80 dark:bg-sky-500/10 border border-sky-200/80 dark:border-sky-500/25 active:scale-[0.99]"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[11px] font-semibold text-sky-900 dark:text-sky-200 truncate">
+                                  {qMeta.fileName}
+                                </div>
+                                <div className="text-[10px] text-sky-700/80 dark:text-sky-300/80 truncate">
+                                  Quietanza{qMeta.fileSize ? ` · ${formatFileSize(qMeta.fileSize)}` : ''} · Tocca per aprire
+                                </div>
+                              </div>
+                              <Eye className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                            </button>
+
+                            {!readOnly && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  data-no-longpress="true"
+                                  disabled={isUploadingQ}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    triggerHaptic('light');
+                                    quietanzaTargetRef.current = reminder;
+                                    quietanzaInputRef.current?.click();
+                                  }}
+                                  aria-label="Sostituisci quietanza"
+                                  title="Sostituisci quietanza"
+                                  className="min-w-[36px] min-h-[38px] px-2 inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold active:scale-95 disabled:opacity-50"
+                                >
+                                  {isUploadingQ ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Paperclip className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  data-no-longpress="true"
+                                  disabled={isUploadingQ}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    triggerHaptic('light');
+                                    onRequestDeleteQuietanza(reminder);
+                                  }}
+                                  aria-label="Rimuovi quietanza"
+                                  title="Rimuovi quietanza"
+                                  className="min-w-[36px] min-h-[38px] px-2 inline-flex items-center justify-center rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 active:scale-95 disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ) : !readOnly ? (
+                          <button
+                            type="button"
+                            data-no-longpress="true"
+                            disabled={isUploadingQ}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerHaptic('light');
+                              quietanzaTargetRef.current = reminder;
+                              quietanzaInputRef.current?.click();
+                            }}
+                            className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-dashed border-sky-300 dark:border-sky-500/40 bg-sky-50/50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] disabled:opacity-50"
+                          >
+                            {isUploadingQ ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            ) : (
+                              <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>{isUploadingQ ? 'Caricamento quietanza...' : 'Allega quietanza (PDF o foto)'}</span>
+                          </button>
+                        ) : null)}
+
+                      {linkedDocs.map((doc) => (
+                        <div key={doc.id} className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            data-no-longpress="true"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerHaptic('light');
+                              onPreviewLinkedDoc?.(reminder, doc);
+                            }}
+                            className="min-w-0 flex-1 min-h-[38px] inline-flex items-center gap-2 text-left rounded-xl px-2 py-1 bg-indigo-50/80 dark:bg-indigo-500/10 border border-indigo-200/80 dark:border-indigo-500/25 active:scale-[0.99]"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[11px] font-semibold text-indigo-950 dark:text-indigo-200 truncate">
+                                {doc.fileName || doc.title}
+                              </div>
+                              <div className="text-[10px] text-indigo-700/80 dark:text-indigo-300/80 truncate">
+                                Documento allegato{doc.fileSize ? ` · ${formatFileSize(doc.fileSize)}` : ''} · Tocca per aprire
+                              </div>
+                            </div>
+                            <Eye className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          </button>
+                          {!readOnly && onRequestDeleteLinkedDoc && (
+                            <button
+                              type="button"
+                              data-no-longpress="true"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                triggerHaptic('light');
+                                onRequestDeleteLinkedDoc(reminder, doc);
+                              }}
+                              aria-label="Rimuovi documento allegato"
+                              title="Rimuovi documento allegato"
+                              className="min-w-[36px] min-h-[38px] px-2 inline-flex items-center justify-center rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 active:scale-95 shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+
+                      {canQuickAttachDoc && (
+                        <button
+                          type="button"
+                          data-no-longpress="true"
+                          disabled={isUploadingDoc}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            triggerHaptic('light');
+                            linkedDocTargetRef.current = reminder;
+                            linkedDocInputRef.current?.click();
+                          }}
+                          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-slate-700 dark:text-slate-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] disabled:opacity-50"
+                        >
+                          {isUploadingDoc ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>
+                            {isUploadingDoc
+                              ? 'Caricamento documento...'
+                              : 'Allega documento (PDF o foto)'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </article>
             );
           })}
         </div>
       )}
+
+      <input
+        ref={quietanzaInputRef}
+        type="file"
+        accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          const target = quietanzaTargetRef.current;
+          quietanzaTargetRef.current = null;
+          if (file && target) {
+            void onAttachQuietanza(target, file);
+          }
+        }}
+      />
+
+      <input
+        ref={linkedDocInputRef}
+        type="file"
+        accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          const target = linkedDocTargetRef.current;
+          linkedDocTargetRef.current = null;
+          if (file && target && onAttachDocument) {
+            void onAttachDocument(target, file);
+          }
+        }}
+      />
 
       {typeof document !== 'undefined'
         ? createPortal(bottomDockPortalNode, document.body)

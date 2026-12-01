@@ -2240,21 +2240,47 @@ export function CarView({
                   {policyDraft.coverages.map((cov, idx) => (
                     <div
                       key={cov.id}
-                      className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 min-h-[44px]"
+                      className={`flex items-center justify-between gap-2.5 border rounded-xl px-3 py-2 min-h-[46px] transition-colors ${
+                        cov.active
+                          ? 'bg-emerald-50/50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/35'
+                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 opacity-80'
+                      }`}
                     >
-                      <label className="flex items-center gap-2.5 min-w-0 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={cov.active}
-                          onChange={(e) => {
-                            const updated = [...policyDraft.coverages];
-                            updated[idx] = { ...cov, active: e.target.checked };
-                            setPolicyDraft({ ...policyDraft, coverages: updated });
-                          }}
-                          className="w-4 h-4 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-500"
-                        />
-                        <span className="text-xs text-slate-800 dark:text-slate-200 truncate">{cov.name}</span>
-                      </label>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={cov.active}
+                        onClick={() => {
+                          const updated = [...policyDraft.coverages];
+                          updated[idx] = { ...cov, active: !cov.active };
+                          setPolicyDraft({ ...policyDraft, coverages: updated });
+                        }}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer focus:outline-none"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                            cov.active
+                              ? 'bg-emerald-600 dark:bg-emerald-400'
+                              : 'bg-slate-300 dark:bg-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 rounded-full bg-white dark:bg-slate-950 shadow-xs transition-transform duration-200 ${
+                              cov.active ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </span>
+                        <span
+                          className={`text-xs truncate ${
+                            cov.active
+                              ? 'font-semibold text-slate-900 dark:text-slate-100'
+                              : 'font-medium text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {cov.name}
+                        </span>
+                      </button>
                       <input
                         type="number"
                         step="0.01"
@@ -2264,7 +2290,7 @@ export function CarView({
                           updated[idx] = { ...cov, premiumEur: Number(e.target.value) || 0 };
                           setPolicyDraft({ ...policyDraft, coverages: updated });
                         }}
-                        className="w-24 min-h-[42px] sm:min-h-[34px] px-2 py-1 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-mono text-right text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+                        className="w-24 min-h-[40px] sm:min-h-[34px] px-2 py-1 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-mono text-right text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                       />
                     </div>
                   ))}
