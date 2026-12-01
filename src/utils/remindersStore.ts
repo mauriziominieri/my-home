@@ -201,12 +201,18 @@ export function formatReminderPaidEur(amount?: number): string {
 export function getLinkedDocumentsForReminder(
   documents: HomeDocumentRecord[] = [],
   reminderId?: string | null,
-  excludeDocId?: string
+  excludeDocId?: string,
+  sourceDocId?: string
 ): HomeDocumentRecord[] {
-  if (!reminderId) return [];
+  if (!reminderId && !sourceDocId) return [];
   return documents.filter((d) => {
     if (excludeDocId && d.id === excludeDocId) return false;
-    return parseArticleDocumentRef(d.referenceCode)?.articleId === reminderId;
+    if (sourceDocId && d.id === sourceDocId) return true;
+    if (!reminderId) return false;
+    return (
+      d.linkedReminderId === reminderId ||
+      parseArticleDocumentRef(d.referenceCode)?.articleId === reminderId
+    );
   });
 }
 
@@ -653,6 +659,15 @@ export function articleToReminder(article: HomeArticleRecord): HomeReminderRecor
             : undefined,
         capacityCheckedDate: normalizeReminderDateIso(parsed.capacityCheckedDate) || undefined,
         notes: parsed.notes || article.notes || undefined,
+        sourceDocId:
+          typeof parsed.sourceDocId === 'string' && parsed.sourceDocId.trim()
+            ? parsed.sourceDocId.trim().slice(0, 80)
+            : undefined,
+        sourceCarDeadlineKey: parsed.sourceCarDeadlineKey || undefined,
+        sourceCarLogId:
+          typeof parsed.sourceCarLogId === 'string' && parsed.sourceCarLogId.trim()
+            ? parsed.sourceCarLogId.trim().slice(0, 80)
+            : undefined,
       };
     } catch {
       // fall through
@@ -711,6 +726,9 @@ export function reminderToArticlePayload(
       reminder.quietanzaFileSize > 0
         ? Math.round(reminder.quietanzaFileSize)
         : undefined,
+    sourceDocId: reminder.sourceDocId?.trim() || undefined,
+    sourceCarDeadlineKey: reminder.sourceCarDeadlineKey || undefined,
+    sourceCarLogId: reminder.sourceCarLogId?.trim() || undefined,
   };
   const serialized = JSON.stringify(normalizedReminder).slice(0, 12_000);
   const cleanNotes = reminder.notes?.trim().slice(0, 240);
@@ -739,8 +757,34 @@ export function reminderToArticlePayload(
   };
 }
 
+export type ReminderPresetGroup =
+  | 'Amministrativa'
+  | 'Tagliando / Motore'
+  | 'Motore / Distribuzione'
+  | 'Elettronica'
+  | 'Liquidi'
+  | 'Freni'
+  | 'Pneumatici'
+  | 'Dotazioni'
+  | 'Casa & Acquisti';
+
+export const REMINDER_PRESET_GROUPS: ReminderPresetGroup[] = [
+  'Amministrativa',
+  'Tagliando / Motore',
+  'Motore / Distribuzione',
+  'Elettronica',
+  'Liquidi',
+  'Freni',
+  'Pneumatici',
+  'Dotazioni',
+  'Casa & Acquisti',
+];
+
 export interface ReminderTemplatePreset {
   key: string;
+  group: ReminderPresetGroup;
+  intervalBadge: string;
+  featured?: boolean;
   label: string;
   description: string;
   alwaysAllowMultiple?: boolean;
@@ -751,11 +795,425 @@ export interface ReminderTemplatePreset {
   ) => Omit<HomeReminderRecord, 'id'>;
 }
 
+function resolveStartIsoFromExpiry(
+  expiryRaw: string | undefined,
+  yearsBack: number,
+  fallbackTodayIso: string
+): string {
+  const endIso = normalizeReminderDateIso(expiryRaw);
+  const parsed = endIso ? parseIsoLocalDate(endIso) : null;
+  if (!parsed) return fallbackTodayIso;
+  return toIsoLocal(addDurationToDate(parsed, -yearsBack, 0, 0));
+}
+
+function computeSeasonalTireCycle(todayIso: string): {
+  startDate: string;
+  durationMonths: number;
+  seasonLabel: string;
+} {
+  const dt = parseIsoLocalDate(todayIso) || new Date();
+  const y = dt.getFullYear();
+  const apr15 = new Date(y, 3, 15, 0, 0, 0, 0);
+  const nov15 = new Date(y, 10, 15, 0, 0, 0, 0);
+  if (dt >= nov15) {
+    return {
+      startDate: `${y}-11-15`,
+      durationMonths: 5,
+      seasonLabel: 'Cambio estive (15 aprile)',
+    };
+  }
+  if (dt >= apr15) {
+    return {
+      startDate: `${y}-04-15`,
+      durationMonths: 7,
+      seasonLabel: 'Cambio invernali (15 novembre)',
+    };
+  }
+  return {
+    startDate: `${y - 1}-11-15`,
+    durationMonths: 5,
+    seasonLabel: 'Cambio estive (15 aprile)',
+  };
+}
+
 export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
+  // ==================== AMMINISTRATIVA ====================
+  {
+    key: 'car_bollo',
+    group: 'Amministrativa',
+    intervalBadge: 'Ogni 1 anno',
+    featured: true,
+    label: 'Bollo auto',
+    description: 'Ogni 1 anno — Scadenza fissa annuale (regione di residenza)',
+    build: (todayIso, carProfile) => ({
+      title: `Pagamento Bollo Auto (${carProfile.plate})`,
+      category: 'auto_pagamento',
+      startDate: resolveStartIsoFromExpiry(carProfile.bolloExpiry, 1, todayIso),
+      durationYears: 1,
+      durationMonths: 0,
+      durationDays: 0,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 1 anno — Scadenza fissa annuale (regione di residenza)',
+    }),
+  },
+  {
+    key: 'car_insurance',
+    group: 'Amministrativa',
+    intervalBadge: 'Ogni 1 anno',
+    featured: true,
+    label: 'Assicurazione RCA',
+    description: 'Ogni 1 anno (o semestrale) — 15 giorni di tolleranza dopo la scadenza',
+    build: (todayIso, carProfile) => ({
+      title: `Assicurazione RCA (${carProfile.insuranceCompany || 'ConTe.it'})`,
+      category: 'auto_pagamento',
+      startDate: resolveStartIsoFromExpiry(carProfile.insuranceExpiry, 1, todayIso),
+      durationYears: 1,
+      durationMonths: 0,
+      durationDays: 0,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: true,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 1 anno (o semestrale) — 15 giorni di tolleranza dopo la scadenza',
+    }),
+  },
+  {
+    key: 'car_revisione',
+    group: 'Amministrativa',
+    intervalBadge: 'Ogni 2 anni',
+    featured: true,
+    label: 'Revisione ministeriale',
+    description: 'Prima dopo 4 anni, poi ogni 2 anni — Entro la fine del mese di immatricolazione/revisione',
+    build: (todayIso, carProfile) => ({
+      title: `Revisione ministeriale (${carProfile.plate})`,
+      category: 'auto_pagamento',
+      startDate: resolveStartIsoFromExpiry(carProfile.revisioneExpiry, 2, todayIso),
+      durationYears: 2,
+      durationMonths: 0,
+      durationDays: 0,
+      notifyEnabled: true,
+      leadMonths: 2,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: true,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Prima dopo 4 anni, poi ogni 2 anni — Entro la fine del mese di immatricolazione/revisione',
+    }),
+  },
+  {
+    key: 'car_bombola_gpl',
+    group: 'Amministrativa',
+    intervalBadge: 'Ogni 10 anni',
+    label: 'Bombola GPL (10 anni)',
+    description: 'Ogni 10 anni — Sostituzione obbligatoria del serbatoio GPL',
+    build: (todayIso, carProfile) => ({
+      title: `Sostituzione Bombola GPL (${carProfile.plate})`,
+      category: 'auto_pagamento',
+      startDate: resolveStartIsoFromExpiry(carProfile.lpgTankExpiry, 10, todayIso),
+      durationYears: 10,
+      durationMonths: 0,
+      durationDays: 0,
+      notifyEnabled: true,
+      leadMonths: 3,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: true,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 10 anni — Sostituzione obbligatoria del serbatoio GPL (con aggiornamento libretto)',
+    }),
+  },
+  {
+    key: 'car_bombola_metano',
+    group: 'Amministrativa',
+    intervalBadge: 'Ogni 4–5 anni',
+    label: 'Bombole Metano',
+    description: 'Ogni 4 o 5 anni — Collaudo/sostituzione in base all’omologazione',
+    build: (todayIso, carProfile) => ({
+      title: `Collaudo Bombole Metano (${carProfile.plate})`,
+      category: 'auto_pagamento',
+      startDate: todayIso,
+      durationYears: 4,
+      durationMonths: 0,
+      durationDays: 0,
+      notifyEnabled: true,
+      leadMonths: 3,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 4 o 5 anni — Collaudo/sostituzione in base all’omologazione',
+    }),
+  },
+  {
+    key: 'car_patente',
+    group: 'Amministrativa',
+    intervalBadge: 'Ogni 10 anni',
+    label: 'Rinnovo patente',
+    description: 'Ogni 10 anni (fino a 50 anni) — Poi 5 (50–70), 3 (70–80), 2 (>80)',
+    build: (todayIso) => ({
+      title: 'Rinnovo patente di guida',
+      category: 'auto_pagamento',
+      startDate: todayIso,
+      durationYears: 10,
+      durationMonths: 0,
+      durationDays: 0,
+      notifyEnabled: true,
+      leadMonths: 3,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: true,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 10 anni (fino a 50 anni) — Poi ogni 5 anni (50–70), ogni 3 (70–80), ogni 2 (>80)',
+    }),
+  },
+
+  // ==================== TAGLIANDO / MOTORE ====================
+  {
+    key: 'car_oil',
+    group: 'Tagliando / Motore',
+    intervalBadge: '1–2 anni · 15–30k km',
+    featured: true,
+    label: 'Cambio olio motore',
+    description: 'Ogni 1–2 anni o 15.000–30.000 km — Dipende da tipo olio (sintetico/LongLife) e uso',
+    build: (todayIso, carProfile) => ({
+      title: `Cambio Olio Motore (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: normalizeReminderDateIso(carProfile.lastOilChangeDate) || todayIso,
+      durationYears: 1,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.lastOilChangeKm ?? carProfile.currentKm ?? 150000,
+      intervalKm: carProfile.oilIntervalKm || 15000,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: true,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 1–2 anni / 15.000–30.000 km — Dipende dal tipo di olio (sintetico/LongLife) e uso',
+    }),
+  },
+  {
+    key: 'car_filtro_olio',
+    group: 'Tagliando / Motore',
+    intervalBadge: 'Ad ogni cambio olio',
+    label: 'Filtro olio',
+    description: 'Ad ogni cambio olio — Sempre sostituito insieme all’olio motore',
+    build: (todayIso, carProfile) => ({
+      title: `Filtro olio (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: normalizeReminderDateIso(carProfile.lastOilChangeDate) || todayIso,
+      durationYears: 1,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.lastOilChangeKm ?? carProfile.currentKm ?? 150000,
+      intervalKm: carProfile.oilIntervalKm || 15000,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ad ogni cambio olio — Sempre sostituito insieme all’olio motore',
+    }),
+  },
+  {
+    key: 'car_filtro_aria',
+    group: 'Tagliando / Motore',
+    intervalBadge: '1–2 anni · 15–30k km',
+    label: 'Filtro aria motore',
+    description: 'Ogni 1–2 anni o 15.000–30.000 km — Prima se si percorre spesso sterrato/polvere',
+    build: (todayIso, carProfile) => ({
+      title: `Filtro aria motore (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 1,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.currentKm ?? 150000,
+      intervalKm: 20000,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 1–2 anni / 15.000–30.000 km — Prima se si percorre spesso sterrato/polvere',
+    }),
+  },
+  {
+    key: 'car_filtro_abitacolo',
+    group: 'Tagliando / Motore',
+    intervalBadge: '1 anno · 15k km',
+    label: 'Filtro abitacolo (antipolline)',
+    description: 'Ogni 1 anno o 15.000 km — Consigliato prima della primavera/estate',
+    build: (todayIso, carProfile) => ({
+      title: `Filtro abitacolo antipolline (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 1,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.currentKm ?? 150000,
+      intervalKm: 15000,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 1 anno / 15.000 km — Consigliato prima della primavera/estate',
+    }),
+  },
+  {
+    key: 'car_filtro_carburante',
+    group: 'Tagliando / Motore',
+    intervalBadge: '2–4 anni · 30–60k km',
+    label: 'Filtro carburante',
+    description: 'Ogni 2–4 anni o 30.000–60.000 km — Fondamentale sui motori diesel',
+    build: (todayIso, carProfile) => ({
+      title: `Filtro carburante (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 2,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.currentKm ?? 150000,
+      intervalKm: 40000,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 2–4 anni / 30.000–60.000 km — Fondamentale sui motori diesel',
+    }),
+  },
+  {
+    key: 'car_candele',
+    group: 'Tagliando / Motore',
+    intervalBadge: '3–4 anni · 30–60k km',
+    label: 'Candele di accensione',
+    description: 'Ogni 3–4 anni o 30.000–60.000 km — Solo benzina/GPL/metano (90k km se all’iridio)',
+    build: (todayIso, carProfile) => ({
+      title: `Candele di accensione (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: normalizeReminderDateIso(carProfile.sparkPlugsDate) || todayIso,
+      durationYears: 3,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.sparkPlugsKm ?? carProfile.currentKm ?? 150000,
+      intervalKm: 30000,
+      notifyEnabled: true,
+      leadMonths: 2,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 3–4 anni / 30.000–60.000 km — Solo benzina/GPL/metano (fino a 90.000 km se all’iridio)',
+    }),
+  },
+
+  // ==================== MOTORE / DISTRIBUZIONE ====================
+  {
+    key: 'car_distribuzione',
+    group: 'Motore / Distribuzione',
+    intervalBadge: '5–6 anni · 100–160k km',
+    label: 'Cinghia distribuzione + pompa acqua',
+    description: 'Ogni 5–6 anni o 100.000–160.000 km — Non serve se con catena (salvo usura)',
+    build: (todayIso, carProfile) => ({
+      title: `Cinghia di distribuzione + pompa acqua (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: normalizeReminderDateIso(carProfile.timingBeltDate) || todayIso,
+      durationYears: 5,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.timingBeltKm ?? carProfile.currentKm ?? 150000,
+      intervalKm: 120000,
+      notifyEnabled: true,
+      leadMonths: 3,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: true,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 5–6 anni / 100.000–160.000 km — Non serve se il motore ha la catena (salvo usura)',
+    }),
+  },
+  {
+    key: 'car_cinghia_servizi',
+    group: 'Motore / Distribuzione',
+    intervalBadge: '5–6 anni · 80–100k km',
+    label: 'Cinghia dei servizi',
+    description: 'Ogni 5–6 anni o 80.000–100.000 km — Spesso fatta insieme alla distribuzione',
+    build: (todayIso, carProfile) => ({
+      title: `Cinghia dei servizi (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: normalizeReminderDateIso(carProfile.timingBeltDate) || todayIso,
+      durationYears: 5,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.timingBeltKm ?? carProfile.currentKm ?? 150000,
+      intervalKm: 90000,
+      notifyEnabled: true,
+      leadMonths: 2,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 5–6 anni / 80.000–100.000 km — Spesso fatta insieme alla distribuzione',
+    }),
+  },
+
+  // ==================== ELETTRONICA ====================
   {
     key: 'car_battery',
-    label: 'Batteria Auto (4,5 anni)',
-    description: 'Monitoraggio batteria auto · durata 4 anni e 6 mesi · capacità %',
+    group: 'Elettronica',
+    intervalBadge: '3–5 anni',
+    label: 'Batteria auto',
+    description: 'Ogni 3–5 anni — Dura meno con tragitti brevi o Start&Stop · capacità %',
     build: (todayIso, carProfile) => ({
       title: `Batteria Auto (${carProfile.brand} ${carProfile.plate})`,
       category: 'auto_manutenzione',
@@ -773,11 +1231,361 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       renewalCount: 0,
       capacityPct: carProfile.batteryCapacityPct,
       capacityCheckedDate: normalizeReminderDateIso(carProfile.batteryCapacityDate) || undefined,
-      notes: undefined,
+      notes: 'Ogni 3–5 anni — Dura meno con tragitti brevi o sistemi Start&Stop',
+    }),
+  },
+
+  // ==================== LIQUIDI ====================
+  {
+    key: 'car_liquido_freni',
+    group: 'Liquidi',
+    intervalBadge: 'Ogni 2 anni',
+    label: 'Liquido freni',
+    description: 'Ogni 2 anni — Assorbe umidità nel tempo perdendo efficacia',
+    build: (todayIso, carProfile) => ({
+      title: `Liquido freni (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: normalizeReminderDateIso(carProfile.brakeFluidDate) || todayIso,
+      durationYears: 2,
+      durationMonths: 0,
+      durationDays: 0,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 2 anni — Assorbe umidità nel tempo perdendo efficacia',
     }),
   },
   {
+    key: 'car_liquido_refrigerante',
+    group: 'Liquidi',
+    intervalBadge: 'Ogni 4–5 anni',
+    label: 'Liquido refrigerante',
+    description: 'Ogni 4–5 anni — Controllo livello ad ogni tagliando',
+    build: (todayIso, carProfile) => ({
+      title: `Liquido refrigerante (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: normalizeReminderDateIso(carProfile.coolantDate) || todayIso,
+      durationYears: 4,
+      durationMonths: 0,
+      durationDays: 0,
+      notifyEnabled: true,
+      leadMonths: 2,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 4–5 anni — Controllo livello ad ogni tagliando',
+    }),
+  },
+  {
+    key: 'car_olio_cambio',
+    group: 'Liquidi',
+    intervalBadge: '5–6 anni · 60–100k km',
+    label: 'Olio cambio',
+    description: 'Ogni 5–6 anni o 60.000–100.000 km — Più frequente su cambi automatici (60–80k km)',
+    build: (todayIso, carProfile) => ({
+      title: `Olio cambio (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 5,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.currentKm ?? 150000,
+      intervalKm: 80000,
+      notifyEnabled: true,
+      leadMonths: 2,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 5–6 anni / 60.000–100.000 km — Più frequente sui cambi automatici (60–80k km)',
+    }),
+  },
+  {
+    key: 'car_adblue',
+    group: 'Liquidi',
+    intervalBadge: '10–15k km (Diesel)',
+    label: 'Additivo AdBlue (Diesel Euro 6)',
+    description: 'Ogni 10.000–15.000 km (solo Diesel Euro 6) — Rabbocco su avviso computer di bordo',
+    build: (todayIso, carProfile) => ({
+      title: `Rabbocco Additivo AdBlue (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 1,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.currentKm ?? 150000,
+      intervalKm: 12000,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Solo Diesel Euro 6 — Ogni 10.000–15.000 km (rabbocco su avviso computer di bordo)',
+    }),
+  },
+  {
+    key: 'car_clima_ac',
+    group: 'Liquidi',
+    intervalBadge: 'Ogni 2–3 anni',
+    label: 'Gas climatizzatore (A/C)',
+    description: 'Ogni 2–3 anni — Ricarica gas e igienizzazione circuito clima',
+    build: (todayIso, carProfile) => ({
+      title: `Ricarica Gas Climatizzatore A/C (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 2,
+      durationMonths: 0,
+      durationDays: 0,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 2–3 anni — Ricarica e igienizzazione circuito climatizzatore',
+    }),
+  },
+
+  // ==================== FRENI ====================
+  {
+    key: 'car_pastiglie_freni',
+    group: 'Freni',
+    intervalBadge: '30–50k km',
+    label: 'Pastiglie freni',
+    description: 'Ogni 30.000–50.000 km — Variabile in base allo stile di guida (città/autostrada)',
+    build: (todayIso, carProfile) => ({
+      title: `Controllo / Cambio Pastiglie Freni (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 3,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.currentKm ?? 150000,
+      intervalKm: 40000,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 30.000–50.000 km — Molto variabile in base allo stile di guida (città/autostrada)',
+    }),
+  },
+  {
+    key: 'car_dischi_freni',
+    group: 'Freni',
+    intervalBadge: '70–100k km',
+    label: 'Dischi freno',
+    description: 'Ogni 70.000–100.000 km — Circa ogni 2 cambi di pastiglie',
+    build: (todayIso, carProfile) => ({
+      title: `Dischi freno (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 5,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.currentKm ?? 150000,
+      intervalKm: 80000,
+      notifyEnabled: true,
+      leadMonths: 2,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 70.000–100.000 km — Circa ogni 2 cambi di pastiglie',
+    }),
+  },
+
+  // ==================== PNEUMATICI ====================
+  {
+    key: 'car_gomme_sostituzione',
+    group: 'Pneumatici',
+    intervalBadge: '4–5 anni · 40–50k km',
+    label: 'Sostituzione gomme',
+    description: 'Ogni 4–5 anni o 40.000–50.000 km — Dopo 5 anni la mescola indurisce',
+    build: (todayIso, carProfile) => ({
+      title: `Sostituzione Gomme (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 4,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.currentKm ?? 150000,
+      intervalKm: 45000,
+      notifyEnabled: true,
+      leadMonths: 2,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: true,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 4–5 anni / 40.000–50.000 km — Anche con battistrada residuo, dopo 5 anni la mescola indurisce',
+    }),
+  },
+  {
+    key: 'car_gomme_stagionale',
+    group: 'Pneumatici',
+    intervalBadge: '15 apr / 15 nov',
+    featured: true,
+    label: 'Cambio gomme stagionale',
+    description: '2 volte l’anno (15 apr / 15 nov) — Non necessario con 4 stagioni o catene',
+    build: (todayIso, carProfile) => {
+      const cycle = computeSeasonalTireCycle(todayIso);
+      return {
+        title: `Cambio Gomme Stagionale (${carProfile.plate})`,
+        category: 'auto_manutenzione',
+        startDate: cycle.startDate,
+        durationYears: 0,
+        durationMonths: cycle.durationMonths,
+        durationDays: 0,
+        notifyEnabled: true,
+        leadMonths: 0,
+        leadDays: 21,
+        notifyEmail: true,
+        notifyWhatsapp: true,
+        renewable: true,
+        completed: false,
+        renewalCount: 0,
+        notes: `2 volte l'anno (15 apr / 15 nov) — Prossimo: ${cycle.seasonLabel}. Non necessario con gomme 4 stagioni o catene a bordo`,
+      };
+    },
+  },
+  {
+    key: 'car_gomme_inversione',
+    group: 'Pneumatici',
+    intervalBadge: '1 anno · 10–15k km',
+    label: 'Inversione gomme (rotazione)',
+    description: 'Ogni 1 anno o 10.000–15.000 km — Per consumo uniforme anteriore e posteriore',
+    build: (todayIso, carProfile) => ({
+      title: `Inversione / Rotazione Gomme (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 1,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.currentKm ?? 150000,
+      intervalKm: 12000,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 1 anno / 10.000–15.000 km — Per consumare in modo uniforme anteriore e posteriore',
+    }),
+  },
+  {
+    key: 'car_convergenza',
+    group: 'Pneumatici',
+    intervalBadge: 'Ad ogni treno gomme',
+    label: 'Convergenza ed equilibratura',
+    description: 'Ad ogni cambio treno gomme — O dopo urti forti su buche/marciapiedi',
+    build: (todayIso, carProfile) => ({
+      title: `Convergenza ed Equilibratura (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 2,
+      durationMonths: 0,
+      durationDays: 0,
+      trackKm: true,
+      startKm: carProfile.currentKm ?? 150000,
+      intervalKm: 20000,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ad ogni cambio treno gomme — O dopo urti forti su buche/marciapiedi',
+    }),
+  },
+
+  // ==================== DOTAZIONI ====================
+  {
+    key: 'car_tergicristallo',
+    group: 'Dotazioni',
+    intervalBadge: 'Ogni 1–2 anni',
+    label: 'Spazzole tergicristallo',
+    description: 'Ogni 1–2 anni — Preferibilmente prima dell’autunno',
+    build: (todayIso, carProfile) => ({
+      title: `Spazzole tergicristallo (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 1,
+      durationMonths: 0,
+      durationDays: 0,
+      notifyEnabled: true,
+      leadMonths: 1,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 1–2 anni — Preferibilmente prima dell’autunno',
+    }),
+  },
+  {
+    key: 'car_kit_gonfiaggio',
+    group: 'Dotazioni',
+    intervalBadge: 'Ogni 4–5 anni',
+    label: 'Kit gonfiaggio (liquido sigillante)',
+    description: 'Ogni 4–5 anni — Controllare la data di scadenza sul flacone',
+    build: (todayIso, carProfile) => ({
+      title: `Scadenza Kit Gonfiaggio / Sigillante (${carProfile.plate})`,
+      category: 'auto_manutenzione',
+      startDate: todayIso,
+      durationYears: 4,
+      durationMonths: 0,
+      durationDays: 0,
+      notifyEnabled: true,
+      leadMonths: 2,
+      leadDays: 0,
+      notifyEmail: true,
+      notifyWhatsapp: false,
+      renewable: true,
+      completed: false,
+      renewalCount: 0,
+      notes: 'Ogni 4–5 anni — Controllare la data di scadenza sul flacone del liquido sigillante',
+    }),
+  },
+
+  // ==================== CASA & ACQUISTI ====================
+  {
     key: 'amazon_return',
+    group: 'Casa & Acquisti',
+    intervalBadge: '2 anni',
+    featured: true,
     label: 'Restituzione Amazon (2 anni)',
     description: 'Reso articolo Amazon entro 2 anni · Email + WhatsApp 3 mesi prima',
     alwaysAllowMultiple: true,
@@ -809,7 +1617,9 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
   },
   {
     key: 'mortgage_30y',
-    label: 'Mutuo Casa (30 anni · solo barra vita)',
+    group: 'Casa & Acquisti',
+    intervalBadge: '30 anni',
+    label: 'Mutuo Casa (30 anni)',
     description: 'Avanzamento vita mutuo 30 anni senza notifiche',
     build: (todayIso) => ({
       title: 'Mutuo Casa (30 anni)',
@@ -829,88 +1639,34 @@ export const REMINDER_PRESETS: ReminderTemplatePreset[] = [
       notes: undefined,
     }),
   },
-  {
-    key: 'car_oil',
-    label: 'Cambio Olio Auto (12 mesi / 15.000 km)',
-    description: 'Avviso per tempo trascorso o chilometri percorsi dall’ultimo cambio',
-    build: (todayIso, carProfile) => ({
-      title: `Cambio Olio Motore (${carProfile.plate})`,
-      category: 'auto_manutenzione',
-      startDate: normalizeReminderDateIso(carProfile.lastOilChangeDate) || todayIso,
-      durationYears: 1,
-      durationMonths: 0,
-      durationDays: 0,
-      trackKm: true,
-      startKm: carProfile.lastOilChangeKm ?? carProfile.currentKm ?? 150000,
-      intervalKm: carProfile.oilIntervalKm || 15000,
-      notifyEnabled: true,
-      leadMonths: 1,
-      leadDays: 0,
-      notifyEmail: true,
-      notifyWhatsapp: true,
-      renewable: true,
-      completed: false,
-      renewalCount: 0,
-      notes: undefined,
-    }),
-  },
-  {
-    key: 'car_insurance',
-    label: 'Assicurazione Auto Annuale',
-    description: 'Rinnovo annuale polizza con avviso 1 mese prima',
-    build: (todayIso, carProfile) => {
-      const endIso = normalizeReminderDateIso(carProfile.insuranceExpiry);
-      const startIso = endIso
-        ? toIsoLocal(addDurationToDate(parseIsoLocalDate(endIso)!, -1, 0, 0))
-        : todayIso;
-      return {
-        title: `Assicurazione RCA (${carProfile.insuranceCompany || 'ConTe.it'})`,
-        category: 'auto_pagamento',
-        startDate: startIso,
-        durationYears: 1,
-        durationMonths: 0,
-        durationDays: 0,
-        notifyEnabled: true,
-        leadMonths: 1,
-        leadDays: 0,
-        notifyEmail: true,
-        notifyWhatsapp: true,
-        renewable: true,
-        completed: false,
-        renewalCount: 0,
-        notes: undefined,
-      };
-    },
-  },
-  {
-    key: 'car_bollo',
-    label: 'Bollo Auto Annuale',
-    description: 'Tassa automobilistica annuale con avviso 1 mese prima',
-    build: (todayIso, carProfile) => {
-      const endIso = normalizeReminderDateIso(carProfile.bolloExpiry);
-      const startIso = endIso
-        ? toIsoLocal(addDurationToDate(parseIsoLocalDate(endIso)!, -1, 0, 0))
-        : todayIso;
-      return {
-        title: `Pagamento Bollo Auto (${carProfile.plate})`,
-        category: 'auto_pagamento',
-        startDate: startIso,
-        durationYears: 1,
-        durationMonths: 0,
-        durationDays: 0,
-        notifyEnabled: true,
-        leadMonths: 1,
-        leadDays: 0,
-        notifyEmail: true,
-        notifyWhatsapp: false,
-        renewable: true,
-        completed: false,
-        renewalCount: 0,
-        notes: undefined,
-      };
-    },
-  },
 ];
+
+const PRESET_TITLE_MATCHERS: Record<string, RegExp> = {
+  car_revisione: /\brevisione\b/i,
+  car_bombola_gpl: /bombol[ae]\s*gpl|serbatoio\s*gpl/i,
+  car_bombola_metano: /bombol[ae]\s*metano/i,
+  car_patente: /\bpatente\b/i,
+  car_filtro_olio: /filtro\s*olio/i,
+  car_filtro_aria: /filtro\s*aria/i,
+  car_filtro_abitacolo: /filtro\s*(abitacolo|antipolline)/i,
+  car_filtro_carburante: /filtro\s*(carburante|gasolio|benzina)/i,
+  car_candele: /\bcandele\b/i,
+  car_distribuzione: /\bdistribuzione\b|pompa\s*acqua/i,
+  car_cinghia_servizi: /cinghia.*servizi/i,
+  car_liquido_freni: /liquido\s*freni|olio\s*freni/i,
+  car_liquido_refrigerante: /refrigerante|antigelo|radiatore/i,
+  car_olio_cambio: /olio\s*(del\s*)?cambio/i,
+  car_adblue: /\badblue\b/i,
+  car_clima_ac: /climatizzatore|ricarica\s*(a\/c|clima|gas)/i,
+  car_pastiglie_freni: /pastiglie\s*fren/i,
+  car_dischi_freni: /dischi\s*fren/i,
+  car_gomme_sostituzione: /sostituzione\s*gomm|cambio\s*pneumatici/i,
+  car_gomme_stagionale: /gomme\s*stagional/i,
+  car_gomme_inversione: /inversione\s*gomm|rotazione\s*gomm/i,
+  car_convergenza: /convergenza|equilibratura/i,
+  car_tergicristallo: /tergicristall|spazzole/i,
+  car_kit_gonfiaggio: /kit\s*gonfiaggio|sigillante/i,
+};
 
 export function isReminderPresetAlreadyPresent(
   presetKey: string,
@@ -926,7 +1682,7 @@ export function isReminderPresetAlreadyPresent(
   if (presetKey === 'car_oil') {
     return reminders.some(
       (r) =>
-        (r.category === 'auto_manutenzione' && /\bolio\b/i.test(r.title)) ||
+        (r.category === 'auto_manutenzione' && /cambio\s*olio|\bolio\s*motore\b/i.test(r.title)) ||
         /cambio\s*olio/i.test(r.title)
     );
   }
@@ -944,7 +1700,63 @@ export function isReminderPresetAlreadyPresent(
         /\bmutuo\b/i.test(r.title)
     );
   }
+  const matcher = PRESET_TITLE_MATCHERS[presetKey];
+  if (matcher) {
+    return reminders.some((r) => matcher.test(r.title));
+  }
   return false;
+}
+
+const FREQUENT_PRESET_PRIORITY: string[] = [
+  'amazon_return',
+  'car_gomme_stagionale',
+  'car_bollo',
+  'car_insurance',
+  'car_oil',
+  'car_revisione',
+  'car_filtro_abitacolo',
+  'car_gomme_inversione',
+  'car_tergicristallo',
+  'car_filtro_olio',
+  'car_filtro_aria',
+  'car_clima_ac',
+  'car_liquido_freni',
+  'car_battery',
+  'car_pastiglie_freni',
+  'car_convergenza',
+  'car_filtro_carburante',
+  'car_candele',
+  'car_gomme_sostituzione',
+];
+
+const LONG_TERM_PRESET_KEYS = new Set([
+  'car_bombola_gpl',
+  'car_bombola_metano',
+  'car_patente',
+  'car_distribuzione',
+  'car_cinghia_servizi',
+  'car_olio_cambio',
+  'car_dischi_freni',
+  'mortgage_30y',
+]);
+
+export function getFeaturedReminderPresets(
+  availablePresets: ReminderTemplatePreset[],
+  limit = 6
+): ReminderTemplatePreset[] {
+  const rankMap = new Map<string, number>();
+  FREQUENT_PRESET_PRIORITY.forEach((key, idx) => rankMap.set(key, idx));
+
+  const frequentPool = availablePresets.filter((p) => !LONG_TERM_PRESET_KEYS.has(p.key));
+  const pool = frequentPool.length > 0 ? frequentPool : availablePresets;
+
+  return [...pool]
+    .sort((a, b) => {
+      const ra = rankMap.get(a.key) ?? 999;
+      const rb = rankMap.get(b.key) ?? 999;
+      return ra - rb;
+    })
+    .slice(0, limit);
 }
 
 export function getAvailableReminderPresets(

@@ -207,8 +207,36 @@ export function parseArticleDocumentRef(
   };
 }
 
-export function isCarLinkedDocument(doc: HomeDocumentRecord): boolean {
-  return Boolean(parseCarDocumentRef(doc.referenceCode));
+export function isCarLinkedDocument(
+  doc: Pick<
+    HomeDocumentRecord,
+    'title' | 'category' | 'provider' | 'referenceCode' | 'notes' | 'fileName'
+  >,
+  plate?: string
+): boolean {
+  if (parseCarDocumentRef(doc.referenceCode)) return true;
+  if (doc.category === 'Auto & Veicoli') return true;
+  const hay = [doc.title, doc.provider, doc.fileName, doc.notes, doc.referenceCode]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  const cleanPlate = (plate || 'EA218ES').replace(/[^a-z0-9]/gi, '').toLowerCase();
+  if (cleanPlate.length >= 5 && hay.replace(/[^a-z0-9]/g, '').includes(cleanPlate)) {
+    return true;
+  }
+  const hasNonCarHomeIns =
+    /\b(?:casa|abitazione|immobile|mutuo|incendio\s*(?:e|&)\s*scoppio|extra\s*family|capofamiglia|vita|cane|animale|infortuni\s*casa)\b/.test(
+      hay
+    ) && !/\b(?:auto|veicolo|panda|rca|rc\s*auto|conte\.it|admiral|targa)\b/.test(hay);
+  if (hasNonCarHomeIns) return false;
+  if (doc.category === 'Assicurazioni') {
+    return /\b(?:auto|veicolo|panda|rca|rc\s*auto|conte(?:\.it)?|admiral|prima\s+assicuraz|attestato\s+di\s+rischio|certificato\s+(?:di\s+)?assicuraz|carta\s+verde|quietanza|autoveicolo|targa)\b/.test(
+      hay
+    );
+  }
+  return /\b(?:libretto\s+(?:di\s+)?circolazione|bollo\s+auto|revisione\s+(?:auto|ministeriale)|bombola\s+gpl|serbatoio\s+gpl|collaudo\s+gpl|tagliando\s+auto|fiat\s+panda|patente\s+(?:di\s+)?guida)\b/.test(
+    hay
+  );
 }
 
 export function getDocumentsForArticle(

@@ -78,3 +78,34 @@ self.addEventListener('notificationclick', (event) => {
       })
   );
 });
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (!req || (req.method !== 'GET' && req.method !== 'HEAD')) return;
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return;
+  }
+  if (url.origin !== self.location.origin) return;
+  if (!url.pathname.includes('/__myhome_download/')) return;
+
+  event.respondWith(
+    (async () => {
+      try {
+        const cache = await caches.open('myhome-temp-downloads');
+        const matched = await cache.match(url.href);
+        if (matched) {
+          return req.method === 'HEAD'
+            ? new Response(null, { status: matched.status, headers: matched.headers })
+            : matched;
+        }
+      } catch {
+        // fallback cleanly
+      }
+      return new Response('File non disponibile', { status: 404 });
+    })()
+  );
+});
+

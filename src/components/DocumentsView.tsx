@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Bell,
   BookOpen,
   Building2,
   Calendar,
@@ -55,9 +56,11 @@ import {
 import {
   ArticleAttachmentType,
   BillRecord,
+  CarProfile,
   GsePaymentRecord,
   HomeDocumentCategory,
   HomeDocumentRecord,
+  HomeReminderRecord,
   ProductResearchRecord,
   TariBillRecord,
   WaterBillRecord,
@@ -119,6 +122,10 @@ import {
   parseCarDocumentRef,
   parseResearchDocumentRef,
 } from '../utils/carGroceryStore';
+import {
+  inferCarDocumentSlot,
+  parseCarDocumentText,
+} from '../utils/carInsuranceParser';
 import { ShareSheetModal } from './ShareSheetModal';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
@@ -152,6 +159,8 @@ import { repairWaterBillsFromVault } from '../utils/waterBillRepair';
 
 interface DocumentsViewProps {
   documents: HomeDocumentRecord[];
+  reminders?: HomeReminderRecord[];
+  carProfile?: CarProfile;
   recurringConfig?: RecurringDocumentsConfig;
   electricityBills: BillRecord[];
   waterBills: WaterBillRecord[];
@@ -163,11 +172,20 @@ interface DocumentsViewProps {
   isGmailConnected?: boolean;
   onSignIn?: () => void;
   onConnectGmail?: () => void;
-  onAddDocument: (doc: Omit<HomeDocumentRecord, 'id'>) => Promise<string | void>;
+  onOpenCar?: () => void;
+  onOpenReminders?: () => void;
+  onAddDocument: (
+    doc: Omit<HomeDocumentRecord, 'id'>,
+    options?: { isOlderVersion?: boolean; extractedText?: string }
+  ) => Promise<string | void>;
   onUpdateDocument: (id: string, doc: Omit<HomeDocumentRecord, 'id'>) => Promise<void>;
   onDeleteDocument: (id: string) => Promise<void>;
   onSaveRecurringConfig?: (next: RecurringDocumentsConfig) => Promise<void>;
-  onUploadLinkedDocument?: (doc: Omit<HomeDocumentRecord, 'id'>, file: File) => Promise<void>;
+  onUploadLinkedDocument?: (
+    doc: Omit<HomeDocumentRecord, 'id'>,
+    file: File,
+    options?: { isOlderVersion?: boolean; replacesDocId?: string; extractedText?: string }
+  ) => Promise<void>;
   onAddElectricityBill?: (bill: BillRecord, pdfFile?: File) => Promise<void>;
   onAddWaterBill?: (bill: Omit<WaterBillRecord, 'id'>, pdfFile?: File) => Promise<void>;
   onUpdateWaterBill?: (id: string, bill: Omit<WaterBillRecord, 'id'>) => Promise<void>;
@@ -692,17 +710,21 @@ function formatDisplayDocumentNotes(rawNotes?: string): string | null {
 
 export function DocumentsView({
   documents,
+  reminders = [],
+  carProfile,
   recurringConfig,
   electricityBills,
   waterBills,
   tariBills,
   gsePayments = [],
   researches = [],
-  carPlate = 'EA218ES',
+  carPlate: carPlateProp,
   readOnly = false,
   isGmailConnected = false,
   onSignIn,
   onConnectGmail,
+  onOpenCar,
+  onOpenReminders,
   onAddDocument,
   onUpdateDocument,
   onDeleteDocument,
@@ -717,6 +739,26 @@ export function DocumentsView({
   onDeleteTariBill,
   onDeleteGsePayment,
 }: DocumentsViewProps) {
+  const carPlate = carPlateProp || carProfile?.plate || 'EA218ES';
+  const linkedReminderByDocId = useMemo(() => {
+    const map = new Map<string, HomeReminderRecord>();
+    for (const rem of reminders) {
+      if (rem.sourceDocId && !map.has(rem.sourceDocId)) {
+        map.set(rem.sourceDocId, rem);
+      }
+      if (rem.quietanzaDocId && !map.has(rem.quietanzaDocId)) {
+        map.set(rem.quietanzaDocId, rem);
+      }
+    }
+    for (const doc of documents) {
+      if (doc.linkedReminderId && !map.has(doc.id)) {
+        const match = reminders.find((r) => r.id === doc.linkedReminderId);
+        if (match) map.set(doc.id, match);
+      }
+    }
+    return map;
+  }, [documents, reminders]);
+
   const { settings: appSettings } = useAppSettings();
   const [localRecurringConfig, setLocalRecurringConfig] = useState<RecurringDocumentsConfig>(
     DEFAULT_RECURRING_DOCS_CONFIG
@@ -1498,10 +1540,24 @@ export function DocumentsView({
       let fileSize = editingDoc?.fileSize;
 
       let cloudInfo = '';
+      let extractedCarPdfText = '';
       if (pendingFile) {
         let effectivePendingFile = pendingFile;
         const isPdf =
           pendingFile.type === 'application/pdf' || /\.pdf$/i.test(pendingFile.name);
+        if (
+          isPdf &&
+          (category === 'Auto & Veicoli' ||
+            category === 'Assicurazioni' ||
+            isCarLinkedDocument({ title, category, provider, referenceCode, notes }, carPlate))
+        ) {
+          try {
+            const bytes = new Uint8Array(await pendingFile.arrayBuffer());
+            extractedCarPdfText = (await extractPdfTextFromBytes(bytes, 10)).trim();
+          } catch {
+            extractedCarPdfText = '';
+          }
+        }
         const isManuallyCustomized = manuallyTrimmedFileRef.current === pendingFile;
         if (
           isPdf &&
@@ -1561,8 +1617,34 @@ export function DocumentsView({
       const effectiveReferenceCode = linkedResearchId
         ? buildResearchDocumentRef(linkedResearchId, linkedDocType)
         : cleanManualRef || preservedInternalRef || undefined;
+      let effectiveProviderInput = provider.trim();
+      let effectiveIssueDate = issueDate.trim().slice(0, 20) || undefined;
+      let effectiveExpiryDate = expiryDate.trim().slice(0, 20) || undefined;
+
+      if (
+        category === 'Auto & Veicoli' ||
+        category === 'Assicurazioni' ||
+        isCarLinkedDocument(
+          { title, category, provider: effectiveProviderInput, referenceCode: effectiveReferenceCode, notes },
+          carPlate
+        )
+      ) {
+        const hintText = [extractedCarPdfText, title, notes].filter(Boolean).join('\n');
+        const inferredSlot = inferCarDocumentSlot(fileName || title, hintText, 'altro');
+        const parsedCar = parseCarDocumentText(hintText, fileName || title, inferredSlot);
+        if (!effectiveIssueDate && parsedCar.issueDate) {
+          effectiveIssueDate = parsedCar.issueDate.slice(0, 20);
+        }
+        if (!effectiveExpiryDate && parsedCar.expiryDate) {
+          effectiveExpiryDate = parsedCar.expiryDate.slice(0, 20);
+        }
+        if (!effectiveProviderInput && parsedCar.provider) {
+          effectiveProviderInput = parsedCar.provider;
+        }
+      }
+
       const effectiveProvider = (
-        provider.trim() ||
+        effectiveProviderInput ||
         linkedProductObj?.brand ||
         (linkedResearchId ? 'Prodotti' : 'Casa')
       ).slice(0, 80);
@@ -1572,8 +1654,8 @@ export function DocumentsView({
         category,
         provider: effectiveProvider,
         referenceCode: effectiveReferenceCode,
-        issueDate: issueDate.trim().slice(0, 20) || undefined,
-        expiryDate: expiryDate.trim().slice(0, 20) || undefined,
+        issueDate: effectiveIssueDate,
+        expiryDate: effectiveExpiryDate,
         cloudUrl: cloudUrl.trim() || undefined,
         fileName,
         fileMime,
@@ -1581,21 +1663,35 @@ export function DocumentsView({
         attachmentKey,
         pinned,
         notes: notes.trim() || undefined,
+        linkedReminderId: editingDoc?.linkedReminderId,
       };
+
+      const isCarSynced = isCarLinkedDocument(payload, carPlate);
+      const syncSuffix =
+        isCarSynced && payload.expiryDate
+          ? ' Sincronizzato automaticamente con Macchina e Promemoria.'
+          : isCarSynced
+            ? ' Sincronizzato automaticamente con Macchina.'
+            : payload.expiryDate
+              ? ' Scadenza sincronizzata con Promemoria.'
+              : '';
 
       if (editingDoc) {
         await onUpdateDocument(editingDoc.id, payload);
         setStatusNotice(
           isFirestoreQuotaExceededActive() && !cloudInfo
             ? `Quota Firestore esaurita: "${payload.title}" aggiornato in locale (invio automatico al ripristino).`
-            : `Documento "${payload.title}" aggiornato.${cloudInfo}`
+            : `Documento "${payload.title}" aggiornato.${cloudInfo}${syncSuffix}`
         );
       } else {
-        await onAddDocument(payload);
+        await onAddDocument(
+          payload,
+          extractedCarPdfText ? { extractedText: extractedCarPdfText } : undefined
+        );
         setStatusNotice(
           isFirestoreQuotaExceededActive() && !cloudInfo
             ? `Quota Firestore esaurita: "${payload.title}" salvato in locale (invio automatico al ripristino).`
-            : `Documento "${payload.title}" salvato nell'archivio.${cloudInfo}`
+            : `Documento "${payload.title}" salvato nell'archivio.${cloudInfo}${syncSuffix}`
         );
       }
 
@@ -2037,7 +2133,8 @@ export function DocumentsView({
     classification: ClassifyApiResponse,
     matchedProduct?: ProductResearchRecord | null,
     attachType?: ArticleAttachmentType,
-    cloudUrlValue?: string
+    cloudUrlValue?: string,
+    extractedText?: string
   ): Promise<void> {
     const cleanTitle = (classification.title || file.name.replace(/\.[^.]+$/, '') || 'Documento casa').slice(0, 80);
     const effectiveType = attachType || 'manuale';
@@ -2124,7 +2221,11 @@ export function DocumentsView({
     };
 
     if (onUploadLinkedDocument) {
-      await onUploadLinkedDocument(docPayload, fileToStore);
+      await onUploadLinkedDocument(
+        docPayload,
+        fileToStore,
+        extractedText ? { extractedText } : undefined
+      );
       return;
     }
 
@@ -2133,13 +2234,16 @@ export function DocumentsView({
     if (!stored.cloudSynced) {
       throw new Error(`Il file "${fileToStore.name}" non è stato salvato sul cloud.`);
     }
-    await onAddDocument({
-      ...docPayload,
-      attachmentKey,
-      fileName: stored.fileName,
-      fileMime: stored.mimeType,
-      fileSize: stored.size,
-    });
+    await onAddDocument(
+      {
+        ...docPayload,
+        attachmentKey,
+        fileName: stored.fileName,
+        fileMime: stored.mimeType,
+        fileSize: stored.size,
+      },
+      extractedText ? { extractedText } : undefined
+    );
   }
 
   async function handleSmartImportFiles(files: FileList | null) {
@@ -2309,14 +2413,21 @@ export function DocumentsView({
               });
               continue;
             }
-            await saveClassifiedAsDocument(file, {
-              ...classification,
-              target: 'document',
-              documentCategory: 'Utenze & Connettività',
-              notes:
-                classification.notes ||
-                'Documento bolletta archiviato in Documenti (importo/consumo non completo per registro numerico Bollette).',
-            });
+            await saveClassifiedAsDocument(
+              file,
+              {
+                ...classification,
+                target: 'document',
+                documentCategory: 'Utenze & Connettività',
+                notes:
+                  classification.notes ||
+                  'Documento bolletta archiviato in Documenti (importo/consumo non completo per registro numerico Bollette).',
+              },
+              undefined,
+              undefined,
+              undefined,
+              extractedText
+            );
             summary.push({
               fileName: file.name,
               destination: 'Documenti · Utenze & Connettività',
@@ -2338,6 +2449,11 @@ export function DocumentsView({
             }
           );
 
+          const effectiveImportDocCat =
+            classification.target !== 'document'
+              ? 'Utenze & Connettività'
+              : normalizeDocumentCategory(classification.documentCategory);
+
           await saveClassifiedAsDocument(
             file,
             {
@@ -2352,8 +2468,29 @@ export function DocumentsView({
                   : classification.notes,
             },
             matchedProduct,
-            attachType
+            attachType,
+            undefined,
+            extractedText
           );
+
+          const isCarImport =
+            !matchedProduct &&
+            isCarLinkedDocument(
+              {
+                title: classification.title,
+                category: effectiveImportDocCat,
+                provider: classification.provider,
+                referenceCode: classification.referenceCode,
+                notes: classification.notes,
+                fileName: file.name,
+              },
+              carPlate
+            );
+          const importSyncTag = isCarImport
+            ? ' · Auto + Promemoria'
+            : classification.expiryDate
+              ? ' · Promemoria'
+              : '';
 
           if (matchedProduct) {
             summary.push({
@@ -2365,11 +2502,7 @@ export function DocumentsView({
           } else {
             summary.push({
               fileName: file.name,
-              destination: `Documenti · ${
-                classification.target !== 'document'
-                  ? 'Utenze & Connettività'
-                  : normalizeDocumentCategory(classification.documentCategory)
-              }`,
+              destination: `Documenti · ${effectiveImportDocCat}${importSyncTag}`,
               detail: `${classification.title} (${classification.provider})`,
               status: 'ok',
             });
@@ -2616,7 +2749,8 @@ export function DocumentsView({
           classification,
           matchedProduct,
           attachType,
-          cleanUrl
+          cleanUrl,
+          extractedText
         );
         await reloadVaultMeta();
         setImportLinkUrl('');
@@ -2847,8 +2981,11 @@ export function DocumentsView({
     }
 
     const carRef = parseCarDocumentRef(doc.referenceCode);
-    if (carRef || isCarLinkedDocument(doc)) {
-      const typeLabel = formatAttachmentTypeLabel(carRef?.slotType);
+    if (carRef || isCarLinkedDocument(doc, carPlate)) {
+      const slot =
+        carRef?.slotType ||
+        inferCarDocumentSlot(doc.fileName || doc.title, `${doc.title} ${doc.notes || ''}`, 'altro');
+      const typeLabel = formatAttachmentTypeLabel(slot);
       return {
         key: 'macchina',
         label: `Auto ${carRef?.plate || carPlate}`,
@@ -5018,7 +5155,9 @@ export function DocumentsView({
               const catStyle = CATEGORY_ICON_STYLE[doc.category] || CATEGORY_ICON_STYLE.Altro;
               const CatIcon = catStyle.icon;
               const localFile = fileKey ? vaultMeta[fileKey] : undefined;
-              const canOpen = Boolean((!readOnly && (localFile || doc.fileName)) || doc.cloudUrl);
+              const canOpen = Boolean(
+                (!readOnly && (localFile || doc.fileName || doc.attachmentKey)) || doc.cloudUrl
+              );
               const openBusyKey = fileKey || doc.cloudUrl || doc.id;
               const expiryNotice = formatExpiryNotice(doc);
               const cleanRef =
@@ -5158,6 +5297,17 @@ export function DocumentsView({
                               {formatStorageStatusLabel(localFile)}
                             </span>
                           </>
+                        ) : doc.attachmentKey && !readOnly ? (
+                          <>
+                            {metaItems.length > 0 && <span aria-hidden="true">·</span>}
+                            <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                              <FileCheck2 className="w-3 h-3 text-emerald-600/85 dark:text-emerald-400/85 shrink-0" />
+                              {doc.fileMime === 'application/pdf' || /\.pdf$/i.test(doc.fileName || '')
+                                ? 'PDF'
+                                : 'File'}
+                              {doc.fileSize ? ` · ${formatFileSize(doc.fileSize)}` : ''}
+                            </span>
+                          </>
                         ) : doc.cloudUrl ? (
                           <>
                             {metaItems.length > 0 && <span aria-hidden="true">·</span>}
@@ -5192,6 +5342,40 @@ export function DocumentsView({
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
                         {displayNotes}
                       </p>
+                    )}
+
+                    {((origin.key === 'macchina' && onOpenCar) ||
+                      (linkedReminderByDocId.has(doc.id) && onOpenReminders)) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {origin.key === 'macchina' && onOpenCar && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenCar();
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-500/15 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30"
+                          >
+                            <Car className="w-3 h-3" />
+                            <span>Auto {carPlate}</span>
+                          </button>
+                        )}
+                        {linkedReminderByDocId.has(doc.id) && onOpenReminders && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenReminders();
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30"
+                          >
+                            <Bell className="w-3 h-3" />
+                            <span>In Promemoria</span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -5408,6 +5592,32 @@ export function DocumentsView({
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-2xl">
                           {displayNotes}
                         </p>
+                      )}
+
+                      {((origin.key === 'macchina' && onOpenCar) ||
+                        (linkedReminderByDocId.has(doc.id) && onOpenReminders)) && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {origin.key === 'macchina' && onOpenCar && (
+                            <button
+                              type="button"
+                              onClick={onOpenCar}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25 border border-sky-200/80 dark:border-sky-500/30 transition-colors"
+                            >
+                              <Car className="w-3 h-3" />
+                              <span>Auto {carPlate}</span>
+                            </button>
+                          )}
+                          {linkedReminderByDocId.has(doc.id) && onOpenReminders && (
+                            <button
+                              type="button"
+                              onClick={onOpenReminders}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25 border border-amber-200/80 dark:border-amber-500/30 transition-colors"
+                            >
+                              <Bell className="w-3 h-3" />
+                              <span>In Promemoria</span>
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -5684,6 +5894,32 @@ export function DocumentsView({
                       <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-2">
                         {displayNotes}
                       </p>
+                    )}
+
+                    {((origin.key === 'macchina' && onOpenCar) ||
+                      (linkedReminderByDocId.has(doc.id) && onOpenReminders)) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {origin.key === 'macchina' && onOpenCar && (
+                          <button
+                            type="button"
+                            onClick={onOpenCar}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-500/15 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30 transition-colors"
+                          >
+                            <Car className="w-3 h-3" />
+                            <span>Auto {carPlate}</span>
+                          </button>
+                        )}
+                        {linkedReminderByDocId.has(doc.id) && onOpenReminders && (
+                          <button
+                            type="button"
+                            onClick={onOpenReminders}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 transition-colors"
+                          >
+                            <Bell className="w-3 h-3" />
+                            <span>In Promemoria</span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -7927,7 +8163,10 @@ export function DocumentsView({
                 const { row } = mobileActionTarget;
                 const { doc, fileKey, sharePayload, editable, deletable } = row;
                 const localFile = fileKey ? vaultMeta[fileKey] : undefined;
-                const canOpen = Boolean((!readOnly && (localFile || doc.fileName)) || doc.cloudUrl);
+                const canOpen = Boolean(
+                  (!readOnly && (localFile || doc.fileName || doc.attachmentKey)) || doc.cloudUrl
+                );
+                const isPdf = isPdfDocumentCandidate(doc, localFile);
                 return (
                   <>
                     <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
@@ -7949,7 +8188,7 @@ export function DocumentsView({
                         className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
                         <Eye className="w-4 h-4 shrink-0" />
-                        <span>Visualizza documento</span>
+                        <span>{isPdf ? 'Visualizza PDF' : 'Visualizza documento'}</span>
                       </button>
                     )}
 
@@ -7962,7 +8201,9 @@ export function DocumentsView({
                       className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
                       <Download className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
-                      <span>Scarica sul telefono</span>
+                      <span>
+                        {isPdf && !readOnly ? 'Scarica PDF sul telefono' : 'Scarica sul telefono'}
+                      </span>
                     </button>
 
                     <button
@@ -7976,6 +8217,34 @@ export function DocumentsView({
                       <Share2 className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
                       <span>Condividi</span>
                     </button>
+
+                    {row.origin.key === 'macchina' && onOpenCar && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileActionTarget(null);
+                          onOpenCar();
+                        }}
+                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/10"
+                      >
+                        <Car className="w-4 h-4 shrink-0" />
+                        <span>Apri scheda Auto {carPlate}</span>
+                      </button>
+                    )}
+
+                    {linkedReminderByDocId.has(doc.id) && onOpenReminders && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileActionTarget(null);
+                          onOpenReminders();
+                        }}
+                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10"
+                      >
+                        <Bell className="w-4 h-4 shrink-0" />
+                        <span>Apri in Promemoria</span>
+                      </button>
+                    )}
 
                     {!readOnly && editable && isPdfDocumentCandidate(doc, localFile) && (
                       <button
@@ -8079,7 +8348,9 @@ export function DocumentsView({
                       className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
                       <Download className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
-                      <span>Scarica sul telefono</span>
+                      <span>
+                        {canOpen && !readOnly ? 'Scarica PDF sul telefono' : 'Scarica riepilogo'}
+                      </span>
                     </button>
 
                     <button

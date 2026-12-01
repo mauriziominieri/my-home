@@ -36,10 +36,10 @@ export function getOrCreateSpesaDeviceId(): string {
 export function inferActorNameFromEmail(email?: string | null): string {
   const clean = (email || '').trim().toLowerCase();
   if (!clean) return 'Dispositivo';
-  if (clean === 'mauminieri@gmail.com' || clean === 'maury.mi94@gmail.com') {
+  if (clean === 'mauminieri@gmail.com') {
     return 'Maurizio';
   }
-  if (clean === 'dellangeloroberta@gmail.com' || clean === 'd0ppia3mmec@gmail.com') {
+  if (clean === 'dellangeloroberta@gmail.com') {
     return 'Roberta';
   }
   const prefix = clean.split('@')[0] || 'Utente';

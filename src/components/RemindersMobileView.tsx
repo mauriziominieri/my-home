@@ -7,6 +7,7 @@ import {
   Bell,
   BellOff,
   Calendar,
+  Car,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -29,6 +30,7 @@ import {
   RefreshCw,
   Repeat,
   RotateCcw,
+  Search,
   Send,
   ShieldAlert,
   Sparkles,
@@ -51,15 +53,19 @@ import {
   formatReminderPaidEur,
   formatTimeHHMM,
   getAvailableReminderPresets,
+  getFeaturedReminderPresets,
   getLinkedDocumentsForReminder,
   getReminderRenewButtonMeta,
   isCarInsuranceReminder,
   normalizeReminderDateIso,
   normalizeTimeHHMM,
   REMINDER_CATEGORY_META,
+  REMINDER_PRESET_GROUPS,
   ReminderLifecycleInfo,
+  ReminderPresetGroup,
   ReminderTemplatePreset,
 } from '../utils/remindersStore';
+import { isCarRelatedReminder } from '../utils/crossModuleSync';
 import { formatFileSize } from '../utils/documentVault';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
@@ -182,6 +188,8 @@ interface RemindersMobileViewProps {
   filterCategory: ReminderFilterTab;
   onChangeFilterCategory: (next: ReminderFilterTab) => void;
   onSignIn?: () => void;
+  onOpenCar?: () => void;
+  onOpenDocuments?: () => void;
   onOpenNewForm: (preset?: ReminderTemplatePreset, prefillTitle?: string) => void;
   onOpenAmazonReturnModal: () => void;
   onOpenEditForm: (item: HomeReminderRecord) => void;
@@ -232,6 +240,8 @@ export function RemindersMobileView({
   filterCategory,
   onChangeFilterCategory,
   onSignIn,
+  onOpenCar,
+  onOpenDocuments,
   onOpenNewForm,
   onOpenAmazonReturnModal,
   onOpenEditForm,
@@ -261,6 +271,8 @@ export function RemindersMobileView({
     dir: 'asc',
   });
   const [activePicker, setActivePicker] = useState<'category' | 'sort' | 'presets' | null>(null);
+  const [presetGroupFilter, setPresetGroupFilter] = useState<'all' | ReminderPresetGroup>('all');
+  const [presetSearch, setPresetSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerQuery, setDrawerQuery] = useState('');
   const [showNoteInput, setShowNoteInput] = useState(false);
@@ -1483,38 +1495,54 @@ export function RemindersMobileView({
                   </div>
                 )
               ) : (
-                !readOnly && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        Modelli scadenze · anteprima
-                      </span>
+                !readOnly && availablePresets.length > 0 && (() => {
+                  const drawerPresets = getFeaturedReminderPresets(availablePresets, 6);
+                  return (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          Modelli rapidi
+                        </span>
+                        {availablePresets.length > drawerPresets.length && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              closeDrawer();
+                              setActivePicker('presets');
+                            }}
+                            className="text-[11px] font-semibold text-brand-600 dark:text-brand-400"
+                          >
+                            Vedi tutti ({availablePresets.length})
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {drawerPresets.map((preset) => (
+                          <button
+                            key={`dp-${preset.key}`}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              closeDrawer();
+                              if (preset.key === 'amazon_return') {
+                                onOpenAmazonReturnModal();
+                              } else {
+                                onOpenNewForm(preset);
+                              }
+                            }}
+                            className="min-h-[46px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-left flex items-center justify-between gap-1.5 active:scale-[0.97] transition-transform"
+                          >
+                            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 line-clamp-2 leading-tight">
+                              {preset.label}
+                            </span>
+                            <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {availablePresets.map((preset) => (
-                        <button
-                          key={`dp-${preset.key}`}
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('light');
-                            closeDrawer();
-                            if (preset.key === 'amazon_return') {
-                              onOpenAmazonReturnModal();
-                            } else {
-                              onOpenNewForm(preset);
-                            }
-                          }}
-                          className="min-h-[46px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-left flex items-center justify-between gap-1.5 active:scale-[0.97] transition-transform"
-                        >
-                          <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 line-clamp-2 leading-tight">
-                            {preset.label}
-                          </span>
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )
+                  );
+                })()
               )}
             </div>
           </div>
@@ -1566,7 +1594,7 @@ export function RemindersMobileView({
               placeholder={
                 readOnly
                   ? 'Cerca promemoria, scadenze...'
-                  : 'Nuovo rapido o cerca promemoria...'
+                  : 'Nuovo promemoria'
               }
               className="flex-1 min-w-0 min-h-[40px] bg-transparent text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-300 font-medium focus:outline-none"
             />
@@ -1876,37 +1904,96 @@ export function RemindersMobileView({
                 </button>
               )}
 
-              <div className="pt-1 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                Scegli un modello (anteprima e conferma)
-              </div>
+              {(() => {
+                const presentGroups = REMINDER_PRESET_GROUPS.filter((grp) =>
+                  availablePresets.some((p) => p.group === grp)
+                );
+                const qNorm = presetSearch.trim().toLowerCase();
+                const filteredPresets = availablePresets.filter((p) => {
+                  if (presetGroupFilter !== 'all' && p.group !== presetGroupFilter) return false;
+                  if (qNorm) {
+                    const hay = `${p.label} ${p.description} ${p.group} ${p.intervalBadge}`.toLowerCase();
+                    if (!hay.includes(qNorm)) return false;
+                  }
+                  return true;
+                });
 
-              {availablePresets.map((preset) => (
-                <button
-                  key={`m-preset-${preset.key}`}
-                  type="button"
-                  disabled={readOnly}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setActivePicker(null);
-                    if (preset.key === 'amazon_return') {
-                      onOpenAmazonReturnModal();
-                    } else {
-                      onOpenNewForm(preset);
-                    }
-                  }}
-                  className="w-full min-h-[52px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-left flex items-center justify-between gap-2.5 active:bg-slate-100 dark:active:bg-slate-800 transition-colors"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                      {preset.label}
-                    </span>
-                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {preset.description}
-                    </span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
-                </button>
-              ))}
+                return (
+                  <>
+                    <div className="pt-1 space-y-2">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="search"
+                          value={presetSearch}
+                          onChange={(e) => setPresetSearch(e.target.value)}
+                          placeholder="Cerca modello auto (es. GPL, gomme, freni...)"
+                          className="w-full min-h-[40px] pl-8.5 pr-3 py-1.5 text-base sm:text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setPresetGroupFilter('all')}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                            presetGroupFilter === 'all'
+                              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          Tutti ({availablePresets.length})
+                        </button>
+                        {presentGroups.map((grp) => (
+                          <button
+                            key={grp}
+                            type="button"
+                            onClick={() => setPresetGroupFilter(grp)}
+                            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                              presetGroupFilter === grp
+                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {grp}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {filteredPresets.map((preset) => (
+                      <button
+                        key={`m-preset-${preset.key}`}
+                        type="button"
+                        disabled={readOnly}
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setActivePicker(null);
+                          if (preset.key === 'amazon_return') {
+                            onOpenAmazonReturnModal();
+                          } else {
+                            onOpenNewForm(preset);
+                          }
+                        }}
+                        className="w-full min-h-[54px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-left flex items-center justify-between gap-2.5 active:bg-slate-100 dark:active:bg-slate-800 transition-colors"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {preset.label}
+                          </span>
+                          <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                            {preset.group} · {preset.intervalBadge}
+                          </span>
+                          <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {preset.description}
+                          </span>
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
+                      </button>
+                    ))}
+                  </>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -2309,7 +2396,7 @@ export function RemindersMobileView({
                 className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <Zap className="w-3.5 h-3.5" />
-                <span>Nuovo rapido</span>
+                <span>Nuovo promemoria</span>
               </button>
             )}
           </div>
@@ -2574,15 +2661,27 @@ export function RemindersMobileView({
                   const linkedDocs = getLinkedDocumentsForReminder(
                     allDocuments,
                     reminder.id,
-                    reminder.quietanzaDocId
+                    reminder.quietanzaDocId,
+                    reminder.sourceDocId
                   );
+                  const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
                   const isUploadingDoc = uploadingDocReminderId === reminder.id;
                   const canQuickAttachDoc =
                     !readOnly &&
                     !reminder.isQuick &&
                     Boolean(onAttachDocument) &&
-                    (reminder.category === 'casa_mutuo' || linkedDocs.length > 0);
-                  if (!showQuietanzaBar && linkedDocs.length === 0 && !canQuickAttachDoc) return null;
+                    (reminder.category === 'casa_mutuo' ||
+                      reminder.category === 'auto_manutenzione' ||
+                      reminder.category === 'auto_pagamento' ||
+                      reminder.category === 'reso_garanzia' ||
+                      linkedDocs.length > 0);
+                  const hasCrossLinks =
+                    (isCarRem && Boolean(onOpenCar)) ||
+                    ((linkedDocs.length > 0 || Boolean(qMeta) || Boolean(reminder.sourceDocId)) &&
+                      Boolean(onOpenDocuments));
+                  if (!showQuietanzaBar && linkedDocs.length === 0 && !canQuickAttachDoc && !hasCrossLinks) {
+                    return null;
+                  }
 
                   return (
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5">
@@ -2746,6 +2845,44 @@ export function RemindersMobileView({
                               : 'Allega documento (PDF o foto)'}
                           </span>
                         </button>
+                      )}
+
+                      {hasCrossLinks && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {isCarRem && onOpenCar && (
+                            <button
+                              type="button"
+                              data-no-longpress="true"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                triggerHaptic('light');
+                                onOpenCar();
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/30 text-[11px] font-semibold text-sky-700 dark:text-sky-300 active:scale-95"
+                            >
+                              <Car className="w-3 h-3 shrink-0" />
+                              <span>Auto {carProfile.plate}</span>
+                            </button>
+                          )}
+                          {(linkedDocs.length > 0 || Boolean(qMeta) || Boolean(reminder.sourceDocId)) &&
+                            onOpenDocuments && (
+                              <button
+                                type="button"
+                                data-no-longpress="true"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  triggerHaptic('light');
+                                  onOpenDocuments();
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300 active:scale-95"
+                              >
+                                <FileText className="w-3 h-3 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                                <span>Vedi in Documenti</span>
+                              </button>
+                            )}
+                        </div>
                       )}
                     </div>
                   );

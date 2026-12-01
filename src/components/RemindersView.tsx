@@ -6,6 +6,7 @@ import {
   BellOff,
   BellRing,
   Calendar,
+  Car,
   Check,
   CheckCircle2,
   Clock,
@@ -62,16 +63,23 @@ import {
   formatReminderPaidEur,
   formatTimeHHMM,
   getAvailableReminderPresets,
+  getFeaturedReminderPresets,
   getLinkedDocumentsForReminder,
   getReminderRenewButtonMeta,
   isCarInsuranceReminder,
   normalizeReminderDateIso,
   normalizeTimeHHMM,
   REMINDER_CATEGORY_META,
+  REMINDER_PRESET_GROUPS,
   REMINDER_PRESETS,
   ReminderLifecycleInfo,
+  ReminderPresetGroup,
   ReminderTemplatePreset,
 } from '../utils/remindersStore';
+import {
+  inferCarDocMetaForReminder,
+  isCarRelatedReminder,
+} from '../utils/crossModuleSync';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { RemindersMobileView } from './RemindersMobileView';
@@ -89,6 +97,8 @@ interface RemindersViewProps {
   isGmailConnected: boolean;
   sendingEmail: boolean;
   onSignIn?: () => void;
+  onOpenCar?: () => void;
+  onOpenDocuments?: () => void;
   onAddReminder: (reminder: Omit<HomeReminderRecord, 'id'>) => Promise<string | void>;
   onUpdateReminder: (id: string, reminder: Omit<HomeReminderRecord, 'id'>) => Promise<void>;
   onDeleteReminder: (id: string) => Promise<void>;
@@ -473,6 +483,8 @@ export function RemindersView({
   isGmailConnected,
   sendingEmail,
   onSignIn,
+  onOpenCar,
+  onOpenDocuments,
   onAddReminder,
   onUpdateReminder,
   onDeleteReminder,
@@ -520,6 +532,9 @@ export function RemindersView({
   const notifiedQuickSessionRef = useRef<Set<string>>(new Set());
 
   const [showForm, setShowForm] = useState(false);
+  const [showAllPresets, setShowAllPresets] = useState(false);
+  const [presetGroupFilter, setPresetGroupFilter] = useState<'all' | ReminderPresetGroup>('all');
+  const [presetSearch, setPresetSearch] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<HomeReminderRecord | null>(null);
@@ -1158,7 +1173,14 @@ export function RemindersView({
 
   async function uploadDocumentForReminder(
     reminderId: string,
-    meta: { title: string; category: ReminderCategory; startDate: string; bankName?: string },
+    meta: {
+      title: string;
+      category: ReminderCategory;
+      startDate: string;
+      bankName?: string;
+      notes?: string;
+      sourceCarDeadlineKey?: HomeReminderRecord['sourceCarDeadlineKey'];
+    },
     file: File
   ): Promise<HomeDocumentRecord | null> {
     if (file.size > MAX_CLOUD_FILE_BYTES) {
@@ -1176,17 +1198,27 @@ export function RemindersView({
       return null;
     }
     const baseFileName = file.name.replace(/\.[^/.]+$/, '').trim();
+    const isCarDoc = isCarRelatedReminder(meta, carProfile.plate);
+    const carDocMeta = isCarDoc
+      ? inferCarDocMetaForReminder(meta, carProfile.plate)
+      : null;
+
     return await onUploadLinkedDocument(
       {
         title: (baseFileName || `Allegato ${meta.title}`).slice(0, 120),
-        category: resolveReminderDocCategory(meta.category),
+        category: carDocMeta ? carDocMeta.category : resolveReminderDocCategory(meta.category),
         provider:
           meta.bankName?.trim() ||
-          (meta.category === 'casa_mutuo'
-            ? 'Mutuo Casa'
-            : REMINDER_CATEGORY_META[meta.category]?.shortLabel || 'Promemoria'),
+          (isCarDoc
+            ? carProfile.insuranceCompany || `${carProfile.brand} ${carProfile.plate}`
+            : meta.category === 'casa_mutuo'
+              ? 'Mutuo Casa'
+              : REMINDER_CATEGORY_META[meta.category]?.shortLabel || 'Promemoria'),
         issueDate: normalizeReminderDateIso(meta.startDate) || todayIso,
-        referenceCode: buildArticleDocumentRef(reminderId, 'altro'),
+        referenceCode: carDocMeta
+          ? carDocMeta.referenceCode
+          : buildArticleDocumentRef(reminderId, 'altro'),
+        linkedReminderId: reminderId,
         pinned: false,
         notes: `Documento allegato al promemoria (${meta.title})`,
       },
@@ -1414,6 +1446,7 @@ export function RemindersView({
         provider: carProfile.insuranceCompany || 'Assicurazione Auto',
         issueDate: cleanDate,
         referenceCode: buildCarDocumentRef('quietanza', plate),
+        linkedReminderId: item.id,
         pinned: false,
         notes: `Quietanza di pagamento allegata da Promemoria (${item.title})`,
       },
@@ -2040,6 +2073,8 @@ export function RemindersView({
         filterCategory={filterCategory}
         onChangeFilterCategory={setFilterCategory}
         onSignIn={onSignIn}
+        onOpenCar={onOpenCar}
+        onOpenDocuments={onOpenDocuments}
         onOpenNewForm={openNewForm}
         onOpenEditForm={openEditForm}
         onOpenActionsSheet={(entry) => setMobileActionTarget(entry)}
@@ -2648,30 +2683,138 @@ export function RemindersView({
       </div>
 
       {/* ==================== QUICK PRESETS STRIP ==================== */}
-      {!readOnly && availablePresets.length > 0 && (
-        <section className="space-y-2">
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
-              <span>Modelli scadenze · apri anteprima e conferma</span>
-            </h2>
-          </div>
-          <div className="flex md:flex-wrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 pb-0.5">
-            {availablePresets.map((preset) => (
-              <button
-                key={preset.key}
-                type="button"
-                onClick={() => handleQuickAddPreset(preset)}
-                title={preset.description}
-                className="min-h-[42px] md:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>{preset.label}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
+      {!readOnly && availablePresets.length > 0 && (() => {
+        const stripPresets = getFeaturedReminderPresets(availablePresets, 6);
+        const presentGroups = REMINDER_PRESET_GROUPS.filter((grp) =>
+          availablePresets.some((p) => p.group === grp)
+        );
+        const normalizedPresetQuery = presetSearch.trim().toLowerCase();
+        const filteredCatalogPresets = availablePresets.filter((p) => {
+          if (presetGroupFilter !== 'all' && p.group !== presetGroupFilter) return false;
+          if (normalizedPresetQuery) {
+            const hay = `${p.label} ${p.description} ${p.group} ${p.intervalBadge}`.toLowerCase();
+            if (!hay.includes(normalizedPresetQuery)) return false;
+          }
+          return true;
+        });
+
+        return (
+          <section className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+              <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
+                <span>Modelli scadenze · apri anteprima e conferma</span>
+              </h2>
+              {availablePresets.length > stripPresets.length && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllPresets((v) => !v)}
+                  className="min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-[11px] font-semibold text-brand-700 dark:text-brand-300 inline-flex items-center gap-1 transition-colors"
+                >
+                  <span>
+                    {showAllPresets
+                      ? 'Comprimi catalogo modelli'
+                      : `Tutti i modelli auto (${availablePresets.length})`}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {!showAllPresets ? (
+              <div className="flex md:flex-wrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 pb-0.5">
+                {stripPresets.map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    onClick={() => handleQuickAddPreset(preset)}
+                    title={preset.description}
+                    className="min-h-[42px] md:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>{preset.label}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-3.5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPresetGroupFilter('all')}
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                        presetGroupFilter === 'all'
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      Tutti ({availablePresets.length})
+                    </button>
+                    {presentGroups.map((grp) => (
+                      <button
+                        key={grp}
+                        type="button"
+                        onClick={() => setPresetGroupFilter(grp)}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                          presetGroupFilter === grp
+                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {grp}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="relative sm:w-56 shrink-0">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={presetSearch}
+                      onChange={(e) => setPresetSearch(e.target.value)}
+                      placeholder="Cerca modello (es. GPL, gomme...)"
+                      className="w-full min-h-[34px] pl-8 pr-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                </div>
+
+                {filteredCatalogPresets.length === 0 ? (
+                  <div className="py-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Nessun modello trovato per questo filtro.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {filteredCatalogPresets.map((preset) => (
+                      <button
+                        key={`cat-${preset.key}`}
+                        type="button"
+                        onClick={() => handleQuickAddPreset(preset)}
+                        className="text-left rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 hover:border-emerald-300 dark:hover:border-emerald-500/40 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20 px-3 py-2.5 flex items-start justify-between gap-2 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {preset.label}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                            <span>{preset.group}</span>
+                            <span aria-hidden="true"> · </span>
+                            <span className="font-medium text-slate-700 dark:text-slate-300">
+                              {preset.intervalBadge}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
+                            {preset.description}
+                          </div>
+                        </div>
+                        <Plus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* ==================== SWIPEABLE TABS + SEARCH + DESKTOP SWITCHER ==================== */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
@@ -2895,13 +3038,19 @@ export function RemindersView({
                           const linkedDocs = getLinkedDocumentsForReminder(
                             allDocuments,
                             reminder.id,
-                            reminder.quietanzaDocId
+                            reminder.quietanzaDocId,
+                            reminder.sourceDocId
                           );
+                          const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
                           const isUploadingDoc = uploadingDocReminderId === reminder.id;
                           const canQuickAttachDoc =
                             !readOnly &&
                             !reminder.isQuick &&
-                            (reminder.category === 'casa_mutuo' || linkedDocs.length > 0);
+                            (reminder.category === 'casa_mutuo' ||
+                              reminder.category === 'auto_manutenzione' ||
+                              reminder.category === 'auto_pagamento' ||
+                              reminder.category === 'reso_garanzia' ||
+                              linkedDocs.length > 0);
                           const paidLabel =
                             reminder.category === 'casa_mutuo'
                               ? 'Importo'
@@ -2915,7 +3064,9 @@ export function RemindersView({
                             Boolean(qMeta) ||
                             isCarInsuranceReminder(reminder) ||
                             linkedDocs.length > 0 ||
-                            canQuickAttachDoc;
+                            canQuickAttachDoc ||
+                            (isCarRem && Boolean(onOpenCar)) ||
+                            (Boolean(reminder.sourceDocId) && Boolean(onOpenDocuments));
                           if (!hasMetaRow) return null;
                           return (
                             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -3040,6 +3191,29 @@ export function RemindersView({
                                   <span>{isUploadingDoc ? 'Caricamento...' : 'Allega doc'}</span>
                                 </button>
                               )}
+
+                              {isCarRem && onOpenCar && (
+                                <button
+                                  type="button"
+                                  onClick={onOpenCar}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/30 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 transition-colors"
+                                >
+                                  <Car className="w-3 h-3 shrink-0" />
+                                  <span>Auto {carProfile.plate}</span>
+                                </button>
+                              )}
+
+                              {(linkedDocs.length > 0 || Boolean(qMeta) || Boolean(reminder.sourceDocId)) &&
+                                onOpenDocuments && (
+                                  <button
+                                    type="button"
+                                    onClick={onOpenDocuments}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                                  >
+                                    <FileText className="w-3 h-3 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                                    <span>Vedi in Documenti</span>
+                                  </button>
+                                )}
                             </div>
                           );
                         })()}
@@ -3471,14 +3645,27 @@ export function RemindersView({
                         const linkedDocs = getLinkedDocumentsForReminder(
                           allDocuments,
                           reminder.id,
-                          reminder.quietanzaDocId
+                          reminder.quietanzaDocId,
+                          reminder.sourceDocId
                         );
+                        const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
                         const isUploadingDoc = uploadingDocReminderId === reminder.id;
                         const canQuickAttachDoc =
                           !readOnly &&
                           !reminder.isQuick &&
-                          (reminder.category === 'casa_mutuo' || linkedDocs.length > 0);
-                        if (!qMeta && !isCarInsuranceReminder(reminder) && linkedDocs.length === 0 && !canQuickAttachDoc) {
+                          (reminder.category === 'casa_mutuo' ||
+                            reminder.category === 'auto_manutenzione' ||
+                            reminder.category === 'auto_pagamento' ||
+                            reminder.category === 'reso_garanzia' ||
+                            linkedDocs.length > 0);
+                        if (
+                          !qMeta &&
+                          !isCarInsuranceReminder(reminder) &&
+                          linkedDocs.length === 0 &&
+                          !canQuickAttachDoc &&
+                          !(isCarRem && onOpenCar) &&
+                          !(reminder.sourceDocId && onOpenDocuments)
+                        ) {
                           return null;
                         }
                         return (
@@ -3621,12 +3808,40 @@ export function RemindersView({
                                 ) : (
                                   <Paperclip className="w-3.5 h-3.5" />
                                 )}
-                                <span>
-                                  {isUploadingDoc
-                                    ? 'Caricamento documento...'
-                                    : 'Allega documento (PDF o foto)'}
-                                </span>
-                              </button>
+                                  <span>
+                                    {isUploadingDoc
+                                      ? 'Caricamento documento...'
+                                      : 'Allega documento (PDF o foto)'}
+                                  </span>
+                                </button>
+                              )}
+
+                            {((isCarRem && onOpenCar) ||
+                              ((linkedDocs.length > 0 || Boolean(qMeta) || Boolean(reminder.sourceDocId)) &&
+                                onOpenDocuments)) && (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                {isCarRem && onOpenCar && (
+                                  <button
+                                    type="button"
+                                    onClick={onOpenCar}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/30 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 transition-colors"
+                                  >
+                                    <Car className="w-3 h-3 shrink-0" />
+                                    <span>Apri in Macchina</span>
+                                  </button>
+                                )}
+                                {(linkedDocs.length > 0 || Boolean(qMeta) || Boolean(reminder.sourceDocId)) &&
+                                  onOpenDocuments && (
+                                    <button
+                                      type="button"
+                                      onClick={onOpenDocuments}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                                    >
+                                      <FileText className="w-3 h-3 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                                      <span>Vedi in Documenti</span>
+                                    </button>
+                                  )}
+                              </div>
                             )}
                           </div>
                         );
@@ -3866,11 +4081,19 @@ export function RemindersView({
                 const linkedDocs = getLinkedDocumentsForReminder(
                   allDocuments,
                   target.id,
-                  target.quietanzaDocId
+                  target.quietanzaDocId,
+                  target.sourceDocId
                 );
+                const isCarRem = isCarRelatedReminder(target, carProfile.plate);
                 const showQuietanzaActions = Boolean(qMeta) || (!readOnly && isCarInsuranceReminder(target));
                 const showDocUploadAction = !readOnly && !target.isQuick && !isCarInsuranceReminder(target);
-                if (!showQuietanzaActions && linkedDocs.length === 0 && !showDocUploadAction) return null;
+                const showCrossLinks =
+                  (isCarRem && Boolean(onOpenCar)) ||
+                  ((linkedDocs.length > 0 || Boolean(qMeta) || Boolean(target.sourceDocId)) &&
+                    Boolean(onOpenDocuments));
+                if (!showQuietanzaActions && linkedDocs.length === 0 && !showDocUploadAction && !showCrossLinks) {
+                  return null;
+                }
                 return (
                   <>
                     {qMeta && (
@@ -3928,6 +4151,33 @@ export function RemindersView({
                         <span>Allega documento (PDF o foto)</span>
                       </button>
                     )}
+                    {isCarRem && onOpenCar && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileActionTarget(null);
+                          onOpenCar();
+                        }}
+                        className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 text-sm font-semibold"
+                      >
+                        <Car className="w-4 h-4 shrink-0" />
+                        <span>Apri scheda Auto {carProfile.plate}</span>
+                      </button>
+                    )}
+                    {(linkedDocs.length > 0 || Boolean(qMeta) || Boolean(target.sourceDocId)) &&
+                      onOpenDocuments && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileActionTarget(null);
+                            onOpenDocuments();
+                          }}
+                          className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
+                        >
+                          <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          <span>Vedi in Documenti</span>
+                        </button>
+                      )}
                   </>
                 );
               })()}
@@ -4550,7 +4800,8 @@ export function RemindersView({
                         const linkedDocs = getLinkedDocumentsForReminder(
                           allDocuments,
                           editedItem.id,
-                          editedItem.quietanzaDocId
+                          editedItem.quietanzaDocId,
+                          editedItem.sourceDocId
                         );
                         const isUploadingDoc = uploadingDocReminderId === editedItem.id;
                         return (

@@ -53,7 +53,7 @@
 - **URL Produzione (GitHub Pages):** `https://mauriziominieri.github.io/my-home/`
 - **Backend Render (`render.yaml`):** `my-home-backend` (`startCommand: npx tsx server.ts`, health check `/api/health`)
 - **Proprietario principale:** `mauminieri@gmail.com` (`appMeta/owner` memorizza dinamicamente l'`ownerUid` su `gen-lang-client-0721850501`).
-- **Partner autorizzati Spesa condivisa (`appMeta/spesaAccess` + `DEFAULT_SPESA_PARTNER_EMAILS`):** `dellangeloroberta@gmail.com`, `d0ppia3mmec@gmail.com`, più eventuali email aggiunte dinamicamente dall'owner nella UI Sync della Spesa.
+- **Partner autorizzati Spesa condivisa (`appMeta/spesaAccess` + `DEFAULT_SPESA_PARTNER_EMAILS`):** `dellangeloroberta@gmail.com`, più eventuali email aggiunte dinamicamente dall'owner nella UI Sync della Spesa.
 - **POD Luce:** `IT001E11251419` (6,0 kW impegnati; tariffa di riferimento Octopus Fissa 24M `0,1595 €/kWh` o config personalizzata in `homeConfig`).
 - **Impianto Clima:** Pompa di calore / centrale **Ariston NET** + termostati di zona **Rehau Nea Smart 2.0** (zone: `salone`, `roberta`, `bagno1`, `matrimoniale`, `bagno2`, `maurizio`) + **VMC**.
 - **Accoppiamento Riquadro Oggi ↔ Banner Autopilot (`src/App.tsx`):** modificare, aggiungere, incollare o eliminare sessioni NeaSmart nella data di oggi (`todayIso`) aggiorna automaticamente e atomicamente anche `CLIMATE_AUTOPILOT_DOC_ID` (`climate_autopilot_state`), mantenendo allineati il banner *Impianto Acceso* e la copia automatica giornaliera.

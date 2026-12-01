@@ -561,11 +561,9 @@ async function verifyFirebaseIdToken(
       : options?.allowSpesaPartners
         ? [
             'mauminieri@gmail.com',
-            'maury.mi94@gmail.com',
-            'dellangeloroberta@gmail.com',
-            'd0ppia3mmec@gmail.com',
+            'dellangeloroberta@gmail.com'
           ]
-        : ['mauminieri@gmail.com', 'd0ppia3mmec@gmail.com']
+        : ['mauminieri@gmail.com']
     )
       .map((e) => e.trim().toLowerCase())
       .filter(Boolean)
@@ -7620,6 +7618,131 @@ async function startServer() {
       );
     }
     res.json({ ok: true, deletedCount });
+  });
+
+  // Temporary short-lived download ticket store so iOS Safari / PWA receives a genuine HTTP
+  // Content-Disposition: attachment response instead of opening blob: "Apri in Anteprima".
+  const DOWNLOAD_TICKET_TTL_MS = 45_000;
+  const DOWNLOAD_TICKET_MAX_BYTES = 48 * 1024 * 1024;
+  const DOWNLOAD_TICKET_MAX_ITEMS = 24;
+  const downloadTickets = new Map<
+    string,
+    { buffer: Buffer; fileName: string; mimeType: string; expiresAt: number }
+  >();
+
+  const pruneDownloadTickets = () => {
+    const now = Date.now();
+    let totalBytes = 0;
+    for (const [id, entry] of downloadTickets.entries()) {
+      if (entry.expiresAt <= now) {
+        downloadTickets.delete(id);
+      } else {
+        totalBytes += entry.buffer.length;
+      }
+    }
+    while (
+      downloadTickets.size > DOWNLOAD_TICKET_MAX_ITEMS ||
+      totalBytes > DOWNLOAD_TICKET_MAX_BYTES
+    ) {
+      const oldestKey = downloadTickets.keys().next().value;
+      if (!oldestKey) break;
+      const oldEntry = downloadTickets.get(oldestKey);
+      downloadTickets.delete(oldestKey);
+      if (oldEntry) totalBytes -= oldEntry.buffer.length;
+    }
+  };
+
+  const sanitizeTicketFileName = (raw: string): string => {
+    const cleaned = raw
+      .replace(/[\r\n\0/\\?%*:|"<>]/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 140);
+    return cleaned || 'documento';
+  };
+
+  const sanitizeTicketMimeType = (raw: string): string => {
+    const base = raw.split(';')[0].trim().toLowerCase();
+    switch (base) {
+      case 'application/pdf':
+        return 'application/pdf';
+      case 'image/png':
+        return 'image/png';
+      case 'image/jpeg':
+      case 'image/jpg':
+        return 'image/jpeg';
+      case 'image/webp':
+        return 'image/webp';
+      case 'image/gif':
+        return 'image/gif';
+      case 'text/html':
+        return 'text/html; charset=utf-8';
+      case 'text/plain':
+        return 'text/plain; charset=utf-8';
+      case 'text/csv':
+        return 'text/csv; charset=utf-8';
+      case 'application/json':
+        return 'application/json; charset=utf-8';
+      case 'application/zip':
+        return 'application/zip';
+      default:
+        return 'application/octet-stream';
+    }
+  };
+
+  app.post(
+    '/api/download-ticket',
+    express.raw({ type: '*/*', limit: '25mb' }),
+    (req, res) => {
+      const rawBuf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (rawBuf.length === 0) {
+        res.status(400).json({ ok: false, message: 'Empty payload' });
+        return;
+      }
+      pruneDownloadTickets();
+      const rawName = typeof req.query.filename === 'string' ? req.query.filename : 'documento';
+      const rawMime =
+        typeof req.query.mime === 'string'
+          ? req.query.mime
+          : typeof req.headers['content-type'] === 'string'
+            ? req.headers['content-type']
+            : 'application/octet-stream';
+      const fileName = sanitizeTicketFileName(rawName);
+      const mimeType = sanitizeTicketMimeType(rawMime);
+      const id = crypto.randomBytes(24).toString('hex');
+      downloadTickets.set(id, {
+        buffer: rawBuf,
+        fileName,
+        mimeType,
+        expiresAt: Date.now() + DOWNLOAD_TICKET_TTL_MS,
+      });
+      res.json({ ok: true, id });
+    }
+  );
+
+  app.get('/api/download-ticket/:id', (req, res) => {
+    pruneDownloadTickets();
+    const id = String(req.params.id || '').replace(/[^a-f0-9]/gi, '');
+    const ticket = id ? downloadTickets.get(id) : undefined;
+    if (!ticket || ticket.expiresAt <= Date.now()) {
+      res.status(404).send('Download scaduto o non trovato.');
+      return;
+    }
+    const asciiFallback =
+      ticket.fileName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_') || 'documento';
+    const utf8Name = encodeURIComponent(ticket.fileName).replace(
+      /[!'()*]/g,
+      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+    );
+    res.setHeader('Content-Type', ticket.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8Name}`
+    );
+    res.setHeader('Content-Length', String(ticket.buffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.send(ticket.buffer);
   });
 
   app.post('/api/whatsapp/callmebot', async (req, res) => {

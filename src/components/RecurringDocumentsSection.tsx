@@ -637,7 +637,8 @@ export function RecurringDocumentsSection({
                         ? vaultMeta[doc.attachmentKey]
                         : undefined;
                       const canOpen = Boolean(
-                        (!readOnly && (localFile || doc.fileName)) || doc.cloudUrl
+                        (!readOnly && (localFile || doc.fileName || doc.attachmentKey)) ||
+                          doc.cloudUrl
                       );
                       return (
                         <div
@@ -658,7 +659,11 @@ export function RecurringDocumentsSection({
                               {[
                                 doc.issueDate,
                                 doc.expiryDate ? `Scad. ${doc.expiryDate}` : '',
-                                localFile ? 'PDF/File' : doc.cloudUrl ? 'Link' : '',
+                                localFile || doc.attachmentKey
+                                  ? 'PDF/File'
+                                  : doc.cloudUrl
+                                    ? 'Link'
+                                    : '',
                               ]
                                 .filter(Boolean)
                                 .join(' · ') || doc.provider}
@@ -672,9 +677,9 @@ export function RecurringDocumentsSection({
                                 onClick={() => onPreviewDocument(doc)}
                                 title="Visualizza"
                                 aria-label={`Visualizza ${doc.title}`}
-                                className="min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 p-1.5 text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-500/15 rounded-lg flex items-center justify-center"
+                                className="min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 p-1.5 text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-500/15 rounded-lg flex items-center justify-center"
                               >
-                                <Eye className="w-3.5 h-3.5" />
+                                <Eye className="w-4 h-4 md:w-3.5 md:h-3.5" />
                               </button>
                             )}
                             <button
@@ -682,9 +687,9 @@ export function RecurringDocumentsSection({
                               onClick={() => onDownloadDocument(doc)}
                               title="Scarica"
                               aria-label={`Scarica ${doc.title}`}
-                              className="min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-lg flex items-center justify-center"
+                              className="min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-lg flex items-center justify-center"
                             >
-                              <Download className="w-3.5 h-3.5" />
+                              <Download className="w-4 h-4 md:w-3.5 md:h-3.5" />
                             </button>
                             {!readOnly && (
                               <button
@@ -692,9 +697,9 @@ export function RecurringDocumentsSection({
                                 onClick={() => onEditDocument(doc)}
                                 title="Modifica"
                                 aria-label={`Modifica ${doc.title}`}
-                                className="min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-lg flex items-center justify-center"
+                                className="min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-lg flex items-center justify-center"
                               >
-                                <Pencil className="w-3.5 h-3.5" />
+                                <Pencil className="w-4 h-4 md:w-3.5 md:h-3.5" />
                               </button>
                             )}
                           </div>

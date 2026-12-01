@@ -1,6 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
   BookOpen,
   Calendar,
   Car,
@@ -10,12 +11,14 @@ import {
   ChevronUp,
   Download,
   ExternalLink,
+  Eye,
   FileCheck2,
   FileText,
   Fuel,
   Gauge,
   HelpCircle,
   Lock,
+  MoreHorizontal,
   Pencil,
   Plus,
   Share2,
@@ -35,6 +38,7 @@ import {
   CarLogEntry,
   CarProfile,
   HomeDocumentRecord,
+  HomeReminderRecord,
 } from '../types/home';
 import { extractPdfTextFromBytes } from '../utils/billImporter';
 import {
@@ -53,24 +57,37 @@ import {
   MAX_CLOUD_FILE_BYTES,
   ShareableItemPayload,
 } from '../utils/documentVault';
+import {
+  computeReminderLifecycle,
+  formatIsoToItDate,
+  REMINDER_CATEGORY_META,
+} from '../utils/remindersStore';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { ShareSheetModal } from './ShareSheetModal';
 import { SwipeableSheet } from './SwipeableSheet';
+
+const Panda3DViewerLazy = lazy(() =>
+  import('./Panda3DViewer').then((m) => ({ default: m.Panda3DViewer }))
+);
 
 interface CarViewProps {
   profile: CarProfile;
   insurancePolicy: CarInsurancePolicy;
   logs: CarLogEntry[];
   carDocuments: HomeDocumentRecord[];
+  carReminders?: HomeReminderRecord[];
   batteryReminderCapacity?: { pct: number; date?: string };
   readOnly?: boolean;
   onSignIn?: () => void;
   onOpenReminders?: () => void;
+  onOpenDocuments?: () => void;
   onSaveProfile: (profile: Omit<CarProfile, 'id'>) => Promise<void>;
   onSaveInsurancePolicy: (policy: CarInsurancePolicy) => Promise<void>;
   onUploadCarDocument: (
     docItem: Omit<HomeDocumentRecord, 'id'>,
-    file: File
+    file: File,
+    options?: { extractedText?: string }
   ) => Promise<void>;
   onDeleteCarDocument: (docId: string) => Promise<void>;
   onAddLog: (entry: Omit<CarLogEntry, 'id'>) => Promise<void>;
@@ -147,10 +164,12 @@ export function CarView({
   insurancePolicy,
   logs,
   carDocuments,
+  carReminders = [],
   batteryReminderCapacity,
   readOnly = false,
   onSignIn,
   onOpenReminders,
+  onOpenDocuments,
   onSaveProfile,
   onSaveInsurancePolicy,
   onUploadCarDocument,
@@ -260,6 +279,11 @@ export function CarView({
   } | null>(null);
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
   const [shareDocItem, setShareDocItem] = useState<ShareableItemPayload | null>(null);
+  const [previewDocTarget, setPreviewDocTarget] = useState<DocumentPreviewTarget | null>(null);
+  const [mobileDocActionTarget, setMobileDocActionTarget] = useState<{
+    doc: HomeDocumentRecord;
+    slotType?: CarDocumentSlotType;
+  } | null>(null);
   const [pendingDeleteDoc, setPendingDeleteDoc] = useState<HomeDocumentRecord | null>(null);
   const [deletingDoc, setDeletingDoc] = useState(false);
 
@@ -538,7 +562,9 @@ export function CarView({
           : `Documento auto targa ${profile.plate}`,
       };
 
-      await onUploadCarDocument(docPayload, file);
+      await onUploadCarDocument(docPayload, file, {
+        extractedText: extractedText || undefined,
+      });
 
       setDocNotice({
         tone: 'ok',
@@ -546,12 +572,14 @@ export function CarView({
           parsed.extractedSummary.length > 0
             ? `"${file.name}" archiviato e schede aggiornate automaticamente.`
             : `"${file.name}" archiviato nello spazio documenti (${profile.plate}).`,
-        details:
-          parsed.extractedSummary.length > 0
+        details: [
+          ...(parsed.extractedSummary.length > 0
             ? parsed.extractedSummary
             : [
                 'File salvato nel vault sicuro (accessibile anche nella sezione Documenti).',
-              ],
+              ]),
+          'Sincronizzato automaticamente con Documenti e Promemoria.',
+        ],
       });
     } catch (err) {
       setDocNotice({
@@ -571,6 +599,33 @@ export function CarView({
     } finally {
       setDownloadingDocId(null);
     }
+  }
+
+  function canPreviewCarDoc(docItem: HomeDocumentRecord): boolean {
+    return Boolean(
+      (!readOnly && (docItem.attachmentKey || docItem.fileName)) || docItem.cloudUrl
+    );
+  }
+
+  function isPdfCarDoc(docItem: HomeDocumentRecord): boolean {
+    return (
+      docItem.fileMime === 'application/pdf' ||
+      /\.pdf$/i.test(docItem.fileName || docItem.title || '')
+    );
+  }
+
+  function openCarDocPreview(docItem: HomeDocumentRecord) {
+    const sharePayload = buildDocumentSharePayload(docItem);
+    setPreviewDocTarget({
+      title: docItem.title || docItem.fileName || 'Documento auto',
+      subtitle: `${docItem.provider || 'Auto'} · ${docItem.category || profile.plate}`,
+      attachmentKey: readOnly ? undefined : docItem.attachmentKey,
+      cloudUrl: docItem.cloudUrl,
+      fileName: docItem.fileName,
+      mimeType: docItem.fileMime,
+      sharePayload,
+      readOnly,
+    });
   }
 
   async function confirmDeleteDoc() {
@@ -717,6 +772,31 @@ export function CarView({
       sub: 'Controllo biennale',
     },
   ];
+
+  const todayIso = useMemo(() => {
+    const dt = new Date();
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+      dt.getDate()
+    ).padStart(2, '0')}`;
+  }, []);
+
+  const enrichedCarReminders = useMemo(() => {
+    return carReminders
+      .filter((r) => !r.completed)
+      .map((reminder) => ({
+        reminder,
+        lifecycle: computeReminderLifecycle(reminder, todayIso),
+      }))
+      .sort((a, b) => a.lifecycle.remainingDays - b.lifecycle.remainingDays);
+  }, [carReminders, todayIso]);
+
+  const otherCarDocuments = useMemo(() => {
+    const slotTypes = new Set(CAR_DOCUMENT_SLOTS.map((s) => s.slotType));
+    return carDocuments.filter((d) => {
+      const ref = parseCarDocumentRef(d.referenceCode);
+      return !ref || !slotTypes.has(ref.slotType);
+    });
+  }, [carDocuments]);
 
   const activeCoverages = insurancePolicy.coverages.filter((c) => c.active);
   const effectiveBatteryPct = profile.batteryCapacityPct ?? batteryReminderCapacity?.pct;
@@ -1020,7 +1100,17 @@ export function CarView({
                 className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-200 dark:border-amber-500/35 rounded-xl whitespace-nowrap shrink-0"
               >
                 <Calendar className="w-3.5 h-3.5" />
-                <span>Promemoria</span>
+                <span>Promemoria ({enrichedCarReminders.length})</span>
+              </button>
+            )}
+            {onOpenDocuments && (
+              <button
+                type="button"
+                onClick={onOpenDocuments}
+                className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-800 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 rounded-xl whitespace-nowrap shrink-0"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Documenti ({carDocuments.length})</span>
               </button>
             )}
             <a
@@ -1126,6 +1216,28 @@ export function CarView({
           );
         })}
       </div>
+
+      {/* Interactive 3D Fiat Panda Showcase */}
+      {(activeTab === 'panoramica' || activeTab === 'tutto') && (
+        <Suspense
+          fallback={
+            <div className="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300">
+              Caricamento modello 3D Fiat Panda...
+            </div>
+          }
+        >
+          <Panda3DViewerLazy
+            plate={formattedPlate}
+            brand={profile.brand}
+            model={profile.model}
+            fuelType={profile.fuelType}
+            lpgTankLiters={profile.lpgTankLiters}
+            currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
+            profile={profile}
+            batteryReminderCapacity={batteryReminderCapacity}
+          />
+        </Suspense>
+      )}
 
       {/* ==================== PANORAMICA (MOBILE-FIRST OVERVIEW) ==================== */}
       {activeTab === 'panoramica' && (
@@ -1305,6 +1417,100 @@ export function CarView({
                           </button>
                         )}
                       </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Promemoria & Scadenze Auto collegate */}
+          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                Promemoria &amp; Scadenze Auto collegate ({enrichedCarReminders.length})
+              </h2>
+              {onOpenReminders && (
+                <button
+                  type="button"
+                  onClick={onOpenReminders}
+                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10 rounded-lg"
+                >
+                  <span>Apri in Promemoria</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {enrichedCarReminders.length === 0 ? (
+              <div className="p-5 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                <p>Nessun promemoria auto attivo collegato a questa vettura.</p>
+                {onOpenReminders && (
+                  <button
+                    type="button"
+                    onClick={onOpenReminders}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-200 dark:border-amber-500/35 rounded-xl"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>Gestisci in Promemoria</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {enrichedCarReminders.slice(0, 6).map(({ reminder, lifecycle }) => {
+                  const catMeta = REMINDER_CATEGORY_META[reminder.category];
+                  const isOverdue = lifecycle.isOverdue;
+                  const isDueSoon = lifecycle.isInWarningWindow;
+                  return (
+                    <div
+                      key={reminder.id}
+                      className="px-4 py-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {reminder.title}
+                          </span>
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {catMeta?.shortLabel || reminder.category}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                          <span className="font-mono font-medium text-slate-700 dark:text-slate-300">
+                            Scad. {formatIsoToItDate(lifecycle.dueDateIso)}
+                          </span>
+                          <span
+                            className={`font-semibold ${
+                              isOverdue
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : isDueSoon
+                                  ? 'text-amber-700 dark:text-amber-300'
+                                  : 'text-emerald-700 dark:text-emerald-300'
+                            }`}
+                          >
+                            {lifecycle.remainingHumanLabel}
+                          </span>
+                          {reminder.capacityPct !== undefined && (
+                            <span className="text-sky-700 dark:text-sky-300">
+                              · Batteria {reminder.capacityPct}%
+                            </span>
+                          )}
+                          {reminder.intervalKm !== undefined && (
+                            <span>· Ogni {reminder.intervalKm.toLocaleString('it-IT')} km</span>
+                          )}
+                        </div>
+                      </div>
+                      {onOpenReminders && (
+                        <button
+                          type="button"
+                          onClick={onOpenReminders}
+                          className="min-h-[36px] px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 border border-amber-200 dark:border-amber-500/35 rounded-lg shrink-0"
+                        >
+                          Gestisci
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -1742,17 +1948,29 @@ export function CarView({
                 Carica Certificato, Attestato, Polizza, Carta Verde o Libretto: aggiorna automaticamente le schede.
               </p>
             </div>
-            {!readOnly && (
-              <button
-                type="button"
-                disabled={uploadingDoc}
-                onClick={() => triggerUploadForSlot('polizza_contratto')}
-                className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 disabled:opacity-60 rounded-xl shrink-0"
-              >
-                <Upload className="w-4 h-4" />
-                <span>{uploadingDoc ? 'Lettura e salvataggio...' : 'Carica documento'}</span>
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onOpenDocuments && (
+                <button
+                  type="button"
+                  onClick={onOpenDocuments}
+                  className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl shrink-0"
+                >
+                  <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                  <span>Apri in Documenti</span>
+                </button>
+              )}
+              {!readOnly && (
+                <button
+                  type="button"
+                  disabled={uploadingDoc}
+                  onClick={() => triggerUploadForSlot('polizza_contratto')}
+                  className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 disabled:opacity-60 rounded-xl shrink-0"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>{uploadingDoc ? 'Lettura e salvataggio...' : 'Carica documento'}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Checklist documenti consigliati */}
@@ -1798,56 +2016,138 @@ export function CarView({
                   </div>
 
                   <div className="space-y-2 pt-2.5 border-t border-slate-200/80 dark:border-slate-800/70">
-                    {matchedDocs.map((docItem) => (
-                      <div
-                        key={docItem.id}
-                        className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 space-y-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
-                            {docItem.fileName || docItem.title}
-                          </div>
-                          <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-                            {docItem.fileSize ? formatFileSize(docItem.fileSize) : 'Salvato'}
-                            {docItem.expiryDate ? ` · Scad. ${docItem.expiryDate}` : ''}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={downloadingDocId === docItem.id}
-                            onClick={() => void handleDownloadDoc(docItem)}
-                            className="flex-1 min-h-[40px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-lg transition-colors"
-                            title="Scarica documento"
-                            aria-label={`Scarica ${docItem.fileName || docItem.title}`}
+                    {matchedDocs.map((docItem) => {
+                      const canOpen = canPreviewCarDoc(docItem);
+                      const isPdf = isPdfCarDoc(docItem);
+                      const displayTitle = docItem.title || slot.title;
+                      const metaParts = [
+                        docItem.fileName && docItem.fileName !== displayTitle ? docItem.fileName : '',
+                        docItem.fileSize ? formatFileSize(docItem.fileSize) : '',
+                        docItem.expiryDate ? `Scad. ${docItem.expiryDate}` : '',
+                      ].filter(Boolean);
+                      return (
+                        <div
+                          key={docItem.id}
+                          className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+                        >
+                          {/* Mobile: coerente con Bollette & Documenti (tocca per aprire + ... azioni) */}
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => {
+                              if (canOpen) {
+                                openCarDocPreview(docItem);
+                              } else {
+                                setMobileDocActionTarget({ doc: docItem, slotType: slot.slotType });
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                if (canOpen) {
+                                  openCarDocPreview(docItem);
+                                } else {
+                                  setMobileDocActionTarget({ doc: docItem, slotType: slot.slotType });
+                                }
+                              }
+                            }}
+                            className="md:hidden px-3 py-2.5 flex items-center gap-2.5 active:bg-slate-50 dark:active:bg-slate-800/50 transition-colors cursor-pointer"
                           >
-                            <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                            <span>Scarica</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setShareDocItem(buildDocumentSharePayload(docItem))}
-                            className="flex-1 min-h-[40px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 rounded-lg transition-colors"
-                            title="Condividi documento"
-                            aria-label={`Condividi ${docItem.fileName || docItem.title}`}
-                          >
-                            <Share2 className="w-3.5 h-3.5" />
-                            <span>Condividi</span>
-                          </button>
-                          {!readOnly && (
+                            <div className="w-9 h-9 rounded-lg bg-emerald-500/10 dark:bg-emerald-400/10 flex items-center justify-center shrink-0">
+                              <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                            </div>
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="text-[13px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                                {displayTitle}
+                              </div>
+                              <div className="text-[11px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-slate-400 tabular-nums">
+                                {metaParts.length > 0 && (
+                                  <span className="truncate max-w-full">{metaParts.join(' · ')}</span>
+                                )}
+                                {canOpen && (
+                                  <>
+                                    {metaParts.length > 0 && <span aria-hidden="true">·</span>}
+                                    <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400 shrink-0">
+                                      <FileCheck2 className="w-3 h-3" />
+                                      <span>{isPdf ? 'PDF' : 'File'}</span>
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
                             <button
                               type="button"
-                              onClick={() => setPendingDeleteDoc(docItem)}
-                              className="min-w-[40px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg shrink-0"
-                              title="Elimina documento"
-                              aria-label={`Elimina ${docItem.fileName || docItem.title}`}
+                              aria-label={`Azioni per ${displayTitle}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMobileDocActionTarget({ doc: docItem, slotType: slot.slotType });
+                              }}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              className="min-w-[38px] min-h-[44px] -mr-1.5 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl shrink-0"
                             >
-                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                              <MoreHorizontal className="w-5 h-5" />
                             </button>
-                          )}
+                          </div>
+
+                          {/* Desktop: Apri + Scarica + Condividi + Elimina */}
+                          <div className="hidden md:block p-2.5 space-y-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                {displayTitle}
+                              </div>
+                              <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 truncate">
+                                {metaParts.join(' · ') || 'Salvato'}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {canOpen && (
+                                <button
+                                  type="button"
+                                  onClick={() => openCarDocPreview(docItem)}
+                                  className="flex-1 min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 rounded-lg transition-colors"
+                                  title="Visualizza documento"
+                                  aria-label={`Visualizza ${displayTitle}`}
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>Apri</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={downloadingDocId === docItem.id}
+                                onClick={() => void handleDownloadDoc(docItem)}
+                                className="flex-1 min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-lg transition-colors disabled:opacity-55"
+                                title="Scarica documento"
+                                aria-label={`Scarica ${displayTitle}`}
+                              >
+                                <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                                <span>Scarica</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setShareDocItem(buildDocumentSharePayload(docItem))}
+                                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg transition-colors shrink-0"
+                                title="Condividi documento"
+                                aria-label={`Condividi ${displayTitle}`}
+                              >
+                                <Share2 className="w-3.5 h-3.5" />
+                              </button>
+                              {!readOnly && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteDoc(docItem)}
+                                  className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg shrink-0"
+                                  title="Elimina documento"
+                                  aria-label={`Elimina ${displayTitle}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
 
                     {!readOnly && (
                       <button
@@ -1867,58 +2167,138 @@ export function CarView({
           </div>
 
           {/* Altri documenti auto */}
-          {carDocuments.some((d) => parseCarDocumentRef(d.referenceCode)?.slotType === 'altro') && (
+          {otherCarDocuments.length > 0 && (
             <div className="px-4 sm:px-5 pb-4 space-y-2.5">
               <div className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-                Altri documenti auto allegati
+                Altri documenti auto allegati ({otherCarDocuments.length})
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {carDocuments
-                  .filter((d) => parseCarDocumentRef(d.referenceCode)?.slotType === 'altro')
-                  .map((docItem) => (
-                    <div
-                      key={docItem.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                          {docItem.title}
-                        </div>
-                        <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5">
-                          {docItem.fileName} {docItem.fileSize ? `· ${formatFileSize(docItem.fileSize)}` : ''}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={downloadingDocId === docItem.id}
-                          onClick={() => void handleDownloadDoc(docItem)}
-                          className="flex-1 sm:flex-none min-h-[40px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs sm:text-[11px] font-semibold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg transition-colors"
+                {otherCarDocuments.map((docItem) => {
+                    const canOpen = canPreviewCarDoc(docItem);
+                    const isPdf = isPdfCarDoc(docItem);
+                    return (
+                      <div
+                        key={docItem.id}
+                        className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden text-xs"
+                      >
+                        {/* Mobile: coerente con Bollette & Documenti */}
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => {
+                            if (canOpen) {
+                              openCarDocPreview(docItem);
+                            } else {
+                              setMobileDocActionTarget({ doc: docItem });
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              if (canOpen) {
+                                openCarDocPreview(docItem);
+                              } else {
+                                setMobileDocActionTarget({ doc: docItem });
+                              }
+                            }
+                          }}
+                          className="md:hidden px-3.5 py-3 flex items-center gap-2.5 active:bg-slate-100 dark:active:bg-slate-800/50 transition-colors cursor-pointer"
                         >
-                          <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                          <span>Scarica</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShareDocItem(buildDocumentSharePayload(docItem))}
-                          className="flex-1 sm:flex-none min-h-[40px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs sm:text-[11px] font-semibold bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 rounded-lg transition-colors"
-                        >
-                          <Share2 className="w-3.5 h-3.5" />
-                          <span>Condividi</span>
-                        </button>
-                        {!readOnly && (
+                          <div className="w-9 h-9 rounded-lg bg-sky-500/10 dark:bg-sky-400/10 flex items-center justify-center shrink-0">
+                            <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="text-[14px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                              {docItem.title}
+                            </div>
+                            <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-slate-400 tabular-nums">
+                              {docItem.fileName && <span>{docItem.fileName}</span>}
+                              {docItem.fileSize ? (
+                                <>
+                                  {docItem.fileName && <span aria-hidden="true">·</span>}
+                                  <span>{formatFileSize(docItem.fileSize)}</span>
+                                </>
+                              ) : null}
+                              {canOpen && (
+                                <>
+                                  {(docItem.fileName || docItem.fileSize) && (
+                                    <span aria-hidden="true">·</span>
+                                  )}
+                                  <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
+                                    <FileCheck2 className="w-3 h-3" />
+                                    <span>{isPdf ? 'PDF' : 'File'}</span>
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
                           <button
                             type="button"
-                            onClick={() => setPendingDeleteDoc(docItem)}
-                            className="min-w-[40px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
-                            aria-label="Elimina documento"
+                            aria-label={`Azioni per ${docItem.title}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMobileDocActionTarget({ doc: docItem });
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className="min-w-[38px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 rounded-xl shrink-0"
                           >
-                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                            <MoreHorizontal className="w-5 h-5" />
                           </button>
-                        )}
+                        </div>
+
+                        {/* Desktop */}
+                        <div className="hidden md:flex items-center justify-between gap-2.5 p-3">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                              {docItem.title}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5">
+                              {docItem.fileName} {docItem.fileSize ? `· ${formatFileSize(docItem.fileSize)}` : ''}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {canOpen && (
+                              <button
+                                type="button"
+                                onClick={() => openCarDocPreview(docItem)}
+                                className="min-h-[32px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 rounded-lg transition-colors"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Apri</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={downloadingDocId === docItem.id}
+                              onClick={() => void handleDownloadDoc(docItem)}
+                              className="min-h-[32px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg transition-colors disabled:opacity-55"
+                            >
+                              <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                              <span>Scarica</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShareDocItem(buildDocumentSharePayload(docItem))}
+                              className="min-h-[32px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg transition-colors"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                              <span>Condividi</span>
+                            </button>
+                            {!readOnly && (
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteDoc(docItem)}
+                                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                                aria-label="Elimina documento"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
               </div>
             </div>
           )}
@@ -3015,6 +3395,125 @@ export function CarView({
         </SwipeableSheet>
       )}
 
+      {/* Mobile Quick Action Bottom Sheet (<768px) per documenti macchina */}
+      {mobileDocActionTarget && (
+        <SwipeableSheet
+          mobileBreakpoint="md"
+          onDismiss={() => setMobileDocActionTarget(null)}
+          backdropClassName="fixed inset-0 z-50 md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
+          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
+          ariaLabel={mobileDocActionTarget.doc.title}
+        >
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
+
+          <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+            <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+              {mobileDocActionTarget.doc.title}
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+              {[
+                mobileDocActionTarget.doc.fileName,
+                mobileDocActionTarget.doc.fileSize
+                  ? formatFileSize(mobileDocActionTarget.doc.fileSize)
+                  : '',
+                mobileDocActionTarget.doc.expiryDate
+                  ? `Scad. ${mobileDocActionTarget.doc.expiryDate}`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' · ') || `${mobileDocActionTarget.doc.provider} · ${profile.plate}`}
+            </div>
+          </div>
+
+          {canPreviewCarDoc(mobileDocActionTarget.doc) && (
+            <button
+              type="button"
+              onClick={() => {
+                const doc = mobileDocActionTarget.doc;
+                setMobileDocActionTarget(null);
+                openCarDocPreview(doc);
+              }}
+              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-sky-700 dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <Eye className="w-4 h-4 shrink-0" />
+              <span>
+                {isPdfCarDoc(mobileDocActionTarget.doc)
+                  ? 'Visualizza PDF'
+                  : 'Visualizza documento'}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              const doc = mobileDocActionTarget.doc;
+              setMobileDocActionTarget(null);
+              void handleDownloadDoc(doc);
+            }}
+            className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Download className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+            <span>
+              {isPdfCarDoc(mobileDocActionTarget.doc) && !readOnly
+                ? 'Scarica PDF sul telefono'
+                : 'Scarica sul telefono'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const doc = mobileDocActionTarget.doc;
+              setMobileDocActionTarget(null);
+              setShareDocItem(buildDocumentSharePayload(doc));
+            }}
+            className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Share2 className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+            <span>Condividi</span>
+          </button>
+
+          {!readOnly && mobileDocActionTarget.slotType && (
+            <button
+              type="button"
+              onClick={() => {
+                const slotType = mobileDocActionTarget.slotType!;
+                setMobileDocActionTarget(null);
+                triggerUploadForSlot(slotType);
+              }}
+              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <Upload className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              <span>Carica nuova versione</span>
+            </button>
+          )}
+
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => {
+                const doc = mobileDocActionTarget.doc;
+                setMobileDocActionTarget(null);
+                setPendingDeleteDoc(doc);
+              }}
+              className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+            >
+              <Trash2 className="w-4 h-4 shrink-0" />
+              <span>Elimina documento</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setMobileDocActionTarget(null)}
+            className="min-h-[44px] w-full rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1"
+          >
+            Annulla
+          </button>
+        </SwipeableSheet>
+      )}
+
       {shareDocItem && (
         <ShareSheetModal
           item={shareDocItem}
@@ -3022,6 +3521,11 @@ export function CarView({
           onClose={() => setShareDocItem(null)}
         />
       )}
+
+      <DocumentPreviewModal
+        target={previewDocTarget}
+        onClose={() => setPreviewDocTarget(null)}
+      />
     </div>
   );
 }

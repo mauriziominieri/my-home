@@ -394,6 +394,7 @@ export interface HomeDocumentRecord {
   attachmentKey?: string;
   pinned: boolean;
   notes?: string;
+  linkedReminderId?: string;
 }
 
 export interface ClimateAutopilotConfig {
@@ -498,6 +499,21 @@ export interface HomeReminderRecord {
   capacityPct?: number; // 0-100 (es. stato capacità batteria auto)
   capacityCheckedDate?: string; // YYYY-MM-DD
   notes?: string;
+  sourceDocId?: string;
+  sourceCarDeadlineKey?:
+    | 'insurance'
+    | 'bollo'
+    | 'revisione'
+    | 'lpg_tank'
+    | 'battery'
+    | 'oil'
+    | 'tires'
+    | 'license'
+    | 'timing_belt'
+    | 'spark_plugs'
+    | 'brake_fluid'
+    | 'coolant';
+  sourceCarLogId?: string;
 }
 
 export interface ReminderNotificationConfig {

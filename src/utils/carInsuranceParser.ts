@@ -199,6 +199,13 @@ function normalizeDateToken(raw: string | undefined): string | undefined {
     const mm = ITALIAN_MONTHS[verbal[2].toLowerCase()] || '01';
     return `${dd}/${mm}/${verbal[3]}`;
   }
+  const monthYear = trimmed.match(/\b(0?[1-9]|1[0-2])[/-](20\d{2})\b/);
+  if (monthYear) {
+    const m = Number(monthYear[1]);
+    const y = Number(monthYear[2]);
+    const lastDay = new Date(y, m, 0).getDate();
+    return `${String(lastDay).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+  }
   return undefined;
 }
 
@@ -220,8 +227,15 @@ export function inferCarDocumentSlot(
   if (/quietanza|ricevuta\s+di\s+pagamento/i.test(hay)) {
     return 'quietanza';
   }
-  if (/libretto|carta\s+di\s+circolazione|revisione|bollo\s+auto|tassa\s+automobilistica/i.test(hay)) {
+  if (/libretto|carta\s+di\s+circolazione|revisione|bollo\s+auto|tassa\s+automobilistica|bombola\s*gpl|serbatoio\s*gpl|collaudo\s*gpl/i.test(hay)) {
     return 'libretto_circolazione';
+  }
+  if (
+    /tagliando|cambio\s*olio|officina|meccanico|pneumatici|gomme|batteria\s*auto|patente|distribuzione|freni/i.test(
+      hay
+    )
+  ) {
+    return 'altro';
   }
   if (/polizza|condizioni\s+di\s+assicurazione|riepilogo\s+polizza|conte\.it|admiral/i.test(hay)) {
     return 'polizza_contratto';
@@ -336,6 +350,15 @@ export function parseCarDocumentText(
   if (bolloDate) {
     profilePatch.bolloExpiry = bolloDate;
     extractedSummary.push(`Scadenza bollo: ${bolloDate}`);
+  }
+
+  const lpgMatch = cleanText.match(
+    /(?:bombola\s*gpl|serbatoio\s*gpl|scadenza\s*gpl|collaudo\s*gpl)[^\n]{0,30}?(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{1,2}[/-]20\d{2})/i
+  );
+  const lpgDate = normalizeDateToken(lpgMatch?.[1]);
+  if (lpgDate) {
+    profilePatch.lpgTankExpiry = lpgDate;
+    extractedSummary.push(`Scadenza bombola GPL: ${lpgDate}`);
   }
 
   // Total premium
@@ -455,6 +478,12 @@ export function parseCarDocumentText(
     policyPatch.paymentFrequency = frazMatch[1];
   }
 
+  const tireMatch = cleanText.match(/\b(\d{3}\/\d{2}\s*R\s*\d{2}(?:\s*\d{2}[A-Z])?)\b/i);
+  if (tireMatch?.[1]) {
+    profilePatch.tireSize = tireMatch[1].replace(/\s+/g, ' ').toUpperCase();
+    extractedSummary.push(`Pneumatici: ${profilePatch.tireSize}`);
+  }
+
   const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
   const documentTitle = (
     slotMeta?.title ? `${slotMeta.title} · ${profilePatch.plate || 'EA218ES'}` : baseName
@@ -465,7 +494,7 @@ export function parseCarDocumentText(
     documentTitle,
     provider: detectedCompany || 'ConTe.it / Auto',
     issueDate: startDate,
-    expiryDate: endDate || revDate || bolloDate,
+    expiryDate: endDate || revDate || bolloDate || lpgDate,
     referenceCode: policyPatch.policyNumber,
     policyPatch,
     profilePatch,

@@ -1761,6 +1761,7 @@ export function getTariBillFileKey(noticeNumber: string): string {
 // ---------- Firestore HomeArticleRecord <-> HomeDocumentRecord ----------
 
 const LINK_MARKER_RE = /\s*\[Link:\s*(https?:\/\/[^\s\]]+)\]\s*/i;
+const REM_MARKER_RE = /\s*\[REM:\s*([a-zA-Z0-9_-]{3,80})\]\s*/i;
 
 function sanitizeToken(val: string | undefined): string {
   return (val || '').replace(/[|\r\n]/g, ' ').trim();
@@ -1779,17 +1780,29 @@ function parseKv(raw?: string): Record<string, string> {
   return out;
 }
 
-function unpackDocNotes(raw?: string): { notes: string; cloudUrl?: string } {
+function unpackDocNotes(raw?: string): {
+  notes: string;
+  cloudUrl?: string;
+  linkedReminderId?: string;
+} {
   if (!raw) return { notes: '' };
-  const match = raw.match(LINK_MARKER_RE);
-  if (!match) return { notes: raw.trim() };
-  const cloudUrl = match[1].trim();
-  const notes = raw.replace(LINK_MARKER_RE, ' ').replace(/\s{2,}/g, ' ').trim();
-  return { notes, cloudUrl };
+  const linkMatch = raw.match(LINK_MARKER_RE);
+  const remMatch = raw.match(REM_MARKER_RE);
+  const cloudUrl = linkMatch?.[1]?.trim();
+  const linkedReminderId = remMatch?.[1]?.trim();
+  const notes = raw
+    .replace(LINK_MARKER_RE, ' ')
+    .replace(REM_MARKER_RE, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return { notes, cloudUrl, linkedReminderId };
 }
 
 function packDocNotes(notes?: string, cloudUrl?: string): string | undefined {
-  const cleanNotes = (notes || '').replace(LINK_MARKER_RE, ' ').trim();
+  const cleanNotes = (notes || '')
+    .replace(LINK_MARKER_RE, ' ')
+    .replace(REM_MARKER_RE, ' ')
+    .trim();
   const cleanUrl = (cloudUrl || '').trim();
   if (!cleanNotes && !cleanUrl) return undefined;
   if (!cleanUrl) return cleanNotes.slice(0, 240);
@@ -1823,6 +1836,7 @@ export function articleToHomeDocument(article: HomeArticleRecord): HomeDocumentR
     attachmentKey: kv.KEY || `doc_${article.id}`,
     pinned: Boolean(article.familyWarranty),
     notes: unpacked.notes || undefined,
+    linkedReminderId: unpackedExtract.linkedReminderId || unpacked.linkedReminderId || undefined,
   };
 }
 
@@ -1840,9 +1854,20 @@ export function homeDocumentToArticlePayload(
   }
 
   const cleanUrl = (docItem.cloudUrl || '').trim();
-  const cleanNotes = (docItem.notes || '').replace(LINK_MARKER_RE, ' ').trim();
+  const cleanNotes = (docItem.notes || '')
+    .replace(LINK_MARKER_RE, ' ')
+    .replace(REM_MARKER_RE, ' ')
+    .trim();
   const packedNotes = packDocNotes(cleanNotes, cleanUrl);
   const urlFitsInNotes = !cleanUrl || `[Link: ${cleanUrl}]`.length < 240;
+  const cleanLinkedRem = docItem.linkedReminderId?.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  const extractParts: string[] = [];
+  if (!urlFitsInNotes && cleanUrl) {
+    extractParts.push(`[Link: ${cleanUrl.slice(0, 1950)}]`);
+  }
+  if (cleanLinkedRem) {
+    extractParts.push(`[REM:${cleanLinkedRem}]`);
+  }
 
   return {
     name: docItem.title.trim().slice(0, 80),
@@ -1856,7 +1881,7 @@ export function homeDocumentToArticlePayload(
     serialNumber: docItem.referenceCode ? docItem.referenceCode.trim().slice(0, 80) : undefined,
     specs: parts.length > 0 ? parts.join('|').slice(0, 240) : undefined,
     notes: urlFitsInNotes ? packedNotes : cleanNotes.slice(0, 240) || undefined,
-    manualExtractText: !urlFitsInNotes && cleanUrl ? `[Link: ${cleanUrl.slice(0, 1950)}]` : undefined,
+    manualExtractText: extractParts.length > 0 ? extractParts.join(' ').slice(0, 12_000) : undefined,
   };
 }
 
@@ -2024,7 +2049,12 @@ export function suggestCleanCategoryForDocument(doc: {
     .join(' ')
     .toLowerCase();
 
-  if (/^AUTO:/i.test(doc.referenceCode || '') || /\b(?:libretto\s+circolazione|bollo\s+auto|revisione\s+auto)\b/.test(hay)) {
+  if (
+    /^AUTO:/i.test(doc.referenceCode || '') ||
+    /\b(?:libretto\s+(?:di\s+)?circolazione|bollo\s+auto|revisione\s+(?:auto|ministeriale)|bombola\s*gpl|serbatoio\s*gpl|tagliando|cambio\s*olio|pneumatici|cambio\s*gomme|batteria\s*auto|fiat\s*panda|ea218es)\b/.test(
+      hay
+    )
+  ) {
     return 'Auto & Veicoli';
   }
   if (/(?:scontrin|fattur|ricevut|ordine|acquisto|garanzia)/.test(hay)) {
@@ -2264,8 +2294,54 @@ function ensureDownloadFilenameExtension(filename: string, mimeType?: string): s
   return clean;
 }
 
-export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const safeName = ensureDownloadFilenameExtension(filename, blob.type);
+function inferDownloadMimeType(filename: string, rawMime?: string): string {
+  const cleanMime = (rawMime || '').split(';')[0].trim().toLowerCase();
+  if (cleanMime && cleanMime !== 'application/octet-stream') {
+    return cleanMime === 'text/html' ? 'text/html; charset=utf-8' : cleanMime;
+  }
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'text/html; charset=utf-8';
+  if (lower.endsWith('.txt')) return 'text/plain; charset=utf-8';
+  if (lower.endsWith('.csv')) return 'text/csv; charset=utf-8';
+  if (lower.endsWith('.json')) return 'application/json; charset=utf-8';
+  if (lower.endsWith('.zip')) return 'application/zip';
+  return 'application/octet-stream';
+}
+
+function isAppleTouchDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod/i.test(ua)) return true;
+  return navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
+}
+
+function isStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  if (nav.standalone === true) return true;
+  try {
+    return window.matchMedia('(display-mode: standalone)').matches;
+  } catch {
+    return false;
+  }
+}
+
+function encodeContentDispositionHeader(safeName: string): string {
+  const asciiFallback =
+    safeName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_') || 'documento';
+  const utf8Name = encodeURIComponent(safeName).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8Name}`;
+}
+
+function triggerAnchorBlobDownload(blob: Blob, safeName: string): void {
   const downloadBlob =
     blob.type === 'application/octet-stream'
       ? blob
@@ -2282,11 +2358,132 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+function triggerHttpAttachmentUrl(downloadUrl: string, safeName: string): void {
+  if (isStandalonePwa()) {
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = safeName;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return;
+  }
+  const iframe = document.createElement('iframe');
+  iframe.style.display = 'none';
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.src = downloadUrl;
+  document.body.appendChild(iframe);
+  window.setTimeout(() => {
+    try {
+      iframe.remove();
+    } catch {
+      // ignore cleanup error
+    }
+  }, 60_000);
+}
+
+async function createServiceWorkerDownloadUrl(
+  blob: Blob,
+  safeName: string,
+  mimeType: string
+): Promise<string | null> {
+  if (
+    typeof window === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    !navigator.serviceWorker.controller ||
+    !('caches' in window)
+  ) {
+    return null;
+  }
+  try {
+    const base = import.meta.env.BASE_URL || '/';
+    const token =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+    const downloadUrl = new URL(
+      `${normalizedBase}__myhome_download/${token}/${encodeURIComponent(safeName)}`,
+      window.location.origin
+    ).href;
+    const cache = await caches.open('myhome-temp-downloads');
+    const typedBlob = blob.type === mimeType ? blob : new Blob([blob], { type: mimeType });
+    const response = new Response(typedBlob, {
+      status: 200,
+      headers: {
+        'Content-Type': mimeType,
+        'Content-Disposition': encodeContentDispositionHeader(safeName),
+        'Content-Length': String(typedBlob.size),
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+    await cache.put(downloadUrl, response);
+    window.setTimeout(() => {
+      void caches.open('myhome-temp-downloads').then((c) => c.delete(downloadUrl)).catch(() => {});
+    }, 60_000);
+    return downloadUrl;
+  } catch {
+    return null;
+  }
+}
+
+async function createServerTicketDownloadUrl(
+  blob: Blob,
+  safeName: string,
+  mimeType: string
+): Promise<string | null> {
+  const endpoint = resolveApiUrl('/api/download-ticket');
+  if (!endpoint || blob.size <= 0 || blob.size > 24 * 1024 * 1024) return null;
+  try {
+    const queryUrl = `${endpoint}?filename=${encodeURIComponent(safeName)}&mime=${encodeURIComponent(
+      mimeType
+    )}`;
+    const resp = await fetch(queryUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: blob,
+    });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { ok?: boolean; id?: string };
+    if (!data?.ok || !data.id) return null;
+    return `${endpoint}/${encodeURIComponent(data.id)}`;
+  } catch {
+    return null;
+  }
+}
+
+export async function triggerFileDownload(blob: Blob, filename: string): Promise<void> {
+  const safeName = ensureDownloadFilenameExtension(filename, blob.type);
+  if (!isAppleTouchDevice()) {
+    triggerAnchorBlobDownload(blob, safeName);
+    return;
+  }
+  const realMime = inferDownloadMimeType(safeName, blob.type);
+  const swUrl = await createServiceWorkerDownloadUrl(blob, safeName, realMime);
+  if (swUrl) {
+    triggerHttpAttachmentUrl(swUrl, safeName);
+    return;
+  }
+  const serverUrl = await createServerTicketDownloadUrl(blob, safeName, realMime);
+  if (serverUrl) {
+    triggerHttpAttachmentUrl(serverUrl, safeName);
+    return;
+  }
+  triggerAnchorBlobDownload(blob, safeName);
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  void triggerFileDownload(blob, filename);
+}
+
 export async function downloadShareableItem(item: ShareableItemPayload): Promise<'attached' | 'generated'> {
   if (item.attachmentKey) {
     const stored = await getVaultFile(item.attachmentKey);
     if (stored) {
-      triggerBlobDownload(stored.blob, stored.fileName || item.fallbackFileName);
+      await triggerFileDownload(stored.blob, stored.fileName || item.fallbackFileName);
       return 'attached';
     }
   }
@@ -2318,7 +2515,7 @@ export async function downloadShareableItem(item: ShareableItemPayload): Promise
                 : ct.includes('jpeg') || ct.includes('jpg')
                   ? '.jpg'
                   : '';
-            triggerBlobDownload(remoteBlob, `${baseSlug || 'documento'}${ext}`);
+            await triggerFileDownload(remoteBlob, `${baseSlug || 'documento'}${ext}`);
             return 'attached';
           }
         }
@@ -2328,7 +2525,7 @@ export async function downloadShareableItem(item: ShareableItemPayload): Promise
     }
   }
   const blob = new Blob([item.htmlDocument], { type: 'text/html;charset=utf-8' });
-  triggerBlobDownload(blob, item.fallbackFileName);
+  await triggerFileDownload(blob, item.fallbackFileName);
   return 'generated';
 }
 

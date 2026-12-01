@@ -633,6 +633,13 @@ import {
   SYSTEM_ROOM_REMINDERS,
 } from './utils/remindersStore';
 import {
+  buildCarSyncFromReminder,
+  buildRemindersSyncFromCarUpdate,
+  buildSyncFromCarLog,
+  buildSyncPlanFromDocument,
+  isCarRelatedReminder,
+} from './utils/crossModuleSync';
+import {
   articleToVintedSale,
   SYSTEM_ROOM_VINTED,
   vintedSaleToArticlePayload,
@@ -809,9 +816,7 @@ const PUBLIC_GROCERY_CACHE_KEY = 'myhome_spesa_cache_public';
 const PUBLIC_GROCERY_LIST_CACHE_KEY = 'myhome_spesa_list_cache_public';
 const DEFAULT_SPESA_PARTNER_EMAILS = new Set([
   'mauminieri@gmail.com',
-  'maury.mi94@gmail.com',
-  'dellangeloroberta@gmail.com',
-  'd0ppia3mmec@gmail.com',
+  'dellangeloroberta@gmail.com'
 ]);
 
 interface RawDocEntry {
@@ -1190,6 +1195,8 @@ export default function App() {
   const [tariBills, setTariBills] = useState<TariBillRecord[]>([]);
   const [gsePayments, setGsePayments] = useState<GsePaymentRecord[]>([]);
   const [homeArticles, setHomeArticles] = useState<HomeArticleRecord[]>([]);
+  const latestHomeArticlesRef = useRef<HomeArticleRecord[]>([]);
+  latestHomeArticlesRef.current = homeArticles;
   const [spesaArticles, setSpesaArticles] = useState<HomeArticleRecord[]>([]);
   const [spesaArticlesLoaded, setSpesaArticlesLoaded] = useState(false);
   const [cloudShoppingListState, setCloudShoppingListState] =
@@ -5414,6 +5421,15 @@ export default function App() {
         actionOverride: 'Link documento collegato',
       };
     }
+    const carRef = parseCarDocumentRef(article.serialNumber);
+    if (carRef) {
+      return {
+        groupKey: `car:${carRef.plate}`,
+        groupSection: 'Macchina',
+        groupTitle: `Auto ${carRef.plate}`,
+        actionOverride: 'Documento veicolo',
+      };
+    }
     if (!article.room.startsWith('__') && !docId.startsWith('car_')) {
       return {
         groupKey: `article:${docId}`,
@@ -5428,12 +5444,14 @@ export default function App() {
     article: Omit<HomeArticleRecord, 'id'>,
     customPrefix = 'art',
     _manualFile?: File,
-    docQueueOptions?: { isOlderVersion?: boolean }
+    docQueueOptions?: { isOlderVersion?: boolean; forcedId?: string }
   ): Promise<string | undefined> {
     if (!user) return undefined;
     const basePath = `users/${user.uid}/homeArticles`;
     const safePrefix = customPrefix.replace(/[^a-zA-Z0-9_-]/g, '') || 'art';
-    const docId = `${safePrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const cleanForced = docQueueOptions?.forcedId?.replace(/[^a-zA-Z0-9_-]/g, '');
+    const docId =
+      cleanForced || `${safePrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const payload: Record<string, unknown> = {
       ownerId: user.uid,
       name: article.name.slice(0, 80),
@@ -5496,19 +5514,18 @@ export default function App() {
         changedDetails: resolvedChangedDetails,
       });
       await setDoc(doc(db, basePath, docId), payload);
+      const addedRecord: HomeArticleRecord = {
+        ...article,
+        id: docId,
+        manualFileKey: article.manualFileKey,
+        manualFileName: article.manualFileName,
+      };
+      latestHomeArticlesRef.current = latestHomeArticlesRef.current.some((a) => a.id === docId)
+        ? latestHomeArticlesRef.current
+        : [...latestHomeArticlesRef.current, addedRecord];
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         setHomeArticles((prev) =>
-          prev.some((a) => a.id === docId)
-            ? prev
-            : [
-                ...prev,
-                {
-                  ...article,
-                  id: docId,
-                  manualFileKey: article.manualFileKey,
-                  manualFileName: article.manualFileName,
-                },
-              ]
+          prev.some((a) => a.id === docId) ? prev : [...prev, addedRecord]
         );
       }
       return docId;
@@ -5518,22 +5535,125 @@ export default function App() {
     }
   }
 
+  function getLatestCarSnapshot() {
+    const articles = latestHomeArticlesRef.current;
+    const profile = articleToCarProfile(articles.find((a) => a.id === CAR_PROFILE_ID));
+    const policy = articleToCarInsurance(
+      articles.find((a) => a.id === CAR_POLICY_ID),
+      Boolean(canEdit)
+    );
+    const logs = articles
+      .filter(
+        (a) =>
+          a.room === SYSTEM_ROOM_CAR &&
+          a.id !== CAR_PROFILE_ID &&
+          a.id !== CAR_POLICY_ID
+      )
+      .map(articleToCarLog);
+    const maxLogKm = logs.reduce(
+      (max, entry) => (typeof entry.km === 'number' && entry.km > max ? entry.km : max),
+      0
+    );
+    const effectiveProfile: CarProfile = {
+      ...profile,
+      currentKm: Math.max(profile.currentKm || 0, maxLogKm),
+    };
+    const rems = articles
+      .filter((a) => a.room === SYSTEM_ROOM_REMINDERS && a.id !== REMINDERS_CONFIG_DOC_ID)
+      .map(articleToReminder)
+      .filter((r): r is HomeReminderRecord => Boolean(r));
+    return { profile, effectiveProfile, policy, logs, reminders: rems };
+  }
+
+  async function applyReminderUpserts(
+    upserts: Array<{ id?: string; payload: Omit<HomeReminderRecord, 'id'> }>
+  ) {
+    for (const item of upserts) {
+      if (item.id) {
+        await handleUpdateArticle(item.id, reminderToArticlePayload(item.payload));
+      } else {
+        await handleAddArticle(reminderToArticlePayload(item.payload), 'rem');
+      }
+    }
+  }
+
   async function handleSaveCarProfile(profile: Omit<CarProfile, 'id'>) {
     if (!user) return;
+    const snap = getLatestCarSnapshot();
     await handleUpdateArticle(CAR_PROFILE_ID, carProfileToArticlePayload(profile));
+    const upserts = buildRemindersSyncFromCarUpdate({
+      prevProfile: snap.profile,
+      nextProfile: profile,
+      prevPolicy: snap.policy,
+      nextPolicy: snap.policy,
+      existingReminders: snap.reminders,
+      todayIso,
+    });
+    if (upserts.length > 0) {
+      await applyReminderUpserts(upserts);
+    }
   }
 
   async function handleSaveCarPolicy(policy: CarInsurancePolicy) {
     if (!user) return;
+    const snap = getLatestCarSnapshot();
     await handleUpdateArticle(CAR_POLICY_ID, carInsuranceToArticlePayload(policy));
+    const upserts = buildRemindersSyncFromCarUpdate({
+      prevProfile: snap.profile,
+      nextProfile: snap.profile,
+      prevPolicy: snap.policy,
+      nextPolicy: policy,
+      existingReminders: snap.reminders,
+      todayIso,
+    });
+    if (upserts.length > 0) {
+      await applyReminderUpserts(upserts);
+    }
   }
 
   async function handleAddCarLog(entry: Omit<CarLogEntry, 'id'>) {
-    await handleAddArticle(carLogToArticlePayload(entry), 'car_log');
+    const snap = getLatestCarSnapshot();
+    const createdId = await handleAddArticle(carLogToArticlePayload(entry), 'car_log');
+    if (!createdId) return;
+    const sync = buildSyncFromCarLog({
+      logId: createdId,
+      entry,
+      carProfile: snap.effectiveProfile,
+      existingReminders: snap.reminders,
+      todayIso,
+    });
+    if (sync.profilePatch) {
+      const { id: _pid, ...pRest } = snap.profile;
+      await handleUpdateArticle(
+        CAR_PROFILE_ID,
+        carProfileToArticlePayload({ ...pRest, ...sync.profilePatch })
+      );
+    }
+    if (sync.reminderUpsert) {
+      await applyReminderUpserts([sync.reminderUpsert]);
+    }
   }
 
   async function handleUpdateCarLog(id: string, entry: Omit<CarLogEntry, 'id'>) {
+    const snap = getLatestCarSnapshot();
     await handleUpdateArticle(id, carLogToArticlePayload(entry));
+    const sync = buildSyncFromCarLog({
+      logId: id,
+      entry,
+      carProfile: snap.effectiveProfile,
+      existingReminders: snap.reminders,
+      todayIso,
+    });
+    if (sync.profilePatch) {
+      const { id: _pid, ...pRest } = snap.profile;
+      await handleUpdateArticle(
+        CAR_PROFILE_ID,
+        carProfileToArticlePayload({ ...pRest, ...sync.profilePatch })
+      );
+    }
+    if (sync.reminderUpsert) {
+      await applyReminderUpserts([sync.reminderUpsert]);
+    }
   }
 
   async function saveSpesaPushSubscriptionsToCloud(
@@ -5816,15 +5936,148 @@ export default function App() {
     }
   }
 
+  async function syncDocumentSideEffects(
+    syncPlan: ReturnType<typeof buildSyncPlanFromDocument>,
+    snap: ReturnType<typeof getLatestCarSnapshot>,
+    preAllocatedRemId?: string
+  ) {
+    if (syncPlan.profilePatch) {
+      const { id: _pid, ...pRest } = snap.profile;
+      await handleUpdateArticle(
+        CAR_PROFILE_ID,
+        carProfileToArticlePayload({ ...pRest, ...syncPlan.profilePatch })
+      );
+    }
+    if (syncPlan.policyPatch) {
+      await handleUpdateArticle(
+        CAR_POLICY_ID,
+        carInsuranceToArticlePayload({
+          ...snap.policy,
+          ...syncPlan.policyPatch,
+          lastDocUpdatedAt: new Date().toLocaleDateString('it-IT'),
+        })
+      );
+    }
+    if (syncPlan.reminderUpsert) {
+      if (syncPlan.reminderUpsert.id) {
+        await handleUpdateArticle(
+          syncPlan.reminderUpsert.id,
+          reminderToArticlePayload(syncPlan.reminderUpsert.payload)
+        );
+      } else {
+        await handleAddArticle(
+          reminderToArticlePayload(syncPlan.reminderUpsert.payload),
+          'rem',
+          undefined,
+          preAllocatedRemId ? { forcedId: preAllocatedRemId } : undefined
+        );
+      }
+    }
+  }
+
+  async function syncReminderSideEffects(
+    reminderId: string,
+    reminder: Omit<HomeReminderRecord, 'id'>,
+    prevReminder: HomeReminderRecord | undefined,
+    snap: ReturnType<typeof getLatestCarSnapshot>
+  ) {
+    const carSync = buildCarSyncFromReminder({
+      reminderId,
+      reminder,
+      prevReminder,
+      carProfile: snap.effectiveProfile,
+      carPolicy: snap.policy,
+      carLogs: snap.logs,
+      todayIso,
+    });
+    if (carSync.profilePatch) {
+      const { id: _pid, ...pRest } = snap.profile;
+      await handleUpdateArticle(
+        CAR_PROFILE_ID,
+        carProfileToArticlePayload({ ...pRest, ...carSync.profilePatch })
+      );
+    }
+    if (carSync.policyPatch) {
+      await handleUpdateArticle(
+        CAR_POLICY_ID,
+        carInsuranceToArticlePayload({
+          ...snap.policy,
+          ...carSync.policyPatch,
+          lastDocUpdatedAt: new Date().toLocaleDateString('it-IT'),
+        })
+      );
+    }
+    if (carSync.carLogUpsert) {
+      await handleUpdateArticle(
+        carSync.carLogUpsert.id,
+        carLogToArticlePayload(carSync.carLogUpsert.payload)
+      );
+    }
+    if (reminder.quietanzaDocId) {
+      const qArt = latestHomeArticlesRef.current.find((a) => a.id === reminder.quietanzaDocId);
+      if (qArt && qArt.room === SYSTEM_ROOM_DOCUMENTS) {
+        const qDoc = articleToHomeDocument(qArt);
+        if (qDoc.linkedReminderId !== reminderId) {
+          const { id: _qid, ...qRest } = qDoc;
+          await handleUpdateArticle(
+            reminder.quietanzaDocId,
+            homeDocumentToArticlePayload({ ...qRest, linkedReminderId: reminderId })
+          );
+        }
+      }
+    }
+  }
+
   async function handleAddDocument(
     docItem: Omit<HomeDocumentRecord, 'id'>,
-    options?: { isOlderVersion?: boolean }
+    options?: { isOlderVersion?: boolean; extractedText?: string }
   ) {
-    return handleAddArticle(homeDocumentToArticlePayload(docItem), 'doc', undefined, options);
+    const docId = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const snap = getLatestCarSnapshot();
+    const syncPlan = buildSyncPlanFromDocument({
+      docId,
+      doc: docItem,
+      existingReminders: snap.reminders,
+      carProfile: snap.effectiveProfile,
+      carPolicy: snap.policy,
+      todayIso,
+      extractedText: options?.extractedText,
+    });
+    let preAllocatedRemId: string | undefined;
+    if (syncPlan.reminderUpsert && !syncPlan.reminderUpsert.id) {
+      preAllocatedRemId = `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      syncPlan.enrichedDoc.linkedReminderId = preAllocatedRemId;
+    }
+    const createdDocId = await handleAddArticle(
+      homeDocumentToArticlePayload(syncPlan.enrichedDoc),
+      'doc',
+      undefined,
+      { isOlderVersion: options?.isOlderVersion, forcedId: docId }
+    );
+    await syncDocumentSideEffects(syncPlan, snap, preAllocatedRemId);
+    return createdDocId;
   }
 
   async function handleUpdateDocument(id: string, docItem: Omit<HomeDocumentRecord, 'id'>) {
-    await handleUpdateArticle(id, homeDocumentToArticlePayload(docItem));
+    const prevArt = latestHomeArticlesRef.current.find((a) => a.id === id);
+    const prevDoc = prevArt ? articleToHomeDocument(prevArt) : undefined;
+    const snap = getLatestCarSnapshot();
+    const syncPlan = buildSyncPlanFromDocument({
+      docId: id,
+      doc: docItem,
+      prevDoc,
+      existingReminders: snap.reminders,
+      carProfile: snap.effectiveProfile,
+      carPolicy: snap.policy,
+      todayIso,
+    });
+    let preAllocatedRemId: string | undefined;
+    if (syncPlan.reminderUpsert && !syncPlan.reminderUpsert.id) {
+      preAllocatedRemId = `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      syncPlan.enrichedDoc.linkedReminderId = preAllocatedRemId;
+    }
+    await handleUpdateArticle(id, homeDocumentToArticlePayload(syncPlan.enrichedDoc));
+    await syncDocumentSideEffects(syncPlan, snap, preAllocatedRemId);
   }
 
   async function handleSaveRecurringDocsConfig(cfg: RecurringDocumentsConfig) {
@@ -5832,11 +6085,20 @@ export default function App() {
   }
 
   async function handleAddReminder(reminder: Omit<HomeReminderRecord, 'id'>): Promise<string | undefined> {
-    return await handleAddArticle(reminderToArticlePayload(reminder), 'rem');
+    const snap = getLatestCarSnapshot();
+    const createdId = await handleAddArticle(reminderToArticlePayload(reminder), 'rem');
+    if (createdId) {
+      await syncReminderSideEffects(createdId, reminder, undefined, snap);
+    }
+    return createdId;
   }
 
   async function handleUpdateReminder(id: string, reminder: Omit<HomeReminderRecord, 'id'>) {
+    const prevArt = latestHomeArticlesRef.current.find((a) => a.id === id);
+    const prevReminder = prevArt ? articleToReminder(prevArt) ?? undefined : undefined;
+    const snap = getLatestCarSnapshot();
     await handleUpdateArticle(id, reminderToArticlePayload(reminder));
+    await syncReminderSideEffects(id, reminder, prevReminder, snap);
   }
 
   async function handleSaveReminderNotifyConfig(cfg: ReminderNotificationConfig) {
@@ -5854,7 +6116,7 @@ export default function App() {
   async function handleUploadLinkedDocument(
     docItem: Omit<HomeDocumentRecord, 'id'>,
     file: File,
-    options?: { isOlderVersion?: boolean; replacesDocId?: string }
+    options?: { isOlderVersion?: boolean; replacesDocId?: string; extractedText?: string }
   ): Promise<HomeDocumentRecord> {
     if (!user) throw new Error('Accedi per archiviare il documento su Firebase.');
     const isOlderVersion = Boolean(options?.isOlderVersion);
@@ -5864,9 +6126,26 @@ export default function App() {
       ? sanitizeVaultFileKey(docItem.attachmentKey)
       : sanitizeVaultFileKey(`att_${docId}`);
 
-    const resRef = parseResearchDocumentRef(docItem.referenceCode);
-    const artRef = parseArticleDocumentRef(docItem.referenceCode);
-    const carRef = parseCarDocumentRef(docItem.referenceCode);
+    const snap = getLatestCarSnapshot();
+    const syncPlan = buildSyncPlanFromDocument({
+      docId,
+      doc: docItem,
+      existingReminders: snap.reminders,
+      carProfile: snap.effectiveProfile,
+      carPolicy: snap.policy,
+      todayIso,
+      extractedText: options?.extractedText,
+    });
+    let preAllocatedRemId: string | undefined;
+    if (syncPlan.reminderUpsert && !syncPlan.reminderUpsert.id) {
+      preAllocatedRemId = `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      syncPlan.enrichedDoc.linkedReminderId = preAllocatedRemId;
+    }
+    const effectiveDocItem = syncPlan.enrichedDoc;
+
+    const resRef = parseResearchDocumentRef(effectiveDocItem.referenceCode);
+    const artRef = parseArticleDocumentRef(effectiveDocItem.referenceCode);
+    const carRef = parseCarDocumentRef(effectiveDocItem.referenceCode);
     const parentRes = resRef
       ? productResearches.find((r) => r.id === resRef.researchId)
       : undefined;
@@ -5902,7 +6181,7 @@ export default function App() {
       {
         ...linkedGroupHint,
         actionLabel: isOlderVersion ? 'File allegato (versione vecchia)' : 'File allegato (PDF)',
-        displayTitle: docItem.title.slice(0, 80),
+        displayTitle: effectiveDocItem.title.slice(0, 80),
         changedDetails: [isOlderVersion ? 'Versione vecchia inclusa' : '', file.name].filter(Boolean),
       }
     );
@@ -5916,13 +6195,19 @@ export default function App() {
     }
 
     const uploadedRecord: HomeDocumentRecord = {
-      ...docItem,
+      ...effectiveDocItem,
       id: docId,
       attachmentKey,
       fileName: stored.fileName,
       fileMime: stored.mimeType,
       fileSize: stored.size,
     };
+    if (syncPlan.reminderUpsert && syncPlan.reminderUpsert.payload.quietanzaDocId === docId) {
+      syncPlan.reminderUpsert.payload.quietanzaFileName = stored.fileName;
+      syncPlan.reminderUpsert.payload.quietanzaFileMime = stored.mimeType;
+      syncPlan.reminderUpsert.payload.quietanzaFileSize = stored.size;
+      syncPlan.reminderUpsert.payload.quietanzaFileKey = attachmentKey;
+    }
 
     const articlePayload = homeDocumentToArticlePayload(uploadedRecord);
 
@@ -5962,23 +6247,22 @@ export default function App() {
                 : '',
           `File: ${stored.fileName}`,
         ].filter(Boolean),
-        ...(docItem.cloudUrl?.trim() ? { sourceCloudUrl: docItem.cloudUrl.trim() } : {}),
+        ...(effectiveDocItem.cloudUrl?.trim()
+          ? { sourceCloudUrl: effectiveDocItem.cloudUrl.trim() }
+          : {}),
         ...(options?.replacesDocId ? { replacesDocPath: `${basePath}/${options.replacesDocId}` } : {}),
       });
       await setDoc(doc(db, basePath, docId), payload);
+      const addedArticle: HomeArticleRecord = { ...articlePayload, id: docId };
+      latestHomeArticlesRef.current = latestHomeArticlesRef.current.some((a) => a.id === docId)
+        ? latestHomeArticlesRef.current
+        : [...latestHomeArticlesRef.current, addedArticle];
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         setHomeArticles((prev) =>
-          prev.some((a) => a.id === docId)
-            ? prev
-            : [
-                ...prev,
-                {
-                  ...articlePayload,
-                  id: docId,
-                },
-              ]
+          prev.some((a) => a.id === docId) ? prev : [...prev, addedArticle]
         );
       }
+      await syncDocumentSideEffects(syncPlan, snap, preAllocatedRemId);
       return uploadedRecord;
     } catch (error) {
       await deleteVaultFiles([attachmentKey], user.uid);
@@ -6357,8 +6641,13 @@ export default function App() {
   );
 
   const carDocuments = useMemo(
-    () => homeDocuments.filter(isCarLinkedDocument),
-    [homeDocuments]
+    () => homeDocuments.filter((d) => isCarLinkedDocument(d, carProfile.plate)),
+    [homeDocuments, carProfile.plate]
+  );
+
+  const carReminders = useMemo(
+    () => reminders.filter((r) => isCarRelatedReminder(r, carProfile.plate)),
+    [reminders, carProfile.plate]
   );
 
   const researchDocuments = useMemo(
@@ -6756,7 +7045,7 @@ export default function App() {
     if (article.manualExtractText?.trim()) {
       payload.manualExtractText = article.manualExtractText.trim().slice(0, 12_000);
     }
-    const prevArticle = homeArticles.find((entry) => entry.id === id);
+    const prevArticle = latestHomeArticlesRef.current.find((entry) => entry.id === id);
     const artUpdateDiff = diffHomeArticleFields(prevArticle, article, id);
     const changedArticleKeys = new Set(artUpdateDiff.changedFields);
     if (prevArticle) {
@@ -6821,18 +7110,21 @@ export default function App() {
       } else {
         await setDoc(doc(db, path), articleWritePayload);
       }
+      const updatedRecord: HomeArticleRecord = {
+        ...article,
+        id,
+        manualFileKey: article.manualFileKey,
+        manualFileName: article.manualFileName,
+      };
+      latestHomeArticlesRef.current = latestHomeArticlesRef.current.some((entry) => entry.id === id)
+        ? latestHomeArticlesRef.current.map((entry) => (entry.id === id ? updatedRecord : entry))
+        : [...latestHomeArticlesRef.current, updatedRecord];
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         setHomeArticles((prev) => {
           const exists = prev.some((entry) => entry.id === id);
-          const updated: HomeArticleRecord = {
-            ...article,
-            id,
-            manualFileKey: article.manualFileKey,
-            manualFileName: article.manualFileName,
-          };
           return exists
-            ? prev.map((entry) => (entry.id === id ? updated : entry))
-            : [...prev, updated];
+            ? prev.map((entry) => (entry.id === id ? updatedRecord : entry))
+            : [...prev, updatedRecord];
         });
       }
     } catch (error) {
@@ -7891,6 +8183,8 @@ export default function App() {
           {activeNav === 'documenti' && (
             <DocumentsView
               documents={homeDocuments}
+              reminders={reminders}
+              carProfile={carProfile}
               recurringConfig={recurringDocsConfig}
               electricityBills={electricityBills}
               waterBills={waterBills}
@@ -7902,12 +8196,14 @@ export default function App() {
               isGmailConnected={Boolean(gmailToken)}
               onSignIn={handleSignIn}
               onConnectGmail={handleManualGmailSync}
+              onOpenCar={() => navigateToSection('macchina')}
+              onOpenReminders={() => navigateToSection('promemoria')}
               onAddDocument={handleAddDocument}
               onUpdateDocument={handleUpdateDocument}
               onDeleteDocument={handleDeleteLinkedDocument}
               onSaveRecurringConfig={handleSaveRecurringDocsConfig}
-              onUploadLinkedDocument={async (docItem, file) => {
-                await handleUploadLinkedDocument(docItem, file);
+              onUploadLinkedDocument={async (docItem, file, options) => {
+                await handleUploadLinkedDocument(docItem, file, options);
               }}
               onAddElectricityBill={handleAddElectricityBill}
               onAddWaterBill={handleAddWaterBill}
@@ -7926,19 +8222,21 @@ export default function App() {
               insurancePolicy={carPolicy}
               logs={carLogs}
               carDocuments={carDocuments}
+              carReminders={carReminders}
               batteryReminderCapacity={batteryReminderCapacity}
               readOnly={!canEdit}
               onSignIn={handleSignIn}
               onSaveProfile={handleSaveCarProfile}
               onSaveInsurancePolicy={handleSaveCarPolicy}
-              onUploadCarDocument={async (docItem, file) => {
-                await handleUploadLinkedDocument(docItem, file);
+              onUploadCarDocument={async (docItem, file, options) => {
+                await handleUploadLinkedDocument(docItem, file, options);
               }}
               onDeleteCarDocument={handleDeleteLinkedDocument}
               onAddLog={handleAddCarLog}
               onUpdateLog={handleUpdateCarLog}
               onDeleteLog={handleDeleteArticle}
               onOpenReminders={() => navigateToSection('promemoria')}
+              onOpenDocuments={() => navigateToSection('documenti')}
             />
           )}
 
@@ -7955,6 +8253,8 @@ export default function App() {
               isGmailConnected={Boolean(gmailToken)}
               sendingEmail={sendingReminderEmail}
               onSignIn={handleSignIn}
+              onOpenCar={() => navigateToSection('macchina')}
+              onOpenDocuments={() => navigateToSection('documenti')}
               onAddReminder={handleAddReminder}
               onUpdateReminder={handleUpdateReminder}
               onDeleteReminder={handleDeleteArticle}
