@@ -557,6 +557,7 @@ import {
 } from './utils/spesaPush';
 import {
   articleToHomeDocument,
+  clearVaultSessionMetadataCaches,
   deleteVaultFiles,
   deleteVaultFile,
   getElectricityBillFileKey,
@@ -575,6 +576,14 @@ import {
   triggerBlobDownload,
   VAULT_UPDATED_EVENT,
 } from './utils/documentVault';
+import {
+  isSensitiveDocumentCandidate,
+  lockVaultCrypto,
+  syncVaultE2eeContextFromArticles,
+  VAULT_E2EE_CONFIG_DOC_ID,
+  VaultE2eeConfig,
+  vaultE2eeConfigToArticlePayload,
+} from './utils/vaultCrypto';
 import {
   articleToRecurringConfig,
   RECURRING_DOCS_CONFIG_DOC_ID,
@@ -1341,6 +1350,9 @@ export default function App() {
       if (!currentUser) {
         setGmailToken(null);
         setPendingTrashMessages([]);
+        lockVaultCrypto();
+        clearVaultSessionMetadataCaches();
+        syncVaultE2eeContextFromArticles(null, []);
       }
       setAuthReady(true);
       notifyVaultUpdated();
@@ -1853,6 +1865,7 @@ export default function App() {
       setHomeConfig({ ownerId: '', ...DEFAULT_HOME_CONFIG });
       setHomeArticles([]);
       setHomeArticlesLoaded(false);
+      syncVaultE2eeContextFromArticles(null, []);
       carPolicySeededRef.current = false;
       setReadingsLoading(true);
       return;
@@ -2218,7 +2231,9 @@ export default function App() {
         }
         const baseList = mapRawHomeArticles(rawDocs);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(articlesPath, rawDocs);
-        setHomeArticles(mapRawHomeArticles(mergedDocs));
+        const mergedList = mapRawHomeArticles(mergedDocs);
+        setHomeArticles(mergedList);
+        syncVaultE2eeContextFromArticles(activeUid, mergedList);
         if (!snap.empty || !snap.metadata.fromCache) {
           setHomeArticlesLoaded(true);
         }
@@ -2250,7 +2265,9 @@ export default function App() {
           }
           rawSnapshotsRef.current.homeArticles = rawFallback;
           const mergedDocs = mergeSimulatedOpsIntoRawDocs(articlesPath, rawFallback);
-          setHomeArticles(mapRawHomeArticles(mergedDocs));
+          const mergedList = mapRawHomeArticles(mergedDocs);
+          setHomeArticles(mergedList);
+          syncVaultE2eeContextFromArticles(activeUid, mergedList);
           setHomeArticlesLoaded(true);
           return;
         }
@@ -3009,6 +3026,36 @@ export default function App() {
     } catch (err) {
       setAuthError(formatFirebaseAuthError(err, 'primary'));
     }
+  }
+
+  async function handleSignOut() {
+    const signingOutUid = user?.uid;
+    lockVaultCrypto();
+    clearVaultSessionMetadataCaches();
+    syncVaultE2eeContextFromArticles(null, []);
+    try {
+      if (signingOutUid) {
+        const prefixes = [
+          'myhome_articles_cache_',
+          'myhome_elec_bills_cache_',
+          'myhome_water_bills_cache_',
+          'myhome_tari_bills_cache_',
+          'myhome_gse_payments_cache_',
+          'myhome_ricerche_cache_',
+          'myhome_config_cache_',
+          'myhome_vmc_cache_',
+          'myhome_climate_cache_',
+          'myhome_readings_cache_',
+        ];
+        for (const p of prefixes) {
+          localStorage.removeItem(`${p}${signingOutUid}`);
+        }
+      }
+      localStorage.removeItem('myhome_bill_pod_cache_v1');
+    } catch {
+      // ignore storage cleanup failure
+    }
+    await signOut(auth);
   }
 
   const latestReadingsRef = useRef<EnergyReading[]>(firestoreReadings);
@@ -5564,7 +5611,12 @@ export default function App() {
       .map(articleToReminder)
       .filter((r): r is HomeReminderRecord => Boolean(r));
     const docs = articles
-      .filter((a) => a.room === SYSTEM_ROOM_DOCUMENTS && a.id !== RECURRING_DOCS_CONFIG_DOC_ID)
+      .filter(
+        (a) =>
+          a.room === SYSTEM_ROOM_DOCUMENTS &&
+          a.id !== RECURRING_DOCS_CONFIG_DOC_ID &&
+          a.id !== VAULT_E2EE_CONFIG_DOC_ID
+      )
       .map(articleToHomeDocument);
     return { profile, effectiveProfile, policy, logs, reminders: rems, documents: docs };
   }
@@ -6134,6 +6186,10 @@ export default function App() {
     await handleUpdateArticle(RECURRING_DOCS_CONFIG_DOC_ID, recurringConfigToArticlePayload(cfg));
   }
 
+  async function handleSaveVaultE2eeConfig(cfg: VaultE2eeConfig) {
+    await handleUpdateArticle(VAULT_E2EE_CONFIG_DOC_ID, vaultE2eeConfigToArticlePayload(cfg));
+  }
+
   async function handleAddReminder(
     reminder: Omit<HomeReminderRecord, 'id'>,
     options?: { skipAutoDocCreation?: boolean }
@@ -6232,6 +6288,15 @@ export default function App() {
             }
           : undefined;
 
+    const shouldEncrypt = Boolean(
+      effectiveDocItem.encrypted ||
+        isSensitiveDocumentCandidate({
+          ...effectiveDocItem,
+          fileName: file.name,
+          textContent: options?.extractedText,
+        })
+    );
+
     const stored = await saveVaultFile(
       attachmentKey,
       file,
@@ -6240,6 +6305,7 @@ export default function App() {
       user.uid,
       {
         ...linkedGroupHint,
+        encrypt: shouldEncrypt,
         actionLabel: isOlderVersion ? 'File allegato (versione vecchia)' : 'File allegato (PDF)',
         displayTitle: effectiveDocItem.title.slice(0, 80),
         changedDetails: [isOlderVersion ? 'Versione vecchia inclusa' : '', file.name].filter(Boolean),
@@ -6261,6 +6327,7 @@ export default function App() {
       fileName: stored.fileName,
       fileMime: stored.mimeType,
       fileSize: stored.size,
+      encrypted: shouldEncrypt || stored.encrypted || undefined,
     };
     if (syncPlan.reminderUpsert && syncPlan.reminderUpsert.payload.quietanzaDocId === docId) {
       syncPlan.reminderUpsert.payload.quietanzaFileName = stored.fileName;
@@ -6689,7 +6756,10 @@ export default function App() {
     () =>
       homeArticles
         .filter(
-          (a) => a.room === SYSTEM_ROOM_DOCUMENTS && a.id !== RECURRING_DOCS_CONFIG_DOC_ID
+          (a) =>
+            a.room === SYSTEM_ROOM_DOCUMENTS &&
+            a.id !== RECURRING_DOCS_CONFIG_DOC_ID &&
+            a.id !== VAULT_E2EE_CONFIG_DOC_ID
         )
         .map(articleToHomeDocument),
     [homeArticles]
@@ -7571,7 +7641,7 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => signOut(auth)}
+                onClick={() => void handleSignOut()}
                 aria-label="Esci"
                 title="Esci"
                 className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-lg transition-colors shrink-0"
@@ -8322,6 +8392,8 @@ export default function App() {
               gsePayments={gsePayments}
               researches={productResearches}
               carPlate={carProfile.plate}
+              ownerUid={activeUid}
+              ownerEmail={user?.email || null}
               readOnly={!canEdit}
               isGmailConnected={Boolean(gmailToken)}
               onSignIn={handleSignIn}
@@ -8332,6 +8404,7 @@ export default function App() {
               onUpdateDocument={handleUpdateDocument}
               onDeleteDocument={handleDeleteLinkedDocument}
               onSaveRecurringConfig={handleSaveRecurringDocsConfig}
+              onSaveVaultE2eeConfig={handleSaveVaultE2eeConfig}
               onUploadLinkedDocument={async (docItem, file, options) => {
                 await handleUploadLinkedDocument(docItem, file, options);
               }}

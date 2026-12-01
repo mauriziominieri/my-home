@@ -4,11 +4,13 @@ import {
   Copy,
   ExternalLink,
   FileCheck2,
+  FileUp,
+  Lock,
   Mail,
   MessageCircle,
-  FileUp,
   Share2,
   Trash2,
+  Unlock,
   X,
 } from 'lucide-react';
 import {
@@ -18,6 +20,7 @@ import {
   StoredVaultFile,
   VAULT_UPDATED_EVENT,
 } from '../utils/documentVault';
+import { isVaultLockedError, VaultLockedReason } from '../utils/vaultCrypto';
 import { SwipeableSheet } from './SwipeableSheet';
 
 interface ShareSheetModalProps {
@@ -26,6 +29,7 @@ interface ShareSheetModalProps {
   onClose: () => void;
   onReplaceAttachment?: () => void;
   onDeleteItem?: () => Promise<void>;
+  onRequestVaultUnlock?: (reason: VaultLockedReason, onUnlocked: () => void) => void;
 }
 
 export function ShareSheetModal({
@@ -34,9 +38,12 @@ export function ShareSheetModal({
   onClose,
   onReplaceAttachment,
   onDeleteItem,
+  onRequestVaultUnlock,
 }: ShareSheetModalProps) {
   const [attachedFile, setAttachedFile] = useState<StoredVaultFile | null>(null);
   const [loadingFile, setLoadingFile] = useState(true);
+  const [lockedReason, setLockedReason] = useState<VaultLockedReason | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [copied, setCopied] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [deletingItem, setDeletingItem] = useState(false);
@@ -45,11 +52,20 @@ export function ShareSheetModal({
   useEffect(() => {
     let cancelled = false;
     const refreshFile = async () => {
-      const found =
-        !readOnly && item.attachmentKey ? await getVaultFile(item.attachmentKey) : null;
-      if (!cancelled) {
-        setAttachedFile(found);
-        setLoadingFile(false);
+      try {
+        const found =
+          !readOnly && item.attachmentKey ? await getVaultFile(item.attachmentKey) : null;
+        if (!cancelled) {
+          setAttachedFile(found);
+          setLockedReason(null);
+          setLoadingFile(false);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setAttachedFile(null);
+          setLockedReason(isVaultLockedError(err) ? err.reason : null);
+          setLoadingFile(false);
+        }
       }
     };
     setLoadingFile(!readOnly);
@@ -59,7 +75,7 @@ export function ShareSheetModal({
       cancelled = true;
       window.removeEventListener(VAULT_UPDATED_EVENT, refreshFile);
     };
-  }, [item.attachmentKey, readOnly]);
+  }, [item.attachmentKey, readOnly, reloadToken]);
 
   async function handleNativeShare() {
     setShareFeedback(null);
@@ -180,27 +196,47 @@ export function ShareSheetModal({
             }`}
           >
             <div className="flex items-center gap-2 min-w-0">
-              <FileCheck2
-                className={`w-4 h-4 shrink-0 ${
-                  attachedFile ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
-                }`}
-              />
+              {lockedReason ? (
+                <Lock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              ) : (
+                <FileCheck2
+                  className={`w-4 h-4 shrink-0 ${
+                    attachedFile ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                  }`}
+                />
+              )}
               <span className="truncate">
                 {readOnly
                   ? 'Accesso pubblico: PDF originale riservato. Puoi condividere il riepilogo o usare Scarica per l’HTML.'
                   : loadingFile
-                  ? 'Verifica file su Firestore...'
-                  : attachedFile
-                    ? `PDF originale pronto (${
-                        attachedFile.origin === 'firestore'
-                          ? 'su Firestore · multi-dispositivo'
-                          : attachedFile.origin === 'bundled'
-                            ? 'incluso nell’app · multi-dispositivo'
-                            : 'solo cache locale'
-                      }): ${attachedFile.fileName}${sizeLabel ? ` (${sizeLabel})` : ''}`
-                    : 'Nessun file allegato: puoi condividere i dettagli o usare Scarica per il riepilogo HTML.'}
+                    ? 'Verifica file su Firestore...'
+                    : lockedReason
+                      ? 'File cifrato E2EE: sblocca il Vault per allegare il PDF originale.'
+                      : attachedFile
+                        ? `PDF originale pronto (${
+                            attachedFile.encrypted
+                              ? 'cifrato E2EE · multi-dispositivo'
+                              : attachedFile.origin === 'firestore'
+                                ? 'su Firestore · multi-dispositivo'
+                                : attachedFile.origin === 'bundled'
+                                  ? 'incluso nell’app · multi-dispositivo'
+                                  : 'solo cache locale'
+                          }): ${attachedFile.fileName}${sizeLabel ? ` (${sizeLabel})` : ''}`
+                        : 'Nessun file allegato: puoi condividere i dettagli o usare Scarica per il riepilogo HTML.'}
               </span>
             </div>
+            {lockedReason && onRequestVaultUnlock && (
+              <button
+                type="button"
+                onClick={() =>
+                  onRequestVaultUnlock(lockedReason, () => setReloadToken((n) => n + 1))
+                }
+                className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl sm:rounded-lg shrink-0"
+              >
+                <Unlock className="w-3.5 h-3.5" />
+                Sblocca Vault
+              </button>
+            )}
             {!readOnly && onReplaceAttachment && (
               <div className="flex flex-wrap shrink-0 items-center gap-1.5">
                 <button

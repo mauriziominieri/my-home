@@ -6878,6 +6878,15 @@ async function startServer() {
   });
 
   app.post('/api/documents/classify', async (req, res) => {
+    const { projectId } = readAppletFirebaseConfig();
+    try {
+      await verifyFirebaseIdToken(req.headers.authorization, projectId);
+    } catch (authErr) {
+      const code = authErr instanceof Error ? authErr.message : 'unauthorized';
+      res.status(code === 'forbidden_email' ? 403 : 401).json({ ok: false, errorCode: code });
+      return;
+    }
+
     const fileName = typeof req.body?.fileName === 'string' ? req.body.fileName.trim().slice(0, 180) : '';
     const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().slice(0, 100) : '';
     const cloudUrl = typeof req.body?.cloudUrl === 'string' ? req.body.cloudUrl.trim().slice(0, 1500) : '';
@@ -7778,7 +7787,16 @@ async function startServer() {
   app.post(
     '/api/download-ticket',
     express.raw({ type: '*/*', limit: '25mb' }),
-    (req, res) => {
+    async (req, res) => {
+      const { projectId } = readAppletFirebaseConfig();
+      try {
+        await verifyFirebaseIdToken(req.headers.authorization, projectId);
+      } catch (authErr) {
+        const code = authErr instanceof Error ? authErr.message : 'unauthorized';
+        res.status(code === 'forbidden_email' ? 403 : 401).json({ ok: false, errorCode: code });
+        return;
+      }
+
       const rawBuf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       if (rawBuf.length === 0) {
         res.status(400).json({ ok: false, message: 'Empty payload' });
@@ -7827,6 +7845,9 @@ async function startServer() {
     res.setHeader('Content-Length', String(ticket.buffer.length));
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store, private');
+    res.on('finish', () => {
+      downloadTickets.delete(id);
+    });
     res.send(ticket.buffer);
   });
 

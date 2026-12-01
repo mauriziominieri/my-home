@@ -33,6 +33,14 @@ import {
   formatCleanTariPeriodBody,
   normalizeCleanPeriodLabel,
 } from './billNaming';
+import {
+  decryptVaultFileBlob,
+  encryptVaultFileBlob,
+  isEncryptedVaultBlob,
+  isVaultLockedError,
+  MASKED_ENCRYPTED_FILE_NAME,
+  MASKED_ENCRYPTED_MIME_TYPE,
+} from './vaultCrypto';
 
 export const SYSTEM_ROOM_DOCUMENTS = '__documenti__';
 
@@ -193,6 +201,7 @@ export interface VaultOpAuditHint {
   displayTitle?: string;
   changedDetails?: string[];
   storageMode?: 'auto' | 'local';
+  encrypt?: boolean;
 }
 
 export interface VaultDeleteAuditHint {
@@ -216,6 +225,7 @@ export interface StoredVaultFile {
   cloudSynced?: boolean;
   cloudTooLarge?: boolean;
   savedLocallyOnly?: boolean;
+  encrypted?: boolean;
 }
 
 export interface VaultFileMeta {
@@ -226,6 +236,7 @@ export interface VaultFileMeta {
   origin: VaultOrigin;
   chunkCount?: number;
   storageBackend?: DedicatedVaultStorageBackend;
+  encrypted?: boolean;
 }
 
 interface CloudVaultDocMeta {
@@ -235,6 +246,7 @@ interface CloudVaultDocMeta {
   size: number;
   chunkCount: number;
   storageBackend?: DedicatedVaultStorageBackend;
+  encrypted?: boolean;
   updatedAtMs: number;
 }
 
@@ -624,6 +636,11 @@ function getAuthenticatedUid(preferredUid?: string): string | null {
   return currentUid;
 }
 
+export function clearVaultSessionMetadataCaches(): void {
+  cloudMetaCache.clear();
+  invalidatePersistedMetaCache();
+}
+
 export async function saveVaultFile(
   key: string,
   file: Blob,
@@ -642,14 +659,27 @@ export async function saveVaultFile(
   const optimized = await optimizeVaultImageBlob(file, initialFileName, initialMime);
   const safeFileName = optimized.fileName.slice(0, 140);
   const safeMime = optimized.mimeType.slice(0, 80);
-  const blobToStore = optimized.blob;
+  let blobToStore = optimized.blob;
+  let storedFileName = safeFileName;
+  let storedMime = safeMime;
+  const shouldEncrypt = Boolean(options?.encrypt);
   const nowMs = Date.now();
 
   if (options?.storageMode === 'local') {
+    if (shouldEncrypt) {
+      const enc = await encryptVaultFileBlob({
+        blob: blobToStore,
+        fileName: safeFileName,
+        mimeType: safeMime,
+      });
+      blobToStore = enc.encryptedBlob;
+      storedFileName = MASKED_ENCRYPTED_FILE_NAME;
+      storedMime = MASKED_ENCRYPTED_MIME_TYPE;
+    }
     const localOnlyRecord: StoredVaultFile = {
       key: cleanKey,
-      fileName: safeFileName,
-      mimeType: safeMime,
+      fileName: storedFileName,
+      mimeType: storedMime,
       size: blobToStore.size,
       updatedAt: nowMs,
       blob: blobToStore,
@@ -658,15 +688,37 @@ export async function saveVaultFile(
       cloudSynced: false,
       cloudTooLarge: false,
       savedLocallyOnly: true,
+      encrypted: shouldEncrypt,
     };
     await putLocalCache(localOnlyRecord);
     notifyVaultUpdated();
-    return localOnlyRecord;
+    return shouldEncrypt
+      ? {
+          ...localOnlyRecord,
+          blob: optimized.blob,
+          fileName: safeFileName,
+          mimeType: safeMime,
+          size: optimized.blob.size,
+          encrypted: true,
+        }
+      : localOnlyRecord;
   }
 
   const uid = getAuthenticatedUid(ownerUid);
   if (!uid) {
     throw new Error('Devi accedere con il tuo account Google per salvare i file in archivio cloud.');
+  }
+
+  if (shouldEncrypt) {
+    const enc = await encryptVaultFileBlob({
+      blob: blobToStore,
+      fileName: safeFileName,
+      mimeType: safeMime,
+      uid,
+    });
+    blobToStore = enc.encryptedBlob;
+    storedFileName = MASKED_ENCRYPTED_FILE_NAME;
+    storedMime = MASKED_ENCRYPTED_MIME_TYPE;
   }
 
   const storageStatus = await getDedicatedVaultStorageStatus();
@@ -679,8 +731,8 @@ export async function saveVaultFile(
 
   const record: StoredVaultFile = {
     key: cleanKey,
-    fileName: safeFileName,
-    mimeType: safeMime,
+    fileName: storedFileName,
+    mimeType: storedMime,
     size: blobToStore.size,
     updatedAt: nowMs,
     blob: blobToStore,
@@ -688,13 +740,17 @@ export async function saveVaultFile(
     storageBackend: storageStatus.backend,
     cloudSynced: false,
     cloudTooLarge: false,
+    encrypted: shouldEncrypt,
   };
 
   if (isFirestoreWritesDisabled()) {
     const estimatedChunks = storageStatus.configured
       ? 1
       : Math.max(1, Math.ceil((blobToStore.size * 1.15) / CHUNK_CHAR_SIZE)) + 1;
-    recordFirestoreWritesSaved(estimatedChunks, `Allegato vault (${safeFileName})`);
+    recordFirestoreWritesSaved(
+      estimatedChunks,
+      `Allegato vault (${shouldEncrypt ? 'E2EE' : storedFileName})`
+    );
     const localRecord: StoredVaultFile = {
       ...record,
       origin: 'local',
@@ -704,8 +760,8 @@ export async function saveVaultFile(
     await putLocalCache(localRecord);
     enqueueSimulatedVaultUpload({
       fileKey: cleanKey,
-      fileName: safeFileName,
-      mimeType: safeMime,
+      fileName: storedFileName,
+      mimeType: storedMime,
       size: blobToStore.size,
       ownerUid: uid,
       groupKey: options?.groupKey,
@@ -716,27 +772,54 @@ export async function saveVaultFile(
       changedDetails: options?.changedDetails,
     });
     notifyVaultUpdated();
-    return localRecord;
+    return shouldEncrypt
+      ? {
+          ...localRecord,
+          blob: optimized.blob,
+          fileName: safeFileName,
+          mimeType: safeMime,
+          size: optimized.blob.size,
+          encrypted: true,
+        }
+      : localRecord;
   }
 
   invalidatePersistedMetaCache(uid);
 
+  let savedResult: StoredVaultFile | null = null;
   if (storageStatus.configured && storageStatus.backend === 's3') {
-    const uploadedExternal = await tryUploadVaultBlobExternal(
+    savedResult = await tryUploadVaultBlobExternal(
       record,
       blobToStore,
       cleanKey,
-      safeFileName,
-      safeMime,
+      storedFileName,
+      storedMime,
       uid,
       's3'
     );
-    if (uploadedExternal) {
-      return uploadedExternal;
-    }
   }
 
-  return await uploadVaultBlobToFirestore(record, blobToStore, cleanKey, safeFileName, safeMime, uid);
+  if (!savedResult) {
+    savedResult = await uploadVaultBlobToFirestore(
+      record,
+      blobToStore,
+      cleanKey,
+      storedFileName,
+      storedMime,
+      uid
+    );
+  }
+
+  return shouldEncrypt
+    ? {
+        ...savedResult,
+        blob: optimized.blob,
+        fileName: safeFileName,
+        mimeType: safeMime,
+        size: optimized.blob.size,
+        encrypted: true,
+      }
+    : savedResult;
 }
 
 async function tryUploadVaultBlobExternal(
@@ -1075,7 +1158,36 @@ async function fetchExternalVaultBlob(
   }
 }
 
-export async function getVaultFile(key: string, ownerUid?: string): Promise<StoredVaultFile | null> {
+async function resolveVaultRecordForReturn(
+  record: StoredVaultFile,
+  uid: string | undefined,
+  rawEncrypted?: boolean
+): Promise<StoredVaultFile> {
+  if (rawEncrypted) {
+    const isEnc = Boolean(record.encrypted) || (await isEncryptedVaultBlob(record.blob));
+    return { ...record, encrypted: isEnc };
+  }
+  const isEnc = Boolean(record.encrypted) || (await isEncryptedVaultBlob(record.blob));
+  if (!isEnc) {
+    return record;
+  }
+  // Decrypt strictly in memory; IndexedDB always keeps only the ciphertext envelope
+  const decrypted = await decryptVaultFileBlob(record.blob, uid);
+  return {
+    ...record,
+    blob: decrypted.blob,
+    fileName: decrypted.fileName,
+    mimeType: decrypted.mimeType,
+    size: decrypted.originalSize,
+    encrypted: true,
+  };
+}
+
+export async function getVaultFile(
+  key: string,
+  ownerUid?: string,
+  options?: { rawEncrypted?: boolean }
+): Promise<StoredVaultFile | null> {
   if (!key) return null;
   const cleanKey = sanitizeVaultFileKey(key);
   const localRec = await getLocalCache(cleanKey);
@@ -1089,13 +1201,18 @@ export async function getVaultFile(key: string, ownerUid?: string): Promise<Stor
         if (metaSnap.exists()) {
           const d = metaSnap.data();
           const rawBackend = String(d.storageBackend || '').trim();
+          const metaFileName = String(d.fileName || 'documento.pdf');
+          const metaMime = String(d.mimeType || 'application/pdf');
           cloudMeta = {
             fileKey: String(d.fileKey || cleanKey),
-            fileName: String(d.fileName || 'documento.pdf'),
-            mimeType: String(d.mimeType || 'application/pdf'),
+            fileName: metaFileName,
+            mimeType: metaMime,
             size: Number(d.size || 0),
             chunkCount: Number(d.chunkCount || 0),
             storageBackend: rawBackend === 's3' ? 's3' : 'firestore',
+            encrypted:
+              metaFileName === MASKED_ENCRYPTED_FILE_NAME &&
+              metaMime === MASKED_ENCRYPTED_MIME_TYPE,
             updatedAtMs: timestampToMs(d.updatedAt),
           };
           cloudMetaCache.set(cleanKey, cloudMeta);
@@ -1115,6 +1232,7 @@ export async function getVaultFile(key: string, ownerUid?: string): Promise<Stor
         if (isExternal) {
           const extBlob = await fetchExternalVaultBlob(cleanKey, cloudMeta.mimeType);
           if (extBlob) {
+            const isEnc = Boolean(cloudMeta.encrypted) || (await isEncryptedVaultBlob(extBlob));
             const hydrated: StoredVaultFile = {
               key: cleanKey,
               fileName: cloudMeta.fileName,
@@ -1125,10 +1243,11 @@ export async function getVaultFile(key: string, ownerUid?: string): Promise<Stor
               origin: 'firestore',
               storageBackend: cloudMeta.storageBackend || 's3',
               cloudSynced: true,
+              encrypted: isEnc,
             };
             await putLocalCache(hydrated);
             setVaultCloudStatus('ok');
-            return hydrated;
+            return await resolveVaultRecordForReturn(hydrated, uid, options?.rawEncrypted);
           }
         }
 
@@ -1144,6 +1263,7 @@ export async function getVaultFile(key: string, ownerUid?: string): Promise<Stor
           if (!missing) {
             const joinedPayload = chunkSnaps.map((s) => String(s.data()?.data || '')).join('');
             const blob = await payloadToBlob(joinedPayload, cloudMeta.mimeType);
+            const isEnc = Boolean(cloudMeta.encrypted) || (await isEncryptedVaultBlob(blob));
             const hydrated: StoredVaultFile = {
               key: cleanKey,
               fileName: cloudMeta.fileName,
@@ -1154,14 +1274,18 @@ export async function getVaultFile(key: string, ownerUid?: string): Promise<Stor
               origin: 'firestore',
               storageBackend: 'firestore',
               cloudSynced: true,
+              encrypted: isEnc,
             };
             await putLocalCache(hydrated);
             setVaultCloudStatus('ok');
-            return hydrated;
+            return await resolveVaultRecordForReturn(hydrated, uid, options?.rawEncrypted);
           }
         }
       }
     } catch (err) {
+      if (isVaultLockedError(err)) {
+        throw err;
+      }
       if (isPermissionDeniedError(err)) {
         setVaultCloudStatus('rules-required');
       } else {
@@ -1171,12 +1295,13 @@ export async function getVaultFile(key: string, ownerUid?: string): Promise<Stor
   }
 
   if (localRec) {
-    return {
+    const baseLocal: StoredVaultFile = {
       ...localRec,
       origin: localRec.origin || 'local',
       cloudSynced: localRec.origin === 'firestore',
       savedLocallyOnly: localRec.origin === 'local',
     };
+    return await resolveVaultRecordForReturn(baseLocal, uid || ownerUid, options?.rawEncrypted);
   }
 
   const bundled = STATIC_BILL_PDF_ASSETS[key] || STATIC_BILL_PDF_ASSETS[cleanKey];
@@ -1207,6 +1332,42 @@ export async function getVaultFile(key: string, ownerUid?: string): Promise<Stor
   }
 
   return null;
+}
+
+export async function encryptExistingVaultFile(params: {
+  key: string;
+  fallbackFileName?: string;
+  fallbackMimeType?: string;
+  ownerUid?: string;
+  displayTitle?: string;
+}): Promise<{
+  alreadyEncrypted: boolean;
+  stored: StoredVaultFile | null;
+}> {
+  const uid = getAuthenticatedUid(params.ownerUid);
+  if (!uid) {
+    throw new Error('Autenticazione richiesta per cifrare gli allegati.');
+  }
+  const existingRaw = await getVaultFile(params.key, uid, { rawEncrypted: true });
+  if (!existingRaw || !existingRaw.blob || existingRaw.blob.size <= 0) {
+    return { alreadyEncrypted: false, stored: null };
+  }
+  if (existingRaw.encrypted || (await isEncryptedVaultBlob(existingRaw.blob))) {
+    return { alreadyEncrypted: true, stored: existingRaw };
+  }
+  const saved = await saveVaultFile(
+    params.key,
+    existingRaw.blob,
+    existingRaw.fileName || params.fallbackFileName || 'documento.pdf',
+    existingRaw.mimeType || params.fallbackMimeType || existingRaw.blob.type,
+    uid,
+    {
+      encrypt: true,
+      actionLabel: 'Cifratura E2EE allegato esistente',
+      displayTitle: params.displayTitle,
+    }
+  );
+  return { alreadyEncrypted: false, stored: saved };
 }
 
 async function deleteExternalVaultKeys(cleanKeys: string[]): Promise<void> {
@@ -1405,6 +1566,9 @@ export async function listVaultFileMetadata(
       if (r.origin === 'firestore') {
         localSyncedKeysToCheck.push(r.key);
       }
+      const rEnc =
+        Boolean(r.encrypted) ||
+        (r.fileName === MASKED_ENCRYPTED_FILE_NAME && r.mimeType === MASKED_ENCRYPTED_MIME_TYPE);
       map[r.key] = {
         fileName: r.fileName,
         mimeType: r.mimeType,
@@ -1412,6 +1576,7 @@ export async function listVaultFileMetadata(
         updatedAt: r.updatedAt,
         origin: r.origin || 'local',
         storageBackend: r.storageBackend,
+        encrypted: rEnc,
       };
     }
   } catch {
@@ -1426,6 +1591,10 @@ export async function listVaultFileMetadata(
   const cachedCloud = !options?.forceRefresh ? readPersistedMetaCache(uid) : null;
   if (cachedCloud) {
     for (const [fileKey, meta] of Object.entries(cachedCloud)) {
+      const mEnc =
+        Boolean(meta.encrypted) ||
+        (meta.fileName === MASKED_ENCRYPTED_FILE_NAME &&
+          meta.mimeType === MASKED_ENCRYPTED_MIME_TYPE);
       cloudMetaCache.set(fileKey, {
         fileKey,
         fileName: meta.fileName,
@@ -1433,9 +1602,10 @@ export async function listVaultFileMetadata(
         size: meta.size,
         chunkCount: meta.chunkCount || 0,
         storageBackend: meta.storageBackend,
+        encrypted: mEnc,
         updatedAtMs: meta.updatedAt,
       });
-      map[fileKey] = meta;
+      map[fileKey] = { ...meta, encrypted: mEnc };
     }
     return map;
   }
@@ -1463,6 +1633,8 @@ export async function listVaultFileMetadata(
         const rawBackend = String(d.storageBackend || '').trim();
         const storageBackend: DedicatedVaultStorageBackend =
           rawBackend === 's3' ? 's3' : 'firestore';
+        const encrypted =
+          fileName === MASKED_ENCRYPTED_FILE_NAME && mimeType === MASKED_ENCRYPTED_MIME_TYPE;
         const updatedAtMs = timestampToMs(d.updatedAt);
 
         seenCloudKeys.add(fileKey);
@@ -1473,6 +1645,7 @@ export async function listVaultFileMetadata(
           size,
           chunkCount,
           storageBackend,
+          encrypted,
           updatedAtMs,
         });
 
@@ -1484,6 +1657,7 @@ export async function listVaultFileMetadata(
           origin: 'firestore',
           chunkCount,
           storageBackend,
+          encrypted,
         };
         cloudOnlyMap[fileKey] = entry;
         map[fileKey] = entry;
@@ -1572,7 +1746,7 @@ export async function precacheAllCloudVaultFiles(
 
     onProgress?.({ completed, total: totalCloud, currentFileName: meta.fileName || key });
     try {
-      const file = await getVaultFile(key, uid || undefined);
+      const file = await getVaultFile(key, uid || undefined, { rawEncrypted: true });
       if (file) {
         cached++;
       } else {
@@ -1667,7 +1841,7 @@ export async function migrateFirestoreVaultToDedicatedStorage(
         break;
       }
 
-      const loaded = await getVaultFile(key, uid);
+      const loaded = await getVaultFile(key, uid, { rawEncrypted: true });
       if (!loaded || !loaded.blob || loaded.blob.size <= 0) {
         failed++;
         consecutiveFailures++;
@@ -1820,6 +1994,7 @@ export function articleToHomeDocument(article: HomeArticleRecord): HomeDocumentR
   const unpackedExtract = unpackDocNotes(article.manualExtractText);
   const category = normalizeDocumentCategory(article.brand);
   const sizeNum = kv.SZ ? Number(kv.SZ) : undefined;
+  const isEncrypted = kv.ENC === '1';
 
   return {
     id: article.id,
@@ -1834,6 +2009,7 @@ export function articleToHomeDocument(article: HomeArticleRecord): HomeDocumentR
     fileMime: kv.MIME || undefined,
     fileSize: sizeNum !== undefined && Number.isFinite(sizeNum) ? sizeNum : undefined,
     attachmentKey: kv.KEY || `doc_${article.id}`,
+    encrypted: isEncrypted || undefined,
     pinned: Boolean(article.familyWarranty),
     notes: unpacked.notes || undefined,
     linkedReminderId: unpackedExtract.linkedReminderId || unpacked.linkedReminderId || undefined,
@@ -1844,13 +2020,28 @@ export function homeDocumentToArticlePayload(
   docItem: Omit<HomeDocumentRecord, 'id'>
 ): Omit<HomeArticleRecord, 'id'> {
   const parts: string[] = [];
-  if (docItem.fileName) parts.push(`FILE:${sanitizeToken(docItem.fileName).slice(0, 80)}`);
-  if (docItem.fileMime) parts.push(`MIME:${sanitizeToken(docItem.fileMime).slice(0, 48)}`);
+  const isEncrypted = Boolean(docItem.encrypted);
+  const effectiveFileName = isEncrypted
+    ? docItem.attachmentKey || docItem.fileName
+      ? MASKED_ENCRYPTED_FILE_NAME
+      : undefined
+    : docItem.fileName;
+  const effectiveFileMime = isEncrypted
+    ? docItem.attachmentKey || docItem.fileMime
+      ? MASKED_ENCRYPTED_MIME_TYPE
+      : undefined
+    : docItem.fileMime;
+
+  if (effectiveFileName) parts.push(`FILE:${sanitizeToken(effectiveFileName).slice(0, 80)}`);
+  if (effectiveFileMime) parts.push(`MIME:${sanitizeToken(effectiveFileMime).slice(0, 48)}`);
   if (typeof docItem.fileSize === 'number' && Number.isFinite(docItem.fileSize) && docItem.fileSize > 0) {
     parts.push(`SZ:${Math.round(docItem.fileSize)}`);
   }
   if (docItem.attachmentKey) {
     parts.push(`KEY:${sanitizeToken(docItem.attachmentKey).slice(0, 64)}`);
+  }
+  if (isEncrypted) {
+    parts.push('ENC:1');
   }
 
   const cleanUrl = (docItem.cloudUrl || '').trim();
@@ -2436,14 +2627,18 @@ async function createServerTicketDownloadUrl(
   mimeType: string
 ): Promise<string | null> {
   const endpoint = resolveApiUrl('/api/download-ticket');
-  if (!endpoint || blob.size <= 0 || blob.size > 24 * 1024 * 1024) return null;
+  const token = await getFirebaseAuthToken();
+  if (!endpoint || !token || blob.size <= 0 || blob.size > 24 * 1024 * 1024) return null;
   try {
     const queryUrl = `${endpoint}?filename=${encodeURIComponent(safeName)}&mime=${encodeURIComponent(
       mimeType
     )}`;
     const resp = await fetch(queryUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/octet-stream',
+      },
       body: blob,
     });
     if (!resp.ok) return null;
@@ -2455,7 +2650,11 @@ async function createServerTicketDownloadUrl(
   }
 }
 
-export async function triggerFileDownload(blob: Blob, filename: string): Promise<void> {
+export async function triggerFileDownload(
+  blob: Blob,
+  filename: string,
+  options?: { isEncrypted?: boolean }
+): Promise<void> {
   const safeName = ensureDownloadFilenameExtension(filename, blob.type);
   if (!isAppleTouchDevice()) {
     triggerAnchorBlobDownload(blob, safeName);
@@ -2467,23 +2666,32 @@ export async function triggerFileDownload(blob: Blob, filename: string): Promise
     triggerHttpAttachmentUrl(swUrl, safeName);
     return;
   }
-  const serverUrl = await createServerTicketDownloadUrl(blob, safeName, realMime);
-  if (serverUrl) {
-    triggerHttpAttachmentUrl(serverUrl, safeName);
-    return;
+  // Never upload decrypted zero-knowledge E2EE bytes to server RAM ticket
+  if (!options?.isEncrypted) {
+    const serverUrl = await createServerTicketDownloadUrl(blob, safeName, realMime);
+    if (serverUrl) {
+      triggerHttpAttachmentUrl(serverUrl, safeName);
+      return;
+    }
   }
   triggerAnchorBlobDownload(blob, safeName);
 }
 
-export function triggerBlobDownload(blob: Blob, filename: string): void {
-  void triggerFileDownload(blob, filename);
+export function triggerBlobDownload(
+  blob: Blob,
+  filename: string,
+  options?: { isEncrypted?: boolean }
+): void {
+  void triggerFileDownload(blob, filename, options);
 }
 
 export async function downloadShareableItem(item: ShareableItemPayload): Promise<'attached' | 'generated'> {
   if (item.attachmentKey) {
     const stored = await getVaultFile(item.attachmentKey);
     if (stored) {
-      await triggerFileDownload(stored.blob, stored.fileName || item.fallbackFileName);
+      await triggerFileDownload(stored.blob, stored.fileName || item.fallbackFileName, {
+        isEncrypted: stored.encrypted,
+      });
       return 'attached';
     }
   }

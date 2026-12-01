@@ -31,6 +31,7 @@ import {
   Link2,
   List,
   Loader2,
+  Lock,
   MoreHorizontal,
   Paperclip,
   Pencil,
@@ -41,12 +42,14 @@ import {
   Search,
   Share2,
   Shield,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Square,
   Star,
   Sun,
   Trash2,
+  Unlock,
   Upload,
   Wifi,
   X,
@@ -82,6 +85,7 @@ import {
   deleteVaultFile,
   DOCUMENT_CATEGORIES,
   downloadShareableItem,
+  encryptExistingVaultFile,
   formatFileSize,
   getDedicatedVaultStorageStatus,
   getElectricityBillFileKey,
@@ -109,6 +113,15 @@ import {
   VAULT_UPDATED_EVENT,
   VaultFileMeta,
 } from '../utils/documentVault';
+import { useVaultCryptoState } from '../hooks/useVaultCryptoState';
+import {
+  classifySensitiveDocumentLocally,
+  getVaultCryptoState,
+  isSensitiveDocumentCandidate,
+  isVaultLockedError,
+  VaultE2eeConfig,
+  VaultLockedReason,
+} from '../utils/vaultCrypto';
 import {
   BillImportIdentityCandidate,
   extractPdfTextFromBytes,
@@ -134,6 +147,7 @@ import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal
 import { RecurringDocumentsSection } from './RecurringDocumentsSection';
 import { SwipeableSheet } from './SwipeableSheet';
 import { DocumentsMobileView } from './DocumentsMobileView';
+import { VaultLockModal, VaultLockModalMode } from './VaultLockModal';
 import {
   buildRecurringStatusSummaries,
   buildUploadPrefillForRecurringTemplate,
@@ -210,6 +224,9 @@ interface DocumentsViewProps {
   onDeleteWaterBill?: (bill: WaterBillRecord) => Promise<void>;
   onDeleteTariBill?: (id: string) => Promise<void>;
   onDeleteGsePayment?: (id: string) => Promise<void>;
+  ownerUid?: string | null;
+  ownerEmail?: string | null;
+  onSaveVaultE2eeConfig?: (config: VaultE2eeConfig) => Promise<void>;
 }
 
 export type OriginKey = 'documenti' | 'ricerche' | 'macchina' | 'bollette';
@@ -755,6 +772,9 @@ export function DocumentsView({
   onDeleteWaterBill,
   onDeleteTariBill,
   onDeleteGsePayment,
+  ownerUid = null,
+  ownerEmail = null,
+  onSaveVaultE2eeConfig,
 }: DocumentsViewProps) {
   const carPlate = carPlateProp || carProfile?.plate || 'EA218ES';
   const linkedReminderByDocId = useMemo(() => {
@@ -875,9 +895,21 @@ export function DocumentsView({
   const [notes, setNotes] = useState('');
   const [pinned, setPinned] = useState(false);
   const [localOnlySave, setLocalOnlySave] = useState(false);
+  const [docEncrypted, setDocEncrypted] = useState(false);
+  const [docEncryptedManual, setDocEncryptedManual] = useState(false);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [batchEncrypting, setBatchEncrypting] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const vaultCryptoState = useVaultCryptoState();
+  const [vaultModalState, setVaultModalState] = useState<{
+    open: boolean;
+    mode: VaultLockModalMode;
+    reasonMessage?: string | null;
+  }>({ open: false, mode: 'manage' });
+  const vaultUnlockResolverRef = useRef<((unlocked: boolean) => void) | null>(null);
+  const vaultUnlockCallbackRef = useRef<(() => void) | null>(null);
 
   // Hygiene cleanup banner states
   const [cleaningHygiene, setCleaningHygiene] = useState(false);
@@ -1326,6 +1358,81 @@ export function DocumentsView({
     }
   }
 
+  function resolvePendingVaultUnlock(unlocked: boolean) {
+    const resolver = vaultUnlockResolverRef.current;
+    vaultUnlockResolverRef.current = null;
+    if (resolver) resolver(unlocked);
+    if (unlocked) {
+      const cb = vaultUnlockCallbackRef.current;
+      vaultUnlockCallbackRef.current = null;
+      cb?.();
+    } else {
+      vaultUnlockCallbackRef.current = null;
+    }
+  }
+
+  function openVaultModal(
+    preferredMode?: VaultLockModalMode,
+    reasonMessage?: string | null,
+    onUnlocked?: () => void
+  ) {
+    const snap = getVaultCryptoState();
+    const mode: VaultLockModalMode =
+      preferredMode || (!snap.configured ? 'setup' : !snap.unlocked ? 'unlock' : 'manage');
+    vaultUnlockCallbackRef.current = onUnlocked || null;
+    setVaultModalState({ open: true, mode, reasonMessage: reasonMessage || null });
+  }
+
+  function requestVaultUnlockAsync(
+    reason: VaultLockedReason,
+    reasonMessage?: string
+  ): Promise<boolean> {
+    const snap = getVaultCryptoState();
+    if (snap.configured && snap.unlocked) return Promise.resolve(true);
+    if (vaultUnlockResolverRef.current) {
+      vaultUnlockResolverRef.current(false);
+    }
+    return new Promise<boolean>((resolve) => {
+      vaultUnlockResolverRef.current = resolve;
+      setVaultModalState({
+        open: true,
+        mode: reason === 'setup_required' || !snap.configured ? 'setup' : 'unlock',
+        reasonMessage:
+          reasonMessage ||
+          (reason === 'setup_required' || !snap.configured
+            ? 'Imposta la tua Chiave Segreta Vault per cifrare e proteggere i documenti sensibili con AES-256-GCM.'
+            : 'Inserisci la tua Chiave Segreta Vault per sbloccare questo documento cifrato.'),
+      });
+    });
+  }
+
+  const autoSensitiveDetected = useMemo(
+    () =>
+      isSensitiveDocumentCandidate({
+        category,
+        referenceCode: preservedInternalRef || referenceCode,
+        title,
+        fileName: pendingFile?.name || editingDoc?.fileName,
+        notes,
+        provider,
+      }),
+    [
+      category,
+      preservedInternalRef,
+      referenceCode,
+      title,
+      pendingFile?.name,
+      editingDoc?.fileName,
+      notes,
+      provider,
+    ]
+  );
+
+  useEffect(() => {
+    if (!showForm || docEncryptedManual) return;
+    setDocEncrypted(autoSensitiveDetected);
+  }, [showForm, docEncryptedManual, autoSensitiveDetected]);
+
   function resetForm() {
     setEditingDoc(null);
     setTitle('');
@@ -1345,6 +1452,8 @@ export function DocumentsView({
     setNotes('');
     setPinned(false);
     setLocalOnlySave(false);
+    setDocEncrypted(false);
+    setDocEncryptedManual(false);
     setPendingFile(null);
     manuallyTrimmedFileRef.current = null;
   }
@@ -1353,6 +1462,9 @@ export function DocumentsView({
     resetForm();
     if (activeTab !== 'all' && activeTab !== 'bollette' && activeTab !== 'ricerche') {
       setCategory(activeTab);
+      if (activeTab === 'Identità & Fisco') {
+        setDocEncrypted(true);
+      }
     }
     setShowForm(true);
   }
@@ -1370,6 +1482,7 @@ export function DocumentsView({
     setExpiryDate(prefill.expiryDate);
     setPreservedInternalRef(prefill.referenceCode);
     setPinned(prefill.pinned);
+    setDocEncrypted(true);
     if (file) {
       void handleFormFileSelected(file);
     }
@@ -1379,7 +1492,8 @@ export function DocumentsView({
   function openEditForm(doc: HomeDocumentRecord) {
     setEditingDoc(doc);
     setTitle(doc.title);
-    setCategory(normalizeDocumentCategory(doc.category));
+    const normCat = normalizeDocumentCategory(doc.category);
+    setCategory(normCat);
     setProvider(doc.provider === 'Casa' ? '' : doc.provider);
     const parsedResearch = parseResearchDocumentRef(doc.referenceCode);
     const parsedCar = parseCarDocumentRef(doc.referenceCode);
@@ -1410,6 +1524,20 @@ export function DocumentsView({
     setNotes(doc.notes || '');
     setPinned(Boolean(doc.pinned));
     setLocalOnlySave(false);
+    const localMeta = doc.attachmentKey ? vaultMeta[doc.attachmentKey] : undefined;
+    const alreadyEnc = Boolean(doc.encrypted || localMeta?.encrypted);
+    const sensitiveCand =
+      alreadyEnc ||
+      isSensitiveDocumentCandidate({
+        category: normCat,
+        referenceCode: doc.referenceCode,
+        title: doc.title,
+        fileName: doc.fileName || localMeta?.fileName,
+        notes: doc.notes,
+        provider: doc.provider,
+      });
+    setDocEncrypted(sensitiveCand);
+    setDocEncryptedManual(alreadyEnc);
     setPendingFile(null);
     manuallyTrimmedFileRef.current = null;
     setShowForm(true);
@@ -1500,6 +1628,28 @@ export function DocumentsView({
     const targetKey =
       existingDoc.attachmentKey ||
       `doc_${existingDoc.id}_${Date.now().toString(36).slice(-4)}`;
+    const existingMeta = existingDoc.attachmentKey ? vaultMeta[existingDoc.attachmentKey] : undefined;
+    const shouldEncryptTrimmed = Boolean(
+      existingDoc.encrypted ||
+        existingMeta?.encrypted ||
+        isSensitiveDocumentCandidate({
+          category: existingDoc.category,
+          referenceCode: existingDoc.referenceCode,
+          title: existingDoc.title,
+          fileName: existingDoc.fileName,
+          notes: existingDoc.notes,
+          provider: existingDoc.provider,
+        })
+    );
+    if (shouldEncryptTrimmed && !getVaultCryptoState().unlocked) {
+      const ok = await requestVaultUnlockAsync(
+        getVaultCryptoState().configured ? 'locked' : 'setup_required',
+        'Sblocca o imposta la Chiave Vault per cifrare il PDF ridotto prima di salvarlo.'
+      );
+      if (!ok) {
+        throw new Error('Operazione annullata: Chiave Vault necessaria per salvare documenti protetti.');
+      }
+    }
     const stored = await saveVaultFile(
       targetKey,
       result.file,
@@ -1513,6 +1663,7 @@ export function DocumentsView({
           `Pagine: ${result.rangeText} (${result.pageCount}/${result.originalPageCount})`,
           `${formatFileSize(result.originalSize)} → ${formatFileSize(result.newSize)}`,
         ],
+        ...(shouldEncryptTrimmed ? { encrypt: true } : {}),
       }
     );
     if (!stored.cloudSynced && !stored.savedLocallyOnly) {
@@ -1532,6 +1683,7 @@ export function DocumentsView({
       fileName: stored.fileName,
       fileMime: stored.mimeType || 'application/pdf',
       fileSize: stored.size,
+      encrypted: shouldEncryptTrimmed || Boolean(stored.encrypted) || undefined,
       notes: nextNotes.slice(0, 180),
     });
     await reloadVaultMeta();
@@ -1567,7 +1719,30 @@ export function DocumentsView({
           `${title} ${pendingFile?.name || ''} ${notes}`
         );
 
+      const isSensitiveUpload =
+        docEncrypted ||
+        isSensitiveDocumentCandidate({
+          category,
+          referenceCode: preservedInternalRef || referenceCode,
+          title,
+          fileName: pendingFile?.name || editingDoc?.fileName,
+          notes,
+          provider,
+        });
+      const shouldEncryptAttachment = Boolean(pendingFile && docEncrypted);
+
       if (pendingFile) {
+        if (shouldEncryptAttachment && !getVaultCryptoState().unlocked) {
+          const unlockedOk = await requestVaultUnlockAsync(
+            getVaultCryptoState().configured ? 'locked' : 'setup_required',
+            'Imposta o sblocca la Chiave Segreta Vault per cifrare questo documento sensibile prima dell’invio.'
+          );
+          if (!unlockedOk) {
+            setStatusNotice('Salvataggio annullato: sblocca la Chiave Vault per cifrare il file.');
+            return;
+          }
+        }
+
         let effectivePendingFile = pendingFile;
         const isPdf =
           pendingFile.type === 'application/pdf' || /\.pdf$/i.test(pendingFile.name);
@@ -1577,13 +1752,13 @@ export function DocumentsView({
           try {
             const bytes = new Uint8Array(await pendingFile.arrayBuffer());
             extractedCarPdfText = (await extractPdfTextFromBytes(bytes, 10)).trim();
-            if (extractedCarPdfText.length < 60) {
+            if (extractedCarPdfText.length < 60 && !isSensitiveUpload) {
               scannedCarImageBase64 = (await renderPdfPagesToJpegDataUrl(bytes, 2)) || '';
             }
           } catch {
             extractedCarPdfText = '';
           }
-        } else if (isImage && isCarCandidateForUpload) {
+        } else if (isImage && isCarCandidateForUpload && !isSensitiveUpload) {
           try {
             scannedCarImageBase64 = await readFileAsDataUrl(pendingFile);
           } catch {
@@ -1591,13 +1766,17 @@ export function DocumentsView({
           }
         }
 
-        if (isCarCandidateForUpload && scannedCarImageBase64) {
+        if (isCarCandidateForUpload && scannedCarImageBase64 && !isSensitiveUpload) {
           const classifyApiUrl = resolveApiUrl('/api/documents/classify');
-          if (classifyApiUrl) {
+          const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+          if (classifyApiUrl && idToken) {
             try {
               const clsResp = await fetch(classifyApiUrl, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${idToken}`,
+                },
                 body: JSON.stringify({
                   fileName: pendingFile.name,
                   mimeType: pendingFile.type || (isPdf ? 'application/pdf' : 'image/jpeg'),
@@ -1636,7 +1815,12 @@ export function DocumentsView({
           effectivePendingFile.name,
           effectivePendingFile.type,
           undefined,
-          localOnlySave ? { storageMode: 'local' } : undefined
+          localOnlySave || shouldEncryptAttachment
+            ? {
+                ...(localOnlySave ? { storageMode: 'local' as const } : {}),
+                ...(shouldEncryptAttachment ? { encrypt: true } : {}),
+              }
+            : undefined
         );
         if (!localOnlySave && !stored.cloudSynced) {
           throw new Error(
@@ -1646,14 +1830,15 @@ export function DocumentsView({
         fileName = stored.fileName;
         fileMime = stored.mimeType || 'application/octet-stream';
         fileSize = stored.size;
+        const encBadgeText = shouldEncryptAttachment ? ' protetto con cifratura E2EE AES-256' : '';
         if (localOnlySave) {
-          cloudInfo = ' File salvato SOLO in locale su questo dispositivo (0 operazioni Firestore).';
+          cloudInfo = ` File${encBadgeText} salvato SOLO in locale su questo dispositivo (0 operazioni Firestore).`;
         } else if (stored.storageBackend === 's3') {
-          cloudInfo = ` File salvato su ${vaultStorageStatus?.providerLabel || 'Backblaze B2'} (0 MB su Firestore).`;
+          cloudInfo = ` File${encBadgeText} salvato su ${vaultStorageStatus?.providerLabel || 'Backblaze B2'} (0 MB su Firestore).`;
         } else {
           cloudInfo = isFirestoreQuotaExceededActive()
-            ? ' File salvato in locale per quota Firestore esaurita (invio automatico al ripristino).'
-            : ' File salvato e compresso sul cloud (scaricabile da ogni dispositivo).';
+            ? ` File${encBadgeText} salvato in locale per quota Firestore esaurita (invio automatico al ripristino).`
+            : ` File${encBadgeText} salvato e compresso sul cloud (scaricabile da ogni dispositivo).`;
         }
       } else if (removeCurrentAttachment && editingDoc) {
         if (editingDoc.attachmentKey) {
@@ -1731,6 +1916,11 @@ export function DocumentsView({
         pinned,
         notes: notes.trim() || undefined,
         linkedReminderId: editingDoc?.linkedReminderId,
+        encrypted:
+          Boolean(
+            attachmentKey &&
+              (shouldEncryptAttachment || (!pendingFile && !removeCurrentAttachment && (docEncrypted || editingDoc?.encrypted)))
+          ) || undefined,
       };
 
       const isCarSynced = Boolean(parsedCarDataForSync) || isCarLinkedDocument(payload, carPlate);
@@ -1799,9 +1989,25 @@ export function DocumentsView({
         );
       }
     } catch (err) {
-      setStatusNotice(
-        err instanceof Error ? err.message : 'Impossibile aprire il file in una nuova scheda.'
-      );
+      if (isVaultLockedError(err)) {
+        const unlockedOk = await requestVaultUnlockAsync(err.reason);
+        if (unlockedOk) {
+          try {
+            const retried = await openVaultFileInNewTab(attachmentKey, cloudUrlValue, fallbackName);
+            if (!retried) {
+              setStatusNotice('Allegato originale non disponibile in archivio.');
+            }
+          } catch (retryErr) {
+            setStatusNotice(
+              retryErr instanceof Error ? retryErr.message : 'Impossibile aprire il file in una nuova scheda.'
+            );
+          }
+        }
+      } else {
+        setStatusNotice(
+          err instanceof Error ? err.message : 'Impossibile aprire il file in una nuova scheda.'
+        );
+      }
     } finally {
       setOpeningAttachmentKey(null);
     }
@@ -1838,12 +2044,26 @@ export function DocumentsView({
     const key = busyKey || payload.attachmentKey || payload.fallbackFileName;
     setDownloadingKey(key);
     setStatusNotice(null);
+    const effectivePayload = readOnly ? { ...payload, attachmentKey: undefined } : payload;
     try {
-      await downloadShareableItem(readOnly ? { ...payload, attachmentKey: undefined } : payload);
+      await downloadShareableItem(effectivePayload);
     } catch (err) {
-      setStatusNotice(
-        err instanceof Error ? err.message : 'Impossibile scaricare il file.'
-      );
+      if (isVaultLockedError(err)) {
+        const unlockedOk = await requestVaultUnlockAsync(err.reason);
+        if (unlockedOk) {
+          try {
+            await downloadShareableItem(effectivePayload);
+          } catch (retryErr) {
+            setStatusNotice(
+              retryErr instanceof Error ? retryErr.message : 'Impossibile scaricare il file.'
+            );
+          }
+        }
+      } else {
+        setStatusNotice(
+          err instanceof Error ? err.message : 'Impossibile scaricare il file.'
+        );
+      }
     } finally {
       setDownloadingKey((prev) => (prev === key ? null : prev));
     }
@@ -2377,6 +2597,26 @@ export function DocumentsView({
       .join(' · ')
       .slice(0, 180);
 
+    const shouldEncryptDoc = isSensitiveDocumentCandidate({
+      category: effectiveCategory,
+      referenceCode: effectiveReferenceCode,
+      title: cleanTitle,
+      fileName: fileToStore.name,
+      notes: combinedNotes,
+      provider: cleanProvider,
+      textContent: extractedText,
+    });
+
+    if (shouldEncryptDoc && !getVaultCryptoState().unlocked) {
+      const unlockedOk = await requestVaultUnlockAsync(
+        getVaultCryptoState().configured ? 'locked' : 'setup_required',
+        `"${cleanTitle}" contiene dati sensibili: imposta o sblocca la Chiave Vault per cifrarlo prima di salvarlo.`
+      );
+      if (!unlockedOk) {
+        throw new Error('Salvataggio annullato: sblocca la Chiave Vault per proteggere i documenti sensibili.');
+      }
+    }
+
     const docPayload: Omit<HomeDocumentRecord, 'id'> = {
       title: cleanTitle,
       category: effectiveCategory,
@@ -2390,6 +2630,7 @@ export function DocumentsView({
       fileName: fileToStore.name,
       fileMime: fileToStore.type || 'application/octet-stream',
       fileSize: fileToStore.size,
+      encrypted: shouldEncryptDoc || undefined,
     };
 
     const syncOptions =
@@ -2415,7 +2656,14 @@ export function DocumentsView({
     }
 
     const attachmentKey = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const stored = await saveVaultFile(attachmentKey, fileToStore, fileToStore.name, fileToStore.type);
+    const stored = await saveVaultFile(
+      attachmentKey,
+      fileToStore,
+      fileToStore.name,
+      fileToStore.type,
+      undefined,
+      shouldEncryptDoc ? { encrypt: true } : undefined
+    );
     if (!stored.cloudSynced) {
       throw new Error(`Il file "${fileToStore.name}" non è stato salvato sul cloud.`);
     }
@@ -2426,6 +2674,7 @@ export function DocumentsView({
         fileName: stored.fileName,
         fileMime: stored.mimeType,
         fileSize: stored.size,
+        encrypted: shouldEncryptDoc || Boolean(stored.encrypted) || undefined,
       },
       syncOptions
     );
@@ -2546,31 +2795,57 @@ export function DocumentsView({
             }
           }
 
-          const classifyApiUrl = resolveApiUrl('/api/documents/classify');
-          const response = classifyApiUrl
-            ? await fetch(classifyApiUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  fileName: file.name,
-                  mimeType: file.type || (pdfFile ? 'application/pdf' : 'application/octet-stream'),
-                  textContent: extractedText.slice(0, 18_000),
-                  imageBase64: imageBase64 || undefined,
-                  products: productsPayload,
-                }),
-              })
-            : null;
+          // Zero-AI protection: classify sensitive documents (ID cards, CUD, cedolini, ISEE, 730, giacenza media) 100% locally in browser
+          const localSensitiveCls = classifySensitiveDocumentLocally({
+            fileName: file.name,
+            textContent: extractedText,
+          });
 
-          const classification: ClassifyApiResponse = response?.ok
-            ? ((await response.json()) as ClassifyApiResponse)
-            : {
-                target: 'document',
-                confidence: 'bassa',
-                documentCategory: 'Altro',
-                title: file.name.replace(/\.[^.]+$/, '') || 'Documento casa',
-                provider: 'Archivio Casa',
-                notes: 'Importato automaticamente.',
-              };
+          let classification: ClassifyApiResponse;
+          if (localSensitiveCls) {
+            classification = {
+              target: localSensitiveCls.target,
+              confidence: localSensitiveCls.confidence,
+              documentCategory: localSensitiveCls.documentCategory,
+              title: localSensitiveCls.title,
+              provider: localSensitiveCls.provider,
+              referenceCode: localSensitiveCls.referenceCode,
+              issueDate: localSensitiveCls.issueDate,
+              expiryDate: localSensitiveCls.expiryDate,
+              notes: localSensitiveCls.notes,
+            };
+          } else {
+            const classifyApiUrl = resolveApiUrl('/api/documents/classify');
+            const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+            const response =
+              classifyApiUrl && idToken
+                ? await fetch(classifyApiUrl, {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${idToken}`,
+                    },
+                    body: JSON.stringify({
+                      fileName: file.name,
+                      mimeType: file.type || (pdfFile ? 'application/pdf' : 'application/octet-stream'),
+                      textContent: extractedText.slice(0, 18_000),
+                      imageBase64: imageBase64 || undefined,
+                      products: productsPayload,
+                    }),
+                  })
+                : null;
+
+            classification = response?.ok
+              ? ((await response.json()) as ClassifyApiResponse)
+              : {
+                  target: 'document',
+                  confidence: 'bassa',
+                  documentCategory: 'Altro',
+                  title: file.name.replace(/\.[^.]+$/, '') || 'Documento casa',
+                  provider: 'Archivio Casa',
+                  notes: 'Importato automaticamente.',
+                };
+          }
 
           if (
             (classification.target === 'bill_luce' ||
@@ -2853,31 +3128,56 @@ export function DocumentsView({
           }
         }
 
-        const classifyApiUrl = resolveApiUrl('/api/documents/classify');
-        const clsResp = classifyApiUrl
-          ? await fetch(classifyApiUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                fileName: downloadedFile.name,
-                mimeType: downloadedFile.type || (pdfFile ? 'application/pdf' : 'application/octet-stream'),
-                textContent: extractedText.slice(0, 18_000),
-                imageBase64: imageBase64 || undefined,
-                cloudUrl: cleanUrl,
-                products: productsPayload,
-              }),
-            })
-          : null;
-        const classification: ClassifyApiResponse = clsResp?.ok
-          ? ((await clsResp.json()) as ClassifyApiResponse)
-          : {
-              target: 'document',
-              confidence: 'bassa',
-              documentCategory: 'Altro',
-              title: downloadedFile.name.replace(/\.[^.]+$/, '') || 'Documento da link',
-              provider: new URL(cleanUrl).hostname.replace(/^www\./, ''),
-              notes: 'Scaricato automaticamente da link.',
-            };
+        const localSensitiveLinkFileCls = classifySensitiveDocumentLocally({
+          fileName: downloadedFile.name,
+          textContent: extractedText,
+          cloudUrl: cleanUrl,
+        });
+        let classification: ClassifyApiResponse;
+        if (localSensitiveLinkFileCls) {
+          classification = {
+            target: localSensitiveLinkFileCls.target,
+            confidence: localSensitiveLinkFileCls.confidence,
+            documentCategory: localSensitiveLinkFileCls.documentCategory,
+            title: localSensitiveLinkFileCls.title,
+            provider: localSensitiveLinkFileCls.provider,
+            referenceCode: localSensitiveLinkFileCls.referenceCode,
+            issueDate: localSensitiveLinkFileCls.issueDate,
+            expiryDate: localSensitiveLinkFileCls.expiryDate,
+            notes: localSensitiveLinkFileCls.notes,
+          };
+        } else {
+          const classifyApiUrl = resolveApiUrl('/api/documents/classify');
+          const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+          const clsResp =
+            classifyApiUrl && idToken
+              ? await fetch(classifyApiUrl, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${idToken}`,
+                  },
+                  body: JSON.stringify({
+                    fileName: downloadedFile.name,
+                    mimeType: downloadedFile.type || (pdfFile ? 'application/pdf' : 'application/octet-stream'),
+                    textContent: extractedText.slice(0, 18_000),
+                    imageBase64: imageBase64 || undefined,
+                    cloudUrl: cleanUrl,
+                    products: productsPayload,
+                  }),
+                })
+              : null;
+          classification = clsResp?.ok
+            ? ((await clsResp.json()) as ClassifyApiResponse)
+            : {
+                target: 'document',
+                confidence: 'bassa',
+                documentCategory: 'Altro',
+                title: downloadedFile.name.replace(/\.[^.]+$/, '') || 'Documento da link',
+                provider: new URL(cleanUrl).hostname.replace(/^www\./, ''),
+                notes: 'Scaricato automaticamente da link.',
+              };
+        }
 
         if (
           importLinkProductChoice === 'auto' &&
@@ -3006,30 +3306,55 @@ export function DocumentsView({
       }
 
       const combinedText = [inspectedTitle, inspectedDesc, inspectedSnippet].filter(Boolean).join('\n');
-      const classifyLinkApiUrl = resolveApiUrl('/api/documents/classify');
-      const clsResp = classifyLinkApiUrl
-        ? await fetch(classifyLinkApiUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              fileName: inspectedTitle || urlSlugName,
-              mimeType: 'text/html',
-              textContent: combinedText.slice(0, 18_000),
-              cloudUrl: cleanUrl,
-              products: productsPayload,
-            }),
-          })
-        : null;
-      const classification: ClassifyApiResponse = clsResp?.ok
-        ? ((await clsResp.json()) as ClassifyApiResponse)
-        : {
-            target: 'document',
-            confidence: 'bassa',
-            documentCategory: 'Altro',
-            title: (inspectedTitle || urlSlugName).slice(0, 80),
-            provider: (inspectedSite || urlHostProvider).slice(0, 80),
-            notes: inspectedDesc.slice(0, 180) || 'Documento collegato tramite link.',
-          };
+      const localSensitiveLinkCls = classifySensitiveDocumentLocally({
+        fileName: inspectedTitle || urlSlugName,
+        textContent: combinedText,
+        cloudUrl: cleanUrl,
+      });
+      let classification: ClassifyApiResponse;
+      if (localSensitiveLinkCls) {
+        classification = {
+          target: localSensitiveLinkCls.target,
+          confidence: localSensitiveLinkCls.confidence,
+          documentCategory: localSensitiveLinkCls.documentCategory,
+          title: localSensitiveLinkCls.title,
+          provider: localSensitiveLinkCls.provider,
+          referenceCode: localSensitiveLinkCls.referenceCode,
+          issueDate: localSensitiveLinkCls.issueDate,
+          expiryDate: localSensitiveLinkCls.expiryDate,
+          notes: localSensitiveLinkCls.notes,
+        };
+      } else {
+        const classifyLinkApiUrl = resolveApiUrl('/api/documents/classify');
+        const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+        const clsResp =
+          classifyLinkApiUrl && idToken
+            ? await fetch(classifyLinkApiUrl, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({
+                  fileName: inspectedTitle || urlSlugName,
+                  mimeType: 'text/html',
+                  textContent: combinedText.slice(0, 18_000),
+                  cloudUrl: cleanUrl,
+                  products: productsPayload,
+                }),
+              })
+            : null;
+        classification = clsResp?.ok
+          ? ((await clsResp.json()) as ClassifyApiResponse)
+          : {
+              target: 'document',
+              confidence: 'bassa',
+              documentCategory: 'Altro',
+              title: (inspectedTitle || urlSlugName).slice(0, 80),
+              provider: (inspectedSite || urlHostProvider).slice(0, 80),
+              notes: inspectedDesc.slice(0, 180) || 'Documento collegato tramite link.',
+            };
+      }
 
       const { product: matchedProduct, attachType } = resolveProductMatchAndType(
         importLinkProductChoice,
@@ -3898,6 +4223,7 @@ export function DocumentsView({
         return candidate;
       };
 
+      let promptDeclinedInZip = false;
       for (const entry of selectedVisibleEntries) {
         let addedBinary = false;
         if (!readOnly && entry.payload.attachmentKey) {
@@ -3911,7 +4237,30 @@ export function DocumentsView({
               zip.file(path, await stored.blob.arrayBuffer());
               addedBinary = true;
             }
-          } catch {
+          } catch (entryErr) {
+            if (isVaultLockedError(entryErr) && !promptDeclinedInZip) {
+              const unlockedOk = await requestVaultUnlockAsync(
+                entryErr.reason,
+                'Inserisci la Chiave Segreta Vault per includere i file protetti nello ZIP.'
+              );
+              if (unlockedOk) {
+                try {
+                  const storedRetry = await getVaultFile(entry.payload.attachmentKey);
+                  if (storedRetry) {
+                    const path = reserveUniquePath(
+                      entry.folder,
+                      storedRetry.fileName || entry.payload.fallbackFileName
+                    );
+                    zip.file(path, await storedRetry.blob.arrayBuffer());
+                    addedBinary = true;
+                  }
+                } catch {
+                  // fallback cleanly below
+                }
+              } else {
+                promptDeclinedInZip = true;
+              }
+            }
             // fallback cleanly to HTML summary below
           }
         }
@@ -3990,8 +4339,111 @@ export function DocumentsView({
     const externalCount = entries.filter(
       ([, meta]) => meta.storageBackend === 's3'
     ).length;
-    return { totalFiles, cachedCount, missingOffline, legacyFirestoreCount, externalCount };
+    const encryptedCount = entries.filter(([, meta]) => Boolean(meta.encrypted)).length;
+    return {
+      totalFiles,
+      cachedCount,
+      missingOffline,
+      legacyFirestoreCount,
+      externalCount,
+      encryptedCount,
+    };
   }, [vaultMeta, localCachedKeys]);
+
+  const unencryptedSensitiveRows = useMemo(() => {
+    return allUnifiedDocumentRows.filter((row) => {
+      const { doc, fileKey } = row;
+      if (!fileKey) return false;
+      const localFile = vaultMeta[fileKey];
+      const isEnc = Boolean(doc.encrypted || localFile?.encrypted);
+      if (isEnc) return false;
+      return isSensitiveDocumentCandidate({
+        category: doc.category,
+        referenceCode: doc.referenceCode,
+        title: doc.title,
+        fileName: localFile?.fileName || doc.fileName,
+        notes: doc.notes,
+        provider: doc.provider,
+      });
+    });
+  }, [allUnifiedDocumentRows, vaultMeta]);
+
+  const unencryptedSensitiveDocIds = useMemo(
+    () => new Set(unencryptedSensitiveRows.map((r) => r.doc.id)),
+    [unencryptedSensitiveRows]
+  );
+
+  async function handleEncryptSensitiveDocuments() {
+    if (readOnly || batchEncrypting) return;
+    if (unencryptedSensitiveRows.length === 0) {
+      setStatusNotice('Tutti i documenti sensibili risultano già cifrati con Vault E2EE.');
+      return;
+    }
+    const snap = getVaultCryptoState();
+    if (!snap.configured || !snap.unlocked) {
+      const ok = await requestVaultUnlockAsync(
+        !snap.configured ? 'setup_required' : 'locked',
+        'Sblocca o imposta la Chiave Segreta Vault per cifrare in blocco i documenti sensibili esistenti.'
+      );
+      if (!ok) return;
+    }
+    setBatchEncrypting(true);
+    setStatusNotice(null);
+    let encryptedCount = 0;
+    let alreadyCount = 0;
+    let failedCount = 0;
+    try {
+      const targetRows = [...unencryptedSensitiveRows];
+      for (const row of targetRows) {
+        const { doc, fileKey } = row;
+        if (!fileKey) continue;
+        try {
+          const res = await encryptExistingVaultFile({
+            key: fileKey,
+            fallbackFileName: doc.fileName,
+            fallbackMimeType: doc.fileMime,
+            ownerUid: ownerUid || auth.currentUser?.uid,
+            displayTitle: doc.title,
+          });
+          if (!res.stored) {
+            failedCount += 1;
+            continue;
+          }
+          if (res.alreadyEncrypted) {
+            alreadyCount += 1;
+          } else {
+            encryptedCount += 1;
+          }
+          const { id: _ignoredId, ...rest } = doc;
+          await onUpdateDocument(doc.id, {
+            ...rest,
+            fileName: res.alreadyEncrypted
+              ? doc.fileName || res.stored.fileName
+              : res.stored.fileName,
+            fileMime: res.alreadyEncrypted
+              ? doc.fileMime || res.stored.mimeType
+              : res.stored.mimeType,
+            fileSize: res.stored.size,
+            encrypted: true,
+          });
+        } catch {
+          failedCount += 1;
+        }
+      }
+      await reloadVaultMeta();
+      const parts: string[] = [];
+      if (encryptedCount > 0) parts.push(`${encryptedCount} documenti cifrati con AES-256-GCM`);
+      if (alreadyCount > 0) parts.push(`${alreadyCount} già protetti allineati`);
+      if (failedCount > 0) parts.push(`${failedCount} non riusciti (file assente o errore)`);
+      setStatusNotice(
+        parts.length > 0
+          ? `Protezione Vault completata: ${parts.join(', ')}.`
+          : 'Nessun documento modificato.'
+      );
+    } finally {
+      setBatchEncrypting(false);
+    }
+  }
 
   const documentHygieneAudit = useMemo(() => {
     const energyLabels: HomeDocumentRecord[] = [];
@@ -4230,15 +4682,6 @@ export function DocumentsView({
         importProgressLabel={importProgressLabel}
         smartImportResults={smartImportResults}
         statusNotice={statusNotice}
-        cleaningHygiene={cleaningHygiene}
-        hygieneProgress={hygieneProgress}
-        hygieneBannerDismissed={hygieneBannerDismissed}
-        documentHygieneAuditTotal={documentHygieneAudit.totalActions}
-        documentHygieneBreakdown={{
-          energyLabelsCount: documentHygieneAudit.energyLabels.length,
-          falseInsurancesCount: documentHygieneAudit.falseInsurances.length,
-          unpinnedManualsCount: documentHygieneAudit.unpinnedManuals.length,
-        }}
         importLinkUrl={importLinkUrl}
         importLinkProductChoice={importLinkProductChoice}
         importLinkPickerOpen={importLinkPickerOpen}
@@ -4349,8 +4792,6 @@ export function DocumentsView({
         }
         onDismissSmartImportResults={() => setSmartImportResults([])}
         onDismissStatusNotice={() => setStatusNotice(null)}
-        onDismissHygieneBanner={() => setHygieneBannerDismissed(true)}
-        onRunHygieneCleanup={handleRunDocumentHygieneCleanup}
         onChangeImportLinkUrl={setImportLinkUrl}
         onChangeImportLinkProductChoice={setImportLinkProductChoice}
         onToggleImportLinkPicker={setImportLinkPickerOpen}
@@ -4365,6 +4806,12 @@ export function DocumentsView({
         isPdfDocumentCandidate={isPdfDocumentCandidate}
         renderBillIcon={renderBillIcon}
         getBillIconBg={getBillIconBg}
+        vaultCryptoState={vaultCryptoState}
+        unencryptedSensitiveCount={unencryptedSensitiveRows.length}
+        unencryptedSensitiveDocIds={unencryptedSensitiveDocIds}
+        batchEncrypting={batchEncrypting}
+        onOpenVaultModal={() => openVaultModal()}
+        onEncryptSensitiveDocuments={() => void handleEncryptSensitiveDocuments()}
       />
 
       {/* ==================== DESKTOP HEADER (>=768px) ==================== */}
@@ -4476,7 +4923,7 @@ export function DocumentsView({
           </div>
 
           {!readOnly && (
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
               {vaultStats.totalFiles > 0 && vaultStats.missingOffline > 0 && (
                 <button
                   type="button"
@@ -4516,6 +4963,57 @@ export function DocumentsView({
                   </span>
                 </button>
               )}
+
+              <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                |
+              </span>
+
+              {unencryptedSensitiveRows.length > 0 && (
+                <button
+                  type="button"
+                  disabled={batchEncrypting}
+                  onClick={() => void handleEncryptSensitiveDocuments()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 font-semibold transition-colors disabled:opacity-50 whitespace-nowrap"
+                >
+                  {batchEncrypting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Shield className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {batchEncrypting
+                      ? 'Cifratura...'
+                      : `Cifra ${unencryptedSensitiveRows.length} sensibili`}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => openVaultModal()}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold transition-colors whitespace-nowrap ${
+                  !vaultCryptoState.configured
+                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
+                    : vaultCryptoState.unlocked
+                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-300 dark:border-emerald-500/30'
+                      : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200/80 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:text-sky-300 dark:border-sky-500/30'
+                }`}
+              >
+                {!vaultCryptoState.configured ? (
+                  <Shield className="w-3.5 h-3.5" />
+                ) : vaultCryptoState.unlocked ? (
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {!vaultCryptoState.configured
+                    ? 'Imposta Chiave Vault'
+                    : vaultCryptoState.unlocked
+                      ? `Vault Attivo · Gestisci${vaultStats.encryptedCount > 0 ? ` (${vaultStats.encryptedCount})` : ''}`
+                      : 'Vault Bloccato · Sblocca'}
+                </span>
+              </button>
             </div>
           )}
         </div>
@@ -5610,8 +6108,26 @@ export function DocumentsView({
                           <>
                             <span aria-hidden="true">·</span>
                             <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
-                              <FileCheck2 className="w-3 h-3 text-emerald-600/85 dark:text-emerald-400/85" />
-                              {formatStorageStatusLabel(localFile)}
+                              {doc.encrypted || localFile.encrypted ? (
+                                <>
+                                  <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                  <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                    Protetto E2EE
+                                  </span>
+                                </>
+                              ) : unencryptedSensitiveDocIds.has(doc.id) ? (
+                                <>
+                                  <Unlock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                                  <span className="text-amber-700 dark:text-amber-300 font-medium">
+                                    Sensibile non cifrato
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <FileCheck2 className="w-3 h-3 text-emerald-600/85 dark:text-emerald-400/85" />
+                                  {formatStorageStatusLabel(localFile)}
+                                </>
+                              )}
                             </span>
                           </>
                         ) : doc.cloudUrl ? (
@@ -5867,9 +6383,21 @@ export function DocumentsView({
                             />
                           ))}
                         {localFile ? (
-                          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                            {formatStorageStatusLabel(localFile)}
-                          </span>
+                          doc.encrypted || localFile.encrypted ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
+                              <ShieldCheck className="w-3 h-3" />
+                              E2EE
+                            </span>
+                          ) : unencryptedSensitiveDocIds.has(doc.id) ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300 tabular-nums">
+                              <Unlock className="w-3 h-3" />
+                              Non cifrato
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                              {formatStorageStatusLabel(localFile)}
+                            </span>
+                          )
                         ) : doc.cloudUrl ? (
                           <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                             Link esterno
@@ -7330,6 +7858,7 @@ export function DocumentsView({
                   void handleDownloadItem(buildDocumentSharePayload(doc), doc.id)
                 }
                 onEditDocument={(doc) => openEditForm(doc)}
+                unencryptedSensitiveDocIds={unencryptedSensitiveDocIds}
               />
             )}
           </section>
@@ -7710,15 +8239,40 @@ export function DocumentsView({
                   )}
 
                   {pendingFile && (
-                    <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                      <input
-                        type="checkbox"
-                        checked={localOnlySave}
-                        onChange={(e) => setLocalOnlySave(e.target.checked)}
-                        className="h-4 w-4 rounded accent-brand-600 dark:accent-brand-400"
-                      />
-                      <span>Salva allegato solo su questo dispositivo (0 byte cloud)</span>
-                    </label>
+                    <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                      <label className="flex items-start gap-2 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={docEncrypted}
+                          onChange={(e) => {
+                            setDocEncrypted(e.target.checked);
+                            setDocEncryptedManual(true);
+                          }}
+                          className="h-4 w-4 mt-0.5 rounded accent-emerald-600 dark:accent-emerald-400 shrink-0"
+                        />
+                        <span className="flex-1 leading-snug">
+                          <span className="font-semibold inline-flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <span>Proteggi con cifratura End-to-End AES-256 (consigliato per documenti sensibili)</span>
+                          </span>
+                          {autoSensitiveDetected && docEncrypted && (
+                            <span className="block text-[10px] text-emerald-700 dark:text-emerald-300 mt-0.5">
+                              Attivata automaticamente: rilevato documento personale, fiscale o lavorativo.
+                            </span>
+                          )}
+                        </span>
+                      </label>
+
+                      <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={localOnlySave}
+                          onChange={(e) => setLocalOnlySave(e.target.checked)}
+                          className="h-4 w-4 rounded accent-brand-600 dark:accent-brand-400"
+                        />
+                        <span>Salva allegato solo su questo dispositivo (0 byte cloud)</span>
+                      </label>
+                    </div>
                   )}
 
                   {/* Collapsible external URL */}
@@ -8130,6 +8684,40 @@ export function DocumentsView({
                   </span>
                 </div>
               )}
+              {!readOnly && (
+                <div className="py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-slate-700 dark:text-slate-200">
+                    {!vaultCryptoState.configured ? (
+                      <Shield className="w-4 h-4 text-slate-400 shrink-0" />
+                    ) : vaultCryptoState.unlocked ? (
+                      <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    ) : (
+                      <Lock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    )}
+                    <span>Cifratura Vault E2EE</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileStorageSheetOpen(false);
+                      openVaultModal();
+                    }}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold ${
+                      !vaultCryptoState.configured
+                        ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        : vaultCryptoState.unlocked
+                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                          : 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'
+                    }`}
+                  >
+                    {!vaultCryptoState.configured
+                      ? 'Imposta Chiave'
+                      : vaultCryptoState.unlocked
+                        ? 'Attivo · Gestisci'
+                        : 'Bloccato · Sblocca'}
+                  </button>
+                </div>
+              )}
             </div>
 
             {precacheProgress && precacheProgress.total > 0 && (
@@ -8139,27 +8727,52 @@ export function DocumentsView({
               </div>
             )}
 
-            {!readOnly && vaultStats.totalFiles > 0 && (
+            {!readOnly && (vaultStats.totalFiles > 0 || unencryptedSensitiveRows.length > 0) && (
               <div className="space-y-2 pt-1">
-                <button
-                  type="button"
-                  disabled={precachingAll || (quotaExceeded && vaultStats.missingOffline > 0)}
-                  onClick={() => void handlePrecacheAllOffline()}
-                  className="min-h-[48px] w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-2xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 disabled:opacity-55"
-                >
-                  {precachingAll ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Download className="w-4 h-4" />
-                  )}
-                  <span>
-                    {precachingAll
-                      ? `Scarico ${precacheProgress?.completed || 0}/${precacheProgress?.total || 0}...`
-                      : vaultStats.missingOffline === 0
-                        ? 'Tutti i file già salvati offline'
-                        : `Salva ${vaultStats.missingOffline} file offline`}
-                  </span>
-                </button>
+                {unencryptedSensitiveRows.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={batchEncrypting}
+                    onClick={() => {
+                      setMobileStorageSheetOpen(false);
+                      void handleEncryptSensitiveDocuments();
+                    }}
+                    className="min-h-[48px] w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-2xl bg-amber-50 text-amber-800 border border-amber-200/80 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 disabled:opacity-55"
+                  >
+                    {batchEncrypting ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Shield className="w-4 h-4" />
+                    )}
+                    <span>
+                      {batchEncrypting
+                        ? 'Cifratura in corso...'
+                        : `Cifra ${unencryptedSensitiveRows.length} documenti sensibili (AES-256)`}
+                    </span>
+                  </button>
+                )}
+
+                {vaultStats.totalFiles > 0 && (
+                  <button
+                    type="button"
+                    disabled={precachingAll || (quotaExceeded && vaultStats.missingOffline > 0)}
+                    onClick={() => void handlePrecacheAllOffline()}
+                    className="min-h-[48px] w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-2xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 disabled:opacity-55"
+                  >
+                    {precachingAll ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
+                    <span>
+                      {precachingAll
+                        ? `Scarico ${precacheProgress?.completed || 0}/${precacheProgress?.total || 0}...`
+                        : vaultStats.missingOffline === 0
+                          ? 'Tutti i file già salvati offline'
+                          : `Salva ${vaultStats.missingOffline} file offline`}
+                    </span>
+                  </button>
+                )}
 
                 {vaultStorageStatus?.configured && vaultStats.legacyFirestoreCount > 0 && (
                   <button
@@ -8451,12 +9064,30 @@ export function DocumentsView({
           item={shareItem}
           readOnly={readOnly}
           onClose={() => setShareItem(null)}
+          onRequestVaultUnlock={(reason, onUnlocked) => {
+            openVaultModal(
+              reason === 'setup_required' ? 'setup' : 'unlock',
+              reason === 'setup_required'
+                ? 'Imposta la Chiave Segreta Vault per accedere ai file protetti.'
+                : 'Inserisci la Chiave Segreta Vault per condividere questo documento protetto.',
+              onUnlocked
+            );
+          }}
         />
       )}
 
       <DocumentPreviewModal
         target={previewTarget}
         onClose={() => setPreviewTarget(null)}
+        onRequestVaultUnlock={(reason, onUnlocked) => {
+          openVaultModal(
+            reason === 'setup_required' ? 'setup' : 'unlock',
+            reason === 'setup_required'
+              ? 'Imposta la Chiave Segreta Vault per visualizzare questo file protetto.'
+              : 'Inserisci la Chiave Segreta Vault per decifrare in memoria l’anteprima.',
+            onUnlocked
+          );
+        }}
       />
 
       <PdfItalianTrimModal
@@ -8464,6 +9095,34 @@ export function DocumentsView({
         onClose={() => setTrimPdfModal(null)}
         onSaveTrimmedFile={handleSaveTrimmedDocument}
       />
+
+      {!readOnly && (
+        <VaultLockModal
+          open={vaultModalState.open}
+          mode={vaultModalState.mode}
+          uid={ownerUid || auth.currentUser?.uid || null}
+          userEmail={ownerEmail || auth.currentUser?.email || null}
+          unencryptedSensitiveCount={unencryptedSensitiveRows.length}
+          reasonMessage={vaultModalState.reasonMessage}
+          onSaveConfig={async (cfg) => {
+            if (!onSaveVaultE2eeConfig) {
+              throw new Error('Salvataggio configurazione Vault non disponibile in questa sessione.');
+            }
+            await onSaveVaultE2eeConfig(cfg);
+          }}
+          onUnlocked={() => {
+            setVaultModalState((prev) => ({ ...prev, open: false }));
+            resolvePendingVaultUnlock(true);
+          }}
+          onEncryptSensitiveBatch={
+            unencryptedSensitiveRows.length > 0 ? handleEncryptSensitiveDocuments : undefined
+          }
+          onClose={() => {
+            setVaultModalState((prev) => ({ ...prev, open: false }));
+            resolvePendingVaultUnlock(Boolean(getVaultCryptoState().unlocked));
+          }}
+        />
+      )}
 
       {pendingDelete && (
         <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-4 safe-sheet-backdrop">

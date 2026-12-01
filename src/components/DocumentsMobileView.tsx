@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -23,22 +23,26 @@ import {
   FileText,
   FileUp,
   FolderOpen,
+  GripVertical,
   HardDrive,
   Layers,
   Link2,
-  ListFilter,
   Loader2,
+  Lock,
   MoreHorizontal,
   Plus,
   Receipt,
   RefreshCw,
   Search,
   Share2,
+  Shield,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Square,
   Star,
   Tag,
+  Unlock,
   Upload,
   X,
 } from 'lucide-react';
@@ -59,6 +63,7 @@ import {
   RecurringDocumentsConfig,
   ResolvedRecurringTemplate,
 } from '../utils/recurringDocuments';
+import { VaultCryptoStateSnapshot } from '../utils/vaultCrypto';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { RecurringDocumentsSection } from './RecurringDocumentsSection';
@@ -77,15 +82,44 @@ import {
   UnifiedDocumentRow,
 } from './DocumentsView';
 
-const SEGMENT_FILTERS = ['all', 'documenti', 'macchina', 'bollette'] as const;
-type SegmentFilterId = (typeof SEGMENT_FILTERS)[number];
+type MobileSectionKey = 'periodici' | 'auto' | 'casa' | 'prodotti' | 'bollette';
 
-const SEGMENT_LABELS: Record<SegmentFilterId, string> = {
-  all: 'Tutti',
-  documenti: 'Casa',
-  macchina: 'Auto',
-  bollette: 'Bollette',
-};
+const DEFAULT_MOBILE_SECTION_ORDER: MobileSectionKey[] = [
+  'periodici',
+  'auto',
+  'casa',
+  'prodotti',
+  'bollette',
+];
+
+const MOBILE_SECTION_ORDER_STORAGE_KEY = 'myhome_docs_mobile_section_order_v1';
+
+function loadStoredMobileSectionOrder(): MobileSectionKey[] {
+  try {
+    if (typeof window === 'undefined') return DEFAULT_MOBILE_SECTION_ORDER;
+    const raw = window.localStorage.getItem(MOBILE_SECTION_ORDER_STORAGE_KEY);
+    if (!raw) return DEFAULT_MOBILE_SECTION_ORDER;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_MOBILE_SECTION_ORDER;
+    const valid = new Set<MobileSectionKey>(DEFAULT_MOBILE_SECTION_ORDER);
+    const clean: MobileSectionKey[] = [];
+    for (const item of parsed) {
+      if (
+        typeof item === 'string' &&
+        valid.has(item as MobileSectionKey) &&
+        !clean.includes(item as MobileSectionKey)
+      ) {
+        clean.push(item as MobileSectionKey);
+      }
+    }
+    for (const def of DEFAULT_MOBILE_SECTION_ORDER) {
+      if (!clean.includes(def)) clean.push(def);
+    }
+    return clean;
+  } catch {
+    return DEFAULT_MOBILE_SECTION_ORDER;
+  }
+}
 
 const DOC_SORT_OPTIONS: Array<{
   key: DocumentSortBy;
@@ -239,15 +273,6 @@ export interface DocumentsMobileViewProps {
   importProgressLabel: string | null;
   smartImportResults: SmartImportSummaryItem[];
   statusNotice: string | null;
-  cleaningHygiene: boolean;
-  hygieneProgress: { done: number; total: number } | null;
-  hygieneBannerDismissed: boolean;
-  documentHygieneAuditTotal: number;
-  documentHygieneBreakdown: {
-    energyLabelsCount: number;
-    falseInsurancesCount: number;
-    unpinnedManualsCount: number;
-  };
   importLinkUrl: string;
   importLinkProductChoice: string;
   importLinkPickerOpen: boolean;
@@ -255,7 +280,7 @@ export interface DocumentsMobileViewProps {
   repairingWaterPeriods: boolean;
   waterBillsCount: number;
   onChangeSearchQuery: (q: string) => void;
-  onSelectSegment: (seg: SegmentFilterId | 'ricerche' | 'periodici') => void;
+  onSelectSegment: (seg: 'all' | 'documenti' | 'macchina' | 'bollette' | 'ricerche' | 'periodici') => void;
   onSelectCategoryTab: (cat: 'all' | HomeDocumentCategory) => void;
   onSelectProductFilter: (groupKey: string) => void;
   onChangeYearFilter: (year: string) => void;
@@ -287,8 +312,6 @@ export interface DocumentsMobileViewProps {
   onDownloadRawDocument: (doc: HomeDocumentRecord) => void;
   onDismissSmartImportResults: () => void;
   onDismissStatusNotice: () => void;
-  onDismissHygieneBanner: () => void;
-  onRunHygieneCleanup: () => Promise<void>;
   onChangeImportLinkUrl: (url: string) => void;
   onChangeImportLinkProductChoice: (choice: string) => void;
   onToggleImportLinkPicker: (open: boolean) => void;
@@ -305,6 +328,12 @@ export interface DocumentsMobileViewProps {
   isPdfDocumentCandidate: (doc: HomeDocumentRecord, localFile?: VaultFileMeta) => boolean;
   renderBillIcon: (kind: UnifiedBillShareItem['kind'], sizeClass?: string) => React.ReactNode;
   getBillIconBg: (kind: UnifiedBillShareItem['kind']) => string;
+  vaultCryptoState: VaultCryptoStateSnapshot;
+  unencryptedSensitiveCount: number;
+  unencryptedSensitiveDocIds: Set<string>;
+  batchEncrypting: boolean;
+  onOpenVaultModal: () => void;
+  onEncryptSensitiveDocuments: () => void;
 }
 
 export function DocumentsMobileView({
@@ -355,11 +384,6 @@ export function DocumentsMobileView({
   importProgressLabel,
   smartImportResults,
   statusNotice,
-  cleaningHygiene,
-  hygieneProgress,
-  hygieneBannerDismissed,
-  documentHygieneAuditTotal,
-  documentHygieneBreakdown,
   importLinkUrl,
   importLinkProductChoice,
   importLinkPickerOpen,
@@ -399,8 +423,6 @@ export function DocumentsMobileView({
   onDownloadRawDocument,
   onDismissSmartImportResults,
   onDismissStatusNotice,
-  onDismissHygieneBanner,
-  onRunHygieneCleanup,
   onChangeImportLinkUrl,
   onChangeImportLinkProductChoice,
   onToggleImportLinkPicker,
@@ -415,6 +437,12 @@ export function DocumentsMobileView({
   isPdfDocumentCandidate,
   renderBillIcon,
   getBillIconBg,
+  vaultCryptoState,
+  unencryptedSensitiveCount,
+  unencryptedSensitiveDocIds,
+  batchEncrypting,
+  onOpenVaultModal,
+  onEncryptSensitiveDocuments,
 }: DocumentsMobileViewProps) {
   const [activePicker, setActivePicker] = useState<'category' | 'sort' | 'add' | 'link' | null>(
     null
@@ -423,32 +451,52 @@ export function DocumentsMobileView({
   const [periodiciExpanded, setPeriodiciExpanded] = useState(
     () => originFilter === 'periodici' || recurringDueCount > 0
   );
+  const [expandedSections, setExpandedSections] = useState({
+    auto: true,
+    casa: true,
+    prodotti: true,
+    bollette: true,
+  });
+
+  const [sectionOrder, setSectionOrder] = useState<MobileSectionKey[]>(
+    loadStoredMobileSectionOrder
+  );
+  const [draggingSection, setDraggingSection] = useState<MobileSectionKey | null>(null);
+
+  function toggleSection(key: 'auto' | 'casa' | 'prodotti' | 'bollette') {
+    if (draggingSectionRef.current || Date.now() - sectionHoldSuppressClickAtRef.current < 600) {
+      return;
+    }
+    triggerHaptic('light');
+    setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
 
   // Smooth swipe-to-dismiss & 60fps visualViewport tracking (matching Grocery/RemindersMobileView)
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const [dragSliderPos, setDragSliderPos] = useState<number | null>(null);
-  const [isSlidingSeg, setIsSlidingSeg] = useState(false);
-  const [segDetentPulse, setSegDetentPulse] = useState(false);
 
   const portalRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const idleFormRef = useRef<HTMLFormElement | null>(null);
   const idleTapStartRef = useRef<{ x: number; y: number } | null>(null);
   const lastTouchActivateRef = useRef<number>(0);
-  const segTrackRef = useRef<HTMLDivElement | null>(null);
-  const segDragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    moved: boolean;
-    lastIdx: number;
-  } | null>(null);
-  const segPointerHandledAtRef = useRef<number>(0);
-  const segDetentTimerRef = useRef<number | null>(null);
   const resultsScrollRef = useRef<HTMLDivElement | null>(null);
   const touchStartYRef = useRef<number | null>(null);
   const touchStartTimeRef = useRef<number>(0);
   const dragAllowedRef = useRef(false);
+
+  // Section header long-press reorder state
+  const draggingSectionRef = useRef<MobileSectionKey | null>(null);
+  const sectionOrderRef = useRef<MobileSectionKey[]>(sectionOrder);
+  const sectionListRef = useRef<HTMLDivElement | null>(null);
+  const sectionElemRefs = useRef<Partial<Record<MobileSectionKey, HTMLElement | null>>>({});
+  const sectionHoldTimerRef = useRef<number | null>(null);
+  const sectionHoldStartRef = useRef<{ key: MobileSectionKey; x: number; y: number } | null>(null);
+  const sectionHoldSuppressClickAtRef = useRef<number>(0);
+  const dragAnchorHeaderTopRef = useRef<number | null>(null);
+
+  sectionOrderRef.current = sectionOrder;
+  draggingSectionRef.current = draggingSection;
 
   // Long-press haptics on cards
   const longPressTimerRef = useRef<number | null>(null);
@@ -466,6 +514,46 @@ export function DocumentsMobileView({
     }
   }, [originFilter]);
 
+  useEffect(() => {
+    const hasSearch = searchQuery.trim().length > 0;
+    if (
+      !hasSearch &&
+      !expiryOnlyFilter &&
+      originFilter === 'all' &&
+      activeTab === 'all' &&
+      productFilter === 'all'
+    ) {
+      return;
+    }
+    setExpandedSections((prev) => ({
+      auto:
+        prev.auto ||
+        hasSearch ||
+        expiryOnlyFilter ||
+        originFilter === 'macchina' ||
+        activeTab !== 'all',
+      casa:
+        prev.casa ||
+        hasSearch ||
+        expiryOnlyFilter ||
+        originFilter === 'documenti' ||
+        activeTab !== 'all',
+      prodotti:
+        prev.prodotti ||
+        hasSearch ||
+        expiryOnlyFilter ||
+        originFilter === 'ricerche' ||
+        activeTab === 'ricerche' ||
+        productFilter !== 'all' ||
+        activeTab !== 'all',
+      bollette:
+        prev.bollette ||
+        hasSearch ||
+        originFilter === 'bollette' ||
+        activeTab === 'bollette',
+    }));
+  }, [searchQuery, expiryOnlyFilter, originFilter, activeTab, productFilter]);
+
   function clearLongPress() {
     if (longPressTimerRef.current !== null) {
       window.clearTimeout(longPressTimerRef.current);
@@ -480,10 +568,88 @@ export function DocumentsMobileView({
   }
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(MOBILE_SECTION_ORDER_STORAGE_KEY, JSON.stringify(sectionOrder));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sectionOrder]);
+
+  function clearSectionHoldPending() {
+    if (sectionHoldTimerRef.current !== null) {
+      window.clearTimeout(sectionHoldTimerRef.current);
+      sectionHoldTimerRef.current = null;
+    }
+    sectionHoldStartRef.current = null;
+  }
+
+  function makeSectionHoldHandlers(key: MobileSectionKey) {
+    return {
+      onPointerDown: (e: React.PointerEvent) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if ((e.target as HTMLElement).closest('button[data-no-section-drag="true"]')) {
+          return;
+        }
+        clearSectionHoldPending();
+        sectionHoldStartRef.current = { key, x: e.clientX, y: e.clientY };
+        sectionHoldTimerRef.current = window.setTimeout(() => {
+          sectionHoldTimerRef.current = null;
+          sectionHoldStartRef.current = null;
+          const el = sectionElemRefs.current[key];
+          dragAnchorHeaderTopRef.current = el ? el.getBoundingClientRect().top : null;
+          sectionHoldSuppressClickAtRef.current = Date.now();
+          draggingSectionRef.current = key;
+          setDraggingSection(key);
+          triggerHaptic('longPress');
+        }, 320);
+      },
+      onPointerMove: (e: React.PointerEvent) => {
+        if (
+          !sectionHoldStartRef.current ||
+          sectionHoldTimerRef.current === null ||
+          draggingSectionRef.current
+        ) {
+          return;
+        }
+        const dx = e.clientX - sectionHoldStartRef.current.x;
+        const dy = e.clientY - sectionHoldStartRef.current.y;
+        if (dx * dx + dy * dy > 100) {
+          clearSectionHoldPending();
+        }
+      },
+      onPointerUp: () => {
+        if (!draggingSectionRef.current) clearSectionHoldPending();
+      },
+      onPointerCancel: () => {
+        if (!draggingSectionRef.current) clearSectionHoldPending();
+      },
+      onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    };
+  }
+
+  useLayoutEffect(() => {
+    const listEl = sectionListRef.current;
+    if (!listEl) return;
+    if (!draggingSection) {
+      listEl.style.paddingTop = '';
+      dragAnchorHeaderTopRef.current = null;
+      return;
+    }
+    const el = sectionElemRefs.current[draggingSection];
+    if (el && dragAnchorHeaderTopRef.current !== null) {
+      const nowTop = el.getBoundingClientRect().top;
+      const diff = dragAnchorHeaderTopRef.current - nowTop;
+      if (diff > 2) {
+        listEl.style.paddingTop = `${Math.round(diff)}px`;
+      }
+    }
+  }, [draggingSection]);
+
+  useEffect(() => {
     return () => {
       clearLongPress();
+      clearSectionHoldPending();
       if (popResetTimerRef.current !== null) window.clearTimeout(popResetTimerRef.current);
-      if (segDetentTimerRef.current !== null) window.clearTimeout(segDetentTimerRef.current);
     };
   }, []);
 
@@ -740,122 +906,6 @@ export function DocumentsMobileView({
     closeDrawer();
   }
 
-  // Sliding bottom segmented control state
-  const activeSegmentId: SegmentFilterId | null = useMemo(() => {
-    if (expiryOnlyFilter) return null;
-    if (productFilter !== 'all') return null;
-    if (activeTab !== 'all' && activeTab !== 'bollette') return null;
-    if (originFilter === 'documenti') return 'documenti';
-    if (originFilter === 'macchina') return 'macchina';
-    if (originFilter === 'bollette' || activeTab === 'bollette') return 'bollette';
-    if (originFilter === 'all' && activeTab === 'all') return 'all';
-    return null;
-  }, [activeTab, originFilter, productFilter, expiryOnlyFilter]);
-
-  const currentSegIdx = activeSegmentId ? SEGMENT_FILTERS.indexOf(activeSegmentId) : -1;
-  const effectiveSegIdx = currentSegIdx >= 0 ? currentSegIdx : 0;
-  const isSegmentSelected = currentSegIdx >= 0;
-  const displaySliderPos = dragSliderPos !== null ? dragSliderPos : effectiveSegIdx;
-  const highlightedSliderIdx = Math.min(3, Math.max(0, Math.round(displaySliderPos)));
-
-  function getSegmentPillClass(idx: number): string {
-    if (!isSegmentSelected && dragSliderPos === null) {
-      return 'bg-slate-600 dark:bg-slate-600 shadow-xs';
-    }
-    if (idx === 1) {
-      return 'bg-sky-600 dark:bg-sky-500 shadow-[0_4px_14px_-2px_rgba(14,165,233,0.45)]';
-    }
-    if (idx === 2) {
-      return 'bg-emerald-600 dark:bg-emerald-500 shadow-[0_4px_14px_-2px_rgba(16,185,129,0.45)]';
-    }
-    if (idx === 3) {
-      return 'bg-amber-500 dark:bg-amber-500 shadow-[0_4px_14px_-2px_rgba(245,158,11,0.45)]';
-    }
-    return 'bg-slate-900 dark:bg-white shadow-[0_4px_14px_-2px_rgba(15,23,42,0.3)]';
-  }
-
-  function computeSegFraction(clientX: number): { frac: number; idx: number } {
-    const rect = segTrackRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0) {
-      return { frac: effectiveSegIdx, idx: effectiveSegIdx };
-    }
-    const rel = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const frac = Math.max(0, Math.min(3, rel * 4 - 0.5));
-    const idx = Math.max(0, Math.min(3, Math.floor(rel * 4)));
-    return { frac, idx };
-  }
-
-  function pulseSegDetent() {
-    setSegDetentPulse(true);
-    if (segDetentTimerRef.current !== null) window.clearTimeout(segDetentTimerRef.current);
-    segDetentTimerRef.current = window.setTimeout(() => {
-      setSegDetentPulse(false);
-      segDetentTimerRef.current = null;
-    }, 110);
-  }
-
-  function handleSegPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore synthetic
-    }
-    segDragRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      moved: false,
-      lastIdx: effectiveSegIdx,
-    };
-  }
-
-  function handleSegPointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    const drag = segDragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    const dx = Math.abs(e.clientX - drag.startX);
-    if (!drag.moved && dx < 6) return;
-
-    if (!drag.moved) {
-      drag.moved = true;
-      setIsSlidingSeg(true);
-    }
-
-    const { frac, idx } = computeSegFraction(e.clientX);
-    setDragSliderPos(frac);
-    if (idx !== drag.lastIdx) {
-      drag.lastIdx = idx;
-      triggerHaptic('selection');
-      pulseSegDetent();
-      onSelectSegment(SEGMENT_FILTERS[idx]);
-    }
-  }
-
-  function finishSegPointer(e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) {
-    const drag = segDragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // ignore
-    }
-
-    if (!cancelled && drag.moved) {
-      segPointerHandledAtRef.current = Date.now();
-      const { idx } = computeSegFraction(e.clientX);
-      if (idx !== drag.lastIdx) {
-        triggerHaptic('selection');
-        pulseSegDetent();
-        onSelectSegment(SEGMENT_FILTERS[idx]);
-      }
-    }
-
-    segDragRef.current = null;
-    setIsSlidingSeg(false);
-    setDragSliderPos(null);
-  }
-
   // Live instant search matches inside drawer while typing
   const drawerLiveResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -893,6 +943,105 @@ export function DocumentsMobileView({
       (houseRows.length > 0 || productRows.length > 0 || carRows.length > 0)) ||
     (showBillsSection && allBillsForSharing.length > 0);
 
+  useEffect(() => {
+    if (!draggingSection) return;
+
+    const getVisibleOrder = (order: MobileSectionKey[]): MobileSectionKey[] =>
+      order.filter((k) => {
+        if (k === 'periodici') return showRecurringSection;
+        if (k === 'auto') return showDocsSection && carRows.length > 0;
+        if (k === 'casa') return showDocsSection && houseRows.length > 0;
+        if (k === 'prodotti') return showDocsSection && productRows.length > 0;
+        return showBillsSection && allBillsForSharing.length > 0;
+      });
+
+    const moveSectionTo = (dragKey: MobileSectionKey, targetKey: MobileSectionKey) => {
+      setSectionOrder((prev) => {
+        const fromIdx = prev.indexOf(dragKey);
+        const toIdx = prev.indexOf(targetKey);
+        if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return prev;
+        const next = [...prev];
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+        sectionOrderRef.current = next;
+        return next;
+      });
+      triggerHaptic('selection');
+    };
+
+    const handleTouchMoveLock = (e: TouchEvent) => {
+      if (draggingSectionRef.current) {
+        e.preventDefault();
+      }
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const activeKey = draggingSectionRef.current;
+      if (!activeKey) return;
+      const visibleOrder = getVisibleOrder(sectionOrderRef.current);
+      const curVisIdx = visibleOrder.indexOf(activeKey);
+      if (curVisIdx === -1) return;
+
+      const y = e.clientY;
+      if (curVisIdx > 0) {
+        const prevKey = visibleOrder[curVisIdx - 1];
+        const prevRect = sectionElemRefs.current[prevKey]?.getBoundingClientRect();
+        if (prevRect && y < prevRect.top + prevRect.height * 0.65) {
+          moveSectionTo(activeKey, prevKey);
+          return;
+        }
+      }
+      if (curVisIdx < visibleOrder.length - 1) {
+        const nextKey = visibleOrder[curVisIdx + 1];
+        const nextRect = sectionElemRefs.current[nextKey]?.getBoundingClientRect();
+        if (nextRect && y > nextRect.top + nextRect.height * 0.35) {
+          moveSectionTo(activeKey, nextKey);
+          return;
+        }
+      }
+    };
+
+    const handlePointerEnd = () => {
+      const droppedKey = draggingSectionRef.current;
+      draggingSectionRef.current = null;
+      sectionHoldSuppressClickAtRef.current = Date.now();
+      const hadSpacer =
+        Boolean(sectionListRef.current?.style.paddingTop) &&
+        parseFloat(sectionListRef.current?.style.paddingTop || '0') > 4;
+      setDraggingSection(null);
+      if (hadSpacer && droppedKey) {
+        window.requestAnimationFrame(() => {
+          sectionElemRefs.current[droppedKey]?.scrollIntoView({
+            block: 'nearest',
+            behavior: 'smooth',
+          });
+        });
+      }
+    };
+
+    window.addEventListener('touchmove', handleTouchMoveLock, { passive: false });
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerEnd);
+    window.addEventListener('pointercancel', handlePointerEnd);
+    window.addEventListener('blur', handlePointerEnd);
+    return () => {
+      window.removeEventListener('touchmove', handleTouchMoveLock);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerEnd);
+      window.removeEventListener('pointercancel', handlePointerEnd);
+      window.removeEventListener('blur', handlePointerEnd);
+    };
+  }, [
+    draggingSection,
+    showRecurringSection,
+    showDocsSection,
+    showBillsSection,
+    carRows.length,
+    houseRows.length,
+    productRows.length,
+    allBillsForSharing.length,
+  ]);
+
   const activeCategoryChipLabel = useMemo(() => {
     if (expiryOnlyFilter) return `Scadenze (${expiryStats.totalAttentionCount})`;
     if (originFilter === 'periodici') return 'Periodici';
@@ -925,6 +1074,30 @@ export function DocumentsMobileView({
     carPlate,
     productFilter,
     linkedProductFilterOptions.items,
+    billKindFilter,
+    yearFilter,
+  ]);
+
+  const bottomSectionButtonLabel = useMemo(() => {
+    if (expiryOnlyFilter) return 'Scadenze';
+    if (originFilter === 'periodici') return 'Periodici';
+    if (originFilter === 'documenti') return 'Casa';
+    if (originFilter === 'macchina') return 'Auto';
+    if (originFilter === 'ricerche' || activeTab === 'ricerche') return 'Prodotti';
+    if (originFilter === 'bollette' || activeTab === 'bollette') {
+      if (billKindFilter === 'luce') return 'Luce';
+      if (billKindFilter === 'acqua') return 'Acqua';
+      if (billKindFilter === 'tari') return 'TARI';
+      if (billKindFilter === 'gse') return 'GSE';
+      return 'Bollette';
+    }
+    if (activeTab !== 'all') return activeTab;
+    if (yearFilter !== 'all') return yearFilter;
+    return 'Sezioni';
+  }, [
+    expiryOnlyFilter,
+    originFilter,
+    activeTab,
     billKindFilter,
     yearFilter,
   ]);
@@ -1037,7 +1210,7 @@ export function DocumentsMobileView({
             }
           }
         }}
-        className={`relative overflow-hidden px-3.5 py-3 flex items-start gap-3 transition-all select-none [-webkit-touch-callout:none] cursor-pointer active:bg-slate-50 dark:active:bg-slate-800/45 ${
+        className={`relative overflow-hidden px-4 py-3.5 flex items-start gap-3 transition-colors select-none [-webkit-touch-callout:none] cursor-pointer active:bg-slate-50 dark:active:bg-slate-800/45 ${
           selectionMode && isRowSelected ? 'bg-brand-50/55 dark:bg-brand-500/10' : ''
         } ${getHapticCardClass(itemKey)}`}
       >
@@ -1046,7 +1219,7 @@ export function DocumentsMobileView({
         {selectionMode && (
           <span
             aria-hidden="true"
-            className={`pt-1.5 shrink-0 ${
+            className={`pt-2 shrink-0 ${
               isRowSelected ? 'text-brand-600 dark:text-brand-400' : 'text-slate-300 dark:text-slate-600'
             }`}
           >
@@ -1071,7 +1244,7 @@ export function DocumentsMobileView({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-start gap-1.5 min-w-0">
-              <h3 className="text-[14.5px] font-bold text-slate-900 dark:text-slate-100 leading-snug break-words min-w-0">
+              <h3 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2 break-words min-w-0">
                 {scopedTitle}
               </h3>
               {doc.pinned && (
@@ -1083,14 +1256,14 @@ export function DocumentsMobileView({
             </div>
           </div>
 
-          <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-slate-400 leading-snug tabular-nums">
+          <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-slate-400 leading-relaxed tabular-nums">
             {metaItems.map((item, idx) => (
               <React.Fragment key={`${row.rowKey}-m-${idx}`}>
                 {idx > 0 && <span aria-hidden="true">·</span>}
                 <span
                   className={
                     idx === 0 && !providerRedundantInGroup
-                      ? 'font-medium text-brand-700 dark:text-brand-300'
+                      ? 'font-medium text-slate-700 dark:text-slate-200'
                       : undefined
                   }
                 >
@@ -1101,11 +1274,25 @@ export function DocumentsMobileView({
             {(localFile || (doc.attachmentKey && !readOnly)) && (
               <>
                 {metaItems.length > 0 && <span aria-hidden="true">·</span>}
-                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
-                  <FileCheck2 className="w-3 h-3 shrink-0" />
-                  {isPdf ? 'PDF' : 'File'}
-                  {doc.fileSize ? ` ${formatFileSize(doc.fileSize)}` : ''}
-                </span>
+                {doc.encrypted || localFile?.encrypted ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                    <ShieldCheck className="w-3 h-3 shrink-0" />
+                    E2EE
+                    {doc.fileSize ? ` · ${formatFileSize(doc.fileSize)}` : ''}
+                  </span>
+                ) : unencryptedSensitiveDocIds.has(doc.id) ? (
+                  <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-medium">
+                    <Unlock className="w-3 h-3 shrink-0" />
+                    Non cifrato
+                    {doc.fileSize ? ` · ${formatFileSize(doc.fileSize)}` : ''}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                    <FileCheck2 className="w-3 h-3 shrink-0" />
+                    {isPdf ? 'PDF' : 'File'}
+                    {doc.fileSize ? ` ${formatFileSize(doc.fileSize)}` : ''}
+                  </span>
+                )}
               </>
             )}
             {!localFile && !doc.attachmentKey && doc.cloudUrl && (
@@ -1120,30 +1307,28 @@ export function DocumentsMobileView({
           </div>
 
           {expiryNotice && (
-            <div className="flex items-center gap-1.5">
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold tabular-nums ${
-                  expiryNotice.tone === 'expired'
-                    ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                    : expiryNotice.tone === 'soon'
-                      ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                <Clock className="w-3 h-3 shrink-0" />
-                {expiryNotice.text}
-              </span>
+            <div
+              className={`inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums ${
+                expiryNotice.tone === 'expired'
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : expiryNotice.tone === 'soon'
+                    ? 'text-amber-700 dark:text-amber-300'
+                    : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>{expiryNotice.text}</span>
             </div>
           )}
 
           {displayNotes && (
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
+            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
               {displayNotes}
             </p>
           )}
 
           {(hasCarLink || hasRemLink) && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
               {hasCarLink && (
                 <button
                   type="button"
@@ -1153,9 +1338,9 @@ export function DocumentsMobileView({
                     triggerHaptic('light');
                     onOpenCar?.();
                   }}
-                  className="min-h-[28px] inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30 active:scale-95"
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-sky-50 text-sky-700 dark:bg-sky-500/12 dark:text-sky-300 active:scale-95 whitespace-nowrap"
                 >
-                  <Car className="w-3 h-3 shrink-0" />
+                  <Car className="w-3.5 h-3.5 shrink-0" />
                   <span>Auto {carPlate}</span>
                 </button>
               )}
@@ -1168,9 +1353,9 @@ export function DocumentsMobileView({
                     triggerHaptic('light');
                     onOpenReminders?.();
                   }}
-                  className="min-h-[28px] inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 active:scale-95"
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-amber-50 text-amber-800 dark:bg-amber-500/12 dark:text-amber-300 active:scale-95 whitespace-nowrap"
                 >
-                  <Bell className="w-3 h-3 shrink-0" />
+                  <Bell className="w-3.5 h-3.5 shrink-0" />
                   <span>In Promemoria</span>
                 </button>
               )}
@@ -1187,9 +1372,9 @@ export function DocumentsMobileView({
             triggerHaptic('light');
             onOpenDocActionSheet(row);
           }}
-          className="min-w-[40px] min-h-[40px] -mr-1.5 -mt-0.5 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800 shrink-0"
+          className="min-w-[44px] min-h-[44px] -mr-2 -mt-1 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800 shrink-0"
         >
-          <MoreHorizontal className="w-4.5 h-4.5" />
+          <MoreHorizontal className="w-5 h-5" />
         </button>
       </article>
     );
@@ -1234,7 +1419,7 @@ export function DocumentsMobileView({
             }
           }
         }}
-        className={`relative overflow-hidden px-3.5 py-3 flex items-center gap-3 transition-all select-none [-webkit-touch-callout:none] cursor-pointer active:bg-slate-50 dark:active:bg-slate-800/45 ${
+        className={`relative overflow-hidden px-4 py-3.5 flex items-center gap-3 transition-colors select-none [-webkit-touch-callout:none] cursor-pointer active:bg-slate-50 dark:active:bg-slate-800/45 ${
           selectionMode && isBillSelected ? 'bg-brand-50/55 dark:bg-brand-500/10' : ''
         } ${getHapticCardClass(itemKey)}`}
       >
@@ -1260,15 +1445,15 @@ export function DocumentsMobileView({
         </div>
 
         <div className="min-w-0 flex-1 space-y-0.5">
-          <h3 className="text-[14.5px] font-bold text-slate-900 dark:text-slate-100 leading-snug truncate">
+          <h3 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 leading-snug truncate">
             {b.displayTitle}
           </h3>
           <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
             {b.subtitleParts.join(' · ')}
           </div>
           {localFile ? (
-            <div className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-              <FileCheck2 className="w-3 h-3 shrink-0" />
+            <div className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+              <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
               <span>{readOnly ? 'PDF privato' : 'PDF allegato'}</span>
             </div>
           ) : !readOnly && b.fileKey ? (
@@ -1279,16 +1464,16 @@ export function DocumentsMobileView({
                 e.stopPropagation();
                 onAttachBillPdf(b.fileKey);
               }}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300"
+              className="min-h-[34px] -mx-2 px-2 py-1 inline-flex items-center gap-1 text-xs font-semibold text-brand-700 dark:text-brand-300 rounded-lg active:bg-brand-50 dark:active:bg-brand-500/10"
             >
-              <FileUp className="w-3 h-3 shrink-0" />
+              <FileUp className="w-3.5 h-3.5 shrink-0" />
               <span>Allega PDF</span>
             </button>
           ) : null}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <span className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+        <div className="flex items-center gap-0.5 shrink-0">
+          <span className="font-mono text-[13.5px] font-semibold tabular-nums text-slate-900 dark:text-slate-100">
             {b.kind === 'gse' ? '+' : ''}
             {b.amount.toFixed(2).replace('.', ',')} €
           </span>
@@ -1301,9 +1486,9 @@ export function DocumentsMobileView({
               triggerHaptic('light');
               onOpenBillActionSheet(b);
             }}
-            className="min-w-[38px] min-h-[38px] -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800"
+            className="min-w-[44px] min-h-[44px] -mr-2 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800"
           >
-            <MoreHorizontal className="w-4.5 h-4.5" />
+            <MoreHorizontal className="w-5 h-5" />
           </button>
         </div>
       </article>
@@ -1331,10 +1516,10 @@ export function DocumentsMobileView({
       <div
         className={`pointer-events-auto touch-manipulation ${
           drawerOpen
-            ? `max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.24)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
+            ? `max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
                 !isDragging && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
               }`
-            : 'px-3 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-slate-50/[0.98] dark:bg-slate-950/[0.98] border-t border-slate-200/80 dark:border-slate-800/80 shadow-[0_-8px_28px_-10px_rgba(15,23,42,0.14)] dark:shadow-[0_-10px_32px_-10px_rgba(0,0,0,0.8)]'
+            : 'px-3.5 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-white/90 dark:bg-slate-950/90 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800/80 shadow-[0_-6px_24px_-10px_rgba(15,23,42,0.12)] dark:shadow-[0_-10px_30px_-10px_rgba(0,0,0,0.75)]'
         }`}
         style={{
           transform: drawerOpen && dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
@@ -1349,18 +1534,18 @@ export function DocumentsMobileView({
               onTouchStart={(e) => handleSwipeStart(e, false)}
               onTouchMove={(e) => handleSwipeMove(e, false)}
               onTouchEnd={handleSwipeEnd}
-              className="pt-2 pb-1.5 px-4 border-b border-slate-100 dark:border-slate-800/80 select-none touch-none shrink-0"
+              className="pt-2.5 pb-1.5 px-4 border-b border-slate-100 dark:border-slate-800/80 select-none touch-none shrink-0"
             >
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-1" />
-              <div className="flex items-center justify-between gap-2 min-h-[24px]">
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-1.5" />
+              <div className="flex items-center justify-between gap-2 min-h-[28px]">
+                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
                   <ChevronDown className="w-3.5 h-3.5" />
                   <span>Scorri giù per chiudere</span>
                 </div>
                 <button
                   type="button"
                   onClick={closeDrawer}
-                  className="min-h-[40px] -my-1 px-3 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg shrink-0"
+                  className="min-h-[40px] -my-1 px-3 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl shrink-0"
                 >
                   Chiudi
                 </button>
@@ -1372,7 +1557,7 @@ export function DocumentsMobileView({
               onTouchStart={(e) => handleSwipeStart(e, true)}
               onTouchMove={(e) => handleSwipeMove(e, true)}
               onTouchEnd={handleSwipeEnd}
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 py-3 space-y-3"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3.5 space-y-3.5"
             >
               {/* 1-Tap Quick Actions */}
               {!readOnly && (
@@ -1385,10 +1570,10 @@ export function DocumentsMobileView({
                       closeDrawer();
                       onTriggerSmartImportFiles();
                     }}
-                    className="min-h-[48px] px-3 py-2 rounded-2xl bg-brand-600 dark:bg-brand-400 text-white dark:text-slate-950 font-bold text-xs flex items-center gap-2 active:scale-[0.98] transition-transform disabled:opacity-60"
+                    className="min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-semibold text-xs flex items-center gap-2 active:scale-[0.98] transition-transform disabled:opacity-60"
                   >
                     <Sparkles className="w-4 h-4 shrink-0" />
-                    <span className="truncate">Carica PDF / Foto AI</span>
+                    <span className="truncate">Carica PDF / Foto</span>
                   </button>
                   <button
                     type="button"
@@ -1397,10 +1582,10 @@ export function DocumentsMobileView({
                       closeDrawer();
                       onOpenNewForm();
                     }}
-                    className="min-h-[48px] px-3 py-2 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-bold text-xs flex items-center gap-2 active:scale-[0.98] transition-transform"
+                    className="min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold text-xs flex items-center gap-2 active:scale-[0.98] transition-transform"
                   >
                     <Plus className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
-                    <span className="truncate">Nuovo manuale</span>
+                    <span className="truncate">Nuovo documento</span>
                   </button>
                   <button
                     type="button"
@@ -1410,7 +1595,7 @@ export function DocumentsMobileView({
                       closeDrawer();
                       setActivePicker('link');
                     }}
-                    className="min-h-[44px] px-3 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200 font-semibold text-xs flex items-center gap-2 active:scale-[0.98]"
+                    className="min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200 font-semibold text-xs flex items-center gap-2 active:scale-[0.98]"
                   >
                     <Link2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                     <span className="truncate">Importa da link</span>
@@ -1422,14 +1607,14 @@ export function DocumentsMobileView({
                       closeDrawer();
                       onSelectSegment('periodici');
                     }}
-                    className="min-h-[44px] px-3 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200 font-semibold text-xs flex items-center justify-between gap-2 active:scale-[0.98]"
+                    className="min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200 font-semibold text-xs flex items-center justify-between gap-2 active:scale-[0.98]"
                   >
                     <span className="inline-flex items-center gap-2 min-w-0">
                       <CalendarClock className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
                       <span className="truncate">Periodici</span>
                     </span>
                     {recurringDueCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] font-mono font-bold tabular-nums">
+                      <span className="text-xs font-mono font-semibold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
                         {recurringDueCount}
                       </span>
                     )}
@@ -1440,16 +1625,16 @@ export function DocumentsMobileView({
               {/* Live Matches while typing OR Quick Filters when idle */}
               {searchQuery.trim() ? (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between px-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Risultati immediati ({drawerLiveResults.docs.length + drawerLiveResults.bills.length})
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      Risultati ({drawerLiveResults.docs.length + drawerLiveResults.bills.length})
                     </span>
                     <button
                       type="button"
                       onClick={closeDrawer}
-                      className="text-[11px] font-semibold text-brand-600 dark:text-brand-400"
+                      className="min-h-[36px] px-2 text-xs font-semibold text-brand-600 dark:text-brand-400"
                     >
-                      Vedi tutti nella lista
+                      Vedi tutti
                     </button>
                   </div>
                   {drawerLiveResults.docs.length === 0 && drawerLiveResults.bills.length === 0 ? (
@@ -1477,17 +1662,17 @@ export function DocumentsMobileView({
                                 onOpenDocActionSheet(row);
                               }
                             }}
-                            className="w-full min-h-[50px] px-3 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between gap-2 text-left active:scale-[0.99]"
+                            className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between gap-2.5 text-left active:scale-[0.99]"
                           >
                             <div className="min-w-0">
-                              <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                                 {row.doc.title}
                               </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                                 {row.doc.provider} · {row.origin.label}
                               </div>
                             </div>
-                            <Eye className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
+                            <Eye className="w-4 h-4 text-slate-400 shrink-0" />
                           </button>
                         );
                       })}
@@ -1504,17 +1689,17 @@ export function DocumentsMobileView({
                               onOpenBillActionSheet(bill);
                             }
                           }}
-                          className="w-full min-h-[50px] px-3 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between gap-2 text-left active:scale-[0.99]"
+                          className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between gap-2.5 text-left active:scale-[0.99]"
                         >
                           <div className="min-w-0">
-                            <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                               {bill.displayTitle}
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
                               {bill.subtitleParts.join(' · ')}
                             </div>
                           </div>
-                          <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-100 shrink-0">
+                          <span className="font-mono text-xs font-semibold text-slate-800 dark:text-slate-100 shrink-0">
                             {bill.amount.toFixed(2).replace('.', ',')} €
                           </span>
                         </button>
@@ -1524,10 +1709,10 @@ export function DocumentsMobileView({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
-                    Accesso rapido sezioni
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-0.5">
+                    Accesso rapido
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -1535,13 +1720,13 @@ export function DocumentsMobileView({
                         closeDrawer();
                         onSelectSegment('ricerche');
                       }}
-                      className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200"
+                      className="min-h-[46px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200"
                     >
                       <span className="inline-flex items-center gap-2 truncate">
-                        <ShoppingBag className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
+                        <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
                         <span>Prodotti</span>
                       </span>
-                      <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                      <span className="text-xs font-mono text-slate-400 tabular-nums">
                         {originCounts.ricerche}
                       </span>
                     </button>
@@ -1552,13 +1737,13 @@ export function DocumentsMobileView({
                         closeDrawer();
                         onToggleExpiryOnly();
                       }}
-                      className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200"
+                      className="min-h-[46px] px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200"
                     >
                       <span className="inline-flex items-center gap-2 truncate">
-                        <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                         <span>Scadenze</span>
                       </span>
-                      <span className="text-[11px] font-mono text-amber-600 dark:text-amber-400 tabular-nums">
+                      <span className="text-xs font-mono text-amber-600 dark:text-amber-400 tabular-nums">
                         {expiryStats.totalAttentionCount}
                       </span>
                     </button>
@@ -1569,170 +1754,133 @@ export function DocumentsMobileView({
           </div>
         )}
 
-        {/* Always-Mounted Search & Quick Add Bar */}
-        <form
-          ref={idleFormRef}
-          onSubmit={handleSearchFormSubmit}
-          onClick={activateDrawerFromClick}
-          onTouchStart={(e) => {
-            if (drawerOpen) handleSwipeStart(e, false);
-          }}
-          onTouchMove={(e) => {
-            if (drawerOpen) handleSwipeMove(e, false);
-          }}
-          onTouchEnd={() => {
-            if (drawerOpen) handleSwipeEnd();
-          }}
-          className={`relative z-10 ${
-            drawerOpen
-              ? 'px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900'
-              : 'max-w-lg mx-auto rounded-2xl bg-white dark:bg-slate-800/95 border-2 border-sky-500/45 dark:border-sky-400/50 shadow-[0_4px_16px_-4px_rgba(14,165,233,0.22)] dark:shadow-[0_6px_18px_-6px_rgba(0,0,0,0.7)] ring-1 ring-slate-900/5 dark:ring-white/10 px-2.5 py-0.5 cursor-text touch-manipulation active:scale-[0.99] transition-transform'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className={`shrink-0 inline-flex items-center justify-center rounded-xl transition-colors ${
-                drawerOpen
-                  ? 'w-7 h-7 text-sky-600 dark:text-sky-400'
-                  : 'w-8 h-8 bg-sky-500/15 dark:bg-sky-400/20 text-sky-700 dark:text-sky-300'
-              }`}
-              aria-hidden="true"
-            >
-              <Search className="w-4 h-4" />
-            </span>
-
-            <input
-              ref={inputRef}
-              type="search"
-              enterKeyHint="search"
-              value={searchQuery}
-              onFocus={() => setDrawerOpen(true)}
-              onChange={(e) => {
-                if (!drawerOpen) setDrawerOpen(true);
-                onChangeSearchQuery(e.target.value);
-              }}
-              placeholder="Cerca documento, bolletta, prodotto..."
-              className="flex-1 min-w-0 min-h-[40px] bg-transparent text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-300 font-medium focus:outline-none"
-            />
-
-            {searchQuery && (
-              <button
-                type="button"
-                data-bar-action="true"
-                aria-label="Svuota ricerca"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChangeSearchQuery('');
-                  if (drawerOpen) {
-                    inputRef.current?.focus({ preventScroll: true });
-                  }
-                }}
-                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+        {/* Single-Row Compact Bottom Bar (idle) OR Full-Width Search Input (drawer open) */}
+        {drawerOpen ? (
+          <form
+            ref={idleFormRef}
+            onSubmit={handleSearchFormSubmit}
+            onTouchStart={(e) => handleSwipeStart(e, false)}
+            onTouchMove={(e) => handleSwipeMove(e, false)}
+            onTouchEnd={handleSwipeEnd}
+            className="relative z-10 px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900"
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className="shrink-0 w-7 h-7 inline-flex items-center justify-center text-slate-400 dark:text-slate-500"
+                aria-hidden="true"
               >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+                <Search className="w-4 h-4" />
+              </span>
 
-            {!readOnly && !drawerOpen && (
+              <input
+                ref={inputRef}
+                type="search"
+                enterKeyHint="search"
+                value={searchQuery}
+                onFocus={() => setDrawerOpen(true)}
+                onChange={(e) => onChangeSearchQuery(e.target.value)}
+                placeholder="Cerca documenti, bollette..."
+                className="flex-1 min-w-0 min-h-[38px] bg-transparent text-[15px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-normal focus:outline-none"
+              />
+
+              {searchQuery && (
+                <button
+                  type="button"
+                  data-bar-action="true"
+                  aria-label="Svuota ricerca"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onChangeSearchQuery('');
+                    inputRef.current?.focus({ preventScroll: true });
+                  }}
+                  className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </form>
+        ) : (
+          <div className="relative z-10 max-w-lg mx-auto flex items-center gap-2">
+            <form
+              ref={idleFormRef}
+              onSubmit={handleSearchFormSubmit}
+              onClick={activateDrawerFromClick}
+              className="flex-1 min-w-0 min-h-[44px] rounded-2xl bg-slate-100/95 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 px-3 flex items-center gap-2 cursor-text touch-manipulation active:scale-[0.99] transition-transform"
+            >
+              <span
+                className="shrink-0 inline-flex items-center justify-center text-slate-400 dark:text-slate-500"
+                aria-hidden="true"
+              >
+                <Search className="w-4 h-4" />
+              </span>
+
+              <input
+                ref={inputRef}
+                type="search"
+                enterKeyHint="search"
+                value={searchQuery}
+                onFocus={() => setDrawerOpen(true)}
+                onChange={(e) => {
+                  if (!drawerOpen) setDrawerOpen(true);
+                  onChangeSearchQuery(e.target.value);
+                }}
+                placeholder="Cerca..."
+                className="flex-1 min-w-0 min-h-[38px] bg-transparent text-[15px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-normal focus:outline-none"
+              />
+
+              {searchQuery && (
+                <button
+                  type="button"
+                  data-bar-action="true"
+                  aria-label="Svuota ricerca"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onChangeSearchQuery('');
+                  }}
+                  className="min-w-[36px] min-h-[36px] -mr-1.5 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </form>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setActivePicker('category');
+              }}
+              aria-label="Scegli sezione o filtro"
+              className={`shrink-0 max-w-[144px] min-h-[44px] px-3 rounded-2xl border inline-flex items-center gap-1.5 text-[13px] font-semibold active:scale-[0.97] transition-transform ${
+                hasAnyActiveFilter
+                  ? 'bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/45 text-sky-900 dark:text-sky-100'
+                  : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200'
+              }`}
+            >
+              {hasAnyActiveFilter ? (
+                <Tag className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+              )}
+              <span className="truncate">{bottomSectionButtonLabel}</span>
+              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 rotate-180" />
+            </button>
+
+            {!readOnly && (
               <button
                 type="button"
-                data-bar-action="true"
-                onClick={(e) => {
-                  e.stopPropagation();
+                onClick={() => {
                   triggerHaptic('light');
                   setActivePicker('add');
                 }}
                 aria-label="Importa o aggiungi documento"
                 title="Importa o aggiungi documento"
-                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-xl bg-brand-600 dark:bg-brand-400 text-white dark:text-slate-950 active:scale-95 shrink-0"
+                className="shrink-0 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 active:scale-95 transition-transform"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4.5 h-4.5" />
               </button>
             )}
-          </div>
-        </form>
-
-        {/* Fixed Swipeable Haptic 4-Tab Segmented Bar Directly Below Bar */}
-        {!drawerOpen && (
-          <div
-            ref={segTrackRef}
-            onPointerDown={handleSegPointerDown}
-            onPointerMove={handleSegPointerMove}
-            onPointerUp={(e) => finishSegPointer(e, false)}
-            onPointerCancel={(e) => finishSegPointer(e, true)}
-            role="group"
-            aria-label="Filtra sezione documenti toccando o scorrendo il dito"
-            className="max-w-lg mx-auto mt-1.5 relative grid grid-cols-4 p-1 rounded-2xl bg-slate-200/80 dark:bg-slate-800/90 border border-slate-300/70 dark:border-slate-700/80 touch-none select-none overflow-hidden"
-          >
-            {(isSegmentSelected || dragSliderPos !== null) && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-1 left-1 right-1"
-              >
-                <div
-                  style={{
-                    width: '25%',
-                    transform: `translate3d(${displaySliderPos * 100}%, 0, 0) scale(${
-                      segDetentPulse ? 1.07 : isSlidingSeg ? 1.03 : 1
-                    })`,
-                  }}
-                  className={`h-full rounded-xl ${getSegmentPillClass(highlightedSliderIdx)} ${
-                    isSlidingSeg
-                      ? 'transition-[transform,background-color] duration-100 ease-out'
-                      : 'transition-all duration-200 ease-out'
-                  }`}
-                />
-              </div>
-            )}
-
-            {SEGMENT_FILTERS.map((segId, idx) => {
-              const isActive =
-                (isSegmentSelected || dragSliderPos !== null) && highlightedSliderIdx === idx;
-              const isPressed = activeSegmentId === segId;
-              const count =
-                segId === 'documenti'
-                  ? originCounts.documenti
-                  : segId === 'macchina'
-                    ? originCounts.macchina
-                    : segId === 'bollette'
-                      ? totalShareableBillsCount
-                      : null;
-
-              const activeTextClass =
-                idx === 0
-                  ? 'text-white dark:text-slate-950 scale-[1.03]'
-                  : 'text-white scale-[1.03]';
-
-              return (
-                <button
-                  key={segId}
-                  type="button"
-                  aria-pressed={isPressed}
-                  onClick={() => {
-                    if (Date.now() - segPointerHandledAtRef.current < 350) return;
-                    triggerHaptic('selection');
-                    pulseSegDetent();
-                    onSelectSegment(segId);
-                  }}
-                  className={`relative z-10 min-h-[38px] rounded-xl px-1 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap inline-flex items-center justify-center gap-1 transition-all duration-150 ${
-                    isActive
-                      ? activeTextClass
-                      : 'text-slate-600 dark:text-slate-300 opacity-90'
-                  }`}
-                >
-                  <span>{SEGMENT_LABELS[segId]}</span>
-                  {count !== null && count > 0 && (
-                    <span
-                      className={`text-[10px] font-mono tabular-nums ${
-                        isActive ? 'opacity-90' : 'text-slate-400 dark:text-slate-500'
-                      }`}
-                    >
-                      {count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
           </div>
         )}
       </div>
@@ -1770,16 +1918,16 @@ export function DocumentsMobileView({
         <button
           type="button"
           onClick={() => setActivePicker(null)}
-          className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+          className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
         >
           Chiudi
         </button>
       </div>
 
-      <div className="overflow-y-auto overscroll-contain py-2.5 space-y-2">
+      <div className="overflow-y-auto overscroll-contain py-3 space-y-2">
         {activePicker === 'category' ? (
           <>
-            <div className="pt-0.5 pb-0.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            <div className="pt-0.5 pb-0.5 px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
               Sezioni principali
             </div>
             {(
@@ -1889,7 +2037,7 @@ export function DocumentsMobileView({
 
             {yearFilterOptions.length > 0 && (
               <>
-                <div className="pt-2 pb-0.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <div className="pt-2 pb-0.5 px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
                   Anno
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1900,7 +2048,7 @@ export function DocumentsMobileView({
                       onChangeYearFilter('all');
                       setActivePicker(null);
                     }}
-                    className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold ${
+                    className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold ${
                       yearFilter === 'all'
                         ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
@@ -1917,9 +2065,9 @@ export function DocumentsMobileView({
                         onChangeYearFilter(opt.year);
                         setActivePicker(null);
                       }}
-                      className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold tabular-nums ${
+                      className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold tabular-nums ${
                         yearFilter === opt.year
-                          ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
                       }`}
                     >
@@ -1930,8 +2078,8 @@ export function DocumentsMobileView({
               </>
             )}
 
-            <div className="pt-2 pb-0.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              Per categoria documenti
+            <div className="pt-2 pb-0.5 px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Categorie documenti
             </div>
             {DOCUMENT_CATEGORIES.filter(
               (cat) => (categoryCounts.get(cat) || 0) > 0 || activeTab === cat
@@ -1965,8 +2113,8 @@ export function DocumentsMobileView({
 
             {linkedProductFilterOptions.items.length > 0 && (
               <>
-                <div className="pt-2 pb-0.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  Per prodotto
+                <div className="pt-2 pb-0.5 px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  Prodotti collegati
                 </div>
                 {linkedProductFilterOptions.items.slice(0, 15).map((item) => {
                   const active = productFilter === item.groupKey;
@@ -2013,7 +2161,7 @@ export function DocumentsMobileView({
           <div className="space-y-2">
             {(originFilter === 'bollette' || activeTab === 'bollette') ? (
               <>
-                <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <div className="px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
                   Ordina bollette
                 </div>
                 {BILL_SORT_OPTIONS.map((opt) => {
@@ -2059,7 +2207,7 @@ export function DocumentsMobileView({
               </>
             ) : (
               <>
-                <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <div className="px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
                   Ordina documenti
                 </div>
                 {DOC_SORT_OPTIONS.map((opt) => {
@@ -2306,17 +2454,53 @@ export function DocumentsMobileView({
   ) : null;
 
   return (
-    <div className="md:hidden pb-40 space-y-3 select-none [-webkit-touch-callout:none]">
-      {/* ==================== COMPACT MOBILE HEADER ==================== */}
-      <div className="space-y-1.5">
+    <div className="md:hidden pb-24 space-y-3.5 select-none [-webkit-touch-callout:none]">
+      {/* ==================== CLEAN MOBILE HEADER ==================== */}
+      <header className="space-y-1.5 pt-0.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-              Documenti
-            </h1>
-          </div>
+          <h1 className="text-[22px] font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Documenti
+          </h1>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onOpenVaultModal();
+                }}
+                aria-label={
+                  !vaultCryptoState.configured
+                    ? 'Imposta Chiave Segreta Vault'
+                    : vaultCryptoState.unlocked
+                      ? 'Vault cifrato sbloccato: gestisci o blocca'
+                      : 'Vault bloccato: inserisci chiave'
+                }
+                className={`relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl border active:scale-95 transition-transform ${
+                  !vaultCryptoState.configured
+                    ? 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                    : vaultCryptoState.unlocked
+                      ? 'bg-emerald-50/90 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-sky-50/90 dark:bg-sky-500/15 border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300'
+                }`}
+              >
+                {!vaultCryptoState.configured ? (
+                  <Shield className="w-4.5 h-4.5" />
+                ) : vaultCryptoState.unlocked ? (
+                  <ShieldCheck className="w-4.5 h-4.5" />
+                ) : (
+                  <Lock className="w-4.5 h-4.5" />
+                )}
+                {unencryptedSensitiveCount > 0 && (
+                  <span
+                    className="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-slate-900"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -2324,19 +2508,17 @@ export function DocumentsMobileView({
                 onOpenStorageSheet();
               }}
               aria-label="Stato archivio e cache offline"
-              className="relative min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 active:scale-95"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-slate-700 dark:text-slate-200 active:scale-95 transition-transform"
             >
-              <HardDrive className="w-4.5 h-4.5 text-brand-600 dark:text-brand-400" />
-              {(vaultStats.missingOffline > 0 ||
-                (vaultStorageStatus?.configured && vaultStats.legacyFirestoreCount > 0)) && (
-                <span
-                  className={`absolute top-2 right-2 w-2 h-2 rounded-full ${
-                    vaultStorageStatus?.configured && vaultStats.legacyFirestoreCount > 0
-                      ? 'bg-emerald-500'
-                      : 'bg-amber-500'
-                  }`}
-                />
-              )}
+              <HardDrive
+                className={`w-4.5 h-4.5 ${
+                  vaultStorageStatus?.configured && vaultStats.legacyFirestoreCount > 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : vaultStats.missingOffline > 0
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-slate-600 dark:text-slate-300'
+                }`}
+              />
             </button>
 
             {visibleSelectableEntries.length > 0 && (
@@ -2352,34 +2534,20 @@ export function DocumentsMobileView({
                 }}
                 aria-pressed={selectionMode}
                 aria-label="Seleziona documenti per ZIP"
-                className={`min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border active:scale-95 ${
+                className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl border active:scale-95 transition-transform ${
                   selectionMode
-                    ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800'
+                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200/90 dark:border-slate-800'
                 }`}
               >
                 <CheckSquare className="w-4.5 h-4.5" />
               </button>
             )}
-
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setActivePicker('add');
-                }}
-                aria-label="Importa o aggiungi documento"
-                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl bg-brand-600 dark:bg-brand-400 text-white dark:text-slate-950 shadow-xs active:scale-95"
-              >
-                <Plus className="w-5 h-5" />
-              </button>
-            )}
           </div>
         </div>
 
-        {/* Crisp 1-line summary */}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+        {/* Crisp Unboxed 1-Line Summary */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-slate-500 dark:text-slate-400 tabular-nums">
           <span>
             {totalItemsCount} {totalItemsCount === 1 ? 'elemento' : 'elementi'}
           </span>
@@ -2387,6 +2555,24 @@ export function DocumentsMobileView({
           <span>
             {vaultStats.cachedCount}/{vaultStats.totalFiles} offline
           </span>
+          {!readOnly && unencryptedSensitiveCount > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                disabled={batchEncrypting}
+                onClick={() => {
+                  triggerHaptic('light');
+                  onEncryptSensitiveDocuments();
+                }}
+                className="py-0.5 font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap disabled:opacity-55"
+              >
+                {batchEncrypting
+                  ? 'Cifratura...'
+                  : `Cifra ${unencryptedSensitiveCount} sensibili`}
+              </button>
+            </>
+          )}
           {expiryStats.totalAttentionCount > 0 && (
             <>
               <span aria-hidden="true">·</span>
@@ -2396,7 +2582,7 @@ export function DocumentsMobileView({
                   triggerHaptic('light');
                   onToggleExpiryOnly();
                 }}
-                className={`font-semibold ${
+                className={`py-0.5 font-semibold whitespace-nowrap ${
                   expiryOnlyFilter
                     ? 'text-rose-600 dark:text-rose-400 underline'
                     : 'text-amber-700 dark:text-amber-300'
@@ -2415,42 +2601,31 @@ export function DocumentsMobileView({
                   triggerHaptic('light');
                   onSelectSegment('periodici');
                 }}
-                className="font-semibold text-brand-700 dark:text-brand-300"
+                className="py-0.5 font-semibold text-brand-700 dark:text-brand-300 whitespace-nowrap"
               >
                 {recurringDueCount} periodici
               </button>
             </>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* ==================== 60% / 40% CATEGORY & SORT BAR ==================== */}
-      <div className="grid grid-cols-5 items-stretch gap-1.5">
-        <div
-          className={`col-span-3 min-w-0 inline-flex items-stretch rounded-xl border overflow-hidden transition-colors ${
-            hasAnyActiveFilter
-              ? 'bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/45 text-sky-800 dark:text-sky-200'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setActivePicker('category');
-            }}
-            aria-label="Filtra archivio documenti"
-            className="flex-1 min-w-0 min-h-[44px] px-2.5 text-[12.5px] font-semibold inline-flex items-center gap-1.5 active:bg-black/5 dark:active:bg-white/5"
-          >
-            {hasAnyActiveFilter ? (
+      {/* ==================== COMPACT STATUS & SORT ROW ==================== */}
+      <div className="flex items-center justify-between gap-2">
+        {hasAnyActiveFilter ? (
+          <div className="min-w-0 inline-flex items-stretch rounded-2xl border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/45 text-sky-900 dark:text-sky-100 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setActivePicker('category');
+              }}
+              aria-label="Cambia sezione o filtro"
+              className="min-w-0 min-h-[40px] px-3 text-[13px] font-semibold inline-flex items-center gap-1.5 active:bg-black/5 dark:active:bg-white/5"
+            >
               <Tag className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <ListFilter className="w-3.5 h-3.5 shrink-0 opacity-75" />
-            )}
-            <span className="truncate">{activeCategoryChipLabel}</span>
-            <ChevronDown className="w-3.5 h-3.5 ml-auto shrink-0 opacity-60" />
-          </button>
-          {hasAnyActiveFilter && (
+              <span className="truncate">{activeCategoryChipLabel}</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -2458,12 +2633,16 @@ export function DocumentsMobileView({
                 onResetAllFilters();
               }}
               aria-label="Azzera tutti i filtri"
-              className="min-w-[36px] min-h-[44px] inline-flex items-center justify-center border-l border-sky-200/80 dark:border-sky-500/30 active:bg-black/5"
+              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center border-l border-sky-200/80 dark:border-sky-500/30 active:bg-black/5"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 truncate tabular-nums">
+            Tutto l’archivio · {visibleCount}
+          </span>
+        )}
 
         <button
           type="button"
@@ -2472,15 +2651,10 @@ export function DocumentsMobileView({
             setActivePicker('sort');
           }}
           aria-label="Ordina e raggruppa"
-          className="col-span-2 min-w-0 min-h-[44px] px-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 text-[12.5px] font-semibold inline-flex items-center justify-between gap-1 active:scale-[0.98] transition-transform"
+          className="shrink-0 min-h-[40px] px-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200 text-[13px] font-semibold inline-flex items-center gap-1.5 active:scale-[0.98] transition-transform"
         >
-          <span className="inline-flex items-center gap-1.5 min-w-0">
-            <ArrowUpDown className="w-3.5 h-3.5 shrink-0 opacity-75" />
-            <span className="truncate">{activeSortShortLabel}</span>
-          </span>
-          <span className="text-[11px] font-mono text-slate-400 shrink-0 tabular-nums">
-            {visibleCount}
-          </span>
+          <ArrowUpDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+          <span className="whitespace-nowrap">{activeSortShortLabel}</span>
         </button>
       </div>
 
@@ -2507,10 +2681,10 @@ export function DocumentsMobileView({
                     triggerHaptic('selection');
                     onChangeBillKindFilter(opt.id);
                   }}
-                  className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums transition-colors ${
+                  className={`min-h-[40px] px-3.5 rounded-2xl text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums transition-colors ${
                     active
                       ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/90 dark:border-slate-800'
                   }`}
                 >
                   {opt.label} ({opt.count})
@@ -2522,7 +2696,7 @@ export function DocumentsMobileView({
               type="button"
               disabled={repairingWaterPeriods}
               onClick={() => void onRepairWaterPeriods()}
-              className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-xl border border-cyan-500/35 bg-cyan-500/10 text-cyan-800 dark:text-cyan-200 text-xs font-semibold whitespace-nowrap shrink-0"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-2xl border border-cyan-500/35 bg-cyan-500/10 text-cyan-800 dark:text-cyan-200 text-xs font-semibold whitespace-nowrap shrink-0"
             >
               {repairingWaterPeriods ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2548,18 +2722,18 @@ export function DocumentsMobileView({
         gmailFeatures={['Archiviazione automatica dei PDF bollette da Gmail']}
       />
 
-      {/* ==================== PROGRESS / NOTICES / HYGIENE ==================== */}
+      {/* ==================== PROGRESS & STATUS NOTICES ==================== */}
       {importProgressLabel && (
-        <div className="bg-brand-50 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/30 rounded-2xl px-3.5 py-2.5 text-xs text-brand-800 dark:text-brand-200 flex items-center gap-2">
+        <div className="bg-brand-50 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/30 rounded-2xl px-4 py-3 text-xs font-medium text-brand-800 dark:text-brand-200 flex items-center gap-2.5">
           <Loader2 className="w-4 h-4 animate-spin shrink-0" />
           <span className="truncate">{importProgressLabel}</span>
         </div>
       )}
 
       {smartImportResults.length > 0 && (
-        <div className="bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl p-3.5 space-y-2">
+        <div className="bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-500/35 rounded-2xl p-4 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>Esito importazione ({smartImportResults.length})</span>
             </div>
@@ -2567,19 +2741,19 @@ export function DocumentsMobileView({
               type="button"
               aria-label="Chiudi esito"
               onClick={onDismissSmartImportResults}
-              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-400"
+              className="min-w-[40px] min-h-[40px] -mr-2 -my-2 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
           <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
             {smartImportResults.map((item, idx) => (
-              <div key={`${item.fileName}_${idx}`} className="py-1.5 text-xs">
+              <div key={`${item.fileName}_${idx}`} className="py-2 text-xs">
                 <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
                   {item.fileName}
                 </div>
                 <div
-                  className={`truncate text-[11px] ${
+                  className={`truncate text-xs ${
                     item.status === 'ok'
                       ? 'text-emerald-700 dark:text-emerald-300'
                       : item.status === 'duplicate'
@@ -2595,67 +2769,14 @@ export function DocumentsMobileView({
         </div>
       )}
 
-      {!readOnly && !hygieneBannerDismissed && documentHygieneAuditTotal > 0 && (
-        <div className="bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/35 rounded-2xl p-3 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 space-y-0.5">
-              <div className="text-xs font-bold text-amber-950 dark:text-amber-100 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span>Pulizia automatica ({documentHygieneAuditTotal})</span>
-              </div>
-              <p className="text-[11px] text-amber-900/90 dark:text-amber-200/90 leading-snug">
-                {[
-                  documentHygieneBreakdown.energyLabelsCount > 0
-                    ? `${documentHygieneBreakdown.energyLabelsCount} etichette energetiche`
-                    : '',
-                  documentHygieneBreakdown.falseInsurancesCount > 0
-                    ? `${documentHygieneBreakdown.falseInsurancesCount} categorie da sistemare`
-                    : '',
-                  documentHygieneBreakdown.unpinnedManualsCount > 0
-                    ? `${documentHygieneBreakdown.unpinnedManualsCount} manuali nei preferiti`
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            </div>
-            <button
-              type="button"
-              aria-label="Nascondi pulizia"
-              onClick={onDismissHygieneBanner}
-              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-amber-700/70 dark:text-amber-300/70"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <button
-            type="button"
-            disabled={cleaningHygiene}
-            onClick={() => void onRunHygieneCleanup()}
-            className="min-h-[40px] w-full inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-xl bg-amber-600 text-white dark:bg-amber-400 dark:text-slate-950 disabled:opacity-60"
-          >
-            {cleaningHygiene ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            )}
-            <span>
-              {cleaningHygiene && hygieneProgress
-                ? `Sistema ${hygieneProgress.done}/${hygieneProgress.total}...`
-                : `Sistema tutto (${documentHygieneAuditTotal})`}
-            </span>
-          </button>
-        </div>
-      )}
-
       {statusNotice && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-3.5 py-2.5 text-xs text-slate-800 dark:text-slate-100 flex items-center justify-between gap-2">
-          <span className="leading-snug">{statusNotice}</span>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs text-slate-800 dark:text-slate-100 flex items-center justify-between gap-2">
+          <span className="leading-relaxed">{statusNotice}</span>
           <button
             type="button"
             aria-label="Chiudi avviso"
             onClick={onDismissStatusNotice}
-            className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center text-slate-400 shrink-0"
+            className="min-w-[40px] min-h-[40px] -mr-2 -my-1 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -2664,9 +2785,9 @@ export function DocumentsMobileView({
 
       {/* ==================== MULTI-SELECT ZIP BAR ==================== */}
       {(selectionMode || (yearFilter !== 'all' && visibleSelectableEntries.length > 0)) && (
-        <div className="bg-brand-50/90 dark:bg-brand-950/35 border border-brand-200 dark:border-brand-500/35 rounded-2xl p-3 space-y-2">
-          <div className="flex items-center justify-between gap-2 text-xs font-bold text-brand-900 dark:text-brand-100 tabular-nums">
-            <span className="inline-flex items-center gap-1.5">
+        <div className="bg-white dark:bg-slate-900 border border-brand-200 dark:border-brand-500/35 rounded-2xl p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+            <span className="inline-flex items-center gap-2">
               <CheckSquare className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
               {selectionMode
                 ? `${selectedVisibleEntries.length} di ${visibleSelectableEntries.length} selezionati`
@@ -2676,7 +2797,7 @@ export function DocumentsMobileView({
               <button
                 type="button"
                 onClick={() => onClearSelection(true)}
-                className="text-xs font-semibold text-slate-600 dark:text-slate-300"
+                className="min-h-[36px] px-2 text-xs font-semibold text-slate-500 dark:text-slate-400"
               >
                 Chiudi
               </button>
@@ -2687,7 +2808,7 @@ export function DocumentsMobileView({
               <button
                 type="button"
                 onClick={onSelectAllVisible}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-brand-800 dark:text-brand-200 bg-white dark:bg-slate-900 border border-brand-300 dark:border-brand-500/40 rounded-xl"
+                className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 rounded-xl whitespace-nowrap"
               >
                 <CheckSquare className="w-3.5 h-3.5" />
                 <span>Tutti ({visibleSelectableEntries.length})</span>
@@ -2698,7 +2819,7 @@ export function DocumentsMobileView({
                 type="button"
                 disabled={batchDownloading}
                 onClick={() => void onDownloadSelectedZip()}
-                className="min-h-[38px] flex-1 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white dark:text-slate-950 bg-brand-600 dark:bg-brand-400 rounded-xl disabled:opacity-50"
+                className="min-h-[42px] flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs font-semibold text-white dark:text-slate-950 bg-slate-900 dark:bg-white rounded-xl disabled:opacity-50 whitespace-nowrap"
               >
                 {batchDownloading ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2714,12 +2835,12 @@ export function DocumentsMobileView({
 
       {/* ==================== MAIN CONTENT LIST ==================== */}
       {!hasAnyContent ? (
-        <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 text-center space-y-3">
+        <div className="bg-white dark:bg-slate-900/75 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 text-center space-y-3">
           <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto">
             <FolderOpen className="w-5 h-5 text-slate-400" />
           </div>
           <div className="space-y-1">
-            <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               {hasAnyActiveFilter
                 ? 'Nessun documento trovato'
                 : 'Nessun documento archiviato'}
@@ -2727,7 +2848,7 @@ export function DocumentsMobileView({
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
               {hasAnyActiveFilter
                 ? 'Prova a cambiare ricerca o azzera i filtri.'
-                : 'Usa il pulsante + in basso per caricare un PDF, una bolletta o una foto.'}
+                : 'Usa il pulsante + per caricare un PDF, una bolletta o una foto.'}
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
@@ -2735,7 +2856,7 @@ export function DocumentsMobileView({
               <button
                 type="button"
                 onClick={onResetAllFilters}
-                className="min-h-[42px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100"
+                className="min-h-[44px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100"
               >
                 Azzera filtri
               </button>
@@ -2744,7 +2865,7 @@ export function DocumentsMobileView({
               <button
                 type="button"
                 onClick={onTriggerSmartImportFiles}
-                className="min-h-[42px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-brand-600 dark:bg-brand-400 text-white dark:text-slate-950 text-xs font-semibold"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 text-xs font-semibold"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Importa File / Foto</span>
@@ -2753,234 +2874,377 @@ export function DocumentsMobileView({
           </div>
         </div>
       ) : (
-        <div className="space-y-3.5">
-          {/* 1. PERIODICI */}
-          {showRecurringSection && (
-            <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setPeriodiciExpanded((p) => !p);
-                }}
-                aria-expanded={periodiciExpanded}
-                className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-brand-500/10 dark:bg-brand-400/10 flex items-center justify-center shrink-0">
-                    <CalendarClock className="w-4 h-4 text-brand-600 dark:text-brand-400" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                      Periodici &amp; Portali{' '}
-                      <span className="font-mono text-xs font-normal text-slate-400 tabular-nums">
-                        ({recurringTemplates.length})
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      ISEE, giacenza media, cedolini, 730
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {recurringDueCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[11px] font-bold tabular-nums">
-                      {recurringDueCount} da fare
-                    </span>
-                  )}
-                  <ChevronDown
-                    className={`w-4 h-4 text-slate-400 transition-transform ${
-                      periodiciExpanded ? 'rotate-180' : ''
-                    }`}
-                  />
-                </div>
-              </button>
-
-              {periodiciExpanded && (
-                <div className="border-t border-slate-100 dark:border-slate-800">
-                  <RecurringDocumentsSection
-                    documents={documents}
-                    config={effectiveRecurringConfig}
-                    vaultMeta={vaultMeta}
-                    readOnly={readOnly}
-                    onSaveConfig={onSaveRecurringConfig}
-                    onUploadForTemplate={onUploadForRecurringTemplate}
-                    onPreviewDocument={onPreviewRawDocument}
-                    onDownloadDocument={onDownloadRawDocument}
-                    onEditDocument={onEditDocument}
-                  />
-                </div>
-              )}
-            </section>
+        <div
+          ref={sectionListRef}
+          className={draggingSection ? 'space-y-2.5 touch-none' : 'space-y-4'}
+        >
+          {draggingSection && (
+            <div className="flex items-center justify-center">
+              <span className="px-3 py-1 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-950 text-xs font-semibold shadow-sm">
+                Trascina su o giù per riordinare le sezioni
+              </span>
+            </div>
           )}
 
-          {/* 2. AUTO */}
-          {showDocsSection && carRows.length > 0 && (
-            <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              <div className="px-3.5 py-2.5 bg-slate-50/85 dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Car className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">
-                    Auto · {carPlate} ({carRows.length})
-                  </h2>
-                </div>
-                {onOpenCar && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      onOpenCar();
+          {sectionOrder.map((sectionKey) => {
+            const isBeingDragged = draggingSection === sectionKey;
+            const dragCardClass = isBeingDragged
+              ? 'ring-2 ring-sky-500/80 dark:ring-sky-400/75 border-sky-300 dark:border-sky-500/60 shadow-lg scale-[1.01] bg-sky-50/40 dark:bg-sky-950/35 transition-transform'
+              : draggingSection
+                ? 'opacity-80 transition-transform'
+                : '';
+
+            switch (sectionKey) {
+              case 'periodici':
+                if (!showRecurringSection) return null;
+                return (
+                  <section
+                    key="periodici"
+                    ref={(el) => {
+                      sectionElemRefs.current.periodici = el;
                     }}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300"
+                    className={`bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden ${dragCardClass}`}
                   >
-                    <span>Apri Auto</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {carRows.map((row) => renderMobileDocRow(row, true))}
-              </div>
-            </section>
-          )}
-
-          {/* 3. CASA */}
-          {showDocsSection && houseRows.length > 0 && (
-            <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              <div className="px-3.5 py-2.5 bg-slate-50/85 dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">
-                    Casa &amp; Generali ({houseRows.length})
-                  </h2>
-                </div>
-              </div>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {houseRows.map((row) => renderMobileDocRow(row, false))}
-              </div>
-            </section>
-          )}
-
-          {/* 4. PRODOTTI */}
-          {showDocsSection && productRows.length > 0 && (
-            <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              <div className="px-3.5 py-2.5 bg-slate-50/85 dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">
-                    Prodotti ({productRows.length})
-                  </h2>
-                </div>
-              </div>
-
-              {groupByProduct && productFilter === 'all' ? (
-                <div>
-                  {productGroups.map((group, idx) => (
-                    <div
-                      key={group.groupKey}
-                      className={
-                        idx > 0
-                          ? 'border-t-[6px] border-slate-100 dark:border-slate-950/90'
-                          : ''
-                      }
+                    <button
+                      type="button"
+                      {...makeSectionHoldHandlers('periodici')}
+                      onClick={() => {
+                        if (
+                          draggingSectionRef.current ||
+                          Date.now() - sectionHoldSuppressClickAtRef.current < 600
+                        ) {
+                          return;
+                        }
+                        triggerHaptic('light');
+                        setPeriodiciExpanded((p) => !p);
+                      }}
+                      aria-expanded={!draggingSection && periodiciExpanded}
+                      className="w-full px-4 py-3.5 flex items-center justify-between gap-2.5 text-left select-none [-webkit-touch-callout:none]"
                     >
-                      <div className="px-3.5 py-2.5 bg-slate-50/85 dark:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2.5">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {group.imageUrl ? (
-                            <img
-                              src={group.imageUrl}
-                              alt=""
-                              className="w-8 h-8 rounded-lg object-cover border border-slate-200/80 dark:border-slate-700/70 bg-white shrink-0"
-                            />
-                          ) : (
-                            <div className="w-8 h-8 rounded-lg bg-violet-500/10 dark:bg-violet-400/10 flex items-center justify-center shrink-0">
-                              <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                      <div className="flex items-center gap-3 min-w-0">
+                        {draggingSection && (
+                          <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
+                        <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                          <CalendarClock className="w-4.5 h-4.5 text-brand-600 dark:text-brand-400" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[14.5px] font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            Periodici &amp; Portali{' '}
+                            <span className="font-mono text-xs font-normal text-slate-400 tabular-nums">
+                              {recurringTemplates.length}
+                            </span>
+                          </div>
+                          {!draggingSection && (
+                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              ISEE, giacenza media, cedolini, 730
                             </div>
                           )}
-                          <div className="min-w-0">
-                            <h3 className="text-[13px] font-bold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2">
-                              {group.title}
-                            </h3>
-                            {group.subtitle && (
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                {group.subtitle}
-                              </p>
-                            )}
-                          </div>
                         </div>
-                        <span className="text-[11px] font-semibold text-violet-600 dark:text-violet-400 tabular-nums shrink-0">
-                          {group.rows.length} file
-                        </span>
                       </div>
-
-                      <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                        {group.rows.map((row) => renderMobileDocRow(row, true))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                  {productRows.map((row) => renderMobileDocRow(row, false))}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* 5. BOLLETTE & GSE */}
-          {showBillsSection && allBillsForSharing.length > 0 && (
-            <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              <div className="px-3.5 py-2.5 bg-slate-50/85 dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Receipt className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">
-                    Bollette &amp; GSE ({allBillsForSharing.length})
-                  </h2>
-                </div>
-              </div>
-
-              {groupBillsByType && billKindFilter === 'all' ? (
-                <div>
-                  {groupedBillBuckets.map((bucket, idx) => (
-                    <div
-                      key={bucket.kind}
-                      className={
-                        idx > 0
-                          ? 'border-t-[6px] border-slate-100 dark:border-slate-950/90'
-                          : ''
-                      }
-                    >
-                      <div className="px-3.5 py-2 bg-slate-50/85 dark:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${getBillIconBg(
-                              bucket.kind
-                            )}`}
-                          >
-                            {renderBillIcon(bucket.kind, 'w-3.5 h-3.5')}
-                          </div>
-                          <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                            {bucket.title} ({bucket.items.length})
+                      <div className="flex items-center gap-2 shrink-0">
+                        {!draggingSection && recurringDueCount > 0 && (
+                          <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 tabular-nums whitespace-nowrap">
+                            {recurringDueCount} da fare
                           </span>
-                        </div>
-                        <span className="font-mono text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
-                          {bucket.kind === 'gse' ? '+' : ''}
-                          {bucket.total.toFixed(2).replace('.', ',')} €
+                        )}
+                        <ChevronDown
+                          className={`w-4 h-4 text-slate-400 transition-transform ${
+                            !draggingSection && periodiciExpanded ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </div>
+                    </button>
+
+                    {!draggingSection && periodiciExpanded && (
+                      <div className="border-t border-slate-100 dark:border-slate-800">
+                        <RecurringDocumentsSection
+                          documents={documents}
+                          config={effectiveRecurringConfig}
+                          vaultMeta={vaultMeta}
+                          readOnly={readOnly}
+                          onSaveConfig={onSaveRecurringConfig}
+                          onUploadForTemplate={onUploadForRecurringTemplate}
+                          onPreviewDocument={onPreviewRawDocument}
+                          onDownloadDocument={onDownloadRawDocument}
+                          onEditDocument={onEditDocument}
+                          unencryptedSensitiveDocIds={unencryptedSensitiveDocIds}
+                        />
+                      </div>
+                    )}
+                  </section>
+                );
+
+              case 'auto':
+                if (!showDocsSection || carRows.length === 0) return null;
+                return (
+                  <section
+                    key="auto"
+                    ref={(el) => {
+                      sectionElemRefs.current.auto = el;
+                    }}
+                    className={`bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden ${dragCardClass}`}
+                  >
+                    <div
+                      {...makeSectionHoldHandlers('auto')}
+                      className="flex items-center gap-1 pr-2 select-none [-webkit-touch-callout:none]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSection('auto')}
+                        aria-expanded={!draggingSection && expandedSections.auto}
+                        className="flex-1 min-w-0 min-h-[52px] pl-4 pr-2 py-3 flex items-center gap-2.5 text-left active:bg-slate-50 dark:active:bg-slate-800/40"
+                      >
+                        {draggingSection && (
+                          <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
+                        <Car className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <h2 className="text-[14px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+                          Auto · {carPlate}
+                        </h2>
+                        <span className="text-xs font-mono text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                          {carRows.length}
+                        </span>
+                      </button>
+                      {!draggingSection && onOpenCar && (
+                        <button
+                          type="button"
+                          data-no-section-drag="true"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            onOpenCar();
+                          }}
+                          className="min-h-[40px] px-2.5 rounded-xl inline-flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-300 active:bg-sky-50 dark:active:bg-sky-500/10 whitespace-nowrap shrink-0"
+                        >
+                          <span>Apri Auto</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleSection('auto')}
+                        aria-expanded={!draggingSection && expandedSections.auto}
+                        aria-label={expandedSections.auto ? 'Comprimi Auto' : 'Espandi Auto'}
+                        className="min-w-[40px] min-h-[44px] inline-flex items-center justify-center text-slate-400 rounded-xl shrink-0"
+                      >
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform ${
+                            !draggingSection && expandedSections.auto ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    {!draggingSection && expandedSections.auto && (
+                      <div className="border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80">
+                        {carRows.map((row) => renderMobileDocRow(row, true))}
+                      </div>
+                    )}
+                  </section>
+                );
+
+              case 'casa':
+                if (!showDocsSection || houseRows.length === 0) return null;
+                return (
+                  <section
+                    key="casa"
+                    ref={(el) => {
+                      sectionElemRefs.current.casa = el;
+                    }}
+                    className={`bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden ${dragCardClass}`}
+                  >
+                    <button
+                      type="button"
+                      {...makeSectionHoldHandlers('casa')}
+                      onClick={() => toggleSection('casa')}
+                      aria-expanded={!draggingSection && expandedSections.casa}
+                      className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-2.5 text-left active:bg-slate-50 dark:active:bg-slate-800/40 select-none [-webkit-touch-callout:none]"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {draggingSection && (
+                          <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
+                        <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                        <h2 className="text-[14px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+                          Casa &amp; Generali
+                        </h2>
+                        <span className="text-xs font-mono text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                          {houseRows.length}
                         </span>
                       </div>
-                      <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                        {bucket.items.map((bill) => renderMobileBillRow(bill))}
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                          !draggingSection && expandedSections.casa ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {!draggingSection && expandedSections.casa && (
+                      <div className="border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80">
+                        {houseRows.map((row) => renderMobileDocRow(row, false))}
                       </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                  {allBillsForSharing.map((bill) => renderMobileBillRow(bill))}
-                </div>
-              )}
-            </section>
-          )}
+                    )}
+                  </section>
+                );
+
+              case 'prodotti':
+                if (!showDocsSection || productRows.length === 0) return null;
+                return (
+                  <section
+                    key="prodotti"
+                    ref={(el) => {
+                      sectionElemRefs.current.prodotti = el;
+                    }}
+                    className={`bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden ${dragCardClass}`}
+                  >
+                    <button
+                      type="button"
+                      {...makeSectionHoldHandlers('prodotti')}
+                      onClick={() => toggleSection('prodotti')}
+                      aria-expanded={!draggingSection && expandedSections.prodotti}
+                      className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-2.5 text-left active:bg-slate-50 dark:active:bg-slate-800/40 select-none [-webkit-touch-callout:none]"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {draggingSection && (
+                          <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
+                        <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
+                        <h2 className="text-[14px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+                          Prodotti
+                        </h2>
+                        <span className="text-xs font-mono text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                          {productRows.length}
+                        </span>
+                      </div>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                          !draggingSection && expandedSections.prodotti ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {!draggingSection &&
+                      expandedSections.prodotti &&
+                      (groupByProduct && productFilter === 'all' ? (
+                        <div className="border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800">
+                          {productGroups.map((group) => (
+                            <div key={group.groupKey}>
+                              <div className="px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2.5">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {group.imageUrl ? (
+                                    <img
+                                      src={group.imageUrl}
+                                      alt=""
+                                      className="w-8 h-8 rounded-lg object-cover border border-slate-200/80 dark:border-slate-700/70 bg-white shrink-0"
+                                    />
+                                  ) : (
+                                    <div className="w-8 h-8 rounded-lg bg-violet-500/10 dark:bg-violet-400/10 flex items-center justify-center shrink-0">
+                                      <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0">
+                                    <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-1">
+                                      {group.title}
+                                    </h3>
+                                    {group.subtitle && (
+                                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                        {group.subtitle}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                                  {group.rows.length} file
+                                </span>
+                              </div>
+
+                              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                                {group.rows.map((row) => renderMobileDocRow(row, true))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80">
+                          {productRows.map((row) => renderMobileDocRow(row, false))}
+                        </div>
+                      ))}
+                  </section>
+                );
+
+              case 'bollette':
+                if (!showBillsSection || allBillsForSharing.length === 0) return null;
+                return (
+                  <section
+                    key="bollette"
+                    ref={(el) => {
+                      sectionElemRefs.current.bollette = el;
+                    }}
+                    className={`bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden ${dragCardClass}`}
+                  >
+                    <button
+                      type="button"
+                      {...makeSectionHoldHandlers('bollette')}
+                      onClick={() => toggleSection('bollette')}
+                      aria-expanded={!draggingSection && expandedSections.bollette}
+                      className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-2.5 text-left active:bg-slate-50 dark:active:bg-slate-800/40 select-none [-webkit-touch-callout:none]"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {draggingSection && (
+                          <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
+                        <Receipt className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <h2 className="text-[14px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+                          Bollette &amp; GSE
+                        </h2>
+                        <span className="text-xs font-mono text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                          {allBillsForSharing.length}
+                        </span>
+                      </div>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                          !draggingSection && expandedSections.bollette ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {!draggingSection &&
+                      expandedSections.bollette &&
+                      (groupBillsByType && billKindFilter === 'all' ? (
+                        <div className="border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-200/80 dark:divide-slate-800">
+                          {groupedBillBuckets.map((bucket) => (
+                            <div key={bucket.kind}>
+                              <div className="px-4 py-2.5 bg-slate-50/75 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div
+                                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${getBillIconBg(
+                                      bucket.kind
+                                    )}`}
+                                  >
+                                    {renderBillIcon(bucket.kind, 'w-3.5 h-3.5')}
+                                  </div>
+                                  <span className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                    {bucket.title} ({bucket.items.length})
+                                  </span>
+                                </div>
+                                <span className="font-mono text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                                  {bucket.kind === 'gse' ? '+' : ''}
+                                  {bucket.total.toFixed(2).replace('.', ',')} €
+                                </span>
+                              </div>
+                              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                                {bucket.items.map((bill) => renderMobileBillRow(bill))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80">
+                          {allBillsForSharing.map((bill) => renderMobileBillRow(bill))}
+                        </div>
+                      ))}
+                  </section>
+                );
+            }
+          })}
         </div>
       )}
 

@@ -450,6 +450,7 @@ export interface HomeDocumentRecord {
   fileMime?: string;
   fileSize?: number;
   attachmentKey?: string;
+  encrypted?: boolean;
   pinned: boolean;
   notes?: string;
   linkedReminderId?: string;

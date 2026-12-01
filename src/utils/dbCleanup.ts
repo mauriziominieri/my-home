@@ -47,6 +47,7 @@ import {
   SYSTEM_ROOM_REMINDERS,
 } from './remindersStore';
 import { RECURRING_DOCS_CONFIG_DOC_ID } from './recurringDocuments';
+import { VAULT_E2EE_CONFIG_DOC_ID } from './vaultCrypto';
 import { SYSTEM_ROOM_TELEMETRY } from './telemetrySync';
 import { SYSTEM_ROOM_VINTED } from './vintedStore';
 
@@ -73,6 +74,7 @@ const ACTIVE_HOME_ARTICLES_SPECIAL_IDS = new Set<string>([
   APP_SETTINGS_DOC_ID,
   MIGRATION_DONE_DOC_ID,
   RECURRING_DOCS_CONFIG_DOC_ID,
+  VAULT_E2EE_CONFIG_DOC_ID,
 ]);
 
 export type CleanupCandidateCategory =
@@ -232,7 +234,7 @@ export async function auditFirestoreCleanup(): Promise<FirestoreCleanupAuditRepo
     }
 
     if (room === SYSTEM_ROOM_DOCUMENTS) {
-      if (id === RECURRING_DOCS_CONFIG_DOC_ID) {
+      if (id === RECURRING_DOCS_CONFIG_DOC_ID || id === VAULT_E2EE_CONFIG_DOC_ID) {
         return;
       }
       const artRef = parseArticleDocumentRef(serialNumber);

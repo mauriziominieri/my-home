@@ -41,6 +41,7 @@ import {
   HomeReminderRecord,
   ParsedCarStructuredData,
 } from '../types/home';
+import { auth } from '../firebase';
 import { resolveApiUrl } from '../utils/apiBase';
 import { extractPdfTextFromBytes } from '../utils/billImporter';
 import { renderPdfPagesToJpegDataUrl } from '../utils/pdfItalianExtractor';
@@ -535,9 +536,13 @@ export function CarView({
         const classifyApiUrl = resolveApiUrl('/api/documents/classify');
         if (classifyApiUrl) {
           try {
+            const idToken = await auth.currentUser?.getIdToken().catch(() => null);
             const clsResp = await fetch(classifyApiUrl, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+              },
               body: JSON.stringify({
                 fileName: file.name,
                 mimeType: file.type || (isPdf ? 'application/pdf' : 'image/jpeg'),
