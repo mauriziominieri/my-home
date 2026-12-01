@@ -46,6 +46,7 @@ import {
   REMINDERS_CONFIG_DOC_ID,
   SYSTEM_ROOM_REMINDERS,
 } from './remindersStore';
+import { RECURRING_DOCS_CONFIG_DOC_ID } from './recurringDocuments';
 import { SYSTEM_ROOM_TELEMETRY } from './telemetrySync';
 import { SYSTEM_ROOM_VINTED } from './vintedStore';
 
@@ -71,6 +72,7 @@ const ACTIVE_HOME_ARTICLES_SPECIAL_IDS = new Set<string>([
   CLIMATE_AUTOPILOT_DOC_ID,
   APP_SETTINGS_DOC_ID,
   MIGRATION_DONE_DOC_ID,
+  RECURRING_DOCS_CONFIG_DOC_ID,
 ]);
 
 export type CleanupCandidateCategory =
@@ -230,6 +232,9 @@ export async function auditFirestoreCleanup(): Promise<FirestoreCleanupAuditRepo
     }
 
     if (room === SYSTEM_ROOM_DOCUMENTS) {
+      if (id === RECURRING_DOCS_CONFIG_DOC_ID) {
+        return;
+      }
       const artRef = parseArticleDocumentRef(serialNumber);
       if (artRef || id.startsWith('artdoc_')) {
         candidates.push({

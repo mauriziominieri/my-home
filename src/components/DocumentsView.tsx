@@ -8,6 +8,7 @@ import {
   BookOpen,
   Building2,
   Calendar,
+  CalendarClock,
   Car,
   CheckCircle2,
   CheckSquare,
@@ -122,7 +123,17 @@ import { ShareSheetModal } from './ShareSheetModal';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal';
+import { RecurringDocumentsSection } from './RecurringDocumentsSection';
 import { SwipeableSheet } from './SwipeableSheet';
+import {
+  buildRecurringStatusSummaries,
+  buildUploadPrefillForRecurringTemplate,
+  DEFAULT_RECURRING_DOCS_CONFIG,
+  parseRecurringDocumentRef,
+  RecurringDocumentsConfig,
+  resolveRecurringTemplates,
+  ResolvedRecurringTemplate,
+} from '../utils/recurringDocuments';
 import {
   autoTrimMultilingualManualPdf,
   PdfExtractResult,
@@ -141,6 +152,7 @@ import { repairWaterBillsFromVault } from '../utils/waterBillRepair';
 
 interface DocumentsViewProps {
   documents: HomeDocumentRecord[];
+  recurringConfig?: RecurringDocumentsConfig;
   electricityBills: BillRecord[];
   waterBills: WaterBillRecord[];
   tariBills: TariBillRecord[];
@@ -154,6 +166,7 @@ interface DocumentsViewProps {
   onAddDocument: (doc: Omit<HomeDocumentRecord, 'id'>) => Promise<string | void>;
   onUpdateDocument: (id: string, doc: Omit<HomeDocumentRecord, 'id'>) => Promise<void>;
   onDeleteDocument: (id: string) => Promise<void>;
+  onSaveRecurringConfig?: (next: RecurringDocumentsConfig) => Promise<void>;
   onUploadLinkedDocument?: (doc: Omit<HomeDocumentRecord, 'id'>, file: File) => Promise<void>;
   onAddElectricityBill?: (bill: BillRecord, pdfFile?: File) => Promise<void>;
   onAddWaterBill?: (bill: Omit<WaterBillRecord, 'id'>, pdfFile?: File) => Promise<void>;
@@ -166,11 +179,11 @@ interface DocumentsViewProps {
 }
 
 type OriginKey = 'documenti' | 'ricerche' | 'macchina' | 'bollette';
-type OriginFilter = 'all' | OriginKey | 'non_bollette';
+type OriginFilter = 'all' | OriginKey | 'non_bollette' | 'periodici';
 type ViewMode = 'list' | 'grid';
 type DocumentSortBy = 'pinned_name' | 'name_asc' | 'product_origin' | 'date_desc';
 type SortDirection = 'asc' | 'desc';
-type DomainSectionId = 'casa' | 'prodotti' | 'auto' | 'bollette';
+type DomainSectionId = 'periodici' | 'casa' | 'prodotti' | 'auto' | 'bollette';
 type BillKindFilter = 'all' | 'luce' | 'acqua' | 'tari' | 'gse';
 type BillSortOption = 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc' | 'name_asc';
 
@@ -182,7 +195,7 @@ const SORT_BY_STORAGE_KEY = 'myhome_documents_sort_by_v1';
 const SORT_DIR_STORAGE_KEY = 'myhome_documents_sort_dir_v1';
 const COLLAPSED_SECTIONS_STORAGE_KEY = 'myhome_documents_collapsed_sections_v1';
 const SECTION_ORDER_STORAGE_KEY = 'myhome_documents_section_order_v1';
-const DEFAULT_SECTION_ORDER: DomainSectionId[] = ['casa', 'prodotti', 'auto', 'bollette'];
+const DEFAULT_SECTION_ORDER: DomainSectionId[] = ['periodici', 'casa', 'prodotti', 'auto', 'bollette'];
 const EXPIRY_SOON_DAYS = 60;
 
 function parseDocExpiryMs(raw?: string): number | null {
@@ -499,6 +512,7 @@ function readInitialBillSortBy(): BillSortOption {
 
 function readInitialCollapsedSections(): Record<DomainSectionId, boolean> {
   const defaults: Record<DomainSectionId, boolean> = {
+    periodici: false,
     casa: false,
     prodotti: false,
     auto: false,
@@ -509,6 +523,7 @@ function readInitialCollapsedSections(): Record<DomainSectionId, boolean> {
     if (!saved) return defaults;
     const parsed = JSON.parse(saved) as Partial<Record<DomainSectionId, unknown>>;
     return {
+      periodici: Boolean(parsed.periodici),
       casa: Boolean(parsed.casa),
       prodotti: Boolean(parsed.prodotti),
       auto: Boolean(parsed.auto),
@@ -533,7 +548,13 @@ function readInitialSectionOrder(): DomainSectionId[] {
       }
     }
     for (const def of DEFAULT_SECTION_ORDER) {
-      if (!ordered.includes(def)) ordered.push(def);
+      if (!ordered.includes(def)) {
+        if (def === 'periodici') {
+          ordered.unshift(def);
+        } else {
+          ordered.push(def);
+        }
+      }
     }
     return ordered;
   } catch {
@@ -671,6 +692,7 @@ function formatDisplayDocumentNotes(rawNotes?: string): string | null {
 
 export function DocumentsView({
   documents,
+  recurringConfig,
   electricityBills,
   waterBills,
   tariBills,
@@ -684,6 +706,7 @@ export function DocumentsView({
   onAddDocument,
   onUpdateDocument,
   onDeleteDocument,
+  onSaveRecurringConfig,
   onUploadLinkedDocument,
   onAddElectricityBill,
   onAddWaterBill,
@@ -695,6 +718,32 @@ export function DocumentsView({
   onDeleteGsePayment,
 }: DocumentsViewProps) {
   const { settings: appSettings } = useAppSettings();
+  const [localRecurringConfig, setLocalRecurringConfig] = useState<RecurringDocumentsConfig>(
+    DEFAULT_RECURRING_DOCS_CONFIG
+  );
+  const effectiveRecurringConfig = recurringConfig || localRecurringConfig;
+  async function handleSaveRecurringConfig(next: RecurringDocumentsConfig) {
+    if (onSaveRecurringConfig) {
+      await onSaveRecurringConfig(next);
+    } else {
+      setLocalRecurringConfig(next);
+    }
+  }
+  const recurringTemplates = useMemo(
+    () => resolveRecurringTemplates(effectiveRecurringConfig, false),
+    [effectiveRecurringConfig]
+  );
+  const recurringSummaries = useMemo(
+    () => buildRecurringStatusSummaries(recurringTemplates, documents),
+    [recurringTemplates, documents]
+  );
+  const recurringDueCount = useMemo(
+    () =>
+      recurringSummaries.filter(
+        (s) => s.state === 'da_produrre' || s.state === 'mancante'
+      ).length,
+    [recurringSummaries]
+  );
   const [activeTab, setActiveTab] = useState<'all' | 'bollette' | 'ricerche' | HomeDocumentCategory>('all');
   const [originFilter, setOriginFilter] = useState<OriginFilter>('all');
   const [houseCategoryFilter, setHouseCategoryFilter] = useState<'all' | HomeDocumentCategory>('all');
@@ -1249,6 +1298,25 @@ export function DocumentsView({
     setShowForm(true);
   }
 
+  function openUploadForRecurringTemplate(
+    template: ResolvedRecurringTemplate,
+    file: File | null
+  ) {
+    resetForm();
+    const prefill = buildUploadPrefillForRecurringTemplate(template);
+    setTitle(prefill.title);
+    setCategory(prefill.category);
+    setProvider(prefill.provider);
+    setIssueDate(prefill.issueDate);
+    setExpiryDate(prefill.expiryDate);
+    setPreservedInternalRef(prefill.referenceCode);
+    setPinned(prefill.pinned);
+    if (file) {
+      void handleFormFileSelected(file);
+    }
+    setShowForm(true);
+  }
+
   function openEditForm(doc: HomeDocumentRecord) {
     setEditingDoc(doc);
     setTitle(doc.title);
@@ -1262,7 +1330,7 @@ export function DocumentsView({
       setLinkedDocType(parsedResearch.docType || 'manuale');
       setPreservedInternalRef('');
       setReferenceCode('');
-    } else if (parsedCar || parsedArt || /^(RES|AUTO|ART):/i.test(doc.referenceCode || '')) {
+    } else if (parsedCar || parsedArt || /^(RES|AUTO|ART|REC):/i.test(doc.referenceCode || '')) {
       setLinkedResearchId('');
       setLinkedDocType('manuale');
       setPreservedInternalRef(doc.referenceCode || '');
@@ -1487,7 +1555,7 @@ export function DocumentsView({
       const linkedProductObj = linkedResearchId
         ? researchesMap.get(linkedResearchId)
         : undefined;
-      const cleanManualRef = /^(RES|AUTO|ART):/i.test(referenceCode.trim())
+      const cleanManualRef = /^(RES|AUTO|ART|REC):/i.test(referenceCode.trim())
         ? ''
         : referenceCode.trim().slice(0, 80);
       const effectiveReferenceCode = linkedResearchId
@@ -2882,7 +2950,7 @@ export function DocumentsView({
     const q = searchQuery.trim().toLowerCase();
     return [...allUnifiedDocumentRows]
       .filter((row) => {
-        if (originFilter === 'bollette') return false;
+        if (originFilter === 'bollette' || originFilter === 'periodici') return false;
         if (originFilter !== 'all' && originFilter !== 'non_bollette' && row.origin.key !== originFilter) {
           return false;
         }
@@ -3422,7 +3490,10 @@ export function DocumentsView({
       folder: string;
       payload: ShareableItemPayload;
     }> = [];
-    const showDocsHere = activeTab !== 'bollette' && originFilter !== 'bollette';
+    const showDocsHere =
+      activeTab !== 'bollette' &&
+      originFilter !== 'bollette' &&
+      originFilter !== 'periodici';
     const showBillsHere =
       !expiryOnlyFilter &&
       (activeTab === 'bollette' ||
@@ -4365,6 +4436,26 @@ export function DocumentsView({
           <button
             type="button"
             onClick={() => {
+              setDomainSectionCollapsed('periodici', false);
+              setActiveTab('all');
+              setOriginFilter('periodici');
+              setProductFilter('all');
+              setYearFilter('all');
+              setExpiryOnlyFilter(false);
+            }}
+            className={`min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 rounded-xl transition-colors tabular-nums ${
+              originFilter === 'periodici'
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            <CalendarClock className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+            Periodici · {recurringTemplates.length}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setDomainSectionCollapsed('casa', false);
               setOriginFilter('documenti');
               setProductFilter('all');
@@ -4467,14 +4558,19 @@ export function DocumentsView({
             (activeTab === 'bollette' ||
               originFilter === 'bollette' ||
               (activeTab === 'all' && originFilter === 'all'));
-          const showD = activeTab !== 'bollette' && originFilter !== 'bollette';
+          const showD =
+            activeTab !== 'bollette' &&
+            originFilter !== 'bollette' &&
+            originFilter !== 'periodici';
           const visibleDocCount =
             domainDocumentBuckets.houseRows.length +
             domainDocumentBuckets.productRows.length +
             domainDocumentBuckets.carRows.length;
           const count =
-            (showD ? visibleDocCount : 0) +
-            (showB ? allBillsForSharing.length : 0);
+            originFilter === 'periodici'
+              ? recurringTemplates.length
+              : (showD ? visibleDocCount : 0) +
+                (showB ? allBillsForSharing.length : 0);
 
           return (
             <div className="space-y-1.5">
@@ -4587,6 +4683,26 @@ export function DocumentsView({
               }`}
             >
               Tutti ({totalItemsCount})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDomainSectionCollapsed('periodici', false);
+                setActiveTab('all');
+                setOriginFilter('periodici');
+                setProductFilter('all');
+                setYearFilter('all');
+                setExpiryOnlyFilter(false);
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
+                originFilter === 'periodici'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <CalendarClock className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+              Periodici ({recurringTemplates.length})
             </button>
 
             <button
@@ -4864,8 +4980,20 @@ export function DocumentsView({
           (activeTab === 'bollette' ||
             originFilter === 'bollette' ||
             (activeTab === 'all' && originFilter === 'all' && allBillsForSharing.length > 0));
-        const showDocsSection = activeTab !== 'bollette' && originFilter !== 'bollette';
+        const showDocsSection =
+          activeTab !== 'bollette' &&
+          originFilter !== 'bollette' &&
+          originFilter !== 'periodici';
+        const showRecurringSection =
+          !expiryOnlyFilter &&
+          (originFilter === 'periodici' ||
+            (activeTab === 'all' &&
+              originFilter === 'all' &&
+              yearFilter === 'all' &&
+              productFilter === 'all' &&
+              !searchQuery.trim()));
         const hasAnyContent =
+          showRecurringSection ||
           (showDocsSection &&
             (domainDocumentBuckets.baseHouseRows.length > 0 ||
               domainDocumentBuckets.baseProductRows.length > 0 ||
@@ -4897,7 +5025,8 @@ export function DocumentsView({
                 doc.referenceCode &&
                 !doc.referenceCode.startsWith('ART:') &&
                 !doc.referenceCode.startsWith('RES:') &&
-                !doc.referenceCode.startsWith('AUTO:')
+                !doc.referenceCode.startsWith('AUTO:') &&
+                !doc.referenceCode.startsWith('REC:')
                   ? doc.referenceCode
                   : '';
               const scopedTitle =
@@ -5098,7 +5227,8 @@ export function DocumentsView({
                 doc.referenceCode &&
                 !doc.referenceCode.startsWith('ART:') &&
                 !doc.referenceCode.startsWith('RES:') &&
-                !doc.referenceCode.startsWith('AUTO:')
+                !doc.referenceCode.startsWith('AUTO:') &&
+                !doc.referenceCode.startsWith('REC:')
                   ? doc.referenceCode
                   : '';
 
@@ -5403,7 +5533,8 @@ export function DocumentsView({
                 doc.referenceCode &&
                 !doc.referenceCode.startsWith('ART:') &&
                 !doc.referenceCode.startsWith('RES:') &&
-                !doc.referenceCode.startsWith('AUTO:')
+                !doc.referenceCode.startsWith('AUTO:') &&
+                !doc.referenceCode.startsWith('REC:')
                   ? doc.referenceCode
                   : '';
 
@@ -6875,6 +7006,62 @@ export function DocumentsView({
           </section>
         );
 
+        const periodiciSection = showRecurringSection && (
+          <section
+            ref={(el) => {
+              domainSectionRefs.current.periodici = el;
+            }}
+            className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs dark:shadow-none"
+          >
+            {renderDomainHeader({
+              sectionId: 'periodici',
+              icon: <CalendarClock className="w-4 h-4 text-brand-600 dark:text-brand-400" />,
+              iconSurfaceClass: 'bg-brand-500/10 dark:bg-brand-400/10',
+              title: 'Documenti Periodici & Portali',
+              count: recurringTemplates.length,
+              subtitle:
+                'ISEE, giacenza media Poste/banche, cedolini, CU/CUD, 730 e link diretti ai portali',
+              onFilterOnly: () => {
+                setOriginFilter('periodici');
+                setProductFilter('all');
+                setExpiryOnlyFilter(false);
+                setActiveTab('all');
+              },
+            })}
+            {!isSectionCollapsed('periodici') && (
+              <RecurringDocumentsSection
+                documents={documents}
+                config={effectiveRecurringConfig}
+                vaultMeta={vaultMeta}
+                readOnly={readOnly}
+                onSaveConfig={handleSaveRecurringConfig}
+                onUploadForTemplate={openUploadForRecurringTemplate}
+                onPreviewDocument={(doc) => {
+                  const row = allUnifiedDocumentRows.find((r) => r.doc.id === doc.id);
+                  if (row) {
+                    openDocumentPreview(row);
+                    return;
+                  }
+                  setPreviewTarget({
+                    title: doc.title,
+                    subtitle: `${doc.provider} · ${doc.category}`,
+                    attachmentKey: readOnly ? undefined : doc.attachmentKey,
+                    cloudUrl: doc.cloudUrl,
+                    fileName: doc.fileName,
+                    mimeType: doc.fileMime,
+                    sharePayload: buildDocumentSharePayload(doc),
+                    readOnly,
+                  });
+                }}
+                onDownloadDocument={(doc) =>
+                  void handleDownloadItem(buildDocumentSharePayload(doc), doc.id)
+                }
+                onEditDocument={(doc) => openEditForm(doc)}
+              />
+            )}
+          </section>
+        );
+
         const sectionMetaMap: Record<
           DomainSectionId,
           {
@@ -6886,6 +7073,14 @@ export function DocumentsView({
             element: React.ReactNode;
           }
         > = {
+          periodici: {
+            visible: Boolean(periodiciSection),
+            title: 'Documenti Periodici & Portali',
+            count: recurringDueCount > 0 ? recurringDueCount : recurringTemplates.length,
+            icon: <CalendarClock className="w-4 h-4 text-brand-600 dark:text-brand-400" />,
+            iconSurfaceClass: 'bg-brand-500/10 dark:bg-brand-400/10',
+            element: periodiciSection,
+          },
           casa: {
             visible: Boolean(houseSection),
             title: 'Documenti Casa',
@@ -7038,7 +7233,7 @@ export function DocumentsView({
               resetForm();
             }}
             backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-            sheetClassName="w-full md:max-w-2xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+            sheetClassName="w-full md:max-w-2xl max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
             ariaLabel={editingDoc ? 'Modifica dettagli o file' : 'Nuovo Documento'}
           >
               {/* Mobile grab handle */}
@@ -7399,6 +7594,24 @@ export function DocumentsView({
                   </div>
                 </div>
 
+                {parseRecurringDocumentRef(preservedInternalRef) && !linkedResearchId && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-brand-50/75 dark:bg-brand-950/35 border border-brand-200/80 dark:border-brand-500/30 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 text-brand-800 dark:text-brand-200 min-w-0">
+                      <CalendarClock className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
+                      <span className="truncate font-medium">
+                        Collegato alla sezione Documenti Periodici
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPreservedInternalRef('')}
+                      className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline shrink-0"
+                    >
+                      Scollega
+                    </button>
+                  </div>
+                )}
+
                 {/* 4. SCALABLE PRODUCT ASSOCIATION (OPTIONAL & SEARCHABLE) */}
                 {researches.length > 0 && (
                   <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-2.5">
@@ -7594,7 +7807,7 @@ export function DocumentsView({
           mobileBreakpoint="md"
           onDismiss={() => setMobileStorageSheetOpen(false)}
           backdropClassName="fixed inset-0 z-50 md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
+          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-sheet-slide-up"
           ariaLabel="Storage e Cache Offline"
         >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
@@ -7704,7 +7917,7 @@ export function DocumentsView({
           mobileBreakpoint="md"
           onDismiss={() => setMobileActionTarget(null)}
           backdropClassName="fixed inset-0 z-50 md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
-          sheetClassName="w-full max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
+          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
           ariaLabel="Azioni documento"
         >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
@@ -7944,8 +8157,8 @@ export function DocumentsView({
       />
 
       {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-4 safe-sheet-backdrop">
+          <div className="w-full max-w-md max-h-full overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-5 space-y-4">
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />

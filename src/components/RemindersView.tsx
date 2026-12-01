@@ -9,7 +9,6 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Copy,
   ExternalLink,
   Gauge,
   LayoutGrid,
@@ -23,7 +22,6 @@ import {
   RotateCcw,
   Search,
   Send,
-  Settings,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -75,9 +73,6 @@ interface RemindersViewProps {
   ) => Promise<void>;
   onMarkNotifiedToday: (reminderIds: string[]) => Promise<void>;
 }
-
-const APPS_SCRIPT_PROJECT_URL =
-  'https://script.google.com/u/1/home/projects/1Xv8LKzCxqu2n05njAGj9iMZLEETUD-uyUkaSkzThum6FmOStyTFiq5kh/edit';
 
 function buildWhatsAppUrl(phoneRaw: string | undefined, text: string): string {
   const digits = (phoneRaw || '').replace(/[^\d]/g, '');
@@ -220,7 +215,6 @@ export function RemindersView({
   notifyConfig,
   carProfile,
   todayIso,
-  ownerUid,
   readOnly = false,
   isGmailConnected,
   sendingEmail,
@@ -267,12 +261,6 @@ export function RemindersView({
     return () => window.clearInterval(id);
   }, [hasActiveQuickReminders]);
 
-  const [browserNotifyPerm, setBrowserNotifyPerm] = useState<NotificationPermission | 'unsupported'>(
-    () =>
-      typeof window !== 'undefined' && 'Notification' in window
-        ? Notification.permission
-        : 'unsupported'
-  );
   const notifiedQuickSessionRef = useRef<Set<string>>(new Set());
 
   const [showForm, setShowForm] = useState(false);
@@ -282,41 +270,27 @@ export function RemindersView({
   const [deleting, setDeleting] = useState(false);
   const [mobileActionTarget, setMobileActionTarget] = useState<EnrichedReminderEntry | null>(null);
 
-  const [showNotifySettings, setShowNotifySettings] = useState(false);
-  const [showAppsScriptModal, setShowAppsScriptModal] = useState(false);
-  const [copiedScript, setCopiedScript] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err' | 'info'; text: string } | null>(null);
 
   // Quick Reminder Creator states
   const [qTitle, setQTitle] = useState('');
   const [qNotes, setQNotes] = useState('');
-  const [qCustomHours, setQCustomHours] = useState('4');
   const [qPresetKey, setQPresetKey] = useState<
-    '1h' | '2h' | '3h' | '6h' | 'custom_h' | 'tomorrow' | 'custom'
-  >('2h');
-  const [qAlertStartDate, setQAlertStartDate] = useState(() => {
-    const dt = new Date(Date.now() + 2 * 3_600_000);
-    return toLocalIsoDate(dt);
-  });
-  const [qDueTime, setQDueTime] = useState(() => {
-    const dt = new Date(Date.now() + 2 * 3_600_000);
-    return formatTimeHHMM(dt);
-  });
-  const [qTargetAtMsOverride, setQTargetAtMsOverride] = useState<number | null>(
-    () => Date.now() + 2 * 3_600_000
-  );
+    '1h' | '3h' | '6h' | '12h' | 'tomorrow' | 'custom'
+  >('tomorrow');
+  const [qAlertStartDate, setQAlertStartDate] = useState(() => addDaysToIso(todayIso, 1));
+  const [qDueTime, setQDueTime] = useState('09:00');
+  const [qTargetAtMsOverride, setQTargetAtMsOverride] = useState<number | null>(null);
   const [qRepeatDaily, setQRepeatDaily] = useState(false);
-  const [qNotifyEmail, setQNotifyEmail] = useState(true);
-  const [qNotifyWhatsapp, setQNotifyWhatsapp] = useState(() =>
-    Boolean(notifyConfig.whatsappPhone)
-  );
+  const [qNotifyEmail, setQNotifyEmail] = useState(false);
+  const [qNotifyWhatsapp, setQNotifyWhatsapp] = useState(true);
   const [qSaving, setQSaving] = useState(false);
 
-  // Notification config draft
-  const [cfgEmail, setCfgEmail] = useState(notifyConfig.defaultEmail);
-  const [cfgPhone, setCfgPhone] = useState(notifyConfig.whatsappPhone);
-  const [cfgCallmebotKey, setCfgCallmebotKey] = useState(notifyConfig.callmebotApiKey || '');
-  const [cfgAutoEmail, setCfgAutoEmail] = useState(notifyConfig.autoEmailOnOpen);
+  const qTitleInputRef = useRef<HTMLInputElement | null>(null);
+  const qNotesInputRef = useRef<HTMLInputElement | null>(null);
+  const qDateInputRef = useRef<HTMLInputElement | null>(null);
+  const qFocusedInputKindRef = useRef<'title' | 'notes' | null>(null);
+
   const [savingCfg, setSavingCfg] = useState(false);
   const [sendingWhatsappBot, setSendingWhatsappBot] = useState(false);
   const [verifyingWhatsappBot, setVerifyingWhatsappBot] = useState(false);
@@ -331,7 +305,7 @@ export function RemindersView({
   const [fCustomEndDate, setFCustomEndDate] = useState('');
   const [fIsQuick, setFIsQuick] = useState(false);
   const [fDueTime, setFDueTime] = useState('');
-  const [fAlertStartDate, setFAlertStartDate] = useState(todayIso);
+  const [fAlertStartDate, setFAlertStartDate] = useState(() => addDaysToIso(todayIso, 1));
   const [fRepeatDaily, setFRepeatDaily] = useState(false);
   const [fTrackKm, setFTrackKm] = useState(false);
   const [fStartKm, setFStartKm] = useState(
@@ -341,7 +315,7 @@ export function RemindersView({
   const [fNotifyEnabled, setFNotifyEnabled] = useState(true);
   const [fLeadMonths, setFLeadMonths] = useState('2');
   const [fLeadDays, setFLeadDays] = useState('0');
-  const [fNotifyEmail, setFNotifyEmail] = useState(true);
+  const [fNotifyEmail, setFNotifyEmail] = useState(false);
   const [fNotifyWhatsapp, setFNotifyWhatsapp] = useState(true);
   const [fRenewable, setFRenewable] = useState(true);
   const [fCapacityPct, setFCapacityPct] = useState('');
@@ -508,7 +482,7 @@ export function RemindersView({
       setFCustomEndDate('');
       setFIsQuick(false);
       setFDueTime('');
-      setFAlertStartDate(todayIso);
+      setFAlertStartDate(addDaysToIso(todayIso, 1));
       setFRepeatDaily(false);
       setFTrackKm(false);
       setFStartKm(carProfile.currentKm !== undefined ? String(carProfile.currentKm) : '150000');
@@ -516,7 +490,7 @@ export function RemindersView({
       setFNotifyEnabled(true);
       setFLeadMonths('2');
       setFLeadDays('0');
-      setFNotifyEmail(true);
+      setFNotifyEmail(false);
       setFNotifyWhatsapp(true);
       setFRenewable(true);
       setFCapacityPct('');
@@ -565,9 +539,40 @@ export function RemindersView({
     setShowForm(true);
   }
 
+  function captureDesktopFocusedInputAndPreventBlur(e: React.SyntheticEvent) {
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    if (active === qTitleInputRef.current) {
+      qFocusedInputKindRef.current = 'title';
+    } else if (active === qNotesInputRef.current) {
+      qFocusedInputKindRef.current = 'notes';
+    } else {
+      qFocusedInputKindRef.current = null;
+    }
+    e.preventDefault();
+  }
+
+  function restoreDesktopKeyboardIfNeeded() {
+    const kind = qFocusedInputKindRef.current;
+    qFocusedInputKindRef.current = null;
+    const target =
+      kind === 'notes'
+        ? qNotesInputRef.current
+        : kind === 'title'
+          ? qTitleInputRef.current
+          : null;
+    if (target && document.activeElement !== target) {
+      target.focus({ preventScroll: true });
+    }
+  }
+
+  const keepDesktopKeyboardProps = {
+    onPointerDown: captureDesktopFocusedInputAndPreventBlur,
+    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+  };
+
   function applyQuickHoursPreset(
     hours: number,
-    presetKey: '1h' | '2h' | '3h' | '6h' | 'custom_h'
+    presetKey: '1h' | '3h' | '6h' | '12h'
   ) {
     const cleanHours = Math.max(1, Math.min(720, Math.round(hours)));
     const targetDt = new Date(Date.now() + cleanHours * 3_600_000);
@@ -575,6 +580,7 @@ export function RemindersView({
     setQAlertStartDate(toLocalIsoDate(targetDt));
     setQDueTime(formatTimeHHMM(targetDt));
     setQTargetAtMsOverride(targetDt.getTime());
+    restoreDesktopKeyboardIfNeeded();
   }
 
   function applyQuickTomorrowPreset() {
@@ -583,25 +589,7 @@ export function RemindersView({
     setQAlertStartDate(tomorrowIso);
     setQDueTime((prev) => (prev && qPresetKey === 'tomorrow' ? prev : '09:00'));
     setQTargetAtMsOverride(null);
-  }
-
-  function applyQuickTodayPreset() {
-    setQPresetKey('custom');
-    setQAlertStartDate(todayIso);
-    if (!qDueTime) {
-      setQDueTime(formatTimeHHMM(new Date(Date.now() + 3_600_000)));
-    }
-    setQTargetAtMsOverride(null);
-  }
-
-  async function requestBrowserNotifications() {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    try {
-      const perm = await Notification.requestPermission();
-      setBrowserNotifyPerm(perm);
-    } catch {
-      // ignore permission request errors
-    }
+    restoreDesktopKeyboardIfNeeded();
   }
 
   async function handleAddQuickReminderDirect(payload: Omit<HomeReminderRecord, 'id'>) {
@@ -674,11 +662,12 @@ export function RemindersView({
       setNowMs(Date.now());
       setQTitle('');
       setQNotes('');
-      if (qPresetKey === '1h' || qPresetKey === '2h' || qPresetKey === '3h' || qPresetKey === '6h') {
-        const hrs = qPresetKey === '1h' ? 1 : qPresetKey === '2h' ? 2 : qPresetKey === '3h' ? 3 : 6;
+      if (qPresetKey === '1h' || qPresetKey === '3h' || qPresetKey === '6h' || qPresetKey === '12h') {
+        const hrs = qPresetKey === '1h' ? 1 : qPresetKey === '3h' ? 3 : qPresetKey === '6h' ? 6 : 12;
         applyQuickHoursPreset(hrs, qPresetKey);
-      } else if (qPresetKey === 'custom_h') {
-        applyQuickHoursPreset(Number(qCustomHours) || 4, 'custom_h');
+      } else if (qPresetKey === 'tomorrow') {
+        setQAlertStartDate(addDaysToIso(todayIso, 1));
+        setQTargetAtMsOverride(null);
       }
       setNotice({
         tone: 'ok',
@@ -871,43 +860,6 @@ export function RemindersView({
       setPendingDelete(null);
     } finally {
       setDeleting(false);
-    }
-  }
-
-  async function handleSaveNotifyCfg(e: React.FormEvent) {
-    e.preventDefault();
-    if (readOnly) return;
-    setSavingCfg(true);
-    try {
-      const nextPhone = cfgPhone.trim();
-      const nextKey = cfgCallmebotKey.trim() || undefined;
-      const phoneChanged =
-        nextPhone.replace(/[^\d]/g, '') !== notifyConfig.whatsappPhone.replace(/[^\d]/g, '');
-      const keyChanged = (nextKey || '') !== (notifyConfig.callmebotApiKey || '').trim();
-      await onSaveNotifyConfig({
-        ...notifyConfig,
-        defaultEmail: cfgEmail.trim() || 'mauminieri@gmail.com',
-        whatsappPhone: nextPhone,
-        callmebotApiKey: nextKey,
-        autoEmailOnOpen: cfgAutoEmail,
-        ...(phoneChanged || keyChanged
-          ? {
-              whatsappBotStatus: undefined,
-              whatsappBotStatusMessage: undefined,
-              whatsappBotResumeUrl: undefined,
-              whatsappBotResumePhone: undefined,
-              whatsappBotLastCheckedAt: undefined,
-              whatsappBotLastErrorHttp: undefined,
-            }
-          : {}),
-      });
-      setNotice({
-        tone: 'ok',
-        text: 'Preferenze notifiche Email / WhatsApp salvate.',
-      });
-      setShowNotifySettings(false);
-    } finally {
-      setSavingCfg(false);
     }
   }
 
@@ -1113,7 +1065,7 @@ export function RemindersView({
     if (!rawPhone.replace(/[^\d]/g, '') || !rawKey.trim()) {
       setNotice({
         tone: 'err',
-        text: 'Inserisci prima numero WhatsApp e API Key CallMeBot in Canali Avviso.',
+        text: 'Numero WhatsApp o API Key CallMeBot mancanti nella configurazione.',
       });
       return;
     }
@@ -1161,490 +1113,6 @@ export function RemindersView({
       });
     } finally {
       setSavingCfg(false);
-    }
-  }
-
-  const appsScriptSnippet = useMemo(() => {
-    const uidHint = ownerUid || '';
-    return `/**
- * Trigger giornaliero 24/7 su Google Apps Script (es. ogni mattina alle 08:30).
- * LEGGE LIVE i promemoria direttamente da Firestore (gen-lang-client-0721850501):
- * qualsiasi modifica fatta su My Home (es. "Avvisa quanti mesi prima" da 3 a 1,
- * durata, capacità batteria, completato o rinnovo) viene applicata AUTOMATICAMENTE.
- * Rileva anche HTTP 208 (Account CallMeBot in pausa), salva lo stato su Firestore e avvisa via email.
- *
- * Configurazione su script.google.com -> Impostazioni progetto:
- * 1) Proprietà script:
- *    - CALLMEBOT_PHONE   = 393XXXXXXXXX (il tuo numero con prefisso)
- *    - CALLMEBOT_API_KEY = la tua apikey ricevuta da CallMeBot
- *    - REMINDERS_EMAIL_TO = tua email destinatario (opzionale se già salvata in Canali Avviso)
- * 2) File manifest appsscript.json (Impostazioni progetto -> "Mostra file manifest"):
- *    assicurati che "oauthScopes" includa:
- *    "https://www.googleapis.com/auth/datastore"
- *    "https://www.googleapis.com/auth/script.external_request"
- *    "https://www.googleapis.com/auth/script.send_mail"
- */
-function attivaPromemoriaGiornalieri() {
-  var triggers = ScriptApp.getProjectTriggers();
-  for (var i = 0; i < triggers.length; i++) {
-    if (triggers[i].getHandlerFunction() === 'checkMyHomeRemindersDaily') {
-      ScriptApp.deleteTrigger(triggers[i]);
-    }
-  }
-  ScriptApp.newTrigger('checkMyHomeRemindersDaily')
-    .timeBased()
-    .everyDays(1)
-    .atHour(8)
-    .nearMinute(30)
-    .create();
-  checkMyHomeRemindersDaily();
-}
-
-function checkMyHomeRemindersDaily() {
-  var FIREBASE_PROJECT_ID = 'gen-lang-client-0721850501';
-  var FIRESTORE_DB_ID = 'ai-studio-30a168e3-8158-474f-b9f2-f717d7220314';
-  var BASE_DOCS_URL =
-    'https://firestore.googleapis.com/v1/projects/' +
-    FIREBASE_PROJECT_ID +
-    '/databases/' +
-    FIRESTORE_DB_ID +
-    '/documents';
-
-  var props = PropertiesService.getScriptProperties();
-  var oauthToken = getRemindersFirestoreToken_(props);
-  var ownerUid = (props.getProperty('FIREBASE_OWNER_UID') || props.getProperty('OWNER_UID') || ${JSON.stringify(uidHint)}).trim();
-  if (!ownerUid) {
-    var metaResp = UrlFetchApp.fetch(BASE_DOCS_URL + '/appMeta/owner', {
-      headers: { Authorization: 'Bearer ' + oauthToken },
-      muteHttpExceptions: true
-    });
-    if (metaResp.getResponseCode() >= 200 && metaResp.getResponseCode() < 300) {
-      var metaJson = JSON.parse(metaResp.getContentText() || '{}');
-      ownerUid =
-        (metaJson.fields && metaJson.fields.ownerUid && metaJson.fields.ownerUid.stringValue) || '';
-    }
-  }
-  if (!ownerUid) {
-    throw new Error('Impossibile determinare FIREBASE_OWNER_UID da appMeta/owner.');
-  }
-
-  var queryUrl = BASE_DOCS_URL + '/users/' + encodeURIComponent(ownerUid) + ':runQuery';
-  var queryPayload = {
-    structuredQuery: {
-      from: [{ collectionId: 'homeArticles' }],
-      where: {
-        fieldFilter: {
-          field: { fieldPath: 'room' },
-          op: 'IN',
-          value: {
-            arrayValue: {
-              values: [{ stringValue: '__promemoria__' }, { stringValue: '__macchina__' }]
-            }
-          }
-        }
-      }
-    }
-  };
-
-  var queryResp = UrlFetchApp.fetch(queryUrl, {
-    method: 'post',
-    contentType: 'application/json',
-    headers: { Authorization: 'Bearer ' + oauthToken },
-    payload: JSON.stringify(queryPayload),
-    muteHttpExceptions: true
-  });
-
-  var qCode = queryResp.getResponseCode();
-  if (qCode < 200 || qCode >= 300) {
-    throw new Error(
-      'Errore lettura Firestore HTTP ' +
-        qCode +
-        '. Verifica che appsscript.json abbia lo scope https://www.googleapis.com/auth/datastore. Dettagli: ' +
-        queryResp.getContentText()
-    );
-  }
-
-  var rows = JSON.parse(queryResp.getContentText() || '[]');
-  var liveReminders = [];
-  var firestoreEmail = '';
-  var firestorePhone = '';
-  var firestoreCallmebotKey = '';
-  var notifyConfigDocName = BASE_DOCS_URL + '/users/' + encodeURIComponent(ownerUid) + '/homeArticles/rem_notify_config';
-  var notifyConfigObj = {};
-  var carCurrentKm = 0;
-  var carBatteryCapacityPct = null;
-
-  rows.forEach(function (row) {
-    var doc = row && row.document;
-    if (!doc || !doc.fields) return;
-    var parts = String(doc.name || '').split('/');
-    var docId = parts[parts.length - 1] || '';
-    var fields = doc.fields;
-    var room = (fields.room && fields.room.stringValue) || '';
-    var specs = (fields.specs && fields.specs.stringValue) || '';
-    var rawJson = (fields.manualExtractText && fields.manualExtractText.stringValue) || '';
-
-    if (docId === 'rem_notify_config') {
-      if (doc.name) notifyConfigDocName = doc.name;
-      try {
-        var cfg = JSON.parse(rawJson || '{}');
-        if (cfg && typeof cfg === 'object') notifyConfigObj = cfg;
-        if (cfg.defaultEmail) firestoreEmail = String(cfg.defaultEmail).trim();
-        if (cfg.whatsappPhone) firestorePhone = String(cfg.whatsappPhone).replace(/[^\\d]/g, '');
-        if (cfg.callmebotApiKey) firestoreCallmebotKey = String(cfg.callmebotApiKey).trim();
-      } catch (e) {}
-      return;
-    }
-
-    if (room === '__macchina__') {
-      var kmMatch = specs.match(/(?:^|\\|)KM:(\\d+)/);
-      if (kmMatch) {
-        var kmVal = Number(kmMatch[1]);
-        if (kmVal > carCurrentKm) carCurrentKm = kmVal;
-      }
-      if (docId === 'car_profile_ea218es' && rawJson) {
-        try {
-          var carExtra = JSON.parse(rawJson);
-          if (typeof carExtra.batteryCapacityPct === 'number') {
-            carBatteryCapacityPct = carExtra.batteryCapacityPct;
-          }
-        } catch (e) {}
-      }
-      return;
-    }
-
-    if (room === '__promemoria__') {
-      var parsed = null;
-      try {
-        parsed = rawJson ? JSON.parse(rawJson) : null;
-      } catch (e) {
-        parsed = null;
-      }
-      if (parsed && typeof parsed === 'object') {
-        if (!parsed.title && fields.name && fields.name.stringValue) {
-          parsed.title = fields.name.stringValue;
-        }
-        liveReminders.push(parsed);
-      }
-    }
-  });
-
-  var sessionEmail = '';
-  try {
-    sessionEmail = (Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || '').trim();
-  } catch (e) {}
-
-  var EMAIL_TO = (props.getProperty('REMINDERS_EMAIL_TO') || firestoreEmail || sessionEmail || '').trim();
-  var WA_PHONE = (props.getProperty('CALLMEBOT_PHONE') || firestorePhone || '').replace(/[^\\d]/g, '');
-  var CALLMEBOT_KEY = (props.getProperty('CALLMEBOT_API_KEY') || firestoreCallmebotKey || '').trim();
-
-  var todayIso = Utilities.formatDate(new Date(), 'Europe/Rome', 'yyyy-MM-dd');
-  var todayParts = todayIso.split('-');
-  var todayUtc = Date.UTC(Number(todayParts[0]), Number(todayParts[1]) - 1, Number(todayParts[2]));
-
-  var emailAlerts = [];
-  var whatsappAlerts = [];
-
-  liveReminders.forEach(function (r) {
-    if (!r || r.completed || r.notifyEnabled === false) return;
-    if (r.lastNotifiedDate === todayIso) return;
-
-    if (r.isQuick) {
-      var quickStartIso =
-        normalizeIso_(r.alertStartDate) ||
-        normalizeIso_(r.customEndDate) ||
-        normalizeIso_(r.startDate) ||
-        todayIso;
-      if (todayIso < quickStartIso) return;
-      if (!r.repeatDaily && r.lastNotifiedDate) return;
-      var quickTimeNote = r.dueTime ? ' ore ' + r.dueTime : '';
-      var quickRepeatNote = r.repeatDaily ? ' · ogni giorno' : ' · avviso singolo';
-      var quickNotesPart = r.notes ? ' — ' + r.notes : '';
-      var quickLine =
-        '• [Rapido] ' +
-        r.title +
-        ' (dal ' +
-        quickStartIso +
-        quickTimeNote +
-        quickRepeatNote +
-        ')' +
-        quickNotesPart;
-      if (r.notifyEmail !== false) emailAlerts.push(quickLine);
-      if (r.notifyWhatsapp === true) whatsappAlerts.push(quickLine);
-      return;
-    }
-
-    var startIso = normalizeIso_(r.startDate) || todayIso;
-    var dueIso =
-      normalizeIso_(r.customEndDate) ||
-      addDurationToIso_(startIso, Number(r.durationYears) || 0, Number(r.durationMonths) || 0, Number(r.durationDays) || 0);
-    var warningStartIso = addDurationToIso_(
-      dueIso,
-      0,
-      -(Number(r.leadMonths) || 0),
-      -(Number(r.leadDays) || 0)
-    );
-
-    var dueParts = dueIso.split('-');
-    var dueUtc = Date.UTC(Number(dueParts[0]), Number(dueParts[1]) - 1, Number(dueParts[2]));
-    var diffDays = Math.round((dueUtc - todayUtc) / 86400000);
-
-    var isKmWarning = false;
-    var isKmOverdue = false;
-    var kmNote = '';
-    if (r.trackKm && Number(r.intervalKm) > 0 && carCurrentKm > 0) {
-      var baseKm = typeof r.startKm === 'number' ? r.startKm : carCurrentKm;
-      var kmElapsed = Math.max(0, Math.round(carCurrentKm - baseKm));
-      var kmRemaining = Math.round(Number(r.intervalKm) - kmElapsed);
-      var kmPct = (kmElapsed / Number(r.intervalKm)) * 100;
-      isKmOverdue = kmRemaining <= 0;
-      isKmWarning = kmPct >= 85 || kmRemaining <= 1500;
-      kmNote = ' · ' + kmElapsed + '/' + r.intervalKm + ' km';
-    }
-
-    var isOverdue = diffDays < 0 || isKmOverdue;
-    var isInWarningWindow = todayIso >= warningStartIso || isKmWarning || isOverdue;
-    Logger.log('Check "' + r.title + '": due=' + dueIso + ', warningStart=' + warningStartIso + ', inWindow=' + isInWarningWindow);
-    if (!isInWarningWindow) return;
-
-    var capPct =
-      typeof r.capacityPct === 'number'
-        ? r.capacityPct
-        : /batteria/i.test(String(r.title || '')) && carBatteryCapacityPct !== null
-          ? carBatteryCapacityPct
-          : null;
-    var capNote = capPct !== null ? ' · Capacità: ' + capPct + '%' : '';
-
-    var statusLabel =
-      diffDays < 0
-        ? 'SCADUTO da ' + Math.abs(diffDays) + ' gg'
-        : diffDays === 0
-          ? 'SCADE OGGI'
-          : 'mancano ' + diffDays + ' gg';
-    var line = '• ' + r.title + ' — ' + dueIso + ' (' + statusLabel + ')' + kmNote + capNote;
-
-    if (r.notifyEmail !== false) emailAlerts.push(line);
-    if (r.notifyWhatsapp === true) whatsappAlerts.push(line);
-  });
-
-  var whatsappFailureWarning = '';
-  if (whatsappAlerts.length > 0) {
-    if (!WA_PHONE || !CALLMEBOT_KEY) {
-      whatsappFailureWarning =
-        'WhatsApp non inviato: numero o API Key CallMeBot mancanti.';
-      saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
-        status: 'error',
-        httpCode: 0,
-        message: whatsappFailureWarning
-      });
-    } else {
-      var waBody =
-        '*My Home — Promemoria (' +
-        todayIso +
-        ')*\\n\\n' +
-        whatsappAlerts.join('\\n') +
-        '\\n\\nhttps://mauriziominieri.github.io/my-home/';
-      if (waBody.length > 1400) {
-        waBody = waBody.slice(0, 1397) + '...';
-      }
-      var waUrl =
-        'https://api.callmebot.com/whatsapp.php?phone=' +
-        encodeURIComponent(WA_PHONE) +
-        '&text=' +
-        encodeURIComponent(waBody) +
-        '&apikey=' +
-        encodeURIComponent(CALLMEBOT_KEY);
-      var resp = UrlFetchApp.fetch(waUrl, { muteHttpExceptions: true });
-      var code = resp.getResponseCode();
-      var respText = resp.getContentText() || '';
-      Logger.log('Risposta CallMeBot HTTP ' + code + ': ' + respText);
-
-      var isPaused =
-        code === 208 ||
-        /account\\s+is\\s*(?:<b>)?\\s*paused|send\\s+the\\s+word\\s*["'<>b]*\\s*resume/i.test(respText);
-      var isErr =
-        !isPaused &&
-        (code < 200 ||
-          code >= 300 ||
-          /apikey\\s+is\\s+invalid|phone\\s+number\\s+is\\s+not\\s+valid|not\\s+activated|cannot\\s+send/i.test(respText));
-
-      if (isPaused) {
-        var urlMatch = respText.match(/https:\\/\\/wa\\.me\\/[^\\s"'<>]+/i);
-        var phoneMatch = respText.match(/to\\s+your\\s+bot\\s*\\(?\\s*(\\+[\\d\\s]{6,22})\\s*\\)?/i);
-        var resumeUrl = urlMatch ? urlMatch[0] : 'https://wa.me/34644992698?text=Resume';
-        var resumePhone = phoneMatch ? phoneMatch[1].trim() : '+34 644 99 26 98';
-        var pauseMsg =
-          'Account CallMeBot in pausa (HTTP ' +
-          code +
-          '). Invia "resume" al bot WhatsApp (' +
-          resumePhone +
-          ') e verifica da My Home.';
-        whatsappFailureWarning =
-          'ATTENZIONE WHATSAPP IN PAUSA (HTTP ' +
-          code +
-          '): invia "resume" al bot ' +
-          resumePhone +
-          ' -> ' +
-          resumeUrl;
-        saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
-          status: 'paused',
-          httpCode: code,
-          message: pauseMsg,
-          resumeUrl: resumeUrl,
-          resumePhone: resumePhone
-        });
-      } else if (isErr) {
-        var cleanErr = respText.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 180);
-        var errMsg = 'Errore CallMeBot HTTP ' + code + (cleanErr ? ': ' + cleanErr : '.');
-        whatsappFailureWarning = 'ATTENZIONE WHATSAPP NON INVIATO (' + errMsg + ')';
-        saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
-          status: 'error',
-          httpCode: code,
-          message: errMsg
-        });
-      } else {
-        saveCallMeBotStatusToFirestore_(notifyConfigDocName, notifyConfigObj, oauthToken, {
-          status: 'ok',
-          httpCode: code,
-          message: 'Bot WhatsApp CallMeBot attivo.'
-        });
-      }
-    }
-  }
-
-  if ((emailAlerts.length > 0 || whatsappFailureWarning) && EMAIL_TO) {
-    var emailSections = [];
-    if (emailAlerts.length > 0) {
-      emailSections.push('Promemoria giornalieri My Home (' + todayIso + '):\\n\\n' + emailAlerts.join('\\n'));
-    }
-    if (whatsappFailureWarning) {
-      emailSections.push('⚠️ ' + whatsappFailureWarning);
-    }
-    emailSections.push('Apri https://mauriziominieri.github.io/my-home/ per gestire o verificare lo stato WhatsApp.');
-    var emailSubject =
-      emailAlerts.length > 0
-        ? '[My Home] ' + emailAlerts.length + ' scadenze in corso' + (whatsappFailureWarning ? ' (WhatsApp in pausa)' : '')
-        : '[My Home] Azione richiesta: bot WhatsApp CallMeBot da riattivare';
-    MailApp.sendEmail(EMAIL_TO, emailSubject, emailSections.join('\\n\\n'));
-  }
-}
-
-function saveCallMeBotStatusToFirestore_(docUrl, currentCfg, oauthToken, info) {
-  try {
-    if (!docUrl || !oauthToken) return;
-    var nextCfg = {};
-    if (currentCfg && typeof currentCfg === 'object') {
-      for (var k in currentCfg) {
-        if (Object.prototype.hasOwnProperty.call(currentCfg, k)) {
-          nextCfg[k] = currentCfg[k];
-        }
-      }
-    }
-    nextCfg.whatsappBotStatus = info.status;
-    nextCfg.whatsappBotStatusMessage = String(info.message || '').slice(0, 300);
-    nextCfg.whatsappBotLastCheckedAt = Date.now();
-    if (info.status === 'ok') {
-      delete nextCfg.whatsappBotResumeUrl;
-      delete nextCfg.whatsappBotResumePhone;
-      delete nextCfg.whatsappBotLastErrorHttp;
-    } else {
-      if (info.resumeUrl) nextCfg.whatsappBotResumeUrl = info.resumeUrl;
-      if (info.resumePhone) nextCfg.whatsappBotResumePhone = info.resumePhone;
-      if (typeof info.httpCode === 'number') nextCfg.whatsappBotLastErrorHttp = info.httpCode;
-    }
-    UrlFetchApp.fetch(docUrl + '?updateMask.fieldPaths=manualExtractText', {
-      method: 'patch',
-      contentType: 'application/json',
-      headers: { Authorization: 'Bearer ' + oauthToken },
-      payload: JSON.stringify({
-        fields: {
-          manualExtractText: {
-            stringValue: JSON.stringify(nextCfg).slice(0, 12000)
-          }
-        }
-      }),
-      muteHttpExceptions: true
-    });
-  } catch (err) {
-    Logger.log('Errore salvataggio stato WhatsApp su Firestore: ' + err);
-  }
-}
-
-function getRemindersFirestoreToken_(props) {
-  var saRaw = props.getProperty('FIREBASE_SERVICE_ACCOUNT');
-  if (saRaw && saRaw.trim()) {
-    var sa = JSON.parse(saRaw);
-    var now = Math.floor(Date.now() / 1000);
-    var header = Utilities.base64EncodeWebSafe(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).replace(/=+$/, '');
-    var claim = Utilities.base64EncodeWebSafe(
-      JSON.stringify({
-        iss: sa.client_email,
-        scope: 'https://www.googleapis.com/auth/datastore',
-        aud: 'https://oauth2.googleapis.com/token',
-        exp: now + 3600,
-        iat: now
-      })
-    ).replace(/=+$/, '');
-    var sigBytes = Utilities.computeRsaSha256Signature(header + '.' + claim, sa.private_key);
-    var sig = Utilities.base64EncodeWebSafe(sigBytes).replace(/=+$/, '');
-    var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
-      method: 'post',
-      payload: {
-        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-        assertion: header + '.' + claim + '.' + sig
-      },
-      muteHttpExceptions: true
-    });
-    var json = JSON.parse(res.getContentText() || '{}');
-    if (json.access_token) return json.access_token;
-    throw new Error('Errore token Service Account: ' + res.getContentText());
-  }
-  return ScriptApp.getOAuthToken();
-}
-
-function normalizeIso_(raw) {
-  if (!raw) return '';
-  var s = String(raw).trim();
-  var mIso = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
-  if (mIso) return mIso[1] + '-' + mIso[2] + '-' + mIso[3];
-  var mIt = s.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})$/);
-  if (mIt) {
-    var dd = mIt[1].length < 2 ? '0' + mIt[1] : mIt[1];
-    var mm = mIt[2].length < 2 ? '0' + mIt[2] : mIt[2];
-    return mIt[3] + '-' + mm + '-' + dd;
-  }
-  return '';
-}
-
-function addDurationToIso_(iso, years, months, days) {
-  var p = iso.split('-');
-  var dt = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
-  var totalMonths = Math.round((years || 0) * 12 + (months || 0));
-  if (totalMonths !== 0) {
-    var origDay = dt.getUTCDate();
-    dt.setUTCDate(1);
-    dt.setUTCMonth(dt.getUTCMonth() + totalMonths);
-    var maxDays = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
-    dt.setUTCDate(Math.min(origDay, maxDays));
-  }
-  if (days) {
-    dt.setUTCDate(dt.getUTCDate() + Math.round(days));
-  }
-  var y = dt.getUTCFullYear();
-  var m = String(dt.getUTCMonth() + 1);
-  if (m.length < 2) m = '0' + m;
-  var d = String(dt.getUTCDate());
-  if (d.length < 2) d = '0' + d;
-  return y + '-' + m + '-' + d;
-}`;
-  }, [ownerUid]);
-
-  function handleCopyAppsScript() {
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(appsScriptSnippet).then(() => {
-        setCopiedScript(true);
-        window.setTimeout(() => setCopiedScript(false), 2500);
-      });
     }
   }
 
@@ -1718,7 +1186,6 @@ function addDurationToIso_(iso, years, months, days) {
         sendingWhatsappBot={sendingWhatsappBot}
         verifyingWhatsappBot={verifyingWhatsappBot}
         savingCfg={savingCfg}
-        browserNotifyPerm={browserNotifyPerm}
         notice={notice}
         onDismissNotice={() => setNotice(null)}
         filterCategory={filterCategory}
@@ -1727,14 +1194,6 @@ function addDurationToIso_(iso, years, months, days) {
         onOpenNewForm={openNewForm}
         onOpenEditForm={openEditForm}
         onOpenActionsSheet={(entry) => setMobileActionTarget(entry)}
-        onOpenNotifySettings={() => {
-          setCfgEmail(notifyConfig.defaultEmail);
-          setCfgPhone(notifyConfig.whatsappPhone);
-          setCfgCallmebotKey(notifyConfig.callmebotApiKey || '');
-          setCfgAutoEmail(notifyConfig.autoEmailOnOpen);
-          setShowNotifySettings(true);
-        }}
-        onOpenAppsScriptModal={() => setShowAppsScriptModal(true)}
         onAddQuickReminder={handleAddQuickReminderDirect}
         onQuickAddPreset={handleQuickAddPreset}
         onCompleteQuickToday={handleCompleteQuickToday}
@@ -1747,7 +1206,6 @@ function addDurationToIso_(iso, years, months, days) {
         onVerifyWhatsappBot={() => handleVerifyWhatsappBot()}
         onClearWhatsappBotAlert={handleClearWhatsappBotAlert}
         onMarkNotifiedToday={onMarkNotifiedToday}
-        onRequestBrowserNotifications={requestBrowserNotifications}
       />
 
       {/* DESKTOP VIEW (>= 768px) */}
@@ -1775,32 +1233,6 @@ function addDurationToIso_(iso, years, months, days) {
               <span>Nuovo promemoria</span>
             </button>
           )}
-
-          {!readOnly && (
-            <button
-              type="button"
-              onClick={() => {
-                setCfgEmail(notifyConfig.defaultEmail);
-                setCfgPhone(notifyConfig.whatsappPhone);
-                setCfgCallmebotKey(notifyConfig.callmebotApiKey || '');
-                setCfgAutoEmail(notifyConfig.autoEmailOnOpen);
-                setShowNotifySettings(true);
-              }}
-              className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl transition-colors whitespace-nowrap"
-            >
-              <Settings className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
-              <span>Canali Avviso</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setShowAppsScriptModal(true)}
-            className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 rounded-xl transition-colors whitespace-nowrap"
-          >
-            <Clock className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
-            <span>Auto 24/7</span>
-          </button>
         </div>
       </div>
 
@@ -1859,7 +1291,7 @@ function addDurationToIso_(iso, years, months, days) {
                 {notifyConfig.whatsappBotStatus === 'paused'
                   ? `CallMeBot ha sospeso temporaneamente l'invio verso il tuo numero (${notifyConfig.whatsappBotResumePhone || '+34 644 99 26 98'}). Prima invia "resume" nella chat WhatsApp del bot, poi verifica qui sotto per riattivare e togliere l'avviso.`
                   : notifyConfig.whatsappBotStatusMessage ||
-                    'Controlla numero WhatsApp e API Key CallMeBot in Canali Avviso.'}
+                    'Verifica numero WhatsApp e API Key CallMeBot salvati.'}
               </p>
               {notifyConfig.whatsappBotLastCheckedAt && (
                 <div className="text-[11px] font-mono text-rose-700/80 dark:text-rose-300/80">
@@ -1900,23 +1332,6 @@ function addDurationToIso_(iso, years, months, days) {
                         ? '2. Verifica e riattiva'
                         : 'Verifica bot WA'}
                   </span>
-                </button>
-              )}
-
-              {!readOnly && notifyConfig.whatsappBotStatus === 'error' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCfgEmail(notifyConfig.defaultEmail);
-                    setCfgPhone(notifyConfig.whatsappPhone);
-                    setCfgCallmebotKey(notifyConfig.callmebotApiKey || '');
-                    setCfgAutoEmail(notifyConfig.autoEmailOnOpen);
-                    setShowNotifySettings(true);
-                  }}
-                  className="min-h-[42px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-900 dark:text-rose-100 bg-white/90 dark:bg-slate-900 border border-rose-300 dark:border-rose-500/40 hover:bg-rose-100 dark:hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap"
-                >
-                  <Settings className="w-3.5 h-3.5 shrink-0" />
-                  <span>Canali Avviso</span>
                 </button>
               )}
 
@@ -2123,20 +1538,12 @@ function addDurationToIso_(iso, years, months, days) {
                 {qDueTime ? ` · ${qDueTime}` : ''}
                 {qRepeatDaily ? ' · ogni giorno' : ' · singolo'}
               </span>
-              {browserNotifyPerm === 'default' && (
-                <button
-                  type="button"
-                  onClick={() => void requestBrowserNotifications()}
-                  className="text-sky-600 dark:text-sky-400 hover:underline font-sans font-medium"
-                >
-                  Attiva avvisi browser
-                </button>
-              )}
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
             <input
+              ref={qTitleInputRef}
               type="text"
               required
               maxLength={80}
@@ -2147,6 +1554,7 @@ function addDurationToIso_(iso, years, months, days) {
               className="md:col-span-7 w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
             />
             <input
+              ref={qNotesInputRef}
               type="text"
               maxLength={240}
               value={qNotes}
@@ -2157,14 +1565,14 @@ function addDurationToIso_(iso, years, months, days) {
             />
           </div>
 
-          {/* Tasti rapidi: Tra N ore, Domani, Oggi */}
+          {/* Tasti rapidi: 1, 3, 6, 12, Domani, Data */}
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { key: '1h', hours: 1, label: 'Tra 1 ora' },
-                { key: '2h', hours: 2, label: 'Tra 2 ore' },
-                { key: '3h', hours: 3, label: 'Tra 3 ore' },
-                { key: '6h', hours: 6, label: 'Tra 6 ore' },
+                { key: '1h', hours: 1, label: '1h' },
+                { key: '3h', hours: 3, label: '3h' },
+                { key: '6h', hours: 6, label: '6h' },
+                { key: '12h', hours: 12, label: '12h' },
               ] as const
             ).map((btn) => {
               const active = qPresetKey === btn.key;
@@ -2172,6 +1580,7 @@ function addDurationToIso_(iso, years, months, days) {
                 <button
                   key={btn.key}
                   type="button"
+                  {...keepDesktopKeyboardProps}
                   onClick={() => applyQuickHoursPreset(btn.hours, btn.key)}
                   className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
                     active
@@ -2184,55 +1593,9 @@ function addDurationToIso_(iso, years, months, days) {
               );
             })}
 
-            <div
-              className={`inline-flex items-center rounded-xl border overflow-hidden ${
-                qPresetKey === 'custom_h'
-                  ? 'border-slate-900 dark:border-white bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                  : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() =>
-                  applyQuickHoursPreset(Math.max(1, Number(qCustomHours) || 1), 'custom_h')
-                }
-                className="min-h-[40px] md:min-h-[34px] pl-3 pr-1.5 py-1.5 text-xs font-semibold whitespace-nowrap"
-              >
-                Tra
-              </button>
-              <input
-                type="number"
-                min="1"
-                max="720"
-                value={qCustomHours}
-                aria-label="Numero di ore"
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setQCustomHours(val);
-                  const n = Number(val);
-                  if (Number.isFinite(n) && n >= 1) {
-                    applyQuickHoursPreset(n, 'custom_h');
-                  }
-                }}
-                className={`w-12 h-8 md:h-7 text-center text-sm md:text-xs font-mono font-bold rounded-lg border focus:outline-none ${
-                  qPresetKey === 'custom_h'
-                    ? 'bg-white/15 dark:bg-slate-900/15 border-white/25 dark:border-slate-900/25'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
-                }`}
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  applyQuickHoursPreset(Math.max(1, Number(qCustomHours) || 1), 'custom_h')
-                }
-                className="min-h-[40px] md:min-h-[34px] pl-1.5 pr-3 py-1.5 text-xs font-semibold whitespace-nowrap"
-              >
-                ore
-              </button>
-            </div>
-
             <button
               type="button"
+              {...keepDesktopKeyboardProps}
               onClick={applyQuickTomorrowPreset}
               className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
                 qPresetKey === 'tomorrow'
@@ -2245,10 +1608,24 @@ function addDurationToIso_(iso, years, months, days) {
 
             <button
               type="button"
-              onClick={applyQuickTodayPreset}
-              className="min-h-[40px] md:min-h-[34px] px-2.5 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+              onClick={() => {
+                setQPresetKey('custom');
+                setQTargetAtMsOverride(null);
+                qDateInputRef.current?.focus();
+                try {
+                  qDateInputRef.current?.showPicker?.();
+                } catch {
+                  // ignore unsupported showPicker
+                }
+              }}
+              className={`min-h-[40px] md:min-h-[34px] px-2.5 py-1.5 text-xs font-semibold rounded-xl border inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                qPresetKey === 'custom'
+                  ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-500/40'
+                  : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
             >
-              Oggi
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Data</span>
             </button>
           </div>
 
@@ -2261,6 +1638,7 @@ function addDurationToIso_(iso, years, months, days) {
                   <span>Data partenza avviso</span>
                 </span>
                 <input
+                  ref={qDateInputRef}
                   type="date"
                   required
                   value={normalizeReminderDateIso(qAlertStartDate) || todayIso}
@@ -2292,7 +1670,11 @@ function addDurationToIso_(iso, years, months, days) {
               <button
                 type="button"
                 aria-pressed={qRepeatDaily}
-                onClick={() => setQRepeatDaily((prev) => !prev)}
+                {...keepDesktopKeyboardProps}
+                onClick={() => {
+                  setQRepeatDaily((prev) => !prev);
+                  restoreDesktopKeyboardIfNeeded();
+                }}
                 className={`col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
                   qRepeatDaily
                     ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40'
@@ -2305,25 +1687,41 @@ function addDurationToIso_(iso, years, months, days) {
             </div>
 
             <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
-              <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300 px-1">
-                <label className="inline-flex items-center gap-1.5 min-h-[36px] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={qNotifyEmail}
-                    onChange={(e) => setQNotifyEmail(e.target.checked)}
-                    className="w-4 h-4 rounded accent-sky-600"
-                  />
+              <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 px-1">
+                <button
+                  type="button"
+                  aria-pressed={qNotifyEmail}
+                  {...keepDesktopKeyboardProps}
+                  onClick={() => {
+                    setQNotifyEmail((prev) => !prev);
+                    restoreDesktopKeyboardIfNeeded();
+                  }}
+                  className={`min-h-[36px] px-2.5 rounded-xl border inline-flex items-center gap-1.5 font-semibold transition-colors ${
+                    qNotifyEmail
+                      ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-500/40'
+                      : 'bg-slate-50 dark:bg-slate-950 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  <Mail className="w-3.5 h-3.5" />
                   <span>Email</span>
-                </label>
-                <label className="inline-flex items-center gap-1.5 min-h-[36px] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={qNotifyWhatsapp}
-                    onChange={(e) => setQNotifyWhatsapp(e.target.checked)}
-                    className="w-4 h-4 rounded accent-emerald-600"
-                  />
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={qNotifyWhatsapp}
+                  {...keepDesktopKeyboardProps}
+                  onClick={() => {
+                    setQNotifyWhatsapp((prev) => !prev);
+                    restoreDesktopKeyboardIfNeeded();
+                  }}
+                  className={`min-h-[36px] px-2.5 rounded-xl border inline-flex items-center gap-1.5 font-semibold transition-colors ${
+                    qNotifyWhatsapp
+                      ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40'
+                      : 'bg-slate-50 dark:bg-slate-950 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
                   <span>WA</span>
-                </label>
+                </button>
               </div>
 
               <button
@@ -3134,7 +2532,7 @@ function addDurationToIso_(iso, years, months, days) {
       </div>
 
       {/* ==================== PORTALED MODALS & BOTTOM SHEETS (ABOVE MOBILE DOCK) ==================== */}
-      {(mobileActionTarget || (showForm && !readOnly) || (showNotifySettings && !readOnly) || showAppsScriptModal || pendingDelete) &&
+      {(mobileActionTarget || (showForm && !readOnly) || pendingDelete) &&
         (() => {
           const modalsPortalNode = (
             <>
@@ -3144,7 +2542,7 @@ function addDurationToIso_(iso, years, months, days) {
                   mobileBreakpoint="md"
                   onDismiss={() => setMobileActionTarget(null)}
                   backdropClassName="md:hidden fixed inset-0 z-[85] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs animate-sheet-backdrop-in"
-                  sheetClassName="w-full bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))] max-h-[88dvh] overflow-y-auto animate-sheet-slide-up"
+                  sheetClassName="w-full bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))] max-h-[min(88dvh,100%)] overflow-y-auto animate-sheet-slide-up"
                   ariaLabel={mobileActionTarget.reminder.title}
                 >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto my-3" />
@@ -3317,7 +2715,7 @@ function addDurationToIso_(iso, years, months, days) {
           onSubmit={handleSubmitForm}
           onDismiss={() => setShowForm(false)}
           backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-3xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden animate-sheet-slide-up"
+          sheetClassName="w-full md:max-w-3xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl flex flex-col max-h-[min(92vh,100%)] overflow-hidden animate-sheet-slide-up"
           ariaLabel={editingId ? 'Modifica promemoria' : 'Nuovo promemoria'}
         >
             <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
@@ -3677,255 +3075,6 @@ function addDurationToIso_(iso, years, months, days) {
               >
                 {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Crea promemoria'}
               </button>
-            </div>
-        </SwipeableSheet>
-      )}
-
-      {/* ==================== MODAL / BOTTOM SHEET: CANALI AVVISO ==================== */}
-      {showNotifySettings && !readOnly && (
-        <SwipeableSheet
-          asForm
-          mobileBreakpoint="md"
-          disabled={savingCfg}
-          onSubmit={handleSaveNotifyCfg}
-          onDismiss={() => setShowNotifySettings(false)}
-          backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-sheet-slide-up"
-          ariaLabel="Canali Avviso Email e WhatsApp"
-        >
-            <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
-
-            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
-              <h2 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100">
-                Canali Avviso Email &amp; WhatsApp
-              </h2>
-              <button
-                type="button"
-                aria-label="Chiudi impostazioni canali"
-                onClick={() => setShowNotifySettings(false)}
-                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto text-xs">
-              <label className="space-y-1 block">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">
-                  Email destinatario avvisi *
-                </span>
-                <input
-                  type="email"
-                  required
-                  value={cfgEmail}
-                  onChange={(e) => setCfgEmail(e.target.value)}
-                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
-                />
-              </label>
-
-              <label className="space-y-1 block">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">
-                  Numero WhatsApp (con prefisso 39...)
-                </span>
-                <input
-                  type="text"
-                  placeholder="Es. 393401234567"
-                  value={cfgPhone}
-                  onChange={(e) => setCfgPhone(e.target.value)}
-                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                />
-              </label>
-
-              <label className="space-y-1 block">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">
-                  CallMeBot API Key (opzionale, salvata sul tuo Firestore privato)
-                </span>
-                <input
-                  type="text"
-                  placeholder="Es. 4355591 (solo uso privato)"
-                  value={cfgCallmebotKey}
-                  onChange={(e) => setCfgCallmebotKey(e.target.value)}
-                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
-                />
-              </label>
-
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    <span>Stato Bot CallMeBot:</span>
-                    {notifyConfig.whatsappBotStatus === 'paused' ? (
-                      <span className="text-rose-600 dark:text-rose-400">
-                        In pausa (HTTP {notifyConfig.whatsappBotLastErrorHttp || 208})
-                      </span>
-                    ) : notifyConfig.whatsappBotStatus === 'error' ? (
-                      <span className="text-rose-600 dark:text-rose-400">Errore</span>
-                    ) : notifyConfig.whatsappBotStatus === 'ok' ? (
-                      <span className="text-emerald-600 dark:text-emerald-400">Attivo</span>
-                    ) : (
-                      <span className="text-slate-500 dark:text-slate-400">Da verificare</span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {notifyConfig.whatsappBotStatus === 'paused' && (
-                      <a
-                        href={
-                          notifyConfig.whatsappBotResumeUrl ||
-                          'https://wa.me/34644992698?text=Resume'
-                        }
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[40px] md:min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
-                      >
-                        <span>Invia resume</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      disabled={verifyingWhatsappBot || !cfgPhone.trim() || !cfgCallmebotKey.trim()}
-                      onClick={() => void handleVerifyWhatsappBot(cfgPhone, cfgCallmebotKey)}
-                      className="min-h-[40px] md:min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg disabled:opacity-50"
-                    >
-                      <RefreshCw
-                        className={`w-3 h-3 ${verifyingWhatsappBot ? 'animate-spin' : ''}`}
-                      />
-                      <span>{verifyingWhatsappBot ? 'Test...' : 'Testa Bot WhatsApp'}</span>
-                    </button>
-                  </div>
-                </div>
-                {notifyConfig.whatsappBotStatusMessage && (
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                    {notifyConfig.whatsappBotStatusMessage}
-                  </p>
-                )}
-              </div>
-
-              <label className="flex items-start gap-2.5 min-h-[44px] cursor-pointer pt-1">
-                <input
-                  type="checkbox"
-                  checked={cfgAutoEmail}
-                  onChange={(e) => setCfgAutoEmail(e.target.checked)}
-                  className="w-4 h-4 mt-0.5 rounded border-slate-300 dark:border-slate-700 accent-brand-600 shrink-0"
-                />
-                <span className="text-slate-700 dark:text-slate-300 leading-relaxed">
-                  Invia automaticamente una volta al giorno il riepilogo via Gmail all&apos;apertura
-                  dell&apos;app (quando Gmail è già connesso)
-                </span>
-              </label>
-            </div>
-
-            <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowNotifySettings(false)}
-                className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
-              >
-                Annulla
-              </button>
-              <button
-                type="submit"
-                disabled={savingCfg}
-                className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl disabled:opacity-50"
-              >
-                {savingCfg ? 'Salvataggio...' : 'Salva preferenze'}
-              </button>
-            </div>
-        </SwipeableSheet>
-      )}
-
-      {/* ==================== MODAL / BOTTOM SHEET: AUTOMAZIONE 24/7 APPS SCRIPT ==================== */}
-      {showAppsScriptModal && (
-        <SwipeableSheet
-          mobileBreakpoint="md"
-          onDismiss={() => setShowAppsScriptModal(false)}
-          backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-2xl bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-sheet-slide-up"
-          ariaLabel="Notifiche Automatiche 24/7 Google Apps Script"
-        >
-            <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
-
-            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>Notifiche Automatiche 24/7 (Google Apps Script)</span>
-              </h3>
-              <button
-                type="button"
-                aria-label="Chiudi finestra Apps Script"
-                onClick={() => setShowAppsScriptModal(false)}
-                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 space-y-3 text-xs text-slate-600 dark:text-slate-300 overflow-y-auto">
-              <p className="leading-relaxed">
-                Poiché il sito su GitHub Pages gira solo quando apri il browser, per ricevere Email e
-                WhatsApp (via CallMeBot) ogni mattina anche a telefono e PC spenti incolla questa
-                funzione nel tuo progetto{' '}
-                <a
-                  href={APPS_SCRIPT_PROJECT_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-sky-600 dark:text-sky-400 underline font-semibold"
-                >
-                  Google Apps Script
-                </a>{' '}
-                (file repo{' '}
-                <code className="font-mono text-sky-700 dark:text-sky-300">
-                  apps-script/notifiche_promemoria_giornaliere.js
-                </code>
-                ) e imposta un attivatore giornaliero su{' '}
-                <code className="font-mono text-sky-700 dark:text-sky-300">
-                  checkMyHomeRemindersDaily
-                </code>{' '}
-                (es. 08:00–09:00).
-              </p>
-
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-[11px] space-y-1.5">
-                <div className="font-semibold text-slate-800 dark:text-slate-200">
-                  Sincronizzazione automatica con My Home (Firestore live) &amp; sicurezza CallMeBot:
-                </div>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  1. Lo script legge in tempo reale tutti i promemoria dal tuo Firestore: se cambi{' '}
-                  <em>&quot;Avvisa quanti mesi prima&quot;</em> (es. da 3 a 1 mese), date, canali o
-                  stato nell&apos;app, gli avvisi Email e WhatsApp si aggiornano da soli senza ritoccare
-                  Apps Script.
-                </p>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  2. Su Google Apps Script apri{' '}
-                  <strong>Impostazioni progetto → Proprietà script</strong> e aggiungi{' '}
-                  <code className="font-mono">CALLMEBOT_PHONE</code> e{' '}
-                  <code className="font-mono">CALLMEBOT_API_KEY</code>; abilita inoltre{' '}
-                  <strong>Mostra file manifest &quot;appsscript.json&quot;</strong> e verifica che{' '}
-                  <code className="font-mono">oauthScopes</code> includa{' '}
-                  <code className="font-mono">https://www.googleapis.com/auth/datastore</code>.
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    Codice Google Apps Script
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCopyAppsScript}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-xl border border-slate-700"
-                  >
-                    {copiedScript ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedScript ? 'Copiato!' : 'Copia codice'}</span>
-                  </button>
-                </div>
-                <pre className="p-3 rounded-2xl bg-slate-950 text-slate-100 font-mono text-[11px] overflow-x-auto max-h-64 overflow-y-auto border border-slate-800">
-                  {appsScriptSnippet}
-                </pre>
-              </div>
             </div>
         </SwipeableSheet>
       )}

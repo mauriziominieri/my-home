@@ -2087,7 +2087,7 @@ export function CarView({
           onSubmit={handleSubmitPolicy}
           onDismiss={() => setEditingPolicy(false)}
           backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-3xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          sheetClassName="w-full sm:max-w-3xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={`Modifica Polizza ${policyDraft.company}`}
         >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
@@ -2300,7 +2300,7 @@ export function CarView({
           onSubmit={handleSubmitProfile}
           onDismiss={() => setEditingProfile(false)}
           backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-4xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          sheetClassName="w-full sm:max-w-4xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={`Modifica Scheda Veicolo ${profile.plate}`}
         >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
@@ -2765,7 +2765,7 @@ export function CarView({
             resetLogForm();
           }}
           backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-2xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          sheetClassName="w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={editingLogId ? 'Modifica intervento' : `Nuovo intervento ${profile.plate}`}
         >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />

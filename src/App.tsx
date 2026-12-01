@@ -574,6 +574,12 @@ import {
   VAULT_UPDATED_EVENT,
 } from './utils/documentVault';
 import {
+  articleToRecurringConfig,
+  RECURRING_DOCS_CONFIG_DOC_ID,
+  recurringConfigToArticlePayload,
+  RecurringDocumentsConfig,
+} from './utils/recurringDocuments';
+import {
   derivePlantParamsFromBills,
   extractPdfTextFromBytes,
   extractPodCodeFromText,
@@ -5820,6 +5826,10 @@ export default function App() {
     await handleUpdateArticle(id, homeDocumentToArticlePayload(docItem));
   }
 
+  async function handleSaveRecurringDocsConfig(cfg: RecurringDocumentsConfig) {
+    await handleUpdateArticle(RECURRING_DOCS_CONFIG_DOC_ID, recurringConfigToArticlePayload(cfg));
+  }
+
   async function handleAddReminder(reminder: Omit<HomeReminderRecord, 'id'>) {
     await handleAddArticle(reminderToArticlePayload(reminder), 'rem');
   }
@@ -6316,8 +6326,15 @@ export default function App() {
   const homeDocuments = useMemo(
     () =>
       homeArticles
-        .filter((a) => a.room === SYSTEM_ROOM_DOCUMENTS)
+        .filter(
+          (a) => a.room === SYSTEM_ROOM_DOCUMENTS && a.id !== RECURRING_DOCS_CONFIG_DOC_ID
+        )
         .map(articleToHomeDocument),
+    [homeArticles]
+  );
+
+  const recurringDocsConfig = useMemo(
+    () => articleToRecurringConfig(homeArticles),
     [homeArticles]
   );
 
@@ -7672,8 +7689,8 @@ export default function App() {
         )}
 
         {pendingTrashMessages.length > 0 && (
-          <div className="fixed inset-0 z-50 bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-            <div className="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl max-w-lg w-full max-h-[92dvh] flex flex-col p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 shadow-2xl overflow-hidden">
+          <div className="fixed inset-0 z-50 bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop">
+            <div className="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl max-w-lg w-full max-h-[min(92dvh,100%)] flex flex-col p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 shadow-2xl overflow-hidden">
               <div className="sm:hidden w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto -mt-1 shrink-0" />
               <div className="flex items-start justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2.5">
@@ -7856,6 +7873,7 @@ export default function App() {
           {activeNav === 'documenti' && (
             <DocumentsView
               documents={homeDocuments}
+              recurringConfig={recurringDocsConfig}
               electricityBills={electricityBills}
               waterBills={waterBills}
               tariBills={tariBills}
@@ -7869,6 +7887,7 @@ export default function App() {
               onAddDocument={handleAddDocument}
               onUpdateDocument={handleUpdateDocument}
               onDeleteDocument={handleDeleteLinkedDocument}
+              onSaveRecurringConfig={handleSaveRecurringDocsConfig}
               onUploadLinkedDocument={handleUploadLinkedDocument}
               onAddElectricityBill={handleAddElectricityBill}
               onAddWaterBill={handleAddWaterBill}
@@ -8002,7 +8021,7 @@ export default function App() {
 
       {pendingDbActionModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-slate-950/60 backdrop-blur-xs"
           onClick={() => {
             if (!flushState.flushing) setPendingDbActionModal(null);
           }}
@@ -8012,7 +8031,7 @@ export default function App() {
             aria-modal="true"
             aria-labelledby="db-confirm-modal-title"
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+            className="w-full sm:max-w-lg max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
           >
             <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0">
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />

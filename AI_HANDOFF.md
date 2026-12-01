@@ -1,34 +1,47 @@
-# my-home — Istruzioni Tecniche & Passaggio di Consegne AI
+# my-home — Istruzioni Tecniche & Documento di Contesto AI
 
-> **Ultimo aggiornamento manuale:** `27/11/2026`
-> **Nota:** questo file `.md` **non si auto-genera** automaticamente a ogni modifica dell'app; va mantenuto manualmente quando cambiano architettura, flussi, componenti o API server.
-> **Scopo di questo file:** fornire a qualsiasi AI (Claude, ChatGPT, Gemini, Cursor, ecc.) tutto il contesto architetturale, le regole di sicurezza, le scorciatoie anti-spreco e la mappa completa dei file del progetto **my-home**, così da riprendere lo sviluppo subito senza consumare crediti in esplorazioni inutili.
+> **Ultimo aggiornamento:** `30/11/2026` (sezione **Documenti Periodici & Portali** in `DocumentsView` con link diretti Poste ISEE/INPS/AdE/NoiPA/ANPR, guide *"Dove cliccare"*, personalizzazione URL e archiviazione `REC:*`; safe-area iPhone Notch & Promemoria semplificati)
+> **REGOLA OBBLIGATORIA PER OGNI AI (Claude, ChatGPT, Gemini, Codex, Cursor, Copilot, ecc.):**
+> 1. **LEGGI QUESTO FILE PRIMA DI MODIFICARE QUALSIASI CODICE:** qui trovi architettura, regole Firestore, vincoli Vite/PWA/Render e mappa aggiornata di tutti i file, così eviti errori e regressioni.
+> 2. **AGGIORNA SEMPRE QUESTO DOCUMENTO QUANDO OPPORTUNO:** ogni volta che aggiungi, rimuovi o modifichi in modo significativo funzionalità, flussi utente, componenti, collezioni/regole Firestore, endpoint `server.ts`, variabili d'ambiente o dipendenze, **aggiorna `AI_HANDOFF.md`** (data, sezione coinvolta e nuovi file/comportamenti) prima di concludere il lavoro, così le altre AI che interverranno dopo avranno sempre il contesto esatto e aggiornato.
 
 ---
 
 ## 1. Regole Fondamentali (LEGGERE PRIMA DI TOCCARE QUALSIASI FILE)
 
-1. **ZERO CREDITI AI SU CONSUMI & BOLLETTE PDF STANDARD:**
+1. **PROTOCOLLO DI PASSAGGIO DI CONSEGNE TRA AI (`AI_HANDOFF.md` + `AGENTS.md`):**
+   - `AI_HANDOFF.md` **non si aggiorna da solo**: va mantenuto aggiornato da chiunque (umano o AI) apporti modifiche rilevanti al progetto.
+   - `src/components/InfoGuideView.tsx` importa `AI_HANDOFF.md?raw` per renderlo consultabile e scaricabile anche dentro l'app nella sezione **Info Utili**.
+   - Se cambi schema dati, permessi condivisi, UI mobile, Service Worker o endpoint backend, aggiorna le sezioni corrispondenti qui sotto (e in `firebase-blueprint.json` / `firestore.rules` quando tocchi Firestore).
+
+2. **ZERO CREDITI AI SU CONSUMI & BOLLETTE PDF STANDARD:**
    - **NON leggere mai** eventuali file binari o PDF in `public/assets/` (protetti in `.aiignore`).
    - Il parsing dei CSV/ZIP e-distribuzione (`src/utils/edistribuzioneCsv.ts`) e delle bollette PDF Edison / Octopus / Acegas Acqua / TARI (`src/utils/billImporter.ts`) è **100% locale e deterministico** nel browser (`pdfjs-dist`, `jszip`, regex), a **0 crediti AI**.
-   - **Smart Import Documenti:** `DocumentsView.tsx` prova sempre prima `extractPdfTextFromBytes` + `parseBillText` in locale (`0` chiamate server/AI); invoca `POST /api/documents/classify` (`server.ts`, modello `gemini-4-hydrogen` con fallback deterministico locale) solo per documenti generici, scansioni/immagini o PDF ambigui.
-   - L'estrazione dettagli prodotto e manuali da link passa da `server.ts` (`/api/researches/extract`, `/api/researches/fetch-document`, `/api/documents/download`, `/api/documents/inspect-link`).
+   - **Smart Import Documenti:** `DocumentsView.tsx` prova sempre prima `extractPdfTextFromBytes` + `parseBillText` in locale (`0` chiamate server/AI); invoca `POST /api/documents/classify` (`server.ts`, modello Gemini con fallback deterministico locale) solo per documenti generici, scansioni/immagini o PDF ambigui.
+   - L'estrazione dettagli prodotto e manuali da link passa da `server.ts` (`/api/researches/inspect`, `/api/researches/fetch-document`, `/api/documents/inspect-link`, `/api/articles/search`, `/api/articles/manual`).
 
-2. **PROGETTO FIREBASE UNIFICATO (`gen-lang-client-0721850501`):**
+3. **PROGETTO FIREBASE UNIFICATO (`gen-lang-client-0721850501`):**
    - `src/firebase.ts` usa **un solo progetto Firebase principale** letto da `firebase-applet-config.json`:
      - `projectId`: `gen-lang-client-0721850501`
      - `firestoreDatabaseId`: `ai-studio-30a168e3-8158-474f-b9f2-f717d7220314`
-     - Qui risiedono **Auth Google + Gmail OAuth (`connectGmailAccount()`) + tutti i dati Firestore + Vault PDF**.
+     - Qui risiedono **Auth Google + Gmail OAuth (`connectGmailAccount()`) + tutti i dati Firestore + Vault PDF (con supporto opzionale backend S3/Backblaze B2)**.
    - `getLegacyMigrationFirebase()` in `src/firebase.ts` mantiene un'app lazy secondaria esclusivamente per la migrazione one-click dal vecchio database gestito (`spiritual-bearing-sq7xb`) via `src/utils/legacyMigration.ts`.
-   - **VIETATO:** rimuovere `oAuthClientId` da `firebase-applet-config.json` o modificare `firestore.rules` senza aver verificato le autorizzazioni di deploy del progetto. In `src/firebase.ts` usa sempre i wrapper tracciati (`guardedSetDoc`, `guardedDeleteDoc`, `guardedWriteBatch`, `trackedGetDoc`, `trackedGetDocs`, `trackedOnSnapshot`).
+   - **VIETATO:** rimuovere `oAuthClientId` da `firebase-applet-config.json` o modificare `firestore.rules` senza aver verificato le autorizzazioni di deploy del progetto (`npx eslint firestore.rules`). In `src/firebase.ts` usa sempre i wrapper tracciati (`guardedSetDoc`, `guardedDeleteDoc`, `guardedWriteBatch`, `trackedGetDoc`, `trackedGetDocs`, `trackedOnSnapshot`).
 
-3. **MODALITÀ TEST BROWSER & QUOTA FIRESTORE (`src/firebase.ts`, `SettingsView.tsx`):**
-   - L'app supporta la **Modalità Test Browser (`firestoreWritesDisabled`)**: quando attiva, tutte le scritture/eliminazioni dati (prodotti, bollette, domotica, documenti, spesa, macchina, promemoria, Vinted, Vault) vengono simulate in locale con **0 scritture Firestore** e messe in coda (`localStorage`) con anteprima diff/dettagli e flush batch su conferma.
+4. **MODALITÀ TEST BROWSER & QUOTA FIRESTORE (`src/firebase.ts`, `SettingsView.tsx`):**
+   - L'app supporta la **Modalità Test Browser (`firestoreWritesDisabled`)**: quando attiva, tutte le scritture/eliminazioni dati (prodotti, bollette, domotica, documenti, spesa, macchina, promemoria, Vinted, Vault) vengono simulate in locale con **0 scritture Firestore** e messe in coda (`localStorage`) con anteprima diff/dettagli e flush batch su conferma (`SimulatedOpsQueueList.tsx`).
+   - È presente auto-flush automatico al reset giornaliero della quota Firestore (`00:00 PT / 09:00 IT`).
    - Le preferenze utente (`src/utils/appSettings.ts`, salvate in `users/{uid}/homeArticles/app_settings_state`) bypassano intenzionalmente il blocco Test Mode solo quando un valore cambia davvero (`1` scrittura Firestore, `0` letture).
-   - Il tracker giornaliero in `src/firebase.ts` (`myhome_firestore_daily_usage_v1`, storico 30 giorni in `SettingsView.tsx`) registra scritture, eliminazioni, scritture impostazioni, letture reali (esclusa cache offline Firestore) e operazioni risparmiate in Modalità Test rispetto ai limiti giornalieri gratuiti Spark (`20.000` scritture+eliminazioni/giorno, `50.000` letture/giorno).
+   - Il tracker giornaliero in `src/firebase.ts` (`myhome_firestore_daily_usage_v1`, storico 30 giorni in `SettingsView.tsx` + `GET /api/firestore/quota` con eventuale `GCP_MONITORING_SERVICE_ACCOUNT`) registra scritture, eliminazioni, scritture impostazioni, letture reali (esclusa cache offline Firestore) e operazioni risparmiate in Modalità Test rispetto ai limiti gratuiti Spark (`20.000` scritture+eliminazioni/giorno, `50.000` letture/giorno).
 
-4. **LINGUA, TEMA & VINCOLI UI / AMBIENTE:**
+5. **PWA, SERVICE WORKER, VITE 8 & BUILD RENDER:**
+   - **Vite 8 + `vite-plugin-pwa`:** in `vite.config.ts` mantenere `devOptions.enabled: false`. In sviluppo con Vite 8 e HMR disabilitato (`DISABLE_HMR=true`, `K_SERVICE`, `APP_URL`), `registerDevSW()` lancerebbe `SendBeforeConnectError: send was called before connect`. In build di produzione (`npm run build`), `VitePWA` genera comunque il Service Worker completo con `workbox.importScripts: ['push-sw.js']`.
+   - **Dipendenze di build su Render (`NODE_ENV=production`):** `vite`, `vite-plugin-pwa`, `@vitejs/plugin-react`, `@tailwindcss/vite`, `tailwindcss`, `tsx`, `web-push`, `@types/web-push` devono restare in `dependencies` (non in `devDependencies`) in `package.json`, altrimenti `vite build` su Render fallisce.
+   - **Icone App / PWA (`public/`):** `icon.svg`, `apple-touch-icon.png` (180×180 opaca), `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png` (safe-zone) usano il logo volpe + iniziali `MM` su sfondo `#020617` (`public/assets/aistudio/` contiene il sorgente caricato).
+
+6. **LINGUA, TEMA & VINCOLI UI / AMBIENTE:**
    - L'interfaccia è interamente in **italiano**, supporta **Dark Mode** (predefinita) e **Light Mode** + 5 palette accento dinamiche CSS (`sky`, `amber`, `emerald`, `teal`, `indigo` in `src/index.css` via variabili `--brand-*`), più densità compatta/normale e sidebar espandibile.
+   - **UX Mobile iOS / Android & Safe Area Notch:** evitare selezione testo accidentale sulle card touch (`select-none` / `-webkit-touch-callout: none` preservando input/textarea), usare feedback aptico (`src/utils/haptics.ts`, Android `navigator.vibrate` + fallback iOS Taptic Engine tramite `<input type="checkbox" switch>`), modali bottom-sheet swipeable (`src/components/SwipeableSheet.tsx` con `.safe-sheet-backdrop` in `src/index.css`) e rispettare sempre `env(safe-area-inset-top)` + `max-h-[min(...,100%)]` su `DocumentPreviewModal.tsx`, lightbox e modali fullscreen così i pulsanti superiori restino sempre cliccabili sotto il Notch/Dynamic Island iPhone.
    - **NON usare** `window.alert`, `window.confirm` o `window.open` (usa modali React custom o link/ancore `<a target="_blank" rel="noreferrer">`, es. `openVaultFileInNewTab`).
    - **NON cancellare** funzionalità esistenti né sostituire dati reali con dati finti.
 
@@ -38,87 +51,123 @@
 
 - **Repository GitHub:** `mauriziominieri/my-home`
 - **URL Produzione (GitHub Pages):** `https://mauriziominieri.github.io/my-home/`
-- **Proprietario:** `mauminieri@gmail.com` (`appMeta/owner` memorizza dinamicamente l'`ownerUid` su `gen-lang-client-0721850501`).
+- **Backend Render (`render.yaml`):** `my-home-backend` (`startCommand: npx tsx server.ts`, health check `/api/health`)
+- **Proprietario principale:** `mauminieri@gmail.com` (`appMeta/owner` memorizza dinamicamente l'`ownerUid` su `gen-lang-client-0721850501`).
+- **Partner autorizzati Spesa condivisa (`appMeta/spesaAccess` + `DEFAULT_SPESA_PARTNER_EMAILS`):** `dellangeloroberta@gmail.com`, `d0ppia3mmec@gmail.com`, più eventuali email aggiunte dinamicamente dall'owner nella UI Sync della Spesa.
 - **POD Luce:** `IT001E11251419` (6,0 kW impegnati; tariffa di riferimento Octopus Fissa 24M `0,1595 €/kWh` o config personalizzata in `homeConfig`).
 - **Impianto Clima:** Pompa di calore / centrale **Ariston NET** + termostati di zona **Rehau Nea Smart 2.0** (zone: `salone`, `roberta`, `bagno1`, `matrimoniale`, `bagno2`, `maurizio`) + **VMC**.
 - **Accoppiamento Riquadro Oggi ↔ Banner Autopilot (`src/App.tsx`):** modificare, aggiungere, incollare o eliminare sessioni NeaSmart nella data di oggi (`todayIso`) aggiorna automaticamente e atomicamente anche `CLIMATE_AUTOPILOT_DOC_ID` (`climate_autopilot_state`), mantenendo allineati il banner *Impianto Acceso* e la copia automatica giornaliera.
 - **Veicolo principale:** Fiat Panda targa **`EA218ES`**.
 - **Supermercati confrontati nella Spesa:** `IN'S`, `MD`, `CONAD`.
-- **Stack:** React 19, TypeScript, Vite 8 (`base: '/my-home/'` quando `GITHUB_PAGES=true`), Express (`server.ts`, porta `3000`), `@google/genai` (solo server-side), Recharts, Lucide Icons, Firebase v13, `pdfjs-dist`, `jszip`.
+- **Stack:** React 19, TypeScript, Vite 8 (`base: '/my-home/'` quando `GITHUB_PAGES=true`), Express (`server.ts`, porta `3000`), `@google/genai` (solo server-side), Recharts, Lucide Icons, Firebase v13, `pdfjs-dist`, `pdf-lib`, `jszip`, `web-push`, `vite-plugin-pwa`.
 
 ---
 
-## 3. Flusso Consumi & Bollette (Google Apps Script 24/7 + Sync Gmail Browser + Smart Import)
+## 3. Spesa 2.0 Condivisa, Sync Real-Time & Notifiche Push (`GroceryView` + `spesaPush`)
+
+1. **Modello Accesso Condiviso (`App.tsx`, `firestore.rules`):**
+   - `spesaOwnerUid` punta sempre all'house owner (`activeUid || publicOwnerUid` per l'owner; `publicOwnerUid` per i partner autorizzati e i visitatori in sola lettura).
+   - `canEditSpesa` abilita lettura e scrittura live su catalogo (`__spesa__`), lista attiva (`grocery_shopping_list_state`) e iscrizioni push (`spesa_push_subscriptions_state`) sia all'owner sia ai partner autorizzati (`isSpesaPartnerForUser()` in `firestore.rules`).
+   - Anche senza login (`readOnly`), i dispositivi leggono il catalogo `__spesa__` e `grocery_shopping_list_state` in tempo reale dal listener pubblico `publicOwnerUid`.
+2. **Sync Automatica Cross-Device (`GroceryView.tsx`, `carGroceryStore.ts`):**
+   - Spunte "Da comprare", voci rapide (`quickItems`), statistiche acquisti (`purchaseCounts`, `lastBoughtAt`), modifiche/aggiunte catalogo e svuotamento lista aggiornano subito lo stato locale (`localStorage`) con latenza 0 e sincronizzano automaticamente verso Firestore in modalità debounced (accorpando tocchi consecutivi in `1` operazione DB, con flush immediato su `visibilitychange` / `pagehide` e banner Undo/alert remoto).
+   - `grocery_shopping_list_state` salva anche `lastEvent` (`SpesaCloudEvent`: attore, `deviceId`, azione, riepilogo, timestamp) per mostrare alert in-app sugli altri dispositivi connessi e alimentare le notifiche push.
+3. **Notifiche Web Push in Background (`public/push-sw.js`, `src/utils/spesaPush.ts`, `server.ts`):**
+   - `public/push-sw.js` è importato nel Service Worker di `VitePWA` (`workbox.importScripts: ['push-sw.js']`) e gestisce gli eventi `push` e `notificationclick` aprendo direttamente `#spesa`.
+   - Le iscrizioni Web Push dei dispositivi autorizzati sono salvate in `users/{spesaOwnerUid}/homeArticles/spesa_push_subscriptions_state` (`room: '__spesa_push__'`).
+   - `server.ts` espone `GET /api/spesa/push/vapid-key` e `POST /api/spesa/push/notify` (verifica Firebase ID Token + invio tramite `web-push` escludendo il `deviceId` mittente + cleanup endpoint scaduti `404`/`410`). Su Render configurare `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` per mantenere stabili le chiavi tra riavvii.
+
+---
+
+## 4. Flusso Consumi, Bollette, Promemoria & Automazioni
 
 1. **Google Apps Script 24/7 (`apps-script/sync_consumi_edistribuzione.js` + `apps-script/notifiche_promemoria_giornaliere.js`):**
    - `sync_consumi_edistribuzione.js` (`syncMyHomeGmail24x7`) controlla ogni 10 minuti la INBOX Gmail per le curve di carico kWh **e-distribuzione** (`notifichemailped@enel.com` / `e-distribuzione`, oggetto `"Dettaglio curve di carico"`), salva `energyReadings` su Firestore e sposta nel Cestino solo quelle email già importate.
-   - `notifiche_promemoria_giornaliere.js` (`checkMyHomeRemindersDaily`) controlla 1 volta al giorno i promemoria e le scadenze auto su Firestore inviando Email + WhatsApp.
+   - `notifiche_promemoria_giornaliere.js` (`checkMyHomeRemindersDaily`) controlla 1 volta al giorno i promemoria (`__promemoria__`), le scadenze auto (`__macchina__`) e le attività giornaliere su Firestore inviando Email + WhatsApp.
 2. **Sync Gmail Consumi & Bollette via GitHub Actions (`scripts/sync_gmail_consumi_e_bollette.py`, ogni 10 min via `.github/workflows/sync-gmail-consumi-bollette-tariffe.yml`):**
    - Oltre alle curve di carico e-distribuzione (cestinate dopo il salvataggio), scansiona la INBOX ogni 10 minuti per bollette **Luce** (Edison, Octopus, Enel, Plenitude, ENGIE), **Acqua** (AcegasApsAmga) e **TARI** in qualsiasi formato allegato (`.pdf`, `.zip`, `.csv`, `.xml` FatturaPA, `.txt`, `.html` o corpo email), **senza mai cestinare le email delle bollette**, archivia il PDF nel Vault e invia notifica immediata **Email + WhatsApp** per ogni nuova bolletta importata.
 3. **Lettura nell'App React (`src/App.tsx`):**
-   - Quando l'utente è autenticato (`user?.uid`), sottoscrive in tempo reale con `trackedOnSnapshot` tutte le subcollection sotto `users/{uid}/...` e `appMeta/octopusTariff`, salvando i dati in cache `localStorage` (`myhome_readings_cache_last`, ecc.) per consultazione offline/sloggata.
+   - Quando l'utente è autenticato (`user?.uid`), sottoscrive in tempo reale con `trackedOnSnapshot` tutte le subcollection sotto `users/{uid}/...` e `appMeta/octopusTariff`, salvando i dati in cache `localStorage` per consultazione offline/sloggata.
    - Supporta la migrazione one-click dal vecchio database (`spiritual-bearing-sq7xb`) via `src/utils/legacyMigration.ts`.
 4. **Sync Gmail Istantaneo dal Browser (`src/utils/gmailSync.ts`):**
    - Pulsante **"Collega Gmail"** / **"Sincronizza Gmail"** visibile da loggati: scansiona la sola **INBOX** (mai Cestino/Spam) per estrarre bollette PDF **Edison/Octopus Luce**, **Acegas Acqua**, **TARI** e curve e-distribuzione, archiviando i PDF nel Vault Firestore e lasciando intatte in INBOX le email delle bollette.
 5. **Monitoraggio Tariffe (`scripts/check_octopus_tariff.py`):**
-   - Confronta i fornitori esterni con la tua offerta Octopus Fissa 24M (attiva dal 2027, 0,1595 €/kWh + 6 €/mese), salva su `appMeta/octopusTariff` (letto in `BillsView.tsx`) e invia Email + WhatsApp se un fornitore batte la tua offerta di almeno 5 €/anno.
+   - Confronta i fornitori esterni con l'offerta Octopus Fissa 24M (attiva dal 2027, 0,1595 €/kWh + 6 €/mese), salva su `appMeta/octopusTariff` (letto in `BillsView.tsx`) e invia Email + WhatsApp se un fornitore batte l'offerta di almeno 5 €/anno.
 
 ---
 
-## 4. Schema Firestore & Architettura `homeArticles` / `vaultFiles`
+## 5. Schema Firestore & Architettura `homeArticles` / `vaultFiles`
 
-Tutte le subcollection principali sotto `users/{userId}/`:
-- `appMeta/owner` & `appMeta/octopusTariff`
+Tutte le subcollection principali sotto `users/{userId}/` e metadati globali:
+- `appMeta/owner`, `appMeta/octopusTariff`, `appMeta/spesaAccess` (lista `partnerEmails` autorizzate alla Spesa condivisa)
 - `energyReadings/{day_YYYYMMDD}` (`ownerId`, `date`, `f1Kwh`..`f3Kwh`, `totalKwh`, `peakKw`, `estimatedCostEur`, `source`, `notes?`, `createdAt`)
 - `homeConfig/main`
 - `climateLogs/{logId}` (`auto_YYYYMMDD` per Autopilot Clima, `log_YYYYMMDD_*` per inserimenti manuali) + `vmcDays/{vmc_YYYYMMDD}`
 - `electricityBills/{billId}`, `waterBills/{billId}`, `tariBills/{billId}`, `gsePayments/{paymentId}`
 - `homeArticles/{articleId}`: collezione condivisa usata tramite `room` di sistema speciali:
-  - `__macchina__` -> Profilo Fiat Panda `EA218ES` (`car_profile_main`), polizza (`car_policy_main`) e storico interventi (`src/utils/carGroceryStore.ts`)
-  - `__spesa__` / `__spesa_meta__` -> Catalogo prodotti e prezzi `IN'S` / `MD` / `CONAD` (`src/utils/carGroceryStore.ts`)
-  - `__documenti__` -> Archivio documenti casa + documenti collegati via `referenceCode` (`RES:...`, `AUTO:...`) (`src/utils/documentVault.ts`)
+  - `__macchina__` -> Profilo Fiat Panda `EA218ES` (`car_profile_ea218es`), polizza (`car_policy_ea218es`) e storico interventi (`src/utils/carGroceryStore.ts`)
+  - `__spesa__` -> Catalogo prodotti/prezzi/foto `IN'S` / `MD` / `CONAD` + stato lista condivisa `grocery_shopping_list_state` (`src/utils/carGroceryStore.ts`)
+  - `__spesa_push__` -> Iscrizioni Web Push autorizzate per notifiche Spesa (`spesa_push_subscriptions_state`, protetto per owner + partner)
+  - `__spesa_meta__` -> Room di supporto retrocompatibile per metadati spesa (`dbCleanup.ts`)
+  - `__documenti__` -> Archivio documenti casa, configurazione portali periodici (`doc_recurring_config_state`, `src/utils/recurringDocuments.ts`) + documenti collegati via `referenceCode` (`RES:...`, `AUTO:...`, `REC:...`) (`src/utils/documentVault.ts`)
+  - `__promemoria__` -> Promemoria casa/scadenze e configurazione notifiche (`reminders_config_state`, `src/utils/remindersStore.ts`)
+  - `__vinted__` -> Vendite e annunci Vinted (`src/utils/vintedStore.ts`)
   - `__clima_auto__` -> Stato attivo/spento e combinazione di Autopilot Clima (`climate_autopilot_state`, `src/utils/climateAutopilot.ts`)
   - `__app_settings__` -> Preferenze tema/accento/UI/Test Mode sincronizzate su cloud (`app_settings_state`, `src/utils/appSettings.ts`)
+  - `__telemetria__` -> Telemetria browser/utilizzo Firestore sincronizzata (`src/utils/telemetrySync.ts`, `POST /api/firestore/telemetry`)
   - `__migrazione__` -> Marker completamento migrazione dal vecchio DB (`db_migration_gen_lang_done`)
+- `productResearches/{researchId}` -> Prodotti e ricerche casa con varianti colore/taglia, foto e documenti collegati (`ResearchesView.tsx`)
 - `vaultFiles/{fileKey}` e `vaultFileChunks/{fileKey}_chunk_{i}`:
-  - Archiviazione binaria cross-device su Firestore in chunk Base64 (`<= 6 MB` per file, chunk da `600_000` caratteri) + cache locale IndexedDB (`myhome_vault_files_v1`).
+  - Archiviazione binaria cross-device su Firestore in chunk Base64 (`<= 6 MB` per file, chunk da `600_000` caratteri) + cache locale IndexedDB (`myhome_vault_files_v1`) + supporto opzionale storage S3 / Backblaze B2 (`S3_*` in `server.ts` `/api/vault/*`).
 
 ---
 
-## 5. Mappa Completa File & Componenti
+## 6. Mappa Completa File, Componenti & Backend
 
-- **Entry & Shell:**
-  - `src/App.tsx`: auth Google + Gmail, sottoscrizioni Firestore tracciate con cache locale, migrazione legacy DB, accoppiamento bidirezionale NeaSmart oggi ↔ Autopilot Clima, coda Test Mode, navigazione sidebar 10 sezioni.
-  - `server.ts`: server Express porta `3000` (dev con `vite.middlewares`, prod serve `dist/`) + API `/api/researches/extract` (estrazione URL multi-piattaforma + varianti/immagini/documenti PDF), `/api/researches/fetch-document` (proxy download allegati/PDF con fallback TLS & Wayback), `/api/documents/inspect-link` (estrazione sicura metadati pagina web) e `/api/documents/classify` (classificazione automatica documenti/bollette e abbinamento prodotti con `gemini-4-hydrogen` + fallback deterministico).
-- **Viste Principali (`src/components/`):**
+- **Entry & Configurazione:**
+  - `src/App.tsx`: auth Google + Gmail, sottoscrizioni Firestore tracciate con cache locale, permessi condivisi Spesa (`spesaOwnerUid`, `canEditSpesa`), Web Push Spesa, migrazione legacy DB, accoppiamento bidirezionale NeaSmart oggi ↔ Autopilot Clima, coda Test Mode, navigazione 12 sezioni (`panoramica`, `consumi`, `domotica`, `bollette`, `ricerche`, `documenti`, `macchina`, `promemoria`, `vinted`, `spesa`, `info`, `impostazioni`).
+  - `vite.config.ts`: plugin React, Tailwind v4, `VitePWA` (`devOptions.enabled: false`, `workbox.importScripts: ['push-sw.js']`, asset icone `public/`), `copy-unbundled-src-assets`.
+  - `server.ts`: server Express porta `3000` (dev con `vite.middlewares`, prod serve `dist/`) + API:
+    - `GET /api/health`
+    - `POST /api/articles/search`, `POST /api/articles/manual`
+    - `POST /api/researches/inspect`, `POST /api/researches/fetch-document`
+    - `POST /api/documents/inspect-link`, `POST /api/documents/classify`
+    - `POST /api/firestore/telemetry`, `GET /api/firestore/quota`
+    - `GET /api/vault/status`, `POST /api/vault/upload`, `GET /api/vault/file/:key`, `DELETE /api/vault/file/:key`, `POST /api/vault/delete-batch`
+    - `POST /api/whatsapp/callmebot`
+    - `GET /api/spesa/push/vapid-key`, `POST /api/spesa/push/notify`
+- **Viste & Componenti (`src/components/`):**
   - `OverviewView.tsx` (`panoramica`): KPI annuali, riepilogo FV/GSE e stato impianto.
   - `EnergyDatabaseView.tsx` (`consumi`): matrice annuale 12 mesi × 31 giorni, grafici mensili, classifica combinazioni NeaSmart, `ClimateAutopilotCard.tsx`, copia/incolla e selezione multipla giornaliera.
   - `DomoticsView.tsx` (`domotica`): impostazioni Ariston NET / Rehau Nea Smart 2.0, tariffa €/kWh, POD, storico clima.
-  - `BillsView.tsx` (`bollette`): vista **Elenco / Griglia**, bollette Luce (+ contratto Octopus), Acqua, TARI, bonifici GSE, monitor tariffe mercato; azioni allegati complete (**Apri in nuova scheda**, **Scarica**, **Condividi**, **Elimina**), import PDF locale zero-crediti (`BillImportModal.tsx`) e `ShareSheetModal.tsx`.
-  - `ResearchesView.tsx` (`ricerche`, sezione UI **Prodotti**): gestione completa dei prodotti casa da URL (`extract` + varianti colore/taglia con foto dedicate, stanze, prezzi online e pagati, documenti/manuali collegati via file o link diretto, **Assicurazione Extra Family** attiva di default sui 4 elettrodomestici Electrolux/AEG in elenco con filtro rapido e toggle one-click, vista Elenco/Griglia).
-  - `DocumentsView.tsx` (`documenti`): vista **Elenco / Griglia**, repository unificato di **tutti** i documenti dell'app (Documenti Casa, **Prodotti**, Macchina, Bollette Luce/Acqua/TARI e allegati GSE) con tab dedicata `Prodotti`, filtro per origine, azioni allegati (**Apri in nuova scheda**, **Scarica**, **Condividi**, **Modifica**, **Elimina**), **Importa Documenti (Auto)** e **Importa da Link** con riconoscimento automatico dei prodotti e sincronizzazione bidirezionale con `Bollette` e `Prodotti`.
+  - `BillsView.tsx` (`bollette`): vista **Elenco / Griglia**, bollette Luce (+ contratto Octopus), Acqua, TARI, bonifici GSE, monitor tariffe mercato; azioni allegati complete (`Apri`, `Scarica`, `Condividi`, `Elimina`), import PDF locale (`BillImportModal.tsx`) e `ShareSheetModal.tsx`.
+  - `ResearchesView.tsx` (`ricerche`, sezione **Prodotti**): gestione prodotti casa da URL (`inspect` + varianti colore/taglia con foto dedicate, stanze, prezzi online e pagati, documenti/manuali collegati, **Assicurazione Extra Family**, vista Elenco/Griglia).
+  - `DocumentsView.tsx` (`documenti`): repository unificato di tutti i documenti dell'app (`DocumentPreviewModal.tsx`, `PdfItalianTrimModal.tsx`), import automatico/link con classificazione AI + fallback locale, più tab/sezione **Periodici** (`RecurringDocumentsSection.tsx`) per produrre e archiviare ISEE, giacenze medie Poste/banche, cedolini, CU/CUD, 730 e certificati ANPR con bottoni diretti ai portali, guide *"Dove cliccare"*, link personalizzabili e precompilazione 1-tap.
   - `CarView.tsx` (`macchina`): scheda Fiat Panda `EA218ES`, parser polizza ConTe.it (`src/utils/carInsuranceParser.ts`), scadenze e manutenzioni.
-  - `GroceryView.tsx` (`spesa`): listino e confronto prezzi tra `IN'S`, `MD`, `CONAD` + lista spesa rapida.
-  - `SettingsView.tsx` (`impostazioni`): Modalità Test Browser (coda locale + flush batch), **Quota Giornaliera Firestore & Storico 30 giorni** (incluso conteggio scritture Impostazioni), tema Dark/Light, 5 colori accento, densità, sidebar, pagina iniziale, Gmail e backup JSON.
-  - `InfoGuideView.tsx` (`info`): guide pratiche Nea Smart 2.0, Ariston NET, VMC, e-distribuzione e download di questo file `.md`.
-  - `AccessUnlockBanner.tsx`, `AddReadingModal.tsx`, `ErrorBoundary.tsx`, `SortableHeader.tsx`, `VaultCloudNotice.tsx`.
-- **Utilities (`src/utils/`):**
-  - `appSettings.ts`, `billImporter.ts`, `carGroceryStore.ts`, `carInsuranceParser.ts`, `climateAutopilot.ts`, `climateTime.ts`, `documentVault.ts`, `edistribuzioneCsv.ts`, `gmailSync.ts`, `legacyMigration.ts`, `researchHelpers.ts`.
-- **Script, Backend & Workflow nel repo:**
-  - `render.yaml`: Render Blueprint (`my-home-backend`, `autoDeploy: true`, `/api/health`).
-  - `apps-script/`: `sync_consumi_edistribuzione.js` (consumi kWh e-distribuzione ogni 10 min), `notifiche_promemoria_giornaliere.js` (promemoria/auto giornalieri Email + WhatsApp), `.clasp.json`, `.claspignore`, `README.md`.
-  - `scripts/sync_gmail_consumi_e_bollette.py`: sync ogni 10 min da Gmail INBOX (consumi kWh + bollette multi-formato Luce/Acqua/TARI + avvisi Email/WhatsApp).
-  - `scripts/check_octopus_tariff.py`: monitoraggio tariffe su `appMeta/octopusTariff` (confronto vs Octopus 2027 + avvisi Email/WhatsApp).
+  - `RemindersView.tsx` + `RemindersMobileView.tsx` (`promemoria`): scadenze/ricorrenze casa con vista mobile dedicata, bottom-sheet swipeable iOS, creator rapido con default **Domani** e **solo WhatsApp**, tasti rapidi `1h / 3h / 6h / 12h / Domani / Data` che preservano la tastiera aperta su tap, senza istruzioni o pannelli di setup in pagina (automazione 24/7 esterna su Apps Script; resta il solo banner di recupero se CallMeBot va in pausa).
+  - `VintedView.tsx` (`vinted`): gestione vendite e annunci Vinted.
+  - `GroceryView.tsx` + `GroceryMobileView.tsx` (`spesa`): Spesa 2.0 con confronto `IN'S` / `MD` / `CONAD`, smart search (`grocerySmartSearch.ts`), icone SVG custom (`GroceryProductArt.tsx`), foto prodotti (`GroceryPhotoLightbox.tsx`, `groceryPhoto.ts`), sync real-time multi-dispositivo, attori/partner autorizzati e Web Push.
+  - `SettingsView.tsx` (`impostazioni`): Modalità Test Browser (`SimulatedOpsQueueList.tsx`), Quota Giornaliera Firestore & Storico 30 giorni, telemetria, pulizia DB (`dbCleanup.ts`), tema Dark/Light, 5 colori accento, densità, sidebar, pagina iniziale, Gmail e backup JSON.
+  - `InfoGuideView.tsx` (`info`): guide pratiche Nea Smart 2.0, Ariston NET, VMC, e-distribuzione e visualizzazione/download di `AI_HANDOFF.md`.
+  - Componenti trasversali: `SwipeableSheet.tsx`, `PWAInstallPrompt.tsx`, `AccessUnlockBanner.tsx`, `AddReadingModal.tsx`, `ErrorBoundary.tsx`, `SortableHeader.tsx`, `VaultCloudNotice.tsx`.
+- **Hooks & Utilities (`src/hooks/`, `src/utils/`):**
+  - `src/hooks/usePWAInstall.ts`
+  - `src/utils/apiBase.ts`, `appSettings.ts`, `billImporter.ts`, `billNaming.ts`, `carGroceryStore.ts`, `carInsuranceParser.ts`, `clientCatalogInspect.ts`, `climateAutopilot.ts`, `climateTime.ts`, `dbCleanup.ts`, `documentVault.ts`, `edistribuzioneCsv.ts`, `gmailSync.ts`, `groceryPhoto.ts`, `grocerySmartSearch.ts`, `haptics.ts`, `legacyMigration.ts`, `pdfItalianExtractor.ts`, `recurringDocuments.ts`, `remindersStore.ts`, `researchDiff.ts`, `researchHelpers.ts`, `spesaPush.ts`, `telemetrySync.ts`, `vintedStore.ts`, `waterBillRepair.ts`.
+- **Script, Push SW & Workflow:**
+  - `public/push-sw.js` + icone PWA `public/icon.svg`, `public/apple-touch-icon.png`, `public/pwa-192x192.png`, `public/pwa-512x512.png`, `public/pwa-maskable-512x512.png`.
+  - `render.yaml` & `.env.example` (env: `GEMINI_API_KEY`, `APP_URL`, `GCP_MONITORING_SERVICE_ACCOUNT`, `S3_*`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`).
+  - `apps-script/`: `sync_consumi_edistribuzione.js`, `notifiche_promemoria_giornaliere.js`, `.clasp.json`, `.claspignore`, `README.md`.
+  - `scripts/`: `sync_gmail_consumi_e_bollette.py`, `check_octopus_tariff.py`.
   - `.github/workflows/`: `deploy-pages.yml`, `deploy-render.yml`, `deploy-apps-script.yml`, `deploy-firestore-rules.yml`, `sync-gmail-consumi-bollette-tariffe.yml`.
 
 ---
 
-## 6. Comandi di Verifica & Sviluppo
+## 7. Comandi di Verifica & Sviluppo
 
 ```bash
 npm run dev                  # Avvia server Express + Vite su http://0.0.0.0:3000
 npm run lint                 # Controllo TypeScript completo (tsc --noEmit)
-npm run build                # Build produzione Vite in dist/
+npm run build                # Build produzione Vite in dist/ (verifica anche VitePWA + push-sw.js)
 GITHUB_PAGES=true npm run build  # Build per GitHub Pages con base /my-home/
 npx eslint firestore.rules   # Verifica sintassi e sicurezza di firestore.rules
 ```

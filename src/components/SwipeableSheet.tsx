@@ -302,7 +302,7 @@ export const SwipeableSheet: React.FC<SwipeableSheetProps> = ({
   const node = (
     <div
       ref={backdropRef}
-      className={backdropClassName}
+      className={`${backdropClassName} safe-sheet-backdrop`}
       onClick={handleBackdropClick}
       role={role}
       aria-modal={ariaModal}

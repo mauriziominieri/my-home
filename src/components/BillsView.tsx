@@ -4927,7 +4927,7 @@ export function BillsView({
             setEditingGsePayment(null);
           }}
           backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-lg max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          sheetClassName="w-full md:max-w-lg max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={editingGsePayment ? 'Modifica bonifico GSE' : 'Nuovo bonifico GSE'}
         >
             <div className="md:hidden pt-3 pb-1 flex justify-center">
@@ -5050,7 +5050,7 @@ export function BillsView({
           onSubmit={handleSubmitTariEdit}
           onDismiss={() => setEditingTariBill(null)}
           backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-lg max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          sheetClassName="w-full md:max-w-lg max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel="Modifica avviso TARI"
         >
             <div className="md:hidden pt-3 pb-1 flex justify-center">
@@ -5170,7 +5170,7 @@ export function BillsView({
           onSubmit={handleSubmitWaterEdit}
           onDismiss={() => setEditingWaterBill(null)}
           backdropClassName="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-lg max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          sheetClassName="w-full md:max-w-lg max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel="Modifica bolletta acqua"
         >
             <div className="md:hidden pt-3 pb-1 flex justify-center">

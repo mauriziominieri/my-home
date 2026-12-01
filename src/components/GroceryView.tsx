@@ -3413,7 +3413,7 @@ export function GroceryView({
               ? { opacity: Math.max(0.35, 1 - formDragOffsetY / 380) }
               : undefined
           }
-          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 safe-sheet-backdrop animate-sheet-backdrop-in"
         >
           <form
             onSubmit={handleSubmit}
@@ -3427,7 +3427,7 @@ export function GroceryView({
                 ? { transform: `translateY(${formDragOffsetY}px)` }
                 : undefined
             }
-            className={`w-full sm:max-w-2xl max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden ${
+            className={`w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden ${
               formPlayEnterAnim ? 'animate-sheet-slide-up ' : ''
             }${formIsDragging ? '' : 'transition-transform duration-200 ease-out'}`}
           >
@@ -3888,7 +3888,7 @@ export function GroceryView({
           onDismiss={() => setShowSyncModal(false)}
           ariaLabel="Sincronizzazione e notifiche Spesa"
           backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          sheetClassName="w-full sm:max-w-lg max-h-[min(88dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
         >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">

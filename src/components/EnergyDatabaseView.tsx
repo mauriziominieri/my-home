@@ -2535,13 +2535,13 @@ export function EnergyDatabaseView({
                 setEditingLogId(null);
               }
             }}
-            className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm md:static md:inset-auto md:z-auto md:block md:bg-transparent md:dark:bg-transparent md:backdrop-blur-none"
+            className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm max-md:pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] md:static md:inset-auto md:z-auto md:block md:bg-transparent md:dark:bg-transparent md:backdrop-blur-none"
           >
           <div
             ref={selectedDayPanelRef}
             data-day-sheet="true"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[88dvh] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:pb-0 shadow-2xl space-y-3 text-xs md:max-h-none md:overflow-visible md:bg-transparent md:dark:bg-transparent md:border-t md:border-slate-200 md:dark:border-slate-800 md:rounded-none md:p-0 md:pt-3 md:shadow-none"
+            className="w-full max-h-[min(88dvh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:pb-0 shadow-2xl space-y-3 text-xs md:max-h-none md:overflow-visible md:bg-transparent md:dark:bg-transparent md:border-t md:border-slate-200 md:dark:border-slate-800 md:rounded-none md:p-0 md:pt-3 md:shadow-none"
           >
             {/* Mobile Sheet Handle + Close Button */}
             <div className="md:hidden space-y-2 pb-2 border-b border-slate-200 dark:border-slate-800">

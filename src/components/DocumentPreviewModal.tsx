@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
@@ -484,12 +485,15 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     triggerBlobDownload(content.blob, content.fileName);
   };
 
-  return (
+  const modalNode = (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={target.title}
       className={
         isFullscreen
-          ? 'fixed inset-0 z-50 flex flex-col bg-slate-100 dark:bg-slate-950'
-          : 'fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-950/75 backdrop-blur-xs md:p-4'
+          ? 'fixed inset-0 z-[95] flex flex-col bg-slate-100 dark:bg-slate-950'
+          : 'fixed inset-0 z-[95] flex items-end md:items-center justify-center bg-slate-950/75 backdrop-blur-xs pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:p-4'
       }
       onClick={isFullscreen ? undefined : onClose}
     >
@@ -497,12 +501,18 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className={
           isFullscreen
-            ? 'w-full h-dvh flex flex-col bg-slate-100 dark:bg-slate-950 overflow-hidden'
-            : 'w-full h-[92dvh] md:h-[88vh] md:max-w-4xl flex flex-col bg-slate-100 dark:bg-slate-950 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden'
+            ? 'w-full flex-1 min-h-0 flex flex-col bg-slate-100 dark:bg-slate-950 overflow-hidden'
+            : 'w-full h-[min(92dvh,100%)] max-h-full md:h-[88vh] md:max-w-4xl flex flex-col bg-slate-100 dark:bg-slate-950 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden'
         }
       >
         {/* Top bar */}
-        <div className="px-3 sm:px-4 py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div
+          className={`bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 ${
+            isFullscreen
+              ? 'pt-[max(0.5rem,calc(env(safe-area-inset-top)+0.25rem))] pb-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))]'
+              : 'px-3 sm:px-4 py-2'
+          }`}
+        >
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
               {target.title}
@@ -584,8 +594,8 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           ref={bodyScrollRef}
           className={
             isFullscreen
-              ? 'flex-1 overflow-auto p-1 sm:p-2 space-y-2'
-              : 'flex-1 overflow-auto p-3 sm:p-4 space-y-3'
+              ? 'flex-1 min-h-0 overflow-auto py-1 sm:py-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.25rem,env(safe-area-inset-left))] pr-[max(0.25rem,env(safe-area-inset-right))] sm:pl-[max(0.5rem,env(safe-area-inset-left))] sm:pr-[max(0.5rem,env(safe-area-inset-right))] space-y-2'
+              : 'flex-1 min-h-0 overflow-auto p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-3'
           }
         >
           {loading ? (
@@ -685,4 +695,8 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalNode, document.body)
+    : modalNode;
 };

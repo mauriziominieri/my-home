@@ -499,7 +499,7 @@ export function ClimateAutopilotCard({
           onSubmit={handleSubmit}
           onDismiss={() => setShowEditor(false)}
           backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-2xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          sheetClassName="w-full sm:max-w-2xl max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={isActive ? 'Modifica combinazione Autopilot' : 'Accendi Autopilot Clima'}
         >
             {/* Mobile drag handle */}

@@ -23,7 +23,6 @@ import {
   Repeat,
   RotateCcw,
   Send,
-  Settings,
   ShieldAlert,
   Sparkles,
   Tag,
@@ -159,7 +158,6 @@ interface RemindersMobileViewProps {
   sendingWhatsappBot: boolean;
   verifyingWhatsappBot: boolean;
   savingCfg: boolean;
-  browserNotifyPerm: NotificationPermission | 'unsupported';
   notice: { tone: 'ok' | 'err' | 'info'; text: string } | null;
   onDismissNotice: () => void;
   filterCategory: ReminderFilterTab;
@@ -168,8 +166,6 @@ interface RemindersMobileViewProps {
   onOpenNewForm: (preset?: ReminderTemplatePreset, prefillTitle?: string) => void;
   onOpenEditForm: (item: HomeReminderRecord) => void;
   onOpenActionsSheet: (entry: EnrichedReminderEntry) => void;
-  onOpenNotifySettings: () => void;
-  onOpenAppsScriptModal: () => void;
   onAddQuickReminder: (payload: Omit<HomeReminderRecord, 'id'>) => Promise<void>;
   onQuickAddPreset: (preset: ReminderTemplatePreset) => Promise<void>;
   onCompleteQuickToday: (item: HomeReminderRecord) => Promise<void>;
@@ -182,7 +178,6 @@ interface RemindersMobileViewProps {
   onVerifyWhatsappBot: () => Promise<void>;
   onClearWhatsappBotAlert: () => Promise<void>;
   onMarkNotifiedToday: (reminderIds: string[]) => Promise<void>;
-  onRequestBrowserNotifications: () => Promise<void>;
 }
 
 export function RemindersMobileView({
@@ -201,7 +196,6 @@ export function RemindersMobileView({
   sendingWhatsappBot,
   verifyingWhatsappBot,
   savingCfg,
-  browserNotifyPerm,
   notice,
   onDismissNotice,
   filterCategory,
@@ -210,8 +204,6 @@ export function RemindersMobileView({
   onOpenNewForm,
   onOpenEditForm,
   onOpenActionsSheet,
-  onOpenNotifySettings,
-  onOpenAppsScriptModal,
   onAddQuickReminder,
   onQuickAddPreset,
   onCompleteQuickToday,
@@ -224,7 +216,6 @@ export function RemindersMobileView({
   onVerifyWhatsappBot,
   onClearWhatsappBotAlert,
   onMarkNotifiedToday,
-  onRequestBrowserNotifications,
 }: RemindersMobileViewProps) {
   const [sort, setSort] = useState<ReminderMobileSortState>({
     key: 'urgency',
@@ -235,24 +226,15 @@ export function RemindersMobileView({
   const [drawerQuery, setDrawerQuery] = useState('');
   const [showNoteInput, setShowNoteInput] = useState(false);
   const [qNotes, setQNotes] = useState('');
-  const [qCustomHours, setQCustomHours] = useState('4');
   const [qPresetKey, setQPresetKey] = useState<
-    '1h' | '2h' | '3h' | '6h' | 'custom_h' | 'tomorrow' | 'custom'
-  >('2h');
-  const [qAlertStartDate, setQAlertStartDate] = useState(() =>
-    toLocalIsoDate(new Date(Date.now() + 2 * 3_600_000))
-  );
-  const [qDueTime, setQDueTime] = useState(() =>
-    formatTimeHHMM(new Date(Date.now() + 2 * 3_600_000))
-  );
-  const [qTargetAtMsOverride, setQTargetAtMsOverride] = useState<number | null>(
-    () => Date.now() + 2 * 3_600_000
-  );
+    '1h' | '3h' | '6h' | '12h' | 'tomorrow' | 'custom'
+  >('tomorrow');
+  const [qAlertStartDate, setQAlertStartDate] = useState(() => addDaysToIso(todayIso, 1));
+  const [qDueTime, setQDueTime] = useState('09:00');
+  const [qTargetAtMsOverride, setQTargetAtMsOverride] = useState<number | null>(null);
   const [qRepeatDaily, setQRepeatDaily] = useState(false);
-  const [qNotifyEmail, setQNotifyEmail] = useState(true);
-  const [qNotifyWhatsapp, setQNotifyWhatsapp] = useState(() =>
-    Boolean(notifyConfig.whatsappPhone)
-  );
+  const [qNotifyEmail, setQNotifyEmail] = useState(false);
+  const [qNotifyWhatsapp, setQNotifyWhatsapp] = useState(true);
   const [showDateTimeRow, setShowDateTimeRow] = useState(false);
   const [qSaving, setQSaving] = useState(false);
   const [sheetNotice, setSheetNotice] = useState<string | null>(null);
@@ -268,6 +250,8 @@ export function RemindersMobileView({
 
   const portalRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const notesInputRef = useRef<HTMLInputElement | null>(null);
+  const focusedInputKindRef = useRef<'title' | 'notes' | null>(null);
   const idleFormRef = useRef<HTMLFormElement | null>(null);
   const idleTapStartRef = useRef<{ x: number; y: number } | null>(null);
   const lastTouchActivateRef = useRef<number>(0);
@@ -582,10 +566,38 @@ export function RemindersMobileView({
     }
   }
 
+  // Preserve software keyboard focus on iOS/Android when tapping drawer action buttons
+  function captureFocusedInputAndPreventBlur(e: React.SyntheticEvent) {
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    if (active === inputRef.current) {
+      focusedInputKindRef.current = 'title';
+    } else if (active === notesInputRef.current) {
+      focusedInputKindRef.current = 'notes';
+    } else {
+      focusedInputKindRef.current = null;
+    }
+    e.preventDefault();
+  }
+
+  function restoreKeyboardIfNeeded() {
+    const kind = focusedInputKindRef.current;
+    focusedInputKindRef.current = null;
+    const target =
+      kind === 'notes' ? notesInputRef.current : kind === 'title' ? inputRef.current : null;
+    if (target && document.activeElement !== target) {
+      target.focus({ preventScroll: true });
+    }
+  }
+
+  const keepKeyboardProps = {
+    onPointerDown: captureFocusedInputAndPreventBlur,
+    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+  };
+
   // Quick timing presets
   function applyQuickHoursPreset(
     hours: number,
-    presetKey: '1h' | '2h' | '3h' | '6h' | 'custom_h'
+    presetKey: '1h' | '3h' | '6h' | '12h'
   ) {
     triggerHaptic('selection');
     const cleanHours = Math.max(1, Math.min(720, Math.round(hours)));
@@ -594,6 +606,7 @@ export function RemindersMobileView({
     setQAlertStartDate(toLocalIsoDate(targetDt));
     setQDueTime(formatTimeHHMM(targetDt));
     setQTargetAtMsOverride(targetDt.getTime());
+    restoreKeyboardIfNeeded();
   }
 
   function applyQuickTomorrowPreset() {
@@ -603,17 +616,7 @@ export function RemindersMobileView({
     setQAlertStartDate(tomorrowIso);
     setQDueTime((prev) => (prev && qPresetKey === 'tomorrow' ? prev : '09:00'));
     setQTargetAtMsOverride(null);
-  }
-
-  function applyQuickTodayPreset() {
-    triggerHaptic('selection');
-    setQPresetKey('custom');
-    setQAlertStartDate(todayIso);
-    if (!qDueTime) {
-      setQDueTime(formatTimeHHMM(new Date(Date.now() + 3_600_000)));
-    }
-    setQTargetAtMsOverride(null);
-    setShowDateTimeRow(true);
+    restoreKeyboardIfNeeded();
   }
 
   async function submitQuickReminderFromDrawer() {
@@ -659,18 +662,15 @@ export function RemindersMobileView({
       setDrawerQuery('');
       setQNotes('');
       setShowNoteInput(false);
-      if (qPresetKey === '1h' || qPresetKey === '2h' || qPresetKey === '3h' || qPresetKey === '6h') {
-        const hrs = qPresetKey === '1h' ? 1 : qPresetKey === '2h' ? 2 : qPresetKey === '3h' ? 3 : 6;
+      if (qPresetKey === '1h' || qPresetKey === '3h' || qPresetKey === '6h' || qPresetKey === '12h') {
+        const hrs = qPresetKey === '1h' ? 1 : qPresetKey === '3h' ? 3 : qPresetKey === '6h' ? 6 : 12;
         const targetDt = new Date(Date.now() + hrs * 3_600_000);
         setQAlertStartDate(toLocalIsoDate(targetDt));
         setQDueTime(formatTimeHHMM(targetDt));
         setQTargetAtMsOverride(targetDt.getTime());
-      } else if (qPresetKey === 'custom_h') {
-        const hrs = Math.max(1, Math.min(720, Math.round(Number(qCustomHours) || 4)));
-        const targetDt = new Date(Date.now() + hrs * 3_600_000);
-        setQAlertStartDate(toLocalIsoDate(targetDt));
-        setQDueTime(formatTimeHHMM(targetDt));
-        setQTargetAtMsOverride(targetDt.getTime());
+      } else if (qPresetKey === 'tomorrow') {
+        setQAlertStartDate(addDaysToIso(todayIso, 1));
+        setQTargetAtMsOverride(null);
       }
       closeDrawer();
     } finally {
@@ -951,13 +951,6 @@ export function RemindersMobileView({
   const activeSortOption =
     MOBILE_SORT_OPTIONS.find((o) => o.key === sort.key) ?? MOBILE_SORT_OPTIONS[0];
 
-  const notifyDotClass =
-    notifyConfig.whatsappBotStatus === 'paused' || notifyConfig.whatsappBotStatus === 'error'
-      ? 'bg-rose-500'
-      : notifyConfig.callmebotApiKey && notifyConfig.whatsappPhone
-        ? 'bg-emerald-500'
-        : 'bg-amber-400';
-
   // ==================== PORTALED BOTTOM THUMB DOCK ====================
   const bottomDockPortalNode = (
     <div
@@ -1078,14 +1071,14 @@ export function RemindersMobileView({
                     </span>
                   </div>
 
-                  {/* Quick One-Tap Timing Chips */}
+                  {/* Quick One-Tap Timing Chips: 1, 3, 6, 12, Domani, Data */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {(
                       [
-                        { key: '1h', hours: 1, label: '+1h' },
-                        { key: '2h', hours: 2, label: '+2h' },
-                        { key: '3h', hours: 3, label: '+3h' },
-                        { key: '6h', hours: 6, label: '+6h' },
+                        { key: '1h', hours: 1, label: '1h' },
+                        { key: '3h', hours: 3, label: '3h' },
+                        { key: '6h', hours: 6, label: '6h' },
+                        { key: '12h', hours: 12, label: '12h' },
                       ] as const
                     ).map((btn) => {
                       const active = qPresetKey === btn.key;
@@ -1093,6 +1086,7 @@ export function RemindersMobileView({
                         <button
                           key={btn.key}
                           type="button"
+                          {...keepKeyboardProps}
                           onClick={() => applyQuickHoursPreset(btn.hours, btn.key)}
                           className={`min-h-[40px] px-3 text-xs font-bold rounded-xl border transition-colors ${
                             active
@@ -1105,55 +1099,9 @@ export function RemindersMobileView({
                       );
                     })}
 
-                    <div
-                      className={`inline-flex items-center rounded-xl border overflow-hidden ${
-                        qPresetKey === 'custom_h'
-                          ? 'border-slate-900 dark:border-white bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          applyQuickHoursPreset(Math.max(1, Number(qCustomHours) || 1), 'custom_h')
-                        }
-                        className="min-h-[40px] pl-2.5 pr-1 text-xs font-semibold"
-                      >
-                        Tra
-                      </button>
-                      <input
-                        type="number"
-                        min="1"
-                        max="720"
-                        value={qCustomHours}
-                        aria-label="Numero di ore"
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setQCustomHours(val);
-                          const n = Number(val);
-                          if (Number.isFinite(n) && n >= 1) {
-                            applyQuickHoursPreset(n, 'custom_h');
-                          }
-                        }}
-                        className={`w-10 h-7 text-center text-sm font-mono font-bold rounded-lg border focus:outline-none ${
-                          qPresetKey === 'custom_h'
-                            ? 'bg-white/15 dark:bg-slate-900/15 border-white/25 dark:border-slate-900/25'
-                            : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
-                        }`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          applyQuickHoursPreset(Math.max(1, Number(qCustomHours) || 1), 'custom_h')
-                        }
-                        className="min-h-[40px] pl-1 pr-2.5 text-xs font-semibold"
-                      >
-                        h
-                      </button>
-                    </div>
-
                     <button
                       type="button"
+                      {...keepKeyboardProps}
                       onClick={applyQuickTomorrowPreset}
                       className={`min-h-[40px] px-3 text-xs font-bold rounded-xl border transition-colors ${
                         qPresetKey === 'tomorrow'
@@ -1166,9 +1114,11 @@ export function RemindersMobileView({
 
                     <button
                       type="button"
+                      {...keepKeyboardProps}
                       onClick={() => {
                         triggerHaptic('light');
                         setShowDateTimeRow((prev) => !prev);
+                        restoreKeyboardIfNeeded();
                       }}
                       className={`min-h-[40px] px-2.5 text-xs font-semibold rounded-xl border inline-flex items-center gap-1 transition-colors ${
                         showDateTimeRow || qPresetKey === 'custom'
@@ -1221,9 +1171,11 @@ export function RemindersMobileView({
                     <button
                       type="button"
                       aria-pressed={qRepeatDaily}
+                      {...keepKeyboardProps}
                       onClick={() => {
                         triggerHaptic('selection');
                         setQRepeatDaily((prev) => !prev);
+                        restoreKeyboardIfNeeded();
                       }}
                       className={`min-h-[38px] px-3 text-xs font-semibold rounded-xl border inline-flex items-center gap-1.5 transition-colors ${
                         qRepeatDaily
@@ -1237,9 +1189,11 @@ export function RemindersMobileView({
 
                     <button
                       type="button"
+                      {...keepKeyboardProps}
                       onClick={() => {
                         triggerHaptic('light');
                         setShowNoteInput((prev) => !prev);
+                        restoreKeyboardIfNeeded();
                       }}
                       className={`min-h-[38px] px-3 text-xs font-semibold rounded-xl border inline-flex items-center gap-1 transition-colors ${
                         showNoteInput || qNotes.trim()
@@ -1254,9 +1208,11 @@ export function RemindersMobileView({
                     <button
                       type="button"
                       aria-pressed={qNotifyEmail}
+                      {...keepKeyboardProps}
                       onClick={() => {
                         triggerHaptic('selection');
                         setQNotifyEmail((prev) => !prev);
+                        restoreKeyboardIfNeeded();
                       }}
                       className={`min-h-[38px] px-2.5 text-xs font-semibold rounded-xl border inline-flex items-center gap-1 transition-colors ${
                         qNotifyEmail
@@ -1271,9 +1227,11 @@ export function RemindersMobileView({
                     <button
                       type="button"
                       aria-pressed={qNotifyWhatsapp}
+                      {...keepKeyboardProps}
                       onClick={() => {
                         triggerHaptic('selection');
                         setQNotifyWhatsapp((prev) => !prev);
+                        restoreKeyboardIfNeeded();
                       }}
                       className={`min-h-[38px] px-2.5 text-xs font-semibold rounded-xl border inline-flex items-center gap-1 transition-colors ${
                         qNotifyWhatsapp
@@ -1288,6 +1246,7 @@ export function RemindersMobileView({
 
                   {showNoteInput && (
                     <input
+                      ref={notesInputRef}
                       type="text"
                       maxLength={240}
                       value={qNotes}
@@ -1313,17 +1272,6 @@ export function RemindersMobileView({
                         {qAlertStartDate === todayIso ? 'Oggi' : formatIsoToItDate(qAlertStartDate)}
                         {qDueTime ? ` ${qDueTime}` : ''}
                       </span>
-                    </button>
-                  )}
-
-                  {browserNotifyPerm === 'default' && (
-                    <button
-                      type="button"
-                      onClick={() => void onRequestBrowserNotifications()}
-                      className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:underline inline-flex items-center gap-1"
-                    >
-                      <Bell className="w-3 h-3" />
-                      <span>Attiva notifiche browser quando l&apos;app è aperta</span>
                     </button>
                   )}
                 </div>
@@ -1401,10 +1349,12 @@ export function RemindersMobileView({
                         <button
                           key={`dp-${preset.key}`}
                           type="button"
+                          {...keepKeyboardProps}
                           onClick={() => {
                             triggerHaptic('success');
                             void onQuickAddPreset(preset);
                             showSheetToast(`"${preset.label}" aggiunto`);
+                            restoreKeyboardIfNeeded();
                           }}
                           className="min-h-[46px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/70 text-left flex items-center gap-2 active:scale-[0.97] transition-transform"
                         >
@@ -1478,10 +1428,11 @@ export function RemindersMobileView({
                 type="button"
                 data-bar-action="true"
                 aria-label="Svuota testo"
+                {...keepKeyboardProps}
                 onClick={(e) => {
                   e.stopPropagation();
                   setDrawerQuery('');
-                  inputRef.current?.focus();
+                  inputRef.current?.focus({ preventScroll: true });
                 }}
                 className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
               >
@@ -1602,7 +1553,7 @@ export function RemindersMobileView({
       onDismiss={() => setActivePicker(null)}
       mobileBreakpoint="always"
       backdropClassName="md:hidden fixed inset-0 z-[80] bg-slate-950/45 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
-      sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[78vh] flex flex-col animate-sheet-slide-up"
+      sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[min(78vh,100%)] flex flex-col animate-sheet-slide-up"
       ariaLabel={
         activePicker === 'category'
           ? 'Filtra promemoria'
@@ -1852,35 +1803,6 @@ export function RemindersMobileView({
                 <span>Modelli</span>
               </button>
             )}
-
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onOpenNotifySettings();
-                }}
-                aria-label="Canali avviso Email e WhatsApp"
-                title="Canali avviso"
-                className="relative min-w-[42px] min-h-[42px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 active:scale-[0.97]"
-              >
-                <Settings className="w-4 h-4 shrink-0" />
-                <span className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${notifyDotClass}`} />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onOpenAppsScriptModal();
-              }}
-              aria-label="Automazione 24/7 Apps Script"
-              title="Auto 24/7"
-              className="min-w-[42px] min-h-[42px] inline-flex items-center justify-center rounded-xl border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 active:scale-[0.97]"
-            >
-              <Clock className="w-4 h-4 shrink-0" />
-            </button>
           </div>
         </div>
 

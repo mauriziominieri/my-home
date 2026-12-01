@@ -55,7 +55,7 @@ export const GroceryPhotoLightbox: React.FC<GroceryPhotoLightboxProps> = ({
         backdropPressRef.current = false;
       }}
       style={dragY > 0 ? { opacity: Math.max(0.35, 1 - dragY / 360) } : undefined}
-      className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/88 backdrop-blur-md p-3 sm:p-6"
+      className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/88 backdrop-blur-md pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:p-6"
     >
       <div
         onTouchStart={(e) => {
@@ -87,7 +87,7 @@ export const GroceryPhotoLightbox: React.FC<GroceryPhotoLightboxProps> = ({
           }
         }}
         style={dragY > 0 ? { transform: `translateY(${dragY}px)` } : undefined}
-        className={`w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 shadow-2xl overflow-hidden flex flex-col ${
+        className={`w-full max-w-lg max-h-full rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 shadow-2xl overflow-hidden flex flex-col ${
           dragging ? '' : 'transition-transform duration-200 ease-out'
         }`}
       >
@@ -135,12 +135,12 @@ export const GroceryPhotoLightbox: React.FC<GroceryPhotoLightboxProps> = ({
           </div>
         </div>
 
-        <div className="p-3 sm:p-4 bg-slate-100 dark:bg-slate-950 flex items-center justify-center">
+        <div className="p-3 sm:p-4 bg-slate-100 dark:bg-slate-950 flex-1 min-h-0 flex items-center justify-center overflow-hidden">
           <img
             src={target.photoDataUrl}
             alt={target.name}
             draggable={false}
-            className="max-h-[70dvh] w-auto max-w-full object-contain rounded-2xl shadow-lg select-none"
+            className="max-h-[min(70dvh,100%)] w-auto max-w-full object-contain rounded-2xl shadow-lg select-none"
           />
         </div>
       </div>

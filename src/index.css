@@ -249,3 +249,16 @@
   animation: undo-toast-in 210ms cubic-bezier(0.32, 0.72, 0, 1) both;
   will-change: transform, opacity;
 }
+
+/* Keep fixed modals and bottom sheets clear of iOS Notch / Dynamic Island */
+.safe-sheet-backdrop {
+  padding-top: max(0.75rem, calc(env(safe-area-inset-top) + 0.5rem));
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+@media (min-width: 640px) {
+  .safe-sheet-backdrop {
+    padding-top: max(1rem, calc(env(safe-area-inset-top) + 0.5rem));
+  }
+}
