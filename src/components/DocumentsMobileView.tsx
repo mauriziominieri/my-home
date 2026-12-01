@@ -60,6 +60,10 @@ import {
   VaultFileMeta,
 } from '../utils/documentVault';
 import {
+  CedolinoHolder,
+  formatCedolinoHolderLabel,
+  getCedolinoHolder,
+  isCedolinoDocument,
   RecurringDocumentsConfig,
   ResolvedRecurringTemplate,
 } from '../utils/recurringDocuments';
@@ -307,7 +311,11 @@ export interface DocumentsMobileViewProps {
   onPreviewBill: (bill: UnifiedBillShareItem) => void;
   onAttachBillPdf: (fileKey: string) => void;
   onSaveRecurringConfig: (next: RecurringDocumentsConfig) => Promise<void>;
-  onUploadForRecurringTemplate: (template: ResolvedRecurringTemplate, file: File | null) => void;
+  onUploadForRecurringTemplate: (
+    template: ResolvedRecurringTemplate,
+    file: File | null,
+    preferredHolder?: CedolinoHolder | null
+  ) => void | Promise<void>;
   onPreviewRawDocument: (doc: HomeDocumentRecord) => void;
   onDownloadRawDocument: (doc: HomeDocumentRecord) => void;
   onDismissSmartImportResults: () => void;
@@ -1161,6 +1169,13 @@ export function DocumentsMobileView({
       !(hideLinkedProduct && origin.isApplianceOrArticle) ||
       (doc.category !== 'Altro' && doc.category !== origin.attachmentTypeLabel);
 
+    const cedolinoHolderLabel = isCedolinoDocument(doc)
+      ? formatCedolinoHolderLabel(getCedolinoHolder(doc))
+      : '';
+    const showCedolinoHolderInMeta =
+      Boolean(cedolinoHolderLabel) &&
+      !scopedTitle.toLowerCase().includes(cedolinoHolderLabel.toLowerCase());
+
     const metaItems: string[] = [];
     if (!providerRedundantInGroup && doc.provider) metaItems.push(doc.provider);
     if (origin.isApplianceOrArticle && !hideLinkedProduct) {
@@ -1169,6 +1184,7 @@ export function DocumentsMobileView({
       metaItems.push(doc.category);
     }
     if (origin.attachmentTypeLabel) metaItems.push(origin.attachmentTypeLabel);
+    if (showCedolinoHolderInMeta) metaItems.push(cedolinoHolderLabel);
     if (cleanRef) metaItems.push(`#${cleanRef}`);
     if (doc.issueDate) metaItems.push(doc.issueDate);
 

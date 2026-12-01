@@ -23,7 +23,10 @@ import {
   isCarInsuranceReminder,
   normalizeReminderDateIso,
 } from './remindersStore';
-import { parseRecurringDocumentRef } from './recurringDocuments';
+import {
+  isCedolinoDocument,
+  parseRecurringDocumentRef,
+} from './recurringDocuments';
 
 export type CarDeadlineKey = NonNullable<HomeReminderRecord['sourceCarDeadlineKey']>;
 
@@ -729,22 +732,39 @@ function inferReminderRuleForDocument(
     category = 'altro';
   }
 
-  // Never create spurious reminders for plain product manuals / generic docs without an expiry date
-  const isPeriodicCategory =
-    deadlineKey !== null ||
-    Boolean(recurringRef) ||
-    doc.category === 'Assicurazioni';
+  const isCedolino = recurringRef === 'cedolino' || isCedolinoDocument(doc);
+  const isExpiringRecurringTemplate =
+    recurringRef === 'isee_inps' || recurringRef === 'anpr_certificati';
+
+  if (recurringRef === 'isee_inps') {
+    category = 'altro';
+    durationYears = 0;
+    durationMonths = 0;
+    leadMonths = 1;
+    renewable = true;
+  } else if (recurringRef === 'anpr_certificati') {
+    category = 'altro';
+    durationYears = 0;
+    durationMonths = 6;
+    leadMonths = 1;
+    renewable = false;
+  }
+
+  // Only create reminders for things that actually expire or renew:
+  // - NEVER for payslips (cedolini / buste paga), manuals, or historical tax/bank statements without explicit expiry
+  // - Only if an explicit expiryDate is provided OR it's an expiring car/driving deadline OR an expiring template (ISEE / ANPR)
   const hasExplicitExpiry = Boolean(expiryIso);
+  const hasGenuineCarDeadline =
+    deadlineKey === 'insurance' ||
+    deadlineKey === 'bollo' ||
+    deadlineKey === 'revisione' ||
+    deadlineKey === 'lpg_tank' ||
+    deadlineKey === 'oil' ||
+    deadlineKey === 'license';
   const shouldCreate =
-    (hasExplicitExpiry && doc.category !== 'Manuali & Istruzioni') ||
-    (isPeriodicCategory &&
-      (deadlineKey === 'insurance' ||
-        deadlineKey === 'bollo' ||
-        deadlineKey === 'revisione' ||
-        deadlineKey === 'lpg_tank' ||
-        deadlineKey === 'oil' ||
-        deadlineKey === 'license' ||
-        Boolean(recurringRef)));
+    !isCedolino &&
+    doc.category !== 'Manuali & Istruzioni' &&
+    (hasExplicitExpiry || hasGenuineCarDeadline || isExpiringRecurringTemplate);
 
   const startIso =
     issueIso ||
@@ -752,9 +772,16 @@ function inferReminderRuleForDocument(
       ? shiftIsoDate(expiryIso, -durationYears, -durationMonths, -durationDays)
       : toIsoLocal(new Date()));
 
+  const iseeDefaultEndIso =
+    recurringRef === 'isee_inps' && !expiryIso ? `${startIso.slice(0, 4)}-12-31` : undefined;
+
   const computedCycleEnd = shiftIsoDate(startIso, durationYears, durationMonths, durationDays);
   const customEndIso =
-    expiryIso && expiryIso !== computedCycleEnd ? expiryIso : undefined;
+    expiryIso && expiryIso !== computedCycleEnd
+      ? expiryIso
+      : iseeDefaultEndIso && iseeDefaultEndIso !== computedCycleEnd
+        ? iseeDefaultEndIso
+        : undefined;
 
   return {
     shouldCreate,
@@ -771,6 +798,35 @@ function inferReminderRuleForDocument(
     leadDays,
     renewable,
   };
+}
+
+export function isAutoCreatedNonExpiringDocReminder(
+  reminder: HomeReminderRecord,
+  documents: HomeDocumentRecord[]
+): boolean {
+  if (reminder.sourceCarDeadlineKey) return false;
+  const linkedDoc = reminder.sourceDocId
+    ? documents.find((d) => d.id === reminder.sourceDocId)
+    : undefined;
+  if (linkedDoc && isCedolinoDocument(linkedDoc)) {
+    return true;
+  }
+  const hasAutoCreatedNote = Boolean(reminder.notes && /creato da documento:/i.test(reminder.notes));
+  if (!hasAutoCreatedNote) return false;
+  if (linkedDoc) {
+    const recId = parseRecurringDocumentRef(linkedDoc.referenceCode);
+    if (
+      (recId === 'cu_cud' ||
+        recId === 'modello_730' ||
+        recId === 'giacenza_poste' ||
+        recId === 'giacenza_banca') &&
+      !linkedDoc.expiryDate?.trim()
+    ) {
+      return true;
+    }
+  }
+  const hay = `${reminder.title} ${reminder.notes || ''}`.toLowerCase();
+  return /\b(?:cedolino|busta\s*paga|buste\s*paga|prospetto\s*paga|statino\s*paga)\b/.test(hay);
 }
 
 export interface DocumentCrossSyncPlan {
@@ -810,11 +866,18 @@ export function buildSyncPlanFromDocument(params: {
   } = params;
   const fullDoc: HomeDocumentRecord = { id: docId, ...doc };
   const plate = (carProfile.plate || 'EA218ES').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'EA218ES';
+  const isCedolino =
+    parseRecurringDocumentRef(doc.referenceCode) === 'cedolino' || isCedolinoDocument(fullDoc);
   const isCarDoc =
-    isCarLinkedDocument(fullDoc, plate) ||
-    Boolean(carData && Object.values(carData).some((v) => v !== undefined && v !== ''));
+    !isCedolino &&
+    (isCarLinkedDocument(fullDoc, plate) ||
+      Boolean(carData && Object.values(carData).some((v) => v !== undefined && v !== '')));
 
   const enrichedDoc: Omit<HomeDocumentRecord, 'id'> = { ...doc };
+  if (isCedolino) {
+    enrichedDoc.expiryDate = undefined;
+    enrichedDoc.linkedReminderId = undefined;
+  }
 
   // Keep non-car internal refs (RES:/ART:/REC:) intact, while ensuring standalone car docs carry AUTO: ref
   const hasResRef = Boolean(parseResearchDocumentRef(doc.referenceCode));
@@ -932,37 +995,41 @@ export function buildSyncPlanFromDocument(params: {
     }
   }
 
-  // Sync to Promemoria
-  const rule = inferReminderRuleForDocument({ ...fullDoc, ...enrichedDoc }, plate);
-  let matchedReminder: HomeReminderRecord | undefined =
-    (doc.linkedReminderId ? existingReminders.find((r) => r.id === doc.linkedReminderId) : undefined) ||
-    existingReminders.find((r) => r.sourceDocId === docId || r.quietanzaDocId === docId);
+  let reminderUpsert: { id?: string; payload: Omit<HomeReminderRecord, 'id'> } | undefined;
 
-  if (!matchedReminder && rule.deadlineKey) {
-    matchedReminder = existingReminders.find(
-      (r) =>
-        !r.isQuick &&
-        (r.sourceCarDeadlineKey === rule.deadlineKey ||
-          inferCarDeadlineKey(r) === rule.deadlineKey)
-    );
-  }
-  if (!matchedReminder && rule.shouldCreate) {
-    const docKey = normalizeTitleKey(doc.title);
-    if (docKey.length >= 4) {
+  if (!isCedolino) {
+    // Sync to Promemoria only for expiring / renewable documents
+    const rule = inferReminderRuleForDocument({ ...fullDoc, ...enrichedDoc }, plate);
+    let matchedReminder: HomeReminderRecord | undefined =
+      (doc.linkedReminderId
+        ? existingReminders.find((r) => r.id === doc.linkedReminderId)
+        : undefined) ||
+      existingReminders.find((r) => r.sourceDocId === docId || r.quietanzaDocId === docId);
+
+    if (!matchedReminder && rule.deadlineKey) {
       matchedReminder = existingReminders.find(
-        (r) => !r.isQuick && normalizeTitleKey(r.title) === docKey
+        (r) =>
+          !r.isQuick &&
+          (r.sourceCarDeadlineKey === rule.deadlineKey ||
+            inferCarDeadlineKey(r) === rule.deadlineKey)
       );
     }
-  }
+    if (!matchedReminder && rule.shouldCreate) {
+      const docKey = normalizeTitleKey(doc.title);
+      if (docKey.length >= 4) {
+        matchedReminder = existingReminders.find(
+          (r) => !r.isQuick && normalizeTitleKey(r.title) === docKey
+        );
+      }
+    }
 
-  let reminderUpsert: { id?: string; payload: Omit<HomeReminderRecord, 'id'> } | undefined;
-  const docDatesChanged =
-    !prevDoc ||
-    prevDoc.expiryDate !== doc.expiryDate ||
-    prevDoc.issueDate !== doc.issueDate ||
-    prevDoc.title !== doc.title;
+    const docDatesChanged =
+      !prevDoc ||
+      prevDoc.expiryDate !== doc.expiryDate ||
+      prevDoc.issueDate !== doc.issueDate ||
+      prevDoc.title !== doc.title;
 
-  if (matchedReminder) {
+    if (matchedReminder) {
     // Update linked reminder if the document carries explicit expiry/issue changes or isn't linked yet
     const { id: remId, ...remRest } = matchedReminder;
     const isQuietanzaDoc =
@@ -1074,6 +1141,7 @@ export function buildSyncPlanFromDocument(params: {
           : {}),
       },
     };
+  }
   }
 
   let extraReminderUpserts:

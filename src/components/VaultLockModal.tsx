@@ -26,10 +26,12 @@ import {
   enrollVaultBiometrics,
   getActiveVaultE2eeConfig,
   lockVaultCrypto,
+  needsVaultSealKeyUpgrade,
   unlockVaultWithBiometrics,
   unlockVaultWithPassphrase,
   unlockVaultWithRecoveryKey,
   updateVaultAutoLockLocal,
+  upgradeActiveVaultConfigWithSealKey,
   VaultBiometricCancelledError,
   VaultE2eeConfig,
 } from '../utils/vaultCrypto';
@@ -238,6 +240,16 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
           passphrase,
         });
       }
+      if (needsVaultSealKeyUpgrade()) {
+        try {
+          const upgraded = await upgradeActiveVaultConfigWithSealKey(uid);
+          if (upgraded) {
+            await onSaveConfig(upgraded);
+          }
+        } catch {
+          // Non-blocking: DocumentsView can retry if offline
+        }
+      }
       onUnlocked?.();
       onClose();
     } catch (err) {
@@ -316,6 +328,16 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
     setNotice(null);
     try {
       await unlockVaultWithBiometrics({ uid, config: cfg });
+      if (needsVaultSealKeyUpgrade()) {
+        try {
+          const upgraded = await upgradeActiveVaultConfigWithSealKey(uid);
+          if (upgraded) {
+            await onSaveConfig(upgraded);
+          }
+        } catch {
+          // Non-blocking: DocumentsView can retry if offline
+        }
+      }
       onUnlocked?.();
       onClose();
     } catch (err) {
@@ -543,7 +565,7 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                 <span>Come funziona la protezione Zero-Knowledge</span>
               </div>
               <p>
-                Documenti d’identità, CUD, cedolini, ISEE e file contrassegnati come protetti vengono cifrati nel tuo browser con <strong>AES-256-GCM</strong> prima dell’upload. Né il database, né il server, né terze parti possono leggerli senza questa chiave.
+                Documenti d’identità, CUD, cedolini, ISEE e file sensibili vengono cifrati nel browser prima dell’upload. Puoi <strong>caricare e proteggere nuovi cedolini anche a Vault bloccato</strong> (cifratura a chiave pubblica); per aprirli o scaricarli serve invece sbloccare questa chiave.
               </p>
             </div>
 
@@ -697,7 +719,7 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  La chiave resta sbloccata solo in memoria RAM fino al blocco o dopo {vaultState.autoLockMinutes} min di inattività.
+                  La chiave resta sbloccata in RAM fino al blocco o dopo {vaultState.autoLockMinutes} min di inattività. Per inserire nuovi cedolini non serve sbloccare: vengono cifrati automaticamente.
                 </p>
               </div>
             ) : (
@@ -761,7 +783,9 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                     Vault sbloccato in memoria
                   </div>
                   <div className="text-[11px] text-emerald-800/80 dark:text-emerald-300/90">
-                    Cifratura E2EE attiva (PBKDF2 600k + AES-256-GCM)
+                    {vaultState.canEncryptWhileLocked
+                      ? 'E2EE AES-256 attiva · nuovi cedolini protetti anche a Vault bloccato'
+                      : 'Cifratura E2EE attiva (PBKDF2 600k + AES-256-GCM)'}
                   </div>
                 </div>
               </div>

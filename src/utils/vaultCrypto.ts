@@ -1,13 +1,20 @@
 import { HomeArticleRecord, HomeDocumentCategory, HomeDocumentRecord } from '../types/home';
-import { isCedolinoDocument, parsePayslipDocumentText } from './recurringDocuments';
+import {
+  buildRecurringDocumentRef,
+  isCedolinoDocument,
+  parsePayslipDocumentText,
+} from './recurringDocuments';
 
 export const VAULT_E2EE_CONFIG_DOC_ID = 'doc_vault_e2ee_config';
 export const SYSTEM_ROOM_DOCUMENTS_CRYPTO = '__documenti__';
 
 const PBKDF2_ITERATIONS = 600_000;
 const DEFAULT_AUTO_LOCK_MINUTES = 15;
-const ENVELOPE_MAGIC = [0x4d, 0x48, 0x45, 0x31] as const; // "MHE1"
+const ENVELOPE_MAGIC = [0x4d, 0x48, 0x45, 0x31] as const; // "MHE1" (masterKey symmetric AES-GCM)
 const ENVELOPE_VERSION = 1;
+const SEAL_ENVELOPE_MAGIC = [0x4d, 0x48, 0x45, 0x32] as const; // "MHE2" (sealed-box ECDH P-256 + HKDF + AES-GCM)
+const SEAL_ENVELOPE_VERSION = 2;
+const SEAL_HKDF_INFO = 'my-home-vault-seal-v2';
 const E2EE_NOTES_PREFIX = 'E2EE1:';
 const VERIFIER_PLAINTEXT = 'my-home-vault-key-verified-v1';
 
@@ -55,6 +62,9 @@ export interface VaultE2eeConfig {
   wrappedKeyRecovery: string;
   verifierIv: string;
   verifierCipher: string;
+  sealPublicKeyJwk?: JsonWebKey;
+  sealPrivateKeyIv?: string;
+  sealWrappedPrivateKey?: string;
   autoLockMinutes: number;
   updatedAtMs: number;
 }
@@ -62,6 +72,7 @@ export interface VaultE2eeConfig {
 export interface VaultCryptoStateSnapshot {
   configured: boolean;
   unlocked: boolean;
+  canEncryptWhileLocked: boolean;
   uid: string | null;
   autoLockMinutes: number;
   lastActivityAtMs: number | null;
@@ -271,11 +282,34 @@ export function touchVaultCryptoActivity(): void {
   scheduleIdleAutoLock();
 }
 
+function hasCompleteSealConfig(cfg: VaultE2eeConfig | null | undefined): boolean {
+  return Boolean(
+    cfg &&
+      cfg.sealPublicKeyJwk &&
+      cfg.sealPrivateKeyIv &&
+      cfg.sealWrappedPrivateKey
+  );
+}
+
+export function canEncryptVaultFilesNow(uid?: string | null): boolean {
+  if (!activeConfig) return false;
+  if (uid && activeConfigUid && activeConfigUid !== uid) return false;
+  if (activeMasterKey && (!uid || !activeKeyUid || activeKeyUid === uid)) {
+    return true;
+  }
+  return hasCompleteSealConfig(activeConfig);
+}
+
+export function needsVaultSealKeyUpgrade(): boolean {
+  return Boolean(activeConfig && !hasCompleteSealConfig(activeConfig));
+}
+
 export function getVaultCryptoState(): VaultCryptoStateSnapshot {
   const currentUid = activeKeyUid || activeConfigUid;
   return {
     configured: Boolean(activeConfig),
     unlocked: Boolean(activeMasterKey),
+    canEncryptWhileLocked: hasCompleteSealConfig(activeConfig),
     uid: currentUid,
     autoLockMinutes: activeConfig?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES,
     lastActivityAtMs,
@@ -512,6 +546,107 @@ function generateFormattedRecoveryKey(): string {
 
 // ---------- Setup, Unlock, Rotate Password ----------
 
+async function generateSealKeyPairWrapped(masterKey: CryptoKey): Promise<{
+  sealPublicKeyJwk: JsonWebKey;
+  sealPrivateKeyIv: string;
+  sealWrappedPrivateKey: string;
+}> {
+  const subtle = requireSubtleCrypto();
+  const keyPair = (await subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveBits']
+  )) as CryptoKeyPair;
+
+  const [publicJwk, privatePkcs8] = await Promise.all([
+    subtle.exportKey('jwk', keyPair.publicKey),
+    subtle.exportKey('pkcs8', keyPair.privateKey),
+  ]);
+
+  const iv = randomBytes(12);
+  const wrappedPriv = await subtle.encrypt(
+    { name: 'AES-GCM', iv: toExactArrayBuffer(iv) },
+    masterKey,
+    privatePkcs8
+  );
+
+  return {
+    sealPublicKeyJwk: publicJwk,
+    sealPrivateKeyIv: bytesToBase64(iv),
+    sealWrappedPrivateKey: bytesToBase64(new Uint8Array(wrappedPriv)),
+  };
+}
+
+async function unwrapSealPrivateKey(
+  masterKey: CryptoKey,
+  cfg: VaultE2eeConfig
+): Promise<CryptoKey> {
+  if (!cfg.sealPrivateKeyIv || !cfg.sealWrappedPrivateKey) {
+    throw new Error('Chiave privata Sealed-Box mancante nella configurazione Vault.');
+  }
+  const subtle = requireSubtleCrypto();
+  const privPkcs8 = await subtle.decrypt(
+    { name: 'AES-GCM', iv: toExactArrayBuffer(base64ToBytes(cfg.sealPrivateKeyIv)) },
+    masterKey,
+    toExactArrayBuffer(base64ToBytes(cfg.sealWrappedPrivateKey))
+  );
+  return subtle.importKey(
+    'pkcs8',
+    privPkcs8,
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    ['deriveBits']
+  );
+}
+
+async function deriveSealAesKey(
+  localPrivateKey: CryptoKey,
+  remotePublicKey: CryptoKey,
+  ephemSpki: Uint8Array,
+  usages: KeyUsage[]
+): Promise<CryptoKey> {
+  const subtle = requireSubtleCrypto();
+  const sharedBits = await subtle.deriveBits(
+    { name: 'ECDH', public: remotePublicKey },
+    localPrivateKey,
+    256
+  );
+  const hkdfBase = await subtle.importKey('raw', sharedBits, 'HKDF', false, ['deriveKey']);
+  return subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: toExactArrayBuffer(ephemSpki),
+      info: new TextEncoder().encode(SEAL_HKDF_INFO),
+    },
+    hkdfBase,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    usages
+  );
+}
+
+export async function upgradeActiveVaultConfigWithSealKey(
+  uid: string
+): Promise<VaultE2eeConfig | null> {
+  if (!activeConfig || !activeMasterKey || activeKeyUid !== uid) {
+    return null;
+  }
+  if (hasCompleteSealConfig(activeConfig)) {
+    return null;
+  }
+  const sealFields = await generateSealKeyPairWrapped(activeMasterKey);
+  const nextConfig: VaultE2eeConfig = {
+    ...activeConfig,
+    ...sealFields,
+    updatedAtMs: Date.now(),
+  };
+  activeConfig = nextConfig;
+  activeConfigUid = uid;
+  notifyCryptoStateChanged();
+  return nextConfig;
+}
+
 export async function createVaultE2eeSetup(params: {
   uid: string;
   passphrase: string;
@@ -532,9 +667,10 @@ export async function createVaultE2eeSetup(params: {
   const recoveryKeyFormatted = generateFormattedRecoveryKey();
   const recoveryNormalized = normalizeRecoveryKeyInput(recoveryKeyFormatted);
 
-  const [passWrapped, recWrapped] = await Promise.all([
+  const [passWrapped, recWrapped, sealFields] = await Promise.all([
     wrapMasterKeyWithSecret(masterKey, cleanPass, PBKDF2_ITERATIONS),
     wrapMasterKeyWithSecret(masterKey, recoveryNormalized, PBKDF2_ITERATIONS),
+    generateSealKeyPairWrapped(masterKey),
   ]);
 
   const verifierIv = randomBytes(12);
@@ -556,6 +692,9 @@ export async function createVaultE2eeSetup(params: {
     wrappedKeyRecovery: recWrapped.wrappedKey,
     verifierIv: bytesToBase64(verifierIv),
     verifierCipher: bytesToBase64(new Uint8Array(verifierCipher)),
+    sealPublicKeyJwk: sealFields.sealPublicKeyJwk,
+    sealPrivateKeyIv: sealFields.sealPrivateKeyIv,
+    sealWrappedPrivateKey: sealFields.sealWrappedPrivateKey,
     autoLockMinutes: Math.max(1, Math.min(120, params.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES)),
     updatedAtMs: Date.now(),
   };
@@ -1035,6 +1174,15 @@ export function articleToVaultE2eeConfig(
     ) {
       return null;
     }
+    const hasSealFields = Boolean(
+      parsed.sealPublicKeyJwk &&
+        typeof parsed.sealPublicKeyJwk === 'object' &&
+        typeof parsed.sealPrivateKeyIv === 'string' &&
+        parsed.sealPrivateKeyIv &&
+        typeof parsed.sealWrappedPrivateKey === 'string' &&
+        parsed.sealWrappedPrivateKey
+    );
+
     return {
       version: 1,
       kdf: 'PBKDF2-SHA256',
@@ -1050,6 +1198,13 @@ export function articleToVaultE2eeConfig(
       wrappedKeyRecovery: parsed.wrappedKeyRecovery,
       verifierIv: parsed.verifierIv,
       verifierCipher: parsed.verifierCipher,
+      ...(hasSealFields
+        ? {
+            sealPublicKeyJwk: parsed.sealPublicKeyJwk,
+            sealPrivateKeyIv: parsed.sealPrivateKeyIv,
+            sealWrappedPrivateKey: parsed.sealWrappedPrivateKey,
+          }
+        : {}),
       autoLockMinutes:
         typeof parsed.autoLockMinutes === 'number' && parsed.autoLockMinutes > 0
           ? parsed.autoLockMinutes
@@ -1082,9 +1237,9 @@ export function getActiveVaultE2eeConfig(): VaultE2eeConfig | null {
 
 // ---------- Binary File Envelope Encryption / Decryption ----------
 
-export function isEncryptedVaultEnvelopeBytes(bytes: Uint8Array): boolean {
-  if (bytes.byteLength < 4 + 1 + 12 + 16) return false;
+function isV1EnvelopeHead(bytes: Uint8Array): boolean {
   return (
+    bytes.byteLength >= 33 &&
     bytes[0] === ENVELOPE_MAGIC[0] &&
     bytes[1] === ENVELOPE_MAGIC[1] &&
     bytes[2] === ENVELOPE_MAGIC[2] &&
@@ -1093,16 +1248,44 @@ export function isEncryptedVaultEnvelopeBytes(bytes: Uint8Array): boolean {
   );
 }
 
+function isV2SealEnvelopeHead(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= 5 &&
+    bytes[0] === SEAL_ENVELOPE_MAGIC[0] &&
+    bytes[1] === SEAL_ENVELOPE_MAGIC[1] &&
+    bytes[2] === SEAL_ENVELOPE_MAGIC[2] &&
+    bytes[3] === SEAL_ENVELOPE_MAGIC[3] &&
+    bytes[4] === SEAL_ENVELOPE_VERSION
+  );
+}
+
+export function isEncryptedVaultEnvelopeBytes(bytes: Uint8Array): boolean {
+  if (isV1EnvelopeHead(bytes)) return true;
+  if (isV2SealEnvelopeHead(bytes)) {
+    if (bytes.byteLength < 7 + 32 + 12 + 16) return false;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const spkiLen = view.getUint16(5, false);
+    return spkiLen >= 32 && 7 + spkiLen + 12 + 16 <= bytes.byteLength;
+  }
+  return false;
+}
+
 export async function isEncryptedVaultBlob(blob: Blob): Promise<boolean> {
   if (blob.size < 33) return false;
   try {
     const head = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
     return (
-      head[0] === ENVELOPE_MAGIC[0] &&
-      head[1] === ENVELOPE_MAGIC[1] &&
-      head[2] === ENVELOPE_MAGIC[2] &&
-      head[3] === ENVELOPE_MAGIC[3] &&
-      head[4] === ENVELOPE_VERSION
+      (head[0] === ENVELOPE_MAGIC[0] &&
+        head[1] === ENVELOPE_MAGIC[1] &&
+        head[2] === ENVELOPE_MAGIC[2] &&
+        head[3] === ENVELOPE_MAGIC[3] &&
+        head[4] === ENVELOPE_VERSION) ||
+      (blob.size >= 67 &&
+        head[0] === SEAL_ENVELOPE_MAGIC[0] &&
+        head[1] === SEAL_ENVELOPE_MAGIC[1] &&
+        head[2] === SEAL_ENVELOPE_MAGIC[2] &&
+        head[3] === SEAL_ENVELOPE_MAGIC[3] &&
+        head[4] === SEAL_ENVELOPE_VERSION)
     );
   } catch {
     return false;
@@ -1157,7 +1340,22 @@ export async function encryptVaultFileBlob(params: {
   mimeType: string;
   uid?: string;
 }): Promise<{ encryptedBlob: Blob; encryptedSize: number }> {
-  const key = getUnlockedMasterKeyOrThrow(params.uid);
+  if (!activeConfig) {
+    throw new VaultLockedError('setup_required');
+  }
+  if (params.uid && activeConfigUid && activeConfigUid !== params.uid) {
+    throw new VaultLockedError('locked');
+  }
+
+  const hasUnlockedMasterKey = Boolean(
+    activeMasterKey && (!params.uid || !activeKeyUid || activeKeyUid === params.uid)
+  );
+  const canUseSealedBox = hasCompleteSealConfig(activeConfig);
+
+  if (!hasUnlockedMasterKey && !canUseSealedBox) {
+    throw new VaultLockedError('locked');
+  }
+
   const subtle = requireSubtleCrypto();
 
   const rawBytes = new Uint8Array(await params.blob.arrayBuffer());
@@ -1177,18 +1375,67 @@ export async function encryptVaultFileBlob(params: {
   plaintext.set(innerPayload, 4 + metaBytes.byteLength);
 
   const iv = randomBytes(12);
+
+  if (hasUnlockedMasterKey && activeMasterKey) {
+    touchVaultCryptoActivity();
+    const cipherBuf = await subtle.encrypt(
+      { name: 'AES-GCM', iv: toExactArrayBuffer(iv) },
+      activeMasterKey,
+      toExactArrayBuffer(plaintext)
+    );
+    const cipherBytes = new Uint8Array(cipherBuf);
+
+    const envelope = new Uint8Array(4 + 1 + 12 + cipherBytes.byteLength);
+    envelope.set(ENVELOPE_MAGIC, 0);
+    envelope[4] = ENVELOPE_VERSION;
+    envelope.set(iv, 5);
+    envelope.set(cipherBytes, 17);
+
+    const encryptedBlob = new Blob([envelope], { type: MASKED_ENCRYPTED_MIME_TYPE });
+    return { encryptedBlob, encryptedSize: encryptedBlob.size };
+  }
+
+  // Sealed-Box asymmetric encryption (MHE2): works even while Vault is locked,
+  // using only the public ECDH P-256 key; decryption still requires unlocking activeMasterKey.
+  const sealPubJwk = activeConfig.sealPublicKeyJwk!;
+  const [sealPublicKey, ephemKeyPair] = await Promise.all([
+    subtle.importKey(
+      'jwk',
+      sealPubJwk,
+      { name: 'ECDH', namedCurve: 'P-256' },
+      false,
+      []
+    ),
+    subtle.generateKey(
+      { name: 'ECDH', namedCurve: 'P-256' },
+      true,
+      ['deriveBits']
+    ) as Promise<CryptoKeyPair>,
+  ]);
+
+  const ephemSpki = new Uint8Array(await subtle.exportKey('spki', ephemKeyPair.publicKey));
+  const sealAesKey = await deriveSealAesKey(
+    ephemKeyPair.privateKey,
+    sealPublicKey,
+    ephemSpki,
+    ['encrypt']
+  );
+
   const cipherBuf = await subtle.encrypt(
     { name: 'AES-GCM', iv: toExactArrayBuffer(iv) },
-    key,
+    sealAesKey,
     toExactArrayBuffer(plaintext)
   );
   const cipherBytes = new Uint8Array(cipherBuf);
 
-  const envelope = new Uint8Array(4 + 1 + 12 + cipherBytes.byteLength);
-  envelope.set(ENVELOPE_MAGIC, 0);
-  envelope[4] = ENVELOPE_VERSION;
-  envelope.set(iv, 5);
-  envelope.set(cipherBytes, 17);
+  const envelope = new Uint8Array(4 + 1 + 2 + ephemSpki.byteLength + 12 + cipherBytes.byteLength);
+  const envView = new DataView(envelope.buffer);
+  envelope.set(SEAL_ENVELOPE_MAGIC, 0);
+  envelope[4] = SEAL_ENVELOPE_VERSION;
+  envView.setUint16(5, ephemSpki.byteLength, false);
+  envelope.set(ephemSpki, 7);
+  envelope.set(iv, 7 + ephemSpki.byteLength);
+  envelope.set(cipherBytes, 7 + ephemSpki.byteLength + 12);
 
   const encryptedBlob = new Blob([envelope], { type: MASKED_ENCRYPTED_MIME_TYPE });
   return { encryptedBlob, encryptedSize: encryptedBlob.size };
@@ -1205,20 +1452,61 @@ export async function decryptVaultFileBlob(
   const key = getUnlockedMasterKeyOrThrow(uid);
   const subtle = requireSubtleCrypto();
 
-  const iv = bytes.subarray(5, 17);
-  const cipherBytes = bytes.subarray(17);
-
   let plaintextBuf: ArrayBuffer;
-  try {
-    plaintextBuf = await subtle.decrypt(
-      { name: 'AES-GCM', iv: toExactArrayBuffer(iv) },
-      key,
-      toExactArrayBuffer(cipherBytes)
-    );
-  } catch {
-    throw new Error(
-      'Impossibile decifrare questo file: la chiave Vault in uso non corrisponde a quella usata per cifrarlo.'
-    );
+
+  if (isV2SealEnvelopeHead(bytes)) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const spkiLen = view.getUint16(5, false);
+    const ephemSpki = bytes.subarray(7, 7 + spkiLen);
+    const ivStart = 7 + spkiLen;
+    const iv = bytes.subarray(ivStart, ivStart + 12);
+    const cipherBytes = bytes.subarray(ivStart + 12);
+
+    try {
+      const cfg = activeConfig;
+      if (!cfg) throw new VaultLockedError('setup_required');
+      const [sealPrivKey, ephemPubKey] = await Promise.all([
+        unwrapSealPrivateKey(key, cfg),
+        subtle.importKey(
+          'spki',
+          toExactArrayBuffer(ephemSpki),
+          { name: 'ECDH', namedCurve: 'P-256' },
+          false,
+          []
+        ),
+      ]);
+      const sealAesKey = await deriveSealAesKey(
+        sealPrivKey,
+        ephemPubKey,
+        ephemSpki,
+        ['decrypt']
+      );
+      plaintextBuf = await subtle.decrypt(
+        { name: 'AES-GCM', iv: toExactArrayBuffer(iv) },
+        sealAesKey,
+        toExactArrayBuffer(cipherBytes)
+      );
+    } catch (err) {
+      if (isVaultLockedError(err)) throw err;
+      throw new Error(
+        'Impossibile decifrare questo file: la chiave Vault in uso non corrisponde a quella usata per cifrarlo.'
+      );
+    }
+  } else {
+    const iv = bytes.subarray(5, 17);
+    const cipherBytes = bytes.subarray(17);
+
+    try {
+      plaintextBuf = await subtle.decrypt(
+        { name: 'AES-GCM', iv: toExactArrayBuffer(iv) },
+        key,
+        toExactArrayBuffer(cipherBytes)
+      );
+    } catch {
+      throw new Error(
+        'Impossibile decifrare questo file: la chiave Vault in uso non corrisponde a quella usata per cifrarlo.'
+      );
+    }
   }
 
   const plainBytes = new Uint8Array(plaintextBuf);
@@ -1352,10 +1640,20 @@ export interface LocalSensitiveClassifyResult {
 export function classifySensitiveDocumentLocally(params: {
   fileName: string;
   textContent?: string;
+  denseText?: string;
+  metadataText?: string;
+  pdfDate?: Date | null;
+  fallbackDate?: Date | null;
   cloudUrl?: string;
 }): LocalSensitiveClassifyResult | null {
   const stem = params.fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-  const hayRaw = [params.fileName, params.textContent || '', params.cloudUrl || '']
+  const hayRaw = [
+    params.fileName,
+    params.textContent || '',
+    params.denseText || '',
+    params.metadataText || '',
+    params.cloudUrl || '',
+  ]
     .filter(Boolean)
     .join(' ');
   const hay = hayRaw
@@ -1363,7 +1661,12 @@ export function classifySensitiveDocumentLocally(params: {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 
-  const payslip = parsePayslipDocumentText(params.textContent || '', params.fileName);
+  const payslip = parsePayslipDocumentText(params.textContent || '', params.fileName, {
+    denseText: params.denseText,
+    metadataText: params.metadataText,
+    pdfDate: params.pdfDate,
+    fallbackDate: params.fallbackDate,
+  });
   if (payslip.isPayslip) {
     return {
       target: 'document',
@@ -1371,7 +1674,7 @@ export function classifySensitiveDocumentLocally(params: {
       documentCategory: 'Identità & Fisco',
       title: payslip.title,
       provider: payslip.provider,
-      referenceCode: 'REC:cedolino',
+      referenceCode: buildRecurringDocumentRef('cedolino', payslip.holder),
       issueDate: payslip.issueDate || undefined,
     };
   }
@@ -1430,6 +1733,7 @@ export function classifySensitiveDocumentLocally(params: {
     };
   }
   if (/\bisee\b|\bdsu\b/.test(hay)) {
+    const iseeYear = yearTag || String(new Date().getFullYear());
     return {
       target: 'document',
       confidence: 'alta',
@@ -1437,6 +1741,7 @@ export function classifySensitiveDocumentLocally(params: {
       title: `Attestazione ISEE${yearTag ? ` ${yearTag}` : ''}`,
       provider: 'INPS',
       referenceCode: 'REC:isee_inps',
+      expiryDate: `31/12/${iseeYear}`,
     };
   }
   if (/\bcud\b|\bcu\s*20\d{2}\b|certificazione\s*unica/.test(hay)) {

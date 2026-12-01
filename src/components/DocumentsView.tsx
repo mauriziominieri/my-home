@@ -113,18 +113,22 @@ import {
 } from '../utils/documentVault';
 import { useVaultCryptoState } from '../hooks/useVaultCryptoState';
 import {
+  canEncryptVaultFilesNow,
   canPromptVaultBiometricsNow,
   classifySensitiveDocumentLocally,
   getVaultCryptoState,
   isSensitiveDocumentCandidate,
   isVaultLockedError,
+  needsVaultSealKeyUpgrade,
   unlockVaultWithBiometrics,
+  upgradeActiveVaultConfigWithSealKey,
   VaultBiometricCancelledError,
   VaultE2eeConfig,
   VaultLockedReason,
 } from '../utils/vaultCrypto';
 import {
   BillImportIdentityCandidate,
+  extractPdfTextAndMetadataFromBytes,
   extractPdfTextFromBytes,
   getBillImportIdentityKeys,
   ImportedBillDraft,
@@ -150,16 +154,23 @@ import { SwipeableSheet } from './SwipeableSheet';
 import { DocumentsMobileView } from './DocumentsMobileView';
 import { VaultLockModal, VaultLockModalMode } from './VaultLockModal';
 import {
+  applyCedolinoHolderToTitle,
   buildRecurringDocumentRef,
   buildRecurringStatusSummaries,
   buildUploadPrefillForRecurringTemplate,
+  CedolinoHolder,
   DEFAULT_RECURRING_DOCS_CONFIG,
+  formatCedolinoHolderLabel,
+  formatCedolinoTitle,
+  getCedolinoHolder,
   isCedolinoDocument,
   ITALIAN_MONTHS,
+  parseCedolinoHolderFromRef,
   ParsedPayslipMetadata,
   parsePayslipDocumentText,
   parseRecurringDocumentRef,
   RecurringDocumentsConfig,
+  resolveCedolinoHolderConfigs,
   resolveRecurringTemplates,
   ResolvedRecurringTemplate,
 } from '../utils/recurringDocuments';
@@ -818,6 +829,10 @@ export function DocumentsView({
     () => resolveRecurringTemplates(effectiveRecurringConfig, false),
     [effectiveRecurringConfig]
   );
+  const cedolinoHolderConfigs = useMemo(
+    () => resolveCedolinoHolderConfigs(effectiveRecurringConfig),
+    [effectiveRecurringConfig]
+  );
   const recurringSummaries = useMemo(
     () => buildRecurringStatusSummaries(recurringTemplates, documents),
     [recurringTemplates, documents]
@@ -980,6 +995,39 @@ export function DocumentsView({
       active = false;
     };
   }, [readOnly, appSettings.backendApiUrl]);
+
+  const attemptedSealUpgradeRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (readOnly || !onSaveVaultE2eeConfig) return;
+    if (!vaultCryptoState.configured || !vaultCryptoState.unlocked) return;
+    if (!needsVaultSealKeyUpgrade()) return;
+    const activeVaultUid = ownerUid || auth.currentUser?.uid || vaultCryptoState.uid || null;
+    if (!activeVaultUid) return;
+    if (attemptedSealUpgradeRef.current === activeVaultUid) return;
+    attemptedSealUpgradeRef.current = activeVaultUid;
+    let active = true;
+    void upgradeActiveVaultConfigWithSealKey(activeVaultUid)
+      .then((upgraded) => {
+        if (!active || !upgraded) return;
+        return onSaveVaultE2eeConfig(upgraded);
+      })
+      .catch(() => {
+        if (active) {
+          attemptedSealUpgradeRef.current = null;
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    readOnly,
+    onSaveVaultE2eeConfig,
+    ownerUid,
+    vaultCryptoState.configured,
+    vaultCryptoState.unlocked,
+    vaultCryptoState.uid,
+  ]);
 
   useEffect(() => {
     void reloadVaultMeta();
@@ -1543,111 +1591,158 @@ export function DocumentsView({
   function openCedolinoDraftInForm(
     file: File | null,
     templateProvider: string | undefined,
-    parsed: ParsedPayslipMetadata
+    parsed: ParsedPayslipMetadata,
+    preferredHolder?: CedolinoHolder | null
   ) {
     resetForm();
     if (file) {
       setPendingFile(file);
     }
-    setTitle(parsed.title);
+    const resolvedHolder = parsed.holder ?? preferredHolder ?? null;
+    const resolvedTitle =
+      parsed.month && parsed.year
+        ? formatCedolinoTitle({
+            month: parsed.month,
+            year: parsed.year,
+            specialTag: parsed.specialTag,
+            holder: resolvedHolder,
+          })
+        : applyCedolinoHolderToTitle(parsed.title, resolvedHolder);
+    const holderLabel = formatCedolinoHolderLabel(resolvedHolder);
+    const holderConfiguredProvider = resolvedHolder
+      ? cedolinoHolderConfigs[resolvedHolder].provider
+      : undefined;
+    setTitle(resolvedTitle);
     setCategory('Identità & Fisco');
     setProvider(
       parsed.provider && parsed.provider !== 'Datore di Lavoro'
         ? parsed.provider
-        : templateProvider || 'Datore di Lavoro'
+        : (holderConfiguredProvider && holderConfiguredProvider !== 'Datore di Lavoro'
+            ? holderConfiguredProvider
+            : templateProvider) || 'Datore di Lavoro'
     );
     setIssueDate(parsed.issueDate || '');
     setExpiryDate('');
-    setPreservedInternalRef(buildRecurringDocumentRef('cedolino'));
+    setPreservedInternalRef(buildRecurringDocumentRef('cedolino', resolvedHolder));
     setPinned(false);
     setDocEncrypted(true);
     setShowForm(true);
     setStatusNotice(
       parsed.month && parsed.year
-        ? `Cedolino riconosciuto (${parsed.title}) e protetto con cifratura E2EE.`
-        : 'Cedolino rilevato: imposta Mese e Anno della busta paga (cifratura E2EE già attiva).'
+        ? `Cedolino${holderLabel ? ` di ${holderLabel}` : ''} riconosciuto (${resolvedTitle}) e protetto con cifratura E2EE.`
+        : `Cedolino${holderLabel ? ` di ${holderLabel}` : ''} rilevato: imposta Mese e Anno della busta paga (cifratura E2EE già attiva).`
     );
   }
 
   async function openUploadForRecurringTemplate(
     template: ResolvedRecurringTemplate,
-    file: File | null
+    file: File | null,
+    preferredHolder: CedolinoHolder | null = null
   ) {
     if (template.id === 'cedolino' && file && !readOnly) {
       setStatusNotice('Analisi e cifratura cedolino in corso...');
       try {
         let extractedText = '';
+        let denseText = '';
+        let metadataText = '';
+        let pdfDate: Date | null = null;
         const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
         if (isPdf) {
           try {
             const bytes = new Uint8Array(await file.arrayBuffer());
-            extractedText = await extractPdfTextFromBytes(bytes, 4);
+            const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 4);
+            extractedText = inspected.text;
+            denseText = inspected.denseText;
+            metadataText = inspected.metadataText;
+            pdfDate = inspected.pdfDate;
           } catch {
             extractedText = '';
           }
         }
-        const parsed = parsePayslipDocumentText(extractedText, file.name);
+        const fileFallbackDate = file.lastModified ? new Date(file.lastModified) : new Date();
+        const parsed = parsePayslipDocumentText(extractedText, file.name, {
+          denseText,
+          metadataText,
+          pdfDate,
+          fallbackDate: fileFallbackDate,
+        });
         const effectiveParsed: ParsedPayslipMetadata = parsed.isPayslip
           ? parsed
           : {
               ...parsed,
               isPayslip: true,
-              provider: template.provider || 'Datore di Lavoro',
             };
+        const resolvedDate = pdfDate || fileFallbackDate;
+        const finalMonth = effectiveParsed.month ?? resolvedDate.getMonth() + 1;
+        const finalYear = effectiveParsed.year ?? resolvedDate.getFullYear();
+        const resolvedHolder = effectiveParsed.holder ?? preferredHolder ?? null;
+        const resolvedTitle = formatCedolinoTitle({
+          month: finalMonth,
+          year: finalYear,
+          specialTag: effectiveParsed.specialTag,
+          holder: resolvedHolder,
+        });
+        const holderLabel = formatCedolinoHolderLabel(resolvedHolder);
 
-        if (effectiveParsed.month && effectiveParsed.year) {
-          if (!getVaultCryptoState().unlocked) {
-            const unlockedOk = await requestVaultUnlockAsync(
-              getVaultCryptoState().configured ? 'locked' : 'setup_required',
-              `Sblocca o imposta la Chiave Vault per cifrare "${effectiveParsed.title}" prima del salvataggio.`
+        const activeVaultUid = ownerUid || auth.currentUser?.uid || null;
+        if (!canEncryptVaultFilesNow(activeVaultUid)) {
+          const snap = getVaultCryptoState();
+          const unlockedOk = await requestVaultUnlockAsync(
+            snap.configured ? 'locked' : 'setup_required',
+            snap.configured
+              ? `Sblocca il Vault una sola volta per attivare la cifratura asimmetrica e salvare "${resolvedTitle}" (d’ora in poi non ti verrà più chiesto per inserire cedolini).`
+              : `Imposta la Chiave Vault per cifrare "${resolvedTitle}" prima del salvataggio.`
+          );
+          if (!unlockedOk) {
+            setStatusNotice(
+              'Caricamento annullato: sblocca una sola volta la Chiave Vault per abilitare la cifratura automatica.'
             );
-            if (!unlockedOk) {
-              openCedolinoDraftInForm(file, template.provider, effectiveParsed);
-              return;
-            }
+            return;
           }
-
-          const attachmentKey = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-          const stored = await saveVaultFile(
-            attachmentKey,
-            file,
-            file.name,
-            file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
-            undefined,
-            { encrypt: true }
-          );
-          if (!stored.cloudSynced && !stored.savedLocallyOnly) {
-            throw new Error('Impossibile salvare il cedolino cifrato.');
-          }
-          const finalProvider =
-            effectiveParsed.provider && effectiveParsed.provider !== 'Datore di Lavoro'
-              ? effectiveParsed.provider
-              : template.provider || 'Datore di Lavoro';
-          await onAddDocument({
-            title: effectiveParsed.title,
-            category: 'Identità & Fisco',
-            provider: finalProvider.slice(0, 80),
-            referenceCode: buildRecurringDocumentRef('cedolino'),
-            issueDate:
-              effectiveParsed.issueDate ||
-              `01/${String(effectiveParsed.month).padStart(2, '0')}/${effectiveParsed.year}`,
-            expiryDate: undefined,
-            fileName: stored.fileName,
-            fileMime: stored.mimeType || (isPdf ? 'application/pdf' : 'application/octet-stream'),
-            fileSize: stored.size,
-            attachmentKey,
-            pinned: false,
-            encrypted: true,
-          });
-          await reloadVaultMeta();
-          const monthLabel = ITALIAN_MONTHS[effectiveParsed.month - 1];
-          setStatusNotice(
-            `${effectiveParsed.title} cifrato (E2EE) e salvato automaticamente in Periodici → Cedolini (${effectiveParsed.year} · ${monthLabel}).`
-          );
-          return;
         }
 
-        openCedolinoDraftInForm(file, template.provider, effectiveParsed);
+        const attachmentKey = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const stored = await saveVaultFile(
+          attachmentKey,
+          file,
+          file.name,
+          file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+          ownerUid || undefined,
+          { encrypt: true }
+        );
+        if (!stored.cloudSynced && !stored.savedLocallyOnly) {
+          throw new Error('Impossibile salvare il cedolino cifrato.');
+        }
+        const holderConfiguredProvider = resolvedHolder
+          ? cedolinoHolderConfigs[resolvedHolder].provider
+          : undefined;
+        const finalProvider =
+          effectiveParsed.provider && effectiveParsed.provider !== 'Datore di Lavoro'
+            ? effectiveParsed.provider
+            : (holderConfiguredProvider && holderConfiguredProvider !== 'Datore di Lavoro'
+                ? holderConfiguredProvider
+                : template.provider) || 'Datore di Lavoro';
+        await onAddDocument({
+          title: resolvedTitle,
+          category: 'Identità & Fisco',
+          provider: finalProvider.slice(0, 80),
+          referenceCode: buildRecurringDocumentRef('cedolino', resolvedHolder),
+          issueDate:
+            effectiveParsed.issueDate ||
+            `01/${String(finalMonth).padStart(2, '0')}/${finalYear}`,
+          expiryDate: undefined,
+          fileName: stored.fileName,
+          fileMime: stored.mimeType || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+          fileSize: stored.size,
+          attachmentKey,
+          pinned: false,
+          encrypted: true,
+        });
+        await reloadVaultMeta();
+        const monthLabel = ITALIAN_MONTHS[finalMonth - 1];
+        setStatusNotice(
+          `${resolvedTitle} cifrato (E2EE) e salvato automaticamente in Periodici → Cedolini${holderLabel ? ` · ${holderLabel}` : ''} (${finalYear} · ${monthLabel}).`
+        );
         return;
       } catch (err) {
         setStatusNotice(
@@ -1660,10 +1755,18 @@ export function DocumentsView({
     }
 
     resetForm();
-    const prefill = buildUploadPrefillForRecurringTemplate(template);
+    const prefill = buildUploadPrefillForRecurringTemplate(template, new Date(), preferredHolder);
+    const holderPrefillProvider =
+      template.id === 'cedolino' && preferredHolder
+        ? cedolinoHolderConfigs[preferredHolder].provider
+        : undefined;
     setTitle(prefill.title);
     setCategory(prefill.category);
-    setProvider(prefill.provider);
+    setProvider(
+      holderPrefillProvider && holderPrefillProvider !== 'Datore di Lavoro'
+        ? holderPrefillProvider
+        : prefill.provider
+    );
     setIssueDate(prefill.issueDate);
     setExpiryDate(template.id === 'cedolino' ? '' : prefill.expiryDate);
     setPreservedInternalRef(prefill.referenceCode);
@@ -1672,6 +1775,7 @@ export function DocumentsView({
     if (file) {
       void handleFormFileSelected(file, {
         forcedCedolino: template.id === 'cedolino',
+        preferredHolder,
       });
     }
     setShowForm(true);
@@ -1733,7 +1837,7 @@ export function DocumentsView({
 
   async function handleFormFileSelected(
     file: File | null,
-    opts?: { forcedCedolino?: boolean }
+    opts?: { forcedCedolino?: boolean; preferredHolder?: CedolinoHolder | null }
   ) {
     manuallyTrimmedFileRef.current = null;
     if (!file) {
@@ -1748,21 +1852,56 @@ export function DocumentsView({
 
     if (isPdf) {
       let extractedText = '';
+      let denseText = '';
+      let metadataText = '';
+      let pdfDate: Date | null = null;
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        extractedText = await extractPdfTextFromBytes(bytes, 4);
+        const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 4);
+        extractedText = inspected.text;
+        denseText = inspected.denseText;
+        metadataText = inspected.metadataText;
+        pdfDate = inspected.pdfDate;
       } catch {
         extractedText = '';
       }
-      const parsedPayslip = parsePayslipDocumentText(extractedText, file.name);
+      const parsedPayslip = parsePayslipDocumentText(extractedText, file.name, {
+        denseText,
+        metadataText,
+        pdfDate,
+        fallbackDate: file.lastModified ? new Date(file.lastModified) : null,
+      });
       if (parsedPayslip.isPayslip || currentlyCedolino) {
-        setPreservedInternalRef(buildRecurringDocumentRef('cedolino'));
+        const resolvedHolder =
+          parsedPayslip.holder ??
+          parseCedolinoHolderFromRef(preservedInternalRef) ??
+          opts?.preferredHolder ??
+          null;
+        const resolvedTitle =
+          parsedPayslip.month && parsedPayslip.year
+            ? formatCedolinoTitle({
+                month: parsedPayslip.month,
+                year: parsedPayslip.year,
+                specialTag: parsedPayslip.specialTag,
+                holder: resolvedHolder,
+              })
+            : applyCedolinoHolderToTitle(parsedPayslip.title, resolvedHolder);
+        const holderLabel = formatCedolinoHolderLabel(resolvedHolder);
+        setPreservedInternalRef(buildRecurringDocumentRef('cedolino', resolvedHolder));
         setCategory('Identità & Fisco');
         if (parsedPayslip.isPayslip || !title.trim() || /^cedolino\b/i.test(title.trim())) {
-          setTitle(parsedPayslip.title);
+          setTitle(resolvedTitle);
         }
+        const holderConfiguredProvider = resolvedHolder
+          ? cedolinoHolderConfigs[resolvedHolder].provider
+          : undefined;
         if (parsedPayslip.provider && parsedPayslip.provider !== 'Datore di Lavoro') {
           setProvider(parsedPayslip.provider);
+        } else if (
+          holderConfiguredProvider &&
+          holderConfiguredProvider !== 'Datore di Lavoro'
+        ) {
+          setProvider(holderConfiguredProvider);
         } else if (!provider.trim() || provider.trim() === 'Casa') {
           setProvider('Datore di Lavoro');
         }
@@ -1779,12 +1918,18 @@ export function DocumentsView({
         setDocEncryptedManual(false);
         setStatusNotice(
           parsedPayslip.month && parsedPayslip.year
-            ? `Cedolino riconosciuto (${parsedPayslip.title}): cifratura E2EE attiva e posizionamento automatico in Periodici → Cedolini (${parsedPayslip.year} · ${ITALIAN_MONTHS[parsedPayslip.month - 1]}).`
-            : 'Cedolino riconosciuto: cifratura E2EE attivata automaticamente.'
+            ? `Cedolino${holderLabel ? ` di ${holderLabel}` : ''} riconosciuto (${resolvedTitle}): cifratura E2EE attiva e posizionamento automatico in Periodici → Cedolini (${parsedPayslip.year} · ${ITALIAN_MONTHS[parsedPayslip.month - 1]}).`
+            : `Cedolino${holderLabel ? ` di ${holderLabel}` : ''} riconosciuto: cifratura E2EE attivata automaticamente.`
         );
         return;
       }
     } else if (currentlyCedolino) {
+      const resolvedHolder =
+        parseCedolinoHolderFromRef(preservedInternalRef) ?? opts?.preferredHolder ?? null;
+      setPreservedInternalRef(buildRecurringDocumentRef('cedolino', resolvedHolder));
+      if (resolvedHolder) {
+        setTitle((prev) => applyCedolinoHolderToTitle(prev || 'Cedolino', resolvedHolder));
+      }
       setExpiryDate('');
       setLinkedResearchId('');
       setProductPickerOpen(false);
@@ -1883,10 +2028,14 @@ export function DocumentsView({
           provider: existingDoc.provider,
         })
     );
-    if (shouldEncryptTrimmed && !getVaultCryptoState().unlocked) {
+    const activeVaultUid = ownerUid || auth.currentUser?.uid || null;
+    if (shouldEncryptTrimmed && !canEncryptVaultFilesNow(activeVaultUid)) {
+      const snap = getVaultCryptoState();
       const ok = await requestVaultUnlockAsync(
-        getVaultCryptoState().configured ? 'locked' : 'setup_required',
-        'Sblocca o imposta la Chiave Vault per cifrare il PDF ridotto prima di salvarlo.'
+        snap.configured ? 'locked' : 'setup_required',
+        snap.configured
+          ? 'Sblocca il Vault una sola volta per abilitare la cifratura asimmetrica dei file caricati.'
+          : 'Imposta la Chiave Vault per cifrare il PDF ridotto prima di salvarlo.'
       );
       if (!ok) {
         throw new Error('Operazione annullata: Chiave Vault necessaria per salvare documenti protetti.');
@@ -1985,10 +2134,14 @@ export function DocumentsView({
       const shouldEncryptAttachment = Boolean(pendingFile && (docEncrypted || isCedolinoSubmit));
 
       if (pendingFile) {
-        if (shouldEncryptAttachment && !getVaultCryptoState().unlocked) {
+        const activeVaultUid = ownerUid || auth.currentUser?.uid || null;
+        if (shouldEncryptAttachment && !canEncryptVaultFilesNow(activeVaultUid)) {
+          const snap = getVaultCryptoState();
           const unlockedOk = await requestVaultUnlockAsync(
-            getVaultCryptoState().configured ? 'locked' : 'setup_required',
-            'Imposta o sblocca la Chiave Segreta Vault per cifrare questo documento sensibile prima dell’invio.'
+            snap.configured ? 'locked' : 'setup_required',
+            snap.configured
+              ? 'Sblocca il Vault una sola volta per attivare la cifratura asimmetrica (d’ora in poi potrai inserire documenti cifrati anche a Vault bloccato).'
+              : 'Imposta la Chiave Segreta Vault per cifrare questo documento sensibile prima dell’invio.'
           );
           if (!unlockedOk) {
             setStatusNotice('Salvataggio annullato: sblocca la Chiave Vault per cifrare il file.');
@@ -2111,8 +2264,18 @@ export function DocumentsView({
       const cleanManualRef = /^(RES|AUTO|ART|REC):/i.test(referenceCode.trim())
         ? ''
         : referenceCode.trim().slice(0, 80);
+      const cedolinoHolderForSubmit = isCedolinoSubmit
+        ? parseCedolinoHolderFromRef(preservedInternalRef) ??
+          getCedolinoHolder({
+            referenceCode: preservedInternalRef || referenceCode,
+            title,
+            fileName: pendingFile?.name || editingDoc?.fileName,
+            notes,
+            provider,
+          })
+        : null;
       const effectiveReferenceCode = isCedolinoSubmit
-        ? buildRecurringDocumentRef('cedolino')
+        ? buildRecurringDocumentRef('cedolino', cedolinoHolderForSubmit)
         : linkedResearchId
           ? buildResearchDocumentRef(linkedResearchId, linkedDocType)
           : cleanManualRef || preservedInternalRef || undefined;
@@ -2762,9 +2925,22 @@ export function DocumentsView({
         notes: classification.notes,
         provider: cleanProviderBase,
       });
+    const cedolinoHolderClassified = isCedolinoClassified
+      ? parseCedolinoHolderFromRef(classification.referenceCode) ??
+        getCedolinoHolder({
+          referenceCode: classification.referenceCode,
+          title: cleanTitle,
+          fileName: file.name,
+          notes: classification.notes,
+          provider: cleanProviderBase,
+        })
+      : null;
     const effectiveMatchedProduct = isCedolinoClassified ? null : matchedProduct;
     if (isCedolinoClassified) {
       effectiveCategory = 'Identità & Fisco';
+      if (cedolinoHolderClassified) {
+        cleanTitle = applyCedolinoHolderToTitle(cleanTitle, cedolinoHolderClassified).slice(0, 80);
+      }
     }
 
     let cleanProvider = cleanProviderBase;
@@ -2775,7 +2951,7 @@ export function DocumentsView({
       ? undefined
       : classification.expiryDate?.trim().slice(0, 20) || undefined;
     let effectiveReferenceCode = isCedolinoClassified
-      ? buildRecurringDocumentRef('cedolino')
+      ? buildRecurringDocumentRef('cedolino', cedolinoHolderClassified)
       : effectiveMatchedProduct
         ? buildResearchDocumentRef(effectiveMatchedProduct.id, effectiveType)
         : classification.referenceCode?.trim().slice(0, 80) || undefined;
@@ -2906,10 +3082,14 @@ export function DocumentsView({
         textContent: extractedText,
       });
 
-    if (shouldEncryptDoc && !getVaultCryptoState().unlocked) {
+    const activeVaultUid = ownerUid || auth.currentUser?.uid || null;
+    if (shouldEncryptDoc && !canEncryptVaultFilesNow(activeVaultUid)) {
+      const snap = getVaultCryptoState();
       const unlockedOk = await requestVaultUnlockAsync(
-        getVaultCryptoState().configured ? 'locked' : 'setup_required',
-        `"${cleanTitle}" contiene dati sensibili: imposta o sblocca la Chiave Vault per cifrarlo prima di salvarlo.`
+        snap.configured ? 'locked' : 'setup_required',
+        snap.configured
+          ? `"${cleanTitle}" contiene dati sensibili: sblocca il Vault una sola volta per abilitare i caricamenti cifrati automatici anche a Vault bloccato.`
+          : `"${cleanTitle}" contiene dati sensibili: imposta la Chiave Vault per cifrarlo prima di salvarlo.`
       );
       if (!unlockedOk) {
         throw new Error('Salvataggio annullato: sblocca la Chiave Vault per proteggere i documenti sensibili.');
@@ -3029,6 +3209,9 @@ export function DocumentsView({
 
         try {
           let extractedText = '';
+          let denseText = '';
+          let metadataText = '';
+          let pdfDate: Date | null = null;
           let imageBase64 = '';
           const pdfFile = isPdfFile(file);
 
@@ -3036,7 +3219,11 @@ export function DocumentsView({
             try {
               const buffer = await file.arrayBuffer();
               const pdfBytes = new Uint8Array(buffer);
-              extractedText = await extractPdfTextFromBytes(pdfBytes, 6);
+              const inspected = await extractPdfTextAndMetadataFromBytes(pdfBytes, 6);
+              extractedText = inspected.text;
+              denseText = inspected.denseText;
+              metadataText = inspected.metadataText;
+              pdfDate = inspected.pdfDate;
               if (extractedText.trim().length < 60) {
                 imageBase64 = (await renderPdfPagesToJpegDataUrl(pdfBytes, 2)) || '';
               }
@@ -3098,6 +3285,10 @@ export function DocumentsView({
           const localSensitiveCls = classifySensitiveDocumentLocally({
             fileName: file.name,
             textContent: extractedText,
+            denseText,
+            metadataText,
+            pdfDate,
+            fallbackDate: file.lastModified ? new Date(file.lastModified) : null,
           });
 
           let classification: ClassifyApiResponse;
@@ -3257,11 +3448,23 @@ export function DocumentsView({
               savedInfo.carSummary.length > 0
                 ? ` · Estratti: ${savedInfo.carSummary.slice(0, 4).join(', ')}`
                 : '';
+            const smartCedolinoHolderLabel =
+              parseRecurringDocumentRef(classification.referenceCode) === 'cedolino'
+                ? formatCedolinoHolderLabel(
+                    parseCedolinoHolderFromRef(classification.referenceCode) ??
+                      getCedolinoHolder({
+                        referenceCode: classification.referenceCode,
+                        title: savedInfo.docTitle,
+                        fileName: file.name,
+                        provider: savedInfo.provider,
+                      })
+                  )
+                : '';
             summary.push({
               fileName: file.name,
               destination:
                 parseRecurringDocumentRef(classification.referenceCode) === 'cedolino'
-                  ? 'Periodici · Cedolini · Vault E2EE'
+                  ? `Periodici · Cedolini${smartCedolinoHolderLabel ? ` · ${smartCedolinoHolderLabel}` : ''} · Vault E2EE`
                   : `Documenti · ${savedInfo.category}${importSyncTag}`,
               detail: `${savedInfo.docTitle} (${savedInfo.provider})${carFieldsSuffix}`,
               status: 'ok',
@@ -4682,7 +4885,8 @@ export function DocumentsView({
       return;
     }
     const snap = getVaultCryptoState();
-    if (!snap.configured || !snap.unlocked) {
+    const activeVaultUid = ownerUid || auth.currentUser?.uid || snap.uid || null;
+    if (!canEncryptVaultFilesNow(activeVaultUid)) {
       const ok = await requestVaultUnlockAsync(
         !snap.configured ? 'setup_required' : 'locked',
         'Sblocca o imposta la Chiave Segreta Vault per cifrare in blocco i documenti sensibili esistenti.'
@@ -6082,6 +6286,12 @@ export function DocumentsView({
                 hideLinkedOriginColumn && origin.isApplianceOrArticle
                   ? formatScopedDocumentTitle(doc.title, origin.groupTitle)
                   : doc.title;
+              const cedolinoHolderLabel = isCedolinoDocument(doc)
+                ? formatCedolinoHolderLabel(getCedolinoHolder(doc))
+                : '';
+              const showCedolinoHolderMeta =
+                Boolean(cedolinoHolderLabel) &&
+                !scopedTitle.toLowerCase().includes(cedolinoHolderLabel.toLowerCase());
               const displayNotes = formatDisplayDocumentNotes(doc.notes);
               const providerRedundantInGroup =
                 hideLinkedOriginColumn &&
@@ -6217,6 +6427,18 @@ export function DocumentsView({
                           <>
                             <span aria-hidden="true">·</span>
                             <span>{origin.label}</span>
+                          </>
+                        )}
+                        {showCedolinoHolderMeta && (
+                          <>
+                            {(showCategoryInMeta ||
+                              (!providerRedundantInGroup && doc.provider) ||
+                              Boolean(origin.attachmentTypeLabel)) && (
+                              <span aria-hidden="true">·</span>
+                            )}
+                            <span className="font-semibold text-brand-700 dark:text-brand-300">
+                              {cedolinoHolderLabel}
+                            </span>
                           </>
                         )}
                         {cleanRef && (
@@ -6432,6 +6654,12 @@ export function DocumentsView({
                 hideLinkedOriginBanner && origin.isApplianceOrArticle
                   ? formatScopedDocumentTitle(doc.title, origin.groupTitle)
                   : doc.title;
+              const cedolinoHolderLabel = isCedolinoDocument(doc)
+                ? formatCedolinoHolderLabel(getCedolinoHolder(doc))
+                : '';
+              const showCedolinoHolderGrid =
+                Boolean(cedolinoHolderLabel) &&
+                !scopedTitle.toLowerCase().includes(cedolinoHolderLabel.toLowerCase());
               const displayNotes = formatDisplayDocumentNotes(doc.notes);
               const showCategoryInGrid =
                 !(hideLinkedOriginBanner && origin.isApplianceOrArticle) ||
@@ -6552,18 +6780,21 @@ export function DocumentsView({
                       <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
                         {scopedTitle}
                       </h3>
-                      {(!providerRedundantInGrid || cleanRef || doc.issueDate) && (
+                      {(!providerRedundantInGrid || showCedolinoHolderGrid || cleanRef || doc.issueDate) && (
                         <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                           {!providerRedundantInGrid && doc.provider && (
                             <span className="font-medium text-brand-700 dark:text-brand-300">
                               {doc.provider}
                             </span>
                           )}
+                          {showCedolinoHolderGrid
+                            ? `${!providerRedundantInGrid && doc.provider ? ' · ' : ''}${cedolinoHolderLabel}`
+                            : ''}
                           {cleanRef
-                            ? `${!providerRedundantInGrid && doc.provider ? ' · ' : ''}#${cleanRef}`
+                            ? `${!providerRedundantInGrid && doc.provider || showCedolinoHolderGrid ? ' · ' : ''}#${cleanRef}`
                             : ''}
                           {doc.issueDate
-                            ? `${!providerRedundantInGrid && doc.provider || cleanRef ? ' · ' : ''}${doc.issueDate}`
+                            ? `${!providerRedundantInGrid && doc.provider || showCedolinoHolderGrid || cleanRef ? ' · ' : ''}${doc.issueDate}`
                             : ''}
                         </div>
                       )}
@@ -8186,13 +8417,63 @@ export function DocumentsView({
           })
           .slice(0, 8);
 
+        const formCedolinoHolder: CedolinoHolder | null = isCedolinoForm
+          ? parseCedolinoHolderFromRef(preservedInternalRef) ??
+            getCedolinoHolder({
+              referenceCode: preservedInternalRef || referenceCode,
+              title,
+              fileName: pendingFile?.name || editingDoc?.fileName,
+              notes,
+              provider,
+            })
+          : null;
+        const formCedolinoHolderLabel = formatCedolinoHolderLabel(formCedolinoHolder);
+
         const handleCedolinoPeriodChange = (nextMonth: number, nextYear: number) => {
-          const day = parsedFormDate?.day && parsedFormDate.month === nextMonth && parsedFormDate.year === nextYear
-            ? String(parsedFormDate.day).padStart(2, '0')
-            : '01';
+          const day =
+            parsedFormDate?.day &&
+            parsedFormDate.month === nextMonth &&
+            parsedFormDate.year === nextYear
+              ? String(parsedFormDate.day).padStart(2, '0')
+              : '01';
           setIssueDate(`${day}/${String(nextMonth).padStart(2, '0')}/${nextYear}`);
-          setTitle(`Cedolino ${ITALIAN_MONTHS[nextMonth - 1]} ${nextYear}`);
+          setTitle(
+            formatCedolinoTitle({
+              month: nextMonth,
+              year: nextYear,
+              holder: formCedolinoHolder,
+            })
+          );
           setExpiryDate('');
+        };
+
+        const handleCedolinoHolderChange = (nextHolder: CedolinoHolder | null) => {
+          setPreservedInternalRef(buildRecurringDocumentRef('cedolino', nextHolder));
+          if (nextHolder) {
+            const nextCfgProvider = cedolinoHolderConfigs[nextHolder].provider;
+            const otherHolder: CedolinoHolder = nextHolder === 'maurizio' ? 'roberta' : 'maurizio';
+            const otherCfgProvider = cedolinoHolderConfigs[otherHolder].provider;
+            const cur = provider.trim();
+            if (
+              !cur ||
+              cur === 'Casa' ||
+              cur === 'Datore di Lavoro' ||
+              cur === otherCfgProvider
+            ) {
+              setProvider(nextCfgProvider);
+            }
+          }
+          setTitle((prev) =>
+            applyCedolinoHolderToTitle(
+              prev ||
+                formatCedolinoTitle({
+                  month: formCedolinoMonth,
+                  year: formCedolinoYear,
+                  holder: nextHolder,
+                }),
+              nextHolder
+            )
+          );
         };
 
         return (
@@ -8266,7 +8547,7 @@ export function DocumentsView({
                         Cedolino / Busta Paga · Cifratura E2EE automatica
                       </div>
                       <div className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90 mt-0.5">
-                        Posizionato automaticamente in Periodici → Cedolini per anno e mese ({formCedolinoYear} · {ITALIAN_MONTHS[formCedolinoMonth - 1]}), senza scadenza o collegamenti superflui.
+                        Posizionato automaticamente in Periodici → Cedolini{formCedolinoHolderLabel ? ` · ${formCedolinoHolderLabel}` : ''} ({formCedolinoYear} · {ITALIAN_MONTHS[formCedolinoMonth - 1]}), senza scadenza o collegamenti superflui.
                       </div>
                     </div>
                   </div>
@@ -8552,6 +8833,39 @@ export function DocumentsView({
                           </option>
                         ))}
                       </select>
+                    </div>
+
+                    <div className="space-y-1 sm:col-span-2">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                        Intestatario cedolino *
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {([
+                          { id: 'maurizio' as const, label: 'Maurizio' },
+                          { id: 'roberta' as const, label: 'Roberta' },
+                          { id: null, label: 'Non specificato' },
+                        ]).map((opt) => {
+                          const active = formCedolinoHolder === opt.id;
+                          return (
+                            <button
+                              key={opt.id || 'none'}
+                              type="button"
+                              onClick={() => handleCedolinoHolderChange(opt.id)}
+                              className={`min-h-[40px] md:min-h-0 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+                                active
+                                  ? opt.id === 'roberta'
+                                    ? 'bg-rose-50 dark:bg-rose-500/15 border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-200'
+                                    : opt.id === 'maurizio'
+                                      ? 'bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/40 text-sky-700 dark:text-sky-200'
+                                      : 'bg-slate-200/80 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100'
+                                  : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <div className="space-y-1 sm:col-span-2">

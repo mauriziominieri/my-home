@@ -145,18 +145,40 @@ interface PdfTextChunkItem {
   str: string;
   x: number;
   y: number;
+  width: number;
+  fontSize: number;
 }
 
-export async function extractPdfTextFromBytes(
+export interface PdfExtractedInspection {
+  text: string;
+  denseText: string;
+  metadataText: string;
+  pdfDate: Date | null;
+}
+
+function parsePdfDateString(raw: unknown): Date | null {
+  if (typeof raw !== 'string') return null;
+  const m = raw.trim().match(/^(?:D:)?(20[1-3]\d)(\d{2})(\d{2})?/i);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = m[3] ? Number(m[3]) : 1;
+  if (year < 2015 || year > 2039 || month < 1 || month > 12) return null;
+  const safeDay = day >= 1 && day <= 31 ? day : 1;
+  return new Date(year, month - 1, safeDay);
+}
+
+export async function extractPdfTextAndMetadataFromBytes(
   pdfBytes: Uint8Array,
   maxPages = 10
-): Promise<string> {
+): Promise<PdfExtractedInspection> {
   // Clone bytes because pdfjs transfers the underlying ArrayBuffer to its worker (detaching it).
   const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
   const pdf = await loadingTask.promise;
   try {
     const pageLimit = Math.min(maxPages, pdf.numPages);
     const pageTexts: string[] = [];
+    const pageDenseTexts: string[] = [];
 
     for (let p = 1; p <= pageLimit; p++) {
       const page = await pdf.getPage(p);
@@ -164,13 +186,18 @@ export async function extractPdfTextFromBytes(
       const chunks: PdfTextChunkItem[] = [];
       for (const item of content.items) {
         if (!('str' in item)) continue;
-        const str = (item.str || '').replace(/\s+/g, ' ').trim();
+        const rawStr = item.str || '';
+        const str = rawStr.replace(/\s+/g, ' ').trim();
         if (!str) continue;
         const tr = item.transform || [1, 0, 0, 1, 0, 0];
+        const width = Number((item as { width?: number }).width || 0);
+        const fontSize = Math.max(Math.abs(Number(tr[0] || 0)), Math.abs(Number(tr[3] || 0)), 8);
         chunks.push({
           str,
           x: Number(tr[4] || 0),
           y: Number(tr[5] || 0),
+          width: Number.isFinite(width) ? width : 0,
+          fontSize,
         });
       }
 
@@ -186,22 +213,71 @@ export async function extractPdfTextFromBytes(
         }
       }
 
-      const lines = rows
-        .map((row) => {
-          row.sort((a, b) => a.x - b.x);
-          return row.map((r) => r.str).join(' ').replace(/\s+/g, ' ').trim();
-        })
-        .filter(Boolean);
+      const lines: string[] = [];
+      const denseLines: string[] = [];
+      for (const row of rows) {
+        row.sort((a, b) => a.x - b.x);
+        const stdLine = row.map((r) => r.str).join(' ').replace(/\s+/g, ' ').trim();
+        if (stdLine) lines.push(stdLine);
 
-      if (lines.length > 0) {
-        pageTexts.push(lines.join('\n'));
+        // Reconstruct split glyphs (e.g. "F" "e" "b" "b" "r" "a" "i" "o") without breaking spaced columns
+        let denseLine = '';
+        for (let i = 0; i < row.length; i++) {
+          const cur = row[i];
+          if (i === 0) {
+            denseLine = cur.str;
+            continue;
+          }
+          const prev = row[i - 1];
+          const prevEnd = prev.x + (prev.width > 0 ? prev.width : prev.str.length * prev.fontSize * 0.45);
+          const gap = cur.x - prevEnd;
+          const tightThreshold = Math.max(1.8, Math.min(prev.fontSize, cur.fontSize) * 0.24);
+          if (gap <= tightThreshold) {
+            denseLine += cur.str;
+          } else {
+            denseLine += ` ${cur.str}`;
+          }
+        }
+        const cleanedDense = denseLine.replace(/\s+/g, ' ').trim();
+        if (cleanedDense) denseLines.push(cleanedDense);
       }
+
+      if (lines.length > 0) pageTexts.push(lines.join('\n'));
+      if (denseLines.length > 0) pageDenseTexts.push(denseLines.join('\n'));
     }
 
-    return pageTexts.join('\n');
+    let metadataText = '';
+    let pdfDate: Date | null = null;
+    try {
+      const meta = await pdf.getMetadata();
+      const info = (meta?.info || {}) as Record<string, unknown>;
+      const metaParts = [info.Title, info.Subject, info.Keywords, info.Author]
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .map((v) => v.trim());
+      metadataText = metaParts.join(' · ');
+      pdfDate = parsePdfDateString(info.CreationDate) || parsePdfDateString(info.ModDate);
+    } catch {
+      metadataText = '';
+      pdfDate = null;
+    }
+
+    return {
+      text: pageTexts.join('\n'),
+      denseText: pageDenseTexts.join('\n'),
+      metadataText,
+      pdfDate,
+    };
   } finally {
     await loadingTask.destroy();
   }
+}
+
+export async function extractPdfTextFromBytes(
+  pdfBytes: Uint8Array,
+  maxPages = 10
+): Promise<string> {
+  const res = await extractPdfTextAndMetadataFromBytes(pdfBytes, maxPages);
+  return res.text;
 }
 
 interface MoneyCandidate {

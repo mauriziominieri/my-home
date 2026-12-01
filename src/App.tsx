@@ -647,6 +647,7 @@ import {
   buildRemindersSyncFromCarUpdate,
   buildSyncFromCarLog,
   buildSyncPlanFromDocument,
+  isAutoCreatedNonExpiringDocReminder,
   isCarRelatedReminder,
 } from './utils/crossModuleSync';
 import {
@@ -6570,13 +6571,54 @@ export default function App() {
     reminderNotifyConfig.whatsappBotStatus === 'paused' ||
     reminderNotifyConfig.whatsappBotStatus === 'error';
 
-  const reminders = useMemo<HomeReminderRecord[]>(
+  const rawReminders = useMemo<HomeReminderRecord[]>(
     () =>
       homeArticles
         .filter((a) => a.room === SYSTEM_ROOM_REMINDERS && a.id !== REMINDERS_CONFIG_DOC_ID)
         .map(articleToReminder)
         .filter((r): r is HomeReminderRecord => Boolean(r)),
     [homeArticles]
+  );
+
+  const staleNonExpiringDocReminders = useMemo(() => {
+    const docsList = homeArticles
+      .filter(
+        (a) =>
+          a.room === SYSTEM_ROOM_DOCUMENTS &&
+          a.id !== RECURRING_DOCS_CONFIG_DOC_ID &&
+          a.id !== VAULT_E2EE_CONFIG_DOC_ID
+      )
+      .map(articleToHomeDocument);
+    return rawReminders.filter((r) => isAutoCreatedNonExpiringDocReminder(r, docsList));
+  }, [rawReminders, homeArticles]);
+
+  const staleNonExpiringReminderIds = useMemo(
+    () => new Set(staleNonExpiringDocReminders.map((r) => r.id)),
+    [staleNonExpiringDocReminders]
+  );
+
+  const cleanedNonExpiringRemIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!canEdit || !user?.uid || isFirestoreWritesDisabled()) return;
+    const toRemove = staleNonExpiringDocReminders.filter(
+      (r) => !cleanedNonExpiringRemIdsRef.current.has(r.id)
+    );
+    if (toRemove.length === 0) return;
+    toRemove.forEach((r) => cleanedNonExpiringRemIdsRef.current.add(r.id));
+    void (async () => {
+      for (const rem of toRemove) {
+        try {
+          await handleDeleteArticle(rem.id);
+        } catch {
+          // leave filtered out locally even if remote delete fails
+        }
+      }
+    })();
+  }, [canEdit, user?.uid, staleNonExpiringDocReminders]);
+
+  const reminders = useMemo<HomeReminderRecord[]>(
+    () => rawReminders.filter((r) => !staleNonExpiringReminderIds.has(r.id)),
+    [rawReminders, staleNonExpiringReminderIds]
   );
 
   const batteryReminderCapacity = useMemo(() => {
