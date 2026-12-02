@@ -1,0 +1,4652 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  GripVertical,
+  Home,
+  Image as ImageIcon,
+  ImageOff,
+  Link2,
+  Loader2,
+  MoreHorizontal,
+  Paperclip,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Scissors,
+  Search,
+  Share2,
+  ShieldCheck,
+  ShoppingBag,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  ArticleAttachmentType,
+  HomeDocumentRecord,
+  ProductResearchCategory,
+  ProductResearchRecord,
+  ProductResearchStatus,
+} from '../types/home';
+import { ReorderableDragState } from '../hooks/useReorderableSections';
+import { getDocumentsForResearch, parseResearchDocumentRef } from '../utils/carGroceryStore';
+import {
+  formatFileSize,
+  resolveDocumentDisplayFileName,
+  resolveProductOfficialDocAttachmentType,
+} from '../utils/documentVault';
+import {
+  findColorImageUrl,
+  findColorNameForHex,
+  findSizePrice,
+  formatEuroIt,
+  getResearchAttachmentTypeMeta,
+  getResearchCategoryLabel,
+  getResearchRoomLabel,
+  getResearchStatusMeta,
+  inferProductBrand,
+  InspectedDocumentLink,
+  isLocalResearchDraftId,
+  joinResearchSpecsAndInfo,
+  LocalQueueChangeEntry,
+  normalizeColorOptionKey,
+  normalizeResearchRoom,
+  normalizeResearchUrlInput,
+  normalizeSizeOptionKey,
+  OptionalResearchDocEntry,
+  parseOptionalPriceInput,
+  parseResearchSpecLines,
+  PendingCardEdit,
+  QueuedDraftAttachment,
+  replaceColorInTitle,
+  replaceSizeInTitle,
+  RESEARCH_ATTACHMENT_TYPE_OPTIONS,
+  RESEARCH_CATEGORY_OPTIONS,
+  RESEARCH_ROOMS,
+  RESEARCH_STATUS_OPTIONS,
+  ResearchRoomId,
+  ResearchRoomOrderKey,
+  ResearchSortField,
+  resolveColorHex,
+  resolveEffectiveFamilyWarranty,
+  SortDirection,
+  splitResearchSpecsAndInfo,
+} from '../utils/researchHelpers';
+import { ResearchSiteRefreshDiff } from '../utils/researchDiff';
+import { triggerHaptic } from '../utils/haptics';
+import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { PdfItalianTrimTarget } from './PdfItalianTrimModal';
+import { SwipeableSheet } from './SwipeableSheet';
+
+export interface MobileResearchRoomGroup {
+  key: ResearchRoomOrderKey;
+  label: string;
+  items: ProductResearchRecord[];
+  listTotal: number;
+  paidTotal: number;
+  paidCount: number;
+}
+
+export interface MobileResearchUnavailableEntry {
+  sizes?: string[];
+  colors?: string[];
+}
+
+export interface MobileResearchDraftFormState {
+  open: boolean;
+  onClose: () => void;
+  onSubmit: (e: React.FormEvent) => void;
+  url: string;
+  setUrl: (v: string) => void;
+  title: string;
+  setTitle: (v: string) => void;
+  store: string;
+  setStore: (v: string) => void;
+  brand: string;
+  setBrand: (v: string) => void;
+  color: string;
+  setColor: (v: string) => void;
+  availableColors: string[];
+  colorImages?: Record<string, string>;
+  size: string;
+  setSize: (v: string) => void;
+  availableSizes: string[];
+  sizePrices?: Record<string, number>;
+  model: string;
+  setModel: (v: string) => void;
+  category: ProductResearchCategory;
+  setCategory: (v: ProductResearchCategory) => void;
+  status: ProductResearchStatus;
+  setStatus: (v: ProductResearchStatus) => void;
+  room: string;
+  setRoom: (v: string) => void;
+  price: string;
+  setPrice: (v: string) => void;
+  paidPrice: string;
+  setPaidPrice: (v: string) => void;
+  imageUrl: string;
+  setImageUrl: (v: string) => void;
+  techSpecs: string;
+  setTechSpecs: (v: string) => void;
+  infoText: string;
+  setInfoText: (v: string) => void;
+  notes: string;
+  setNotes: (v: string) => void;
+  familyWarranty: boolean;
+  setFamilyWarranty: (v: boolean) => void;
+  attachments: QueuedDraftAttachment[];
+  setAttachments: React.Dispatch<React.SetStateAction<QueuedDraftAttachment[]>>;
+  foundDocuments: InspectedDocumentLink[];
+  setFoundDocuments: React.Dispatch<React.SetStateAction<InspectedDocumentLink[]>>;
+  attachmentType: ArticleAttachmentType;
+  setAttachmentType: (v: ArticleAttachmentType) => void;
+  onQueueFiles: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  savingNew: boolean;
+}
+
+export interface MobileResearchEditFormState {
+  editingItem: ProductResearchRecord | null;
+  onClose: () => void;
+  onSubmit: (e: React.FormEvent, item: ProductResearchRecord) => void;
+  url: string;
+  setUrl: (v: string) => void;
+  title: string;
+  setTitle: (v: string) => void;
+  store: string;
+  setStore: (v: string) => void;
+  brand: string;
+  setBrand: (v: string) => void;
+  color: string;
+  setColor: (v: string) => void;
+  availableColors: string[];
+  colorImages?: Record<string, string>;
+  size: string;
+  setSize: (v: string) => void;
+  availableSizes: string[];
+  sizePrices?: Record<string, number>;
+  model: string;
+  setModel: (v: string) => void;
+  category: ProductResearchCategory;
+  setCategory: (v: ProductResearchCategory) => void;
+  status: ProductResearchStatus;
+  setStatus: (v: ProductResearchStatus) => void;
+  room: string;
+  setRoom: (v: string) => void;
+  price: string;
+  setPrice: (v: string) => void;
+  paidPrice: string;
+  setPaidPrice: (v: string) => void;
+  imageUrl: string;
+  setImageUrl: (v: string) => void;
+  techSpecs: string;
+  setTechSpecs: (v: string) => void;
+  infoText: string;
+  setInfoText: (v: string) => void;
+  notes: string;
+  setNotes: (v: string) => void;
+  familyWarranty: boolean;
+  setFamilyWarranty: (v: boolean) => void;
+  savingEdit: boolean;
+}
+
+export interface ResearchesMobileViewProps {
+  allResearches: ProductResearchRecord[];
+  filteredResearches: ProductResearchRecord[];
+  researchDocuments: HomeDocumentRecord[];
+  readOnly: boolean;
+  writesDisabled: boolean;
+  onSignIn?: () => void;
+  getEffectiveItem: (item: ProductResearchRecord) => ProductResearchRecord;
+  extraFamilyCount: number;
+  pageTotals: {
+    listTotal: number;
+    paidTotal: number;
+    paidCount: number;
+    itemCount: number;
+  };
+  roomStats: {
+    counts: Record<ResearchRoomId, number>;
+    unassigned: number;
+  };
+  statusCounts: Record<ProductResearchStatus, number>;
+  categoryCounts: Partial<Record<ProductResearchCategory, number>>;
+  availableBrands: string[];
+  hasUnbranded: boolean;
+  availableStores: string[];
+
+  // Filters & sorting
+  searchText: string;
+  setSearchText: (v: string) => void;
+  statusFilter: 'all' | ProductResearchStatus;
+  setStatusFilter: (v: 'all' | ProductResearchStatus) => void;
+  categoryFilter: 'all' | ProductResearchCategory;
+  setCategoryFilter: (v: 'all' | ProductResearchCategory) => void;
+  onlyExtraFamily: boolean;
+  setOnlyExtraFamily: React.Dispatch<React.SetStateAction<boolean>>;
+  selectedRooms: ResearchRoomOrderKey[];
+  setSelectedRooms: React.Dispatch<React.SetStateAction<ResearchRoomOrderKey[]>>;
+  brandFilter: string;
+  setBrandFilter: (v: string) => void;
+  storeFilter: string;
+  setStoreFilter: (v: string) => void;
+  sortField: ResearchSortField;
+  setSortField: (v: ResearchSortField) => void;
+  sortDirection: SortDirection;
+  setSortDirection: React.Dispatch<React.SetStateAction<SortDirection>>;
+  groupByRoom: boolean;
+  onToggleGroupByRoom: () => void;
+
+  // Room grouping & drag
+  orderedGroupedRooms: MobileResearchRoomGroup[];
+  visibleRoomIds: ResearchRoomOrderKey[];
+  collapsedRooms: Record<string, boolean>;
+  toggleRoomCollapsed: (key: ResearchRoomOrderKey) => void;
+  roomDragState: ReorderableDragState<ResearchRoomOrderKey> | null;
+  roomSuppressClickRef: React.MutableRefObject<boolean>;
+  getRoomSectionRef?: (id: ResearchRoomOrderKey) => (el: HTMLElement | null) => void;
+  getRoomHeaderHoldProps: (
+    sectionId: ResearchRoomOrderKey,
+    visibleIds?: readonly ResearchRoomOrderKey[]
+  ) => {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => void;
+    onClickCapture: (e: React.MouseEvent<HTMLElement>) => void;
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => void;
+  };
+
+  // Add / inspect from link
+  linkInput: string;
+  setLinkInput: (v: string) => void;
+  inspecting: boolean;
+  matchedExistingForInput?: ProductResearchRecord;
+  onQuickAddSubmit: (e: React.FormEvent) => Promise<void> | void;
+  onOpenDraftFromLink: (forceBlank?: boolean) => Promise<void> | void;
+  linkError: string | null;
+  setLinkError: (v: string | null) => void;
+  linkNotice: string | null;
+  setLinkNotice: (v: string | null) => void;
+
+  // Card / Item states & images
+  attachedThumbnails: Record<string, string>;
+  brokenImages: Record<string, string>;
+  onMarkBrokenImage: (id: string, url: string) => void;
+  pendingCardEdits: Record<string, PendingCardEdit>;
+  localQueueChangesById: Record<string, LocalQueueChangeEntry>;
+  siteRefreshDiffById: Record<string, ResearchSiteRefreshDiff>;
+  onDismissSiteRefreshDiff: (id: string) => void;
+  unavailableVariantsById: Record<string, MobileResearchUnavailableEntry>;
+  lazySizePriceLoadingIds: Record<string, boolean>;
+  savingPendingId: string | null;
+  savingEdit: boolean;
+  pendingEditSaveItemId: string | null;
+  refreshingId: string | null;
+  copiedId: string | null;
+  listCopied: boolean;
+  onCopyFilteredList: () => Promise<void> | void;
+  onCopyUrl: (item: ProductResearchRecord) => Promise<void> | void;
+
+  // Card / Item actions
+  onQuickStatusChange: (item: ProductResearchRecord, next: ProductResearchStatus) => void;
+  onQuickRoomChange: (item: ProductResearchRecord, nextRoomRaw: string) => void;
+  onQuickExtraFamilyToggle: (item: ProductResearchRecord) => void;
+  onQuickColorSelect: (item: ProductResearchRecord, color: string) => void;
+  onQuickSizeSelect: (item: ProductResearchRecord, size: string) => void;
+  onStagePaidPrice: (item: ProductResearchRecord, paidPriceEur?: number) => void;
+  onStartEdit: (item: ProductResearchRecord) => void;
+  onRequestRefresh: (item: ProductResearchRecord) => void;
+  onRequestDelete: (item: ProductResearchRecord) => void;
+  onRequestShare: (item: ProductResearchRecord) => void;
+  onDiscardLocalDraft: (id: string) => void;
+  onDiscardPendingCardEdit: (id: string) => void;
+  onRequestCommitPendingCardEdit: (item: ProductResearchRecord) => void;
+  onDiscardSimulatedOpsForItem: (
+    item: ProductResearchRecord,
+    change: LocalQueueChangeEntry
+  ) => void;
+
+  // Attachments & Vault
+  pendingDraftFoundDocs: Record<string, InspectedDocumentLink[]>;
+  setPendingDraftFoundDocs: React.Dispatch<
+    React.SetStateAction<Record<string, InspectedDocumentLink[]>>
+  >;
+  optionalOlderDocsById: Record<string, OptionalResearchDocEntry[]>;
+  attachingOptionalDocUrl: string | null;
+  onAttachOptionalOlderDoc: (
+    item: ProductResearchRecord,
+    olderDoc: OptionalResearchDocEntry
+  ) => Promise<void>;
+  cardAttachType: Record<string, ArticleAttachmentType>;
+  setCardAttachType: React.Dispatch<
+    React.SetStateAction<Record<string, ArticleAttachmentType>>
+  >;
+  cardAttachLinkUrl: Record<string, string>;
+  setCardAttachLinkUrl: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  uploadingResearchId: string | null;
+  downloadingDocId: string | null;
+  deletingDocId: string | null;
+  openingDocId: string | null;
+  retryingDocId: string | null;
+  vaultDocUrls: Record<string, string>;
+  hasAddDocumentLinkSupport: boolean;
+  hasUpdateDocumentTypeSupport: boolean;
+  hasUpdateDocumentSupport: boolean;
+  onTriggerCardFileUpload: (
+    item: ProductResearchRecord,
+    overrideDocType?: ArticleAttachmentType,
+    replaceLinkDoc?: HomeDocumentRecord
+  ) => void;
+  onCardAttachLink: (item: ProductResearchRecord) => Promise<void> | void;
+  onOpenDocInNewTab: (docItem: HomeDocumentRecord) => Promise<void> | void;
+  onDownloadDoc: (docItem: HomeDocumentRecord) => Promise<void> | void;
+  onRetryLinkOnlyDocDownload: (
+    item: ProductResearchRecord,
+    docItem: HomeDocumentRecord
+  ) => Promise<void> | void;
+  onUncheckSavedDoc: (
+    item: ProductResearchRecord,
+    docItem: HomeDocumentRecord
+  ) => Promise<void> | void;
+  onQuickDocTypeChange: (
+    item: ProductResearchRecord,
+    docItem: HomeDocumentRecord,
+    nextType: ArticleAttachmentType
+  ) => void;
+  onRequestDeleteDoc: (docItem: HomeDocumentRecord, productTitle: string) => void;
+  onOpenTrimPdfModal: (target: PdfItalianTrimTarget, docItem: HomeDocumentRecord) => void;
+
+  // Draft & Edit Sheet Forms
+  draftForm: MobileResearchDraftFormState;
+  editForm: MobileResearchEditFormState;
+}
+
+function ColorSwatchDot({
+  color,
+  size = 'md',
+}: {
+  color?: string;
+  size?: 'sm' | 'md';
+}) {
+  const hex = resolveColorHex(color);
+  const cls = size === 'sm' ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0';
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className={cls}>
+      <circle
+        cx="8"
+        cy="8"
+        r="6.5"
+        fill={hex}
+        stroke="rgba(148,163,184,0.55)"
+        strokeWidth="1.2"
+      />
+    </svg>
+  );
+}
+
+function MobileColorFieldInput({
+  value,
+  onChange,
+  onCommit,
+  options,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  onCommit?: (next: string, prev: string) => void;
+  options?: string[];
+}) {
+  const focusValueRef = useRef(value);
+  const pickerHex = resolveColorHex(value || '#94a3b8');
+  const cleanOptions = Array.isArray(options)
+    ? options.map((o) => o.trim()).filter(Boolean)
+    : [];
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <label
+          title="Scegli un colore dalla tavolozza"
+          className="relative inline-flex items-center justify-center w-11 h-11 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 shrink-0 overflow-hidden cursor-pointer"
+        >
+          <ColorSwatchDot color={value || pickerHex} size="md" />
+          <input
+            type="color"
+            value={pickerHex}
+            onChange={(e) => {
+              const prev = value;
+              const chosen = e.target.value;
+              const matchedName = findColorNameForHex(chosen);
+              const nextVal = matchedName || chosen;
+              onChange(nextVal);
+              onCommit?.(nextVal, prev);
+            }}
+            aria-label="Seleziona colore dalla tavolozza"
+            className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+          />
+        </label>
+        <input
+          type="text"
+          maxLength={60}
+          value={value}
+          onFocus={() => {
+            focusValueRef.current = value;
+          }}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={(e) => {
+            const nextVal = e.target.value.trim();
+            if (nextVal && nextVal.toLowerCase() !== focusValueRef.current.trim().toLowerCase()) {
+              onCommit?.(nextVal, focusValueRef.current);
+              focusValueRef.current = nextVal;
+            }
+          }}
+          placeholder="Es. Borgogna, Argento, Nero..."
+          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
+        />
+        {value && (
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            aria-label="Rimuovi colore"
+            className="w-11 h-11 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+      {cleanOptions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {cleanOptions.map((opt) => {
+            const isSelected = value.trim().toLowerCase() === opt.toLowerCase();
+            return (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => {
+                  const prev = value;
+                  onChange(opt);
+                  onCommit?.(opt, prev);
+                  focusValueRef.current = opt;
+                }}
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-xl border transition-colors ${
+                  isSelected
+                    ? 'bg-sky-50 border-sky-500 text-sky-900 dark:bg-sky-500/20 dark:border-sky-400 dark:text-slate-100 font-semibold'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <ColorSwatchDot color={opt} size="sm" />
+                <span>{opt}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MobileSizeFieldInput({
+  value,
+  onChange,
+  onCommit,
+  options,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  onCommit?: (next: string, prev: string) => void;
+  options?: string[];
+}) {
+  const focusValueRef = useRef(value);
+  const cleanOptions = Array.isArray(options)
+    ? options.map((o) => o.trim()).filter(Boolean)
+    : [];
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          maxLength={60}
+          value={value}
+          onFocus={() => {
+            focusValueRef.current = value;
+          }}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={(e) => {
+            const nextVal = e.target.value.trim();
+            if (nextVal && nextVal.toLowerCase() !== focusValueRef.current.trim().toLowerCase()) {
+              onCommit?.(nextVal, focusValueRef.current);
+              focusValueRef.current = nextVal;
+            }
+          }}
+          placeholder="Es. 256 GB, 512 GB, 1 TB, M, 42..."
+          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
+        />
+        {value && (
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            aria-label="Rimuovi taglia"
+            className="w-11 h-11 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+      {cleanOptions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {cleanOptions.map((opt) => {
+            const isSelected =
+              value.trim().toLowerCase().replace(/\s+/g, '') ===
+              opt.toLowerCase().replace(/\s+/g, '');
+            return (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => {
+                  const prev = value;
+                  onChange(opt);
+                  onCommit?.(opt, prev);
+                  focusValueRef.current = opt;
+                }}
+                className={`min-h-[38px] px-3 py-1.5 text-xs font-mono rounded-xl border transition-colors ${
+                  isSelected
+                    ? 'bg-sky-50 border-sky-500 text-sky-900 dark:bg-sky-500/20 dark:border-sky-400 dark:text-sky-100 font-semibold'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300'
+                }`}
+              >
+                {opt}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SORT_LABELS: Record<ResearchSortField, string> = {
+  title: 'Nome prodotto',
+  price: 'Prezzo',
+  brand: 'Marca',
+  store: 'Negozio',
+  room: 'Stanza di casa',
+  status: 'Stato acquisto',
+  recent: 'Più recenti',
+};
+
+export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
+  allResearches,
+  filteredResearches,
+  researchDocuments,
+  readOnly,
+  writesDisabled,
+  onSignIn,
+  getEffectiveItem,
+  extraFamilyCount,
+  pageTotals,
+  roomStats,
+  statusCounts,
+  categoryCounts,
+  availableBrands,
+  hasUnbranded,
+  availableStores,
+  searchText,
+  setSearchText,
+  statusFilter,
+  setStatusFilter,
+  categoryFilter,
+  setCategoryFilter,
+  onlyExtraFamily,
+  setOnlyExtraFamily,
+  selectedRooms,
+  setSelectedRooms,
+  brandFilter,
+  setBrandFilter,
+  storeFilter,
+  setStoreFilter,
+  sortField,
+  setSortField,
+  sortDirection,
+  setSortDirection,
+  groupByRoom,
+  onToggleGroupByRoom,
+  orderedGroupedRooms,
+  visibleRoomIds,
+  collapsedRooms,
+  toggleRoomCollapsed,
+  roomDragState,
+  roomSuppressClickRef,
+  getRoomSectionRef,
+  getRoomHeaderHoldProps,
+  linkInput,
+  setLinkInput,
+  inspecting,
+  matchedExistingForInput,
+  onQuickAddSubmit,
+  onOpenDraftFromLink,
+  linkError,
+  setLinkError,
+  linkNotice,
+  attachedThumbnails,
+  brokenImages,
+  onMarkBrokenImage,
+  pendingCardEdits,
+  localQueueChangesById,
+  siteRefreshDiffById,
+  onDismissSiteRefreshDiff,
+  unavailableVariantsById,
+  lazySizePriceLoadingIds,
+  savingPendingId,
+  savingEdit,
+  pendingEditSaveItemId,
+  refreshingId,
+  copiedId,
+  listCopied,
+  onCopyFilteredList,
+  onCopyUrl,
+  onQuickStatusChange,
+  onQuickRoomChange,
+  onQuickExtraFamilyToggle,
+  onQuickColorSelect,
+  onQuickSizeSelect,
+  onStagePaidPrice,
+  onStartEdit,
+  onRequestRefresh,
+  onRequestDelete,
+  onRequestShare,
+  onDiscardLocalDraft,
+  onDiscardPendingCardEdit,
+  onRequestCommitPendingCardEdit,
+  onDiscardSimulatedOpsForItem,
+  pendingDraftFoundDocs,
+  setPendingDraftFoundDocs,
+  optionalOlderDocsById,
+  attachingOptionalDocUrl,
+  onAttachOptionalOlderDoc,
+  cardAttachType,
+  setCardAttachType,
+  cardAttachLinkUrl,
+  setCardAttachLinkUrl,
+  uploadingResearchId,
+  downloadingDocId,
+  deletingDocId,
+  openingDocId,
+  retryingDocId,
+  vaultDocUrls,
+  hasAddDocumentLinkSupport,
+  hasUpdateDocumentTypeSupport,
+  hasUpdateDocumentSupport,
+  onTriggerCardFileUpload,
+  onCardAttachLink,
+  onOpenDocInNewTab,
+  onDownloadDoc,
+  onRetryLinkOnlyDocDownload,
+  onUncheckSavedDoc,
+  onQuickDocTypeChange,
+  onRequestDeleteDoc,
+  onOpenTrimPdfModal,
+  draftForm,
+  editForm,
+}) => {
+  // Mobile-only overlay states
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [detailItemId, setDetailItemId] = useState<string | null>(null);
+  const [actionItemId, setActionItemId] = useState<string | null>(null);
+  const [scrollDetailToVault, setScrollDetailToVault] = useState(false);
+  const [detailLinkDrawerOpen, setDetailLinkDrawerOpen] = useState(false);
+  const [detailColorsExpanded, setDetailColorsExpanded] = useState(false);
+  const [detailSpecsExpanded, setDetailSpecsExpanded] = useState(false);
+  const [detailAddAttachOpen, setDetailAddAttachOpen] = useState(false);
+  const [detailPaidDraft, setDetailPaidDraft] = useState('');
+  const [detailPaidDirty, setDetailPaidDirty] = useState(false);
+
+  // Portaled dock touch/keyboard refs (exact DocumentsMobileView physics)
+  const dockPortalRef = useRef<HTMLDivElement | null>(null);
+  const idleFormRef = useRef<HTMLFormElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const resultsScrollRef = useRef<HTMLDivElement | null>(null);
+  const idleTapStartRef = useRef<{ x: number; y: number } | null>(null);
+  const lastTouchActivateRef = useRef<number>(0);
+  const touchStartYRef = useRef<number | null>(null);
+  const touchStartTimeRef = useRef<number>(0);
+  const dragAllowedRef = useRef<boolean>(false);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const vaultSectionRef = useRef<HTMLDivElement | null>(null);
+  const addUrlInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Resolve active items for open sheets
+  const detailBaseItem = useMemo(
+    () => (detailItemId ? allResearches.find((r) => r.id === detailItemId) || null : null),
+    [detailItemId, allResearches]
+  );
+  const actionBaseItem = useMemo(
+    () => (actionItemId ? allResearches.find((r) => r.id === actionItemId) || null : null),
+    [actionItemId, allResearches]
+  );
+
+  // Clear stale detail/action selection if deleted
+  useEffect(() => {
+    if (detailItemId && !detailBaseItem) {
+      setDetailItemId(null);
+    }
+  }, [detailItemId, detailBaseItem]);
+
+  useEffect(() => {
+    if (actionItemId && !actionBaseItem) {
+      setActionItemId(null);
+    }
+  }, [actionItemId, actionBaseItem]);
+
+  // Reset detail-local UI when switching product
+  useEffect(() => {
+    if (!detailBaseItem) {
+      setDetailLinkDrawerOpen(false);
+      setDetailColorsExpanded(false);
+      setDetailSpecsExpanded(false);
+      setDetailAddAttachOpen(false);
+      setDetailPaidDirty(false);
+      setDetailPaidDraft('');
+      return;
+    }
+    const effective = getEffectiveItem(detailBaseItem);
+    setDetailPaidDraft(
+      typeof effective.paidPriceEur === 'number' ? String(effective.paidPriceEur) : ''
+    );
+    setDetailPaidDirty(false);
+    setDetailColorsExpanded(false);
+    setDetailSpecsExpanded(false);
+    setDetailAddAttachOpen(false);
+  }, [detailItemId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Scroll Detail Sheet directly to Vault when triggered from card "Allegati" button
+  useEffect(() => {
+    if (!detailBaseItem || !scrollDetailToVault) return;
+    setDetailAddAttachOpen(true);
+    const timer = window.setTimeout(() => {
+      vaultSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setScrollDetailToVault(false);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [detailBaseItem, scrollDetailToVault]);
+
+  // Focus Add Sheet URL field gently when opened
+  useEffect(() => {
+    if (!addSheetOpen) return;
+    const timer = window.setTimeout(() => {
+      addUrlInputRef.current?.focus();
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [addSheetOpen]);
+
+  // Keep open Search Drawer docked cleanly above iOS/Android soft keyboard via visualViewport
+  useEffect(() => {
+    const portalEl = dockPortalRef.current;
+    if (!portalEl) return;
+
+    if (!drawerOpen) {
+      portalEl.style.top = '';
+      portalEl.style.height = '';
+      delete portalEl.dataset.kb;
+      return;
+    }
+
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    let rafId: number | null = null;
+    const applyViewport = () => {
+      rafId = null;
+      const top = Math.max(0, Math.round(vv.offsetTop));
+      const height = Math.max(220, Math.round(vv.height));
+      portalEl.style.top = `${top}px`;
+      portalEl.style.height = `${height}px`;
+      portalEl.dataset.kb = window.innerHeight - vv.height > 100 ? '1' : '0';
+    };
+
+    const scheduleViewportSync = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(applyViewport);
+    };
+
+    applyViewport();
+    const settleTimers = [120, 320].map((ms) => window.setTimeout(scheduleViewportSync, ms));
+    vv.addEventListener('resize', scheduleViewportSync);
+    vv.addEventListener('scroll', scheduleViewportSync);
+    window.addEventListener('resize', scheduleViewportSync);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      settleTimers.forEach((t) => window.clearTimeout(t));
+      vv.removeEventListener('resize', scheduleViewportSync);
+      vv.removeEventListener('scroll', scheduleViewportSync);
+      window.removeEventListener('resize', scheduleViewportSync);
+      portalEl.style.top = '';
+      portalEl.style.height = '';
+      delete portalEl.dataset.kb;
+    };
+  }, [drawerOpen]);
+
+  // Instant first-tap activation & keyboard focus on iOS even during/after scroll
+  useEffect(() => {
+    const formEl = idleFormRef.current;
+    if (!formEl || drawerOpen) return;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      idleTapStartRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+      };
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      const start = idleTapStartRef.current;
+      idleTapStartRef.current = null;
+      if (!start || e.changedTouches.length === 0) return;
+      const touch = e.changedTouches[0];
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      if (dx * dx + dy * dy > 16 * 16) return;
+
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button[data-bar-action="true"]')) return;
+
+      e.preventDefault();
+      lastTouchActivateRef.current = Date.now();
+      triggerHaptic('light');
+      setDrawerOpen(true);
+      searchInputRef.current?.focus({ preventScroll: true });
+    };
+
+    const handleTouchCancel = () => {
+      idleTapStartRef.current = null;
+    };
+
+    formEl.addEventListener('touchstart', handleTouchStart, { passive: true });
+    formEl.addEventListener('touchend', handleTouchEnd, { passive: false });
+    formEl.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+    return () => {
+      formEl.removeEventListener('touchstart', handleTouchStart);
+      formEl.removeEventListener('touchend', handleTouchEnd);
+      formEl.removeEventListener('touchcancel', handleTouchCancel);
+    };
+  }, [drawerOpen]);
+
+  function activateDrawerFromClick(e: React.MouseEvent<HTMLFormElement>) {
+    if (drawerOpen) return;
+    if (Date.now() - lastTouchActivateRef.current < 450) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button[data-bar-action="true"]')) return;
+    triggerHaptic('light');
+    setDrawerOpen(true);
+    searchInputRef.current?.focus({ preventScroll: true });
+  }
+
+  function closeDrawer() {
+    searchInputRef.current?.blur();
+    setDrawerOpen(false);
+    setDragOffsetY(0);
+    setIsDragging(false);
+  }
+
+  function handleSwipeStart(e: React.TouchEvent, fromScrollContainer = false) {
+    if (e.touches.length !== 1) return;
+    if (
+      fromScrollContainer &&
+      resultsScrollRef.current &&
+      resultsScrollRef.current.scrollTop > 4
+    ) {
+      dragAllowedRef.current = false;
+      return;
+    }
+    dragAllowedRef.current = true;
+    touchStartYRef.current = e.touches[0].clientY;
+    touchStartTimeRef.current = Date.now();
+  }
+
+  function handleSwipeMove(e: React.TouchEvent, fromScrollContainer = false) {
+    if (!dragAllowedRef.current || touchStartYRef.current === null) return;
+    if (
+      fromScrollContainer &&
+      resultsScrollRef.current &&
+      resultsScrollRef.current.scrollTop > 4
+    ) {
+      dragAllowedRef.current = false;
+      setIsDragging(false);
+      setDragOffsetY(0);
+      return;
+    }
+    const delta = e.touches[0].clientY - touchStartYRef.current;
+    if (delta > 8) {
+      setIsDragging(true);
+      setDragOffsetY(Math.min(delta, 260));
+    } else if (dragOffsetY > 0) {
+      setDragOffsetY(0);
+    }
+  }
+
+  function handleSwipeEnd() {
+    if (!dragAllowedRef.current || touchStartYRef.current === null) {
+      setIsDragging(false);
+      setDragOffsetY(0);
+      return;
+    }
+    const elapsed = Math.max(1, Date.now() - touchStartTimeRef.current);
+    const velocity = dragOffsetY / elapsed;
+    const shouldClose = dragOffsetY > 44 || (dragOffsetY > 20 && velocity > 0.35);
+
+    touchStartYRef.current = null;
+    dragAllowedRef.current = false;
+    setIsDragging(false);
+
+    if (shouldClose) {
+      closeDrawer();
+    } else {
+      setDragOffsetY(0);
+    }
+  }
+
+  function handleSearchFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    closeDrawer();
+  }
+
+  function handleClearAllFilters() {
+    triggerHaptic('selection');
+    setSearchText('');
+    setStatusFilter('all');
+    setCategoryFilter('all');
+    setOnlyExtraFamily(false);
+    setSelectedRooms([]);
+    setBrandFilter('all');
+    setStoreFilter('all');
+  }
+
+  const activeFilterCount =
+    (statusFilter !== 'all' ? 1 : 0) +
+    (categoryFilter !== 'all' ? 1 : 0) +
+    (onlyExtraFamily ? 1 : 0) +
+    selectedRooms.length +
+    (brandFilter !== 'all' ? 1 : 0) +
+    (storeFilter !== 'all' ? 1 : 0);
+
+  const hasAnyActiveFilter = activeFilterCount > 0 || Boolean(searchText.trim());
+
+  const activeFilterSummaryTokens = useMemo(() => {
+    const tokens: string[] = [];
+    if (onlyExtraFamily) tokens.push('Extra Family');
+    if (statusFilter !== 'all') tokens.push(getResearchStatusMeta(statusFilter).label);
+    if (selectedRooms.length === 1) {
+      tokens.push(
+        selectedRooms[0] === 'none'
+          ? 'Senza stanza'
+          : getResearchRoomLabel(selectedRooms[0])
+      );
+    } else if (selectedRooms.length > 1) {
+      tokens.push(`${selectedRooms.length} stanze`);
+    }
+    if (categoryFilter !== 'all') tokens.push(getResearchCategoryLabel(categoryFilter));
+    if (brandFilter === 'none') tokens.push('Senza marca');
+    else if (brandFilter !== 'all') tokens.push(brandFilter);
+    if (storeFilter !== 'all') tokens.push(storeFilter);
+    if (searchText.trim()) tokens.push(`“${searchText.trim()}”`);
+    return tokens;
+  }, [
+    onlyExtraFamily,
+    statusFilter,
+    selectedRooms,
+    categoryFilter,
+    brandFilter,
+    storeFilter,
+    searchText,
+  ]);
+
+  const drawerLiveResults = useMemo(() => {
+    if (!searchText.trim()) return [];
+    return filteredResearches.slice(0, 7);
+  }, [searchText, filteredResearches]);
+
+  const openDetailFor = (itemId: string, scrollToVault = false) => {
+    triggerHaptic('light');
+    setScrollDetailToVault(scrollToVault);
+    setDetailItemId(itemId);
+  };
+
+  function renderMobileProductItem(item: ProductResearchRecord, inGroupedRoom = false) {
+    const effective = getEffectiveItem(item);
+    const isLocalDraft = isLocalResearchDraftId(item.id);
+    const hasPendingEdits = Boolean(pendingCardEdits[item.id]);
+    const localQueueChange = localQueueChangesById[item.id];
+    const isSavingPendingHere = savingPendingId === item.id;
+    const isRefreshingHere = refreshingId === item.id;
+    const brand = inferProductBrand(effective);
+    const roomLabel = normalizeResearchRoom(effective.room)
+      ? getResearchRoomLabel(effective.room)
+      : '';
+    const hasExtraFamily = resolveEffectiveFamilyWarranty(effective);
+
+    const itemDocs = isLocalDraft ? [] : getDocumentsForResearch(researchDocuments, item.id);
+    const queuedDraftDocs = isLocalDraft
+      ? (pendingDraftFoundDocs[item.id] || []).slice(0, 12)
+      : [];
+    const linkOnlyDocsCount = itemDocs.filter((d) => !d.fileSize && Boolean(d.cloudUrl)).length;
+    const allDocsLinkOnly =
+      itemDocs.length > 0 && linkOnlyDocsCount === itemDocs.length && queuedDraftDocs.length === 0;
+    const totalAttachmentCount =
+      itemDocs.length + queuedDraftDocs.filter((d) => !d.excluded).length;
+
+    const effectiveImgUrl =
+      effective.imageUrl && brokenImages[item.id] !== effective.imageUrl
+        ? effective.imageUrl
+        : undefined;
+    const displayImgUrl = effectiveImgUrl || attachedThumbnails[item.id];
+
+    const kickerParts = [brand, effective.store, !inGroupedRoom ? roomLabel : '']
+      .filter(Boolean)
+      .slice(0, 3);
+
+    const statusTintClass =
+      effective.status === 'acquistato'
+        ? 'bg-emerald-500/10 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300'
+        : effective.status === 'da_acquistare'
+          ? 'bg-sky-500/10 text-sky-800 dark:bg-sky-400/15 dark:text-sky-300'
+          : 'bg-slate-100 text-slate-700 dark:bg-slate-800/90 dark:text-slate-300';
+
+    const containerClass = inGroupedRoom
+      ? 'bg-transparent'
+      : `rounded-2xl border overflow-hidden transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
+          isLocalDraft || hasPendingEdits
+            ? 'border-sky-300 dark:border-sky-500/50 bg-white dark:bg-slate-900'
+            : localQueueChange
+              ? 'border-amber-300 dark:border-amber-500/45 bg-white dark:bg-slate-900'
+              : 'border-slate-200/85 dark:border-slate-800/90 bg-white dark:bg-slate-900/90'
+        }`;
+
+    const attachmentLabel =
+      totalAttachmentCount === 0
+        ? 'Allega'
+        : totalAttachmentCount === 1
+          ? '1 allegato'
+          : `${totalAttachmentCount} allegati`;
+
+    return (
+      <article key={item.id} className={containerClass}>
+        {/* Tappable product summary area -> opens Detail & Vault sheet */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => openDetailFor(item.id, false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openDetailFor(item.id, false);
+            }
+          }}
+          className="px-4 pt-4 pb-3 flex items-start gap-3.5 cursor-pointer select-none [-webkit-touch-callout:none] active:bg-slate-50/80 dark:active:bg-slate-800/40 transition-colors"
+        >
+          {/* Studio Product Thumbnail (pure white surface when photo exists so e-commerce cutouts melt cleanly) */}
+          <div
+            className={`w-[92px] h-[92px] rounded-2xl overflow-hidden shrink-0 flex items-center justify-center ${
+              displayImgUrl
+                ? 'bg-white p-1.5 shadow-[0_1px_4px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.06] dark:ring-white/10'
+                : 'bg-slate-100 dark:bg-slate-800/75 text-slate-400 dark:text-slate-500'
+            }`}
+          >
+            {displayImgUrl ? (
+              <img
+                src={displayImgUrl}
+                alt={effective.title}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                onError={() => {
+                  if (effectiveImgUrl) {
+                    onMarkBrokenImage(item.id, effectiveImgUrl);
+                  }
+                }}
+                className="w-full h-full object-contain"
+              />
+            ) : effective.imageUrl ? (
+              <ImageOff className="w-6 h-6" />
+            ) : (
+              <ShoppingBag className="w-6 h-6" />
+            )}
+          </div>
+
+          {/* Core Product Info */}
+          <div className="min-w-0 flex-1">
+            {(kickerParts.length > 0 || hasExtraFamily || isRefreshingHere) && (
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-[11px] font-medium tracking-[0.01em] text-slate-500 dark:text-slate-400 truncate">
+                  {kickerParts.join(' · ') || 'Prodotto'}
+                </span>
+                {(hasExtraFamily || isRefreshingHere) && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {hasExtraFamily && (
+                      <span
+                        title="Coperto da Assicurazione Extra Family"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>Extra</span>
+                      </span>
+                    )}
+                    {isRefreshingHere && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-600 dark:text-sky-400" />
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <h3 className="text-[15px] font-semibold leading-[1.34] tracking-[-0.01em] text-slate-900 dark:text-slate-50 line-clamp-2">
+              {effective.title}
+            </h3>
+
+            {/* Dominant Price + Paid Price */}
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 mt-2">
+              <span className="text-[17px] font-bold tracking-tight text-slate-950 dark:text-white tabular-nums">
+                {typeof effective.priceEur === 'number'
+                  ? formatEuroIt(effective.priceEur)
+                  : 'Prezzo n/d'}
+              </span>
+              {effective.status === 'acquistato' && typeof effective.paidPriceEur === 'number' && (
+                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  Pagato {formatEuroIt(effective.paidPriceEur)}
+                </span>
+              )}
+            </div>
+
+            {/* Quiet Variant Subline */}
+            {(effective.color || effective.size) && (
+              <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 min-w-0">
+                {effective.color && (
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <ColorSwatchDot color={effective.color} size="sm" />
+                    <span className="truncate">{effective.color}</span>
+                  </span>
+                )}
+                {effective.color && effective.size && (
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                    ·
+                  </span>
+                )}
+                {effective.size && (
+                  <span className="font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                    {effective.size}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Clean Uncluttered Utility Strip */}
+        <div className="mx-4 py-2 border-t border-slate-100 dark:border-slate-800/75 flex items-center justify-between gap-2">
+          {!readOnly ? (
+            <select
+              value={effective.status}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => {
+                triggerHaptic('selection');
+                onQuickStatusChange(item, e.target.value as ProductResearchStatus);
+              }}
+              aria-label={`Stato per ${effective.title}`}
+              className={`min-h-[38px] px-2.5 py-1 rounded-xl border-0 text-xs font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500/40 dark:[color-scheme:dark] shrink-0 ${statusTintClass}`}
+            >
+              {RESEARCH_STATUS_OPTIONS.map((opt) => (
+                <option
+                  key={opt.value}
+                  value={opt.value}
+                  className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span
+              className={`min-h-[34px] inline-flex items-center px-2.5 py-1 rounded-xl text-xs font-semibold shrink-0 ${statusTintClass}`}
+            >
+              {getResearchStatusMeta(effective.status).label}
+            </span>
+          )}
+
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => openDetailFor(item.id, true)}
+              className={`min-h-[40px] px-2.5 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
+                allDocsLinkOnly
+                  ? 'text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+                  : totalAttachmentCount > 0
+                    ? 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                    : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              {allDocsLinkOnly ? (
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Paperclip className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="whitespace-nowrap">{attachmentLabel}</span>
+            </button>
+
+            <a
+              href={effective.url}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Apri ${effective.store} per ${effective.title}`}
+              className="min-h-[40px] px-2.5 rounded-xl inline-flex items-center gap-1 text-xs font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition-colors"
+            >
+              <span>Sito</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setActionItemId(item.id);
+              }}
+              aria-label={`Altre azioni per ${effective.title}`}
+              className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Conditional Unsaved / Draft Bar */}
+        {(isLocalDraft || hasPendingEdits) && !readOnly && (
+          <div className="px-4 py-3 border-t border-sky-200 dark:border-sky-500/35 bg-sky-50/90 dark:bg-sky-950/35 flex flex-col gap-2.5">
+            <span className="text-xs font-semibold text-sky-900 dark:text-sky-200">
+              {isLocalDraft
+                ? writesDisabled
+                  ? 'Bozza in pagina · Non ancora salvata in coda locale'
+                  : 'Bozza in pagina · Non ancora salvata su Firestore'
+                : 'Modifiche in sospeso non salvate'}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isSavingPendingHere || savingEdit}
+                onClick={() =>
+                  isLocalDraft
+                    ? onDiscardLocalDraft(item.id)
+                    : onDiscardPendingCardEdit(item.id)
+                }
+                className="flex-1 min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl disabled:opacity-50"
+              >
+                {isLocalDraft ? 'Scarta' : 'Annulla'}
+              </button>
+              <button
+                type="button"
+                disabled={isSavingPendingHere || savingEdit}
+                onClick={() => onRequestCommitPendingCardEdit(item)}
+                className="flex-[1.4] min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 rounded-xl disabled:opacity-50"
+              >
+                {isSavingPendingHere || (savingEdit && pendingEditSaveItemId === item.id) ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Check className="w-4 h-4" />
+                )}
+                <span>
+                  {isSavingPendingHere || (savingEdit && pendingEditSaveItemId === item.id)
+                    ? 'Salvataggio...'
+                    : 'Salva modifiche'}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Conditional Test Mode Simulated Queue Bar */}
+        {!isLocalDraft && !hasPendingEdits && localQueueChange && (
+          <div className="px-4 py-2.5 border-t border-amber-200 dark:border-amber-500/35 bg-amber-50/90 dark:bg-amber-950/30 flex items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-amber-900 dark:text-amber-200 truncate">
+                {localQueueChange.isNew
+                  ? 'Nuovo in locale (coda Test)'
+                  : 'Modificato in locale (coda Test)'}
+              </div>
+              {localQueueChange.details.length > 0 && (
+                <div className="text-[11px] text-amber-800/85 dark:text-amber-300/85 truncate">
+                  {localQueueChange.details.join(' · ')}
+                </div>
+              )}
+            </div>
+            {!readOnly && localQueueChange.opIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onDiscardSimulatedOpsForItem(item, localQueueChange)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-rose-300 bg-white text-rose-700 dark:border-rose-500/45 dark:bg-rose-950/50 dark:text-rose-200 shrink-0"
+              >
+                {localQueueChange.isNew ? (
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{localQueueChange.isNew ? 'Elimina' : 'Ripristina'}</span>
+              </button>
+            )}
+          </div>
+        )}
+      </article>
+    );
+  }
+
+  // Shared helper for rendering Variant Chips inside Detail Sheet
+  const renderDetailContent = (baseItem: ProductResearchRecord) => {
+    const effective = getEffectiveItem(baseItem);
+    const isLocalDraft = isLocalResearchDraftId(baseItem.id);
+    const hasPendingEdits = Boolean(pendingCardEdits[baseItem.id]);
+    const localQueueChange = localQueueChangesById[baseItem.id];
+    const isSavingPendingHere = savingPendingId === baseItem.id;
+    const isRefreshingHere = refreshingId === baseItem.id;
+    const isUploadingHere = uploadingResearchId === baseItem.id;
+    const brand = inferProductBrand(effective);
+    const hasExtraFamily = resolveEffectiveFamilyWarranty(effective);
+    const unavailableEntry = unavailableVariantsById[baseItem.id];
+    const refreshDiff = siteRefreshDiffById[baseItem.id];
+    const isLoadingSizePrice = Boolean(lazySizePriceLoadingIds[baseItem.id]);
+
+    const effectiveImgUrl =
+      effective.imageUrl && brokenImages[baseItem.id] !== effective.imageUrl
+        ? effective.imageUrl
+        : undefined;
+    const displayImgUrl = effectiveImgUrl || attachedThumbnails[baseItem.id];
+
+    const allColors = buildUniqueVariantOptions(
+      effective.availableColors || baseItem.availableColors,
+      effective.color,
+      baseItem.color,
+      normalizeColorOptionKey
+    );
+    const allSizes = buildUniqueVariantOptions(
+      effective.availableSizes || baseItem.availableSizes,
+      effective.size,
+      baseItem.size,
+      normalizeSizeOptionKey
+    );
+
+    const specEntries = parseResearchSpecLines(effective.specs);
+    const techSpecs = specEntries.filter((e) => !e.isBullet && Boolean(e.label));
+    const bullets = specEntries.filter((e) => e.isBullet || !e.label);
+
+    const itemDocs = isLocalDraft ? [] : getDocumentsForResearch(researchDocuments, baseItem.id);
+    const queuedDraftDocs = isLocalDraft
+      ? (pendingDraftFoundDocs[baseItem.id] || []).slice(0, 12)
+      : [];
+    const itemDocUrlSet = new Set(
+      itemDocs.map((d) => (d.cloudUrl || '').split('#')[0].toLowerCase()).filter(Boolean)
+    );
+    const optionalOlderDocs = !isLocalDraft
+      ? (optionalOlderDocsById[baseItem.id] || []).filter(
+          (d) => !itemDocUrlSet.has(d.url.split('#')[0].toLowerCase())
+        )
+      : [];
+    const selectedAttachType = cardAttachType[baseItem.id] || 'scontrino_fattura';
+    const attachLinkValue = cardAttachLinkUrl[baseItem.id] || '';
+    const activeRoomValue = normalizeResearchRoom(effective.room) || '';
+
+    const diffBulletsCount =
+      (refreshDiff?.addedTechSpecs.length || 0) +
+      (refreshDiff?.modifiedTechSpecs.length || 0) +
+      (refreshDiff?.removedTechSpecs.length || 0) +
+      (refreshDiff?.addedBullets.length || 0) +
+      (refreshDiff?.removedBullets.length || 0);
+    const totalDocCount = itemDocs.length + queuedDraftDocs.length;
+    const showAttachComposer = detailAddAttachOpen || totalDocCount === 0;
+    const colorThumbGallery = allColors
+      .map((col) => ({
+        color: col,
+        url: findColorImageUrl(effective.colorImages, col),
+      }))
+      .filter((entry): entry is { color: string; url: string } => Boolean(entry.url));
+    const visibleSpecs =
+      detailSpecsExpanded || techSpecs.length <= 5 ? techSpecs : techSpecs.slice(0, 5);
+
+    return (
+      <>
+        {/* Scrollable Immersive Sheet */}
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-white dark:bg-slate-900"
+          data-no-sheet-swipe="true"
+        >
+          {/* Immersive Studio Hero Showcase */}
+          {displayImgUrl ? (
+            <div className="relative bg-white pt-3 pb-9 px-6">
+              <div className="w-10 h-1 bg-slate-300/90 rounded-full mx-auto mb-3" />
+
+              <div className="flex items-center justify-between gap-2 mb-2">
+                {hasExtraFamily ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 text-[11px] font-semibold">
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Extra Family</span>
+                  </span>
+                ) : (
+                  <span />
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setDetailItemId(null)}
+                  aria-label="Chiudi dettagli"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-full bg-slate-900/[0.07] hover:bg-slate-900/12 text-slate-700 transition-colors"
+                >
+                  <X className="w-4.5 h-4.5" />
+                </button>
+              </div>
+
+              <div className="h-52 flex items-center justify-center">
+                <img
+                  src={displayImgUrl}
+                  alt={effective.title}
+                  referrerPolicy="no-referrer"
+                  onError={() => {
+                    if (effectiveImgUrl) onMarkBrokenImage(baseItem.id, effectiveImgUrl);
+                  }}
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
+
+              {/* Interactive Color Photo Strip (if multiple variant photos exist) */}
+              {colorThumbGallery.length > 1 && (
+                <div className="mt-3 flex items-center justify-center gap-2 overflow-x-auto py-0.5">
+                  {colorThumbGallery.slice(0, 7).map((entry) => {
+                    const isSelected =
+                      (effective.color || '').trim().toLowerCase() ===
+                      entry.color.trim().toLowerCase();
+                    return (
+                      <button
+                        key={entry.color}
+                        type="button"
+                        disabled={readOnly}
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          onQuickColorSelect(baseItem, entry.color);
+                        }}
+                        aria-label={`Colore ${entry.color}`}
+                        className={`w-11 h-11 rounded-xl bg-white p-1 overflow-hidden shrink-0 transition-all ${
+                          isSelected
+                            ? 'ring-2 ring-slate-950 scale-105 shadow-sm'
+                            : 'ring-1 ring-slate-200 opacity-75 hover:opacity-100'
+                        }`}
+                      >
+                        <img
+                          src={entry.url}
+                          alt={entry.color}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-contain"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="px-5 pt-3 pb-4 bg-gradient-to-b from-slate-100/80 to-white dark:from-slate-800/50 dark:to-slate-900">
+              <div className="w-10 h-1 bg-slate-300 dark:bg-slate-600 rounded-full mx-auto mb-2.5" />
+              <div className="flex items-center justify-between gap-2">
+                {hasExtraFamily ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Extra Family</span>
+                  </span>
+                ) : (
+                  <span className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                    Dettaglio prodotto
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDetailItemId(null)}
+                  aria-label="Chiudi dettagli"
+                  className="w-9 h-9 -mr-1 inline-flex items-center justify-center rounded-full bg-slate-900/[0.06] dark:bg-white/10 text-slate-600 dark:text-slate-300"
+                >
+                  <X className="w-4.5 h-4.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Elevated Overlapping Content Canvas */}
+          <div
+            className={`${
+              displayImgUrl
+                ? '-mt-5 relative z-10 rounded-t-[24px] bg-white dark:bg-slate-900 shadow-[0_-6px_24px_rgba(15,23,42,0.06)] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)] pt-5'
+                : 'pt-1'
+            } px-5 pb-7 space-y-6`}
+          >
+            {/* Editorial Title + Price + Primary CTA */}
+            <div className="space-y-3">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                {brand && (
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    {brand}
+                  </span>
+                )}
+                {brand && <span aria-hidden="true">·</span>}
+                <span>{effective.store}</span>
+                <span aria-hidden="true">·</span>
+                <span>{getResearchCategoryLabel(effective.category)}</span>
+                {effective.model && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono text-[11px]">{effective.model}</span>
+                  </>
+                )}
+              </div>
+
+              <h3 className="text-[20px] font-bold leading-[1.26] tracking-[-0.02em] text-slate-950 dark:text-white">
+                {effective.title}
+              </h3>
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <div className="min-w-0">
+                  <div className="flex items-baseline gap-2.5 flex-wrap">
+                    <span className="text-[26px] font-bold tracking-tight text-slate-950 dark:text-white tabular-nums">
+                      {typeof effective.priceEur === 'number'
+                        ? formatEuroIt(effective.priceEur)
+                        : 'Prezzo n/d'}
+                    </span>
+                    {isLoadingSizePrice && (
+                      <span className="inline-flex items-center gap-1 text-xs text-sky-600 dark:text-sky-400">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Aggiorno...</span>
+                      </span>
+                    )}
+                  </div>
+                  {effective.status === 'acquistato' &&
+                    typeof effective.paidPriceEur === 'number' && (
+                      <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
+                        Pagato {formatEuroIt(effective.paidPriceEur)}
+                      </div>
+                    )}
+                </div>
+
+                <a
+                  href={effective.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-slate-950 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 text-xs font-semibold shadow-sm shrink-0 transition-colors"
+                >
+                  <span>Apri {effective.store}</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                </a>
+              </div>
+            </div>
+
+            {/* Site Refresh Diff Banner (if present) */}
+            {refreshDiff &&
+              (diffBulletsCount > 0 ||
+                refreshDiff.priceChange ||
+                refreshDiff.addedDocsCount ||
+                refreshDiff.titleChanged) && (
+                <div className="rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 ring-1 ring-amber-300/70 dark:ring-amber-500/35 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                      Novità dal sito
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onDismissSiteRefreshDiff(baseItem.id)}
+                      className="min-h-[32px] px-2.5 py-1 rounded-full text-[11px] font-semibold text-amber-800 dark:text-amber-300 bg-white/80 dark:bg-slate-900/70"
+                    >
+                      Segna letto
+                    </button>
+                  </div>
+                  <div className="text-xs text-amber-900/90 dark:text-amber-200/90 space-y-1">
+                    {refreshDiff.priceChange && (
+                      <div>
+                        Prezzo:{' '}
+                        {typeof refreshDiff.priceChange.prev === 'number'
+                          ? formatEuroIt(refreshDiff.priceChange.prev)
+                          : 'n/d'}{' '}
+                        →{' '}
+                        <strong className="tabular-nums">
+                          {typeof refreshDiff.priceChange.next === 'number'
+                            ? formatEuroIt(refreshDiff.priceChange.next)
+                            : 'n/d'}
+                        </strong>
+                      </div>
+                    )}
+                    {diffBulletsCount > 0 && (
+                      <div>{diffBulletsCount} aggiornamenti nelle specifiche</div>
+                    )}
+                    {refreshDiff.addedDocsCount ? (
+                      <div>+{refreshDiff.addedDocsCount} nuovi allegati</div>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+
+            {/* Status Track + iOS Grouped Preferences */}
+            <div className="space-y-3">
+              {/* Sliding Segmented Control */}
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80">
+                {RESEARCH_STATUS_OPTIONS.map((opt) => {
+                  const active = effective.status === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        onQuickStatusChange(baseItem, opt.value);
+                      }}
+                      className={`min-h-[40px] px-2 py-1.5 rounded-xl text-xs font-semibold transition-all disabled:opacity-60 ${
+                        active
+                          ? opt.value === 'acquistato'
+                            ? 'bg-emerald-600 text-white shadow-sm dark:bg-emerald-500 dark:text-slate-950'
+                            : opt.value === 'da_acquistare'
+                              ? 'bg-sky-600 text-white shadow-sm dark:bg-sky-400 dark:text-slate-950'
+                              : 'bg-white text-slate-950 shadow-sm dark:bg-slate-900 dark:text-white'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* iOS-Style Grouped Inset Surface (Paid Price, Room, Extra Family) */}
+              <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/45 divide-y divide-slate-200/70 dark:divide-slate-700/50 overflow-hidden">
+                {effective.status === 'acquistato' && (
+                  <div className="min-h-[50px] px-4 py-2 flex items-center justify-between gap-3">
+                    <label
+                      htmlFor={`detail-paid-${baseItem.id}`}
+                      className="text-sm font-medium text-emerald-700 dark:text-emerald-300 shrink-0"
+                    >
+                      Prezzo pagato
+                    </label>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <input
+                        id={`detail-paid-${baseItem.id}`}
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        min="0"
+                        max="1000000"
+                        disabled={readOnly}
+                        value={detailPaidDraft}
+                        onChange={(e) => {
+                          setDetailPaidDraft(e.target.value);
+                          setDetailPaidDirty(true);
+                        }}
+                        placeholder={
+                          typeof effective.priceEur === 'number'
+                            ? effective.priceEur.toFixed(2)
+                            : '0.00'
+                        }
+                        className="w-28 min-h-[38px] px-2.5 py-1 text-right text-base font-semibold tabular-nums bg-white dark:bg-slate-900 rounded-xl text-emerald-700 dark:text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                      />
+                      {!readOnly && detailPaidDirty && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            onStagePaidPrice(baseItem, parseOptionalPriceInput(detailPaidDraft));
+                            setDetailPaidDirty(false);
+                          }}
+                          className="min-h-[38px] px-3 py-1 rounded-xl bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950 text-xs font-semibold shrink-0"
+                        >
+                          Salva
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="min-h-[50px] px-4 py-2 flex items-center justify-between gap-3">
+                  <label
+                    htmlFor={`detail-room-${baseItem.id}`}
+                    className="text-sm font-medium text-slate-800 dark:text-slate-200 shrink-0"
+                  >
+                    Stanza di casa
+                  </label>
+                  <select
+                    id={`detail-room-${baseItem.id}`}
+                    disabled={readOnly}
+                    value={activeRoomValue}
+                    onChange={(e) => {
+                      triggerHaptic('selection');
+                      onQuickRoomChange(baseItem, e.target.value);
+                    }}
+                    className="min-h-[38px] max-w-[60%] bg-transparent text-right text-base sm:text-sm font-medium text-sky-600 dark:text-sky-400 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none cursor-pointer disabled:opacity-60"
+                  >
+                    <option
+                      value=""
+                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      Nessuna
+                    </option>
+                    {RESEARCH_ROOMS.map((rm) => (
+                      <option
+                        key={rm.id}
+                        value={rm.id}
+                        className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                      >
+                        {rm.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    onQuickExtraFamilyToggle(baseItem);
+                  }}
+                  aria-pressed={hasExtraFamily}
+                  className="w-full min-h-[50px] px-4 py-2 flex items-center justify-between gap-3 text-left disabled:opacity-60"
+                >
+                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                    <ShieldCheck
+                      className={`w-4.5 h-4.5 shrink-0 ${
+                        hasExtraFamily
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-slate-400 dark:text-slate-500'
+                      }`}
+                    />
+                    <span className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
+                      Assicurazione Extra Family
+                    </span>
+                  </span>
+                  <span
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                      hasExtraFamily
+                        ? 'bg-emerald-600 dark:bg-emerald-500'
+                        : 'bg-slate-300 dark:bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                        hasExtraFamily ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Tactile Color Swatches & Size Selectors */}
+            {(allColors.length > 0 || allSizes.length > 0) && (
+              <div className="space-y-4">
+                {allColors.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        Colore
+                        {effective.color && (
+                          <span className="font-normal text-slate-500 dark:text-slate-400">
+                            {' '}
+                            · {effective.color}
+                          </span>
+                        )}
+                      </div>
+                      {allColors.length > 8 && (
+                        <button
+                          type="button"
+                          onClick={() => setDetailColorsExpanded((prev) => !prev)}
+                          className="min-h-[34px] px-2 text-xs font-semibold text-sky-600 dark:text-sky-400 shrink-0"
+                        >
+                          {detailColorsExpanded
+                            ? 'Meno'
+                            : `Tutti (${allColors.length})`}
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {(detailColorsExpanded ? allColors : allColors.slice(0, 8)).map(
+                        (colOpt) => {
+                          const active =
+                            (effective.color || '').trim().toLowerCase() ===
+                            colOpt.trim().toLowerCase();
+                          const isMissing = Boolean(
+                            unavailableEntry?.colors?.some(
+                              (u) =>
+                                normalizeColorOptionKey(u) === normalizeColorOptionKey(colOpt)
+                            )
+                          );
+                          const isAdded = Boolean(
+                            refreshDiff?.addedColors?.some(
+                              (a) =>
+                                normalizeColorOptionKey(a) === normalizeColorOptionKey(colOpt)
+                            )
+                          );
+                          const swatchHex = resolveColorHex(colOpt);
+                          return (
+                            <button
+                              key={colOpt}
+                              type="button"
+                              disabled={readOnly}
+                              title={
+                                isMissing
+                                  ? `${colOpt} (storico)`
+                                  : isAdded
+                                    ? `${colOpt} (+Nuovo)`
+                                    : colOpt
+                              }
+                              aria-label={`Colore ${colOpt}`}
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                onQuickColorSelect(baseItem, colOpt);
+                              }}
+                              className={`relative w-9 h-9 rounded-full transition-transform active:scale-95 disabled:opacity-65 ${
+                                active
+                                  ? 'ring-2 ring-offset-2 ring-slate-950 dark:ring-white dark:ring-offset-slate-900 scale-105'
+                                  : isMissing
+                                    ? 'ring-1 ring-dashed ring-slate-400 dark:ring-slate-500 opacity-60'
+                                    : 'ring-1 ring-black/15 dark:ring-white/20'
+                              }`}
+                              style={{ backgroundColor: swatchHex }}
+                            >
+                              {isAdded && !active && (
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900"
+                                />
+                              )}
+                            </button>
+                          );
+                        }
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {allSizes.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Taglia / Capacità
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {allSizes.map((szOpt) => {
+                        const active =
+                          normalizeSizeOptionKey(effective.size || '') ===
+                          normalizeSizeOptionKey(szOpt);
+                        const isMissing = Boolean(
+                          unavailableEntry?.sizes?.some(
+                            (u) => normalizeSizeOptionKey(u) === normalizeSizeOptionKey(szOpt)
+                          )
+                        );
+                        const cachedSzPrice = findSizePrice(effective.sizePrices, szOpt);
+                        return (
+                          <button
+                            key={szOpt}
+                            type="button"
+                            disabled={readOnly}
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              onQuickSizeSelect(baseItem, szOpt);
+                            }}
+                            className={`min-h-[44px] min-w-[72px] px-3.5 py-2 rounded-2xl text-left transition-all disabled:opacity-65 ${
+                              active
+                                ? 'bg-slate-950 text-white dark:bg-white dark:text-slate-950 shadow-sm'
+                                : isMissing
+                                  ? 'border border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold leading-tight">{szOpt}</div>
+                            {typeof cachedSzPrice === 'number' && (
+                              <div
+                                className={`text-[11px] tabular-nums mt-0.5 ${
+                                  active
+                                    ? 'text-white/80 dark:text-slate-600'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {formatEuroIt(cachedSzPrice)}
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Editorial Hairline Tech Specs, Highlights & Notes */}
+            {(techSpecs.length > 0 || bullets.length > 0 || effective.notes) && (
+              <div className="space-y-4">
+                {techSpecs.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 pb-1">
+                      <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        Specifiche tecniche
+                      </h4>
+                      {techSpecs.length > 5 && (
+                        <button
+                          type="button"
+                          onClick={() => setDetailSpecsExpanded((prev) => !prev)}
+                          className="min-h-[34px] px-2 text-xs font-semibold text-sky-600 dark:text-sky-400"
+                        >
+                          {detailSpecsExpanded
+                            ? 'Riduci'
+                            : `Vedi tutte (${techSpecs.length})`}
+                        </button>
+                      )}
+                    </div>
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border-t border-slate-100 dark:border-slate-800/80">
+                      {visibleSpecs.map((spec, idx) => (
+                        <div
+                          key={idx}
+                          className="py-2.5 flex items-baseline justify-between gap-4 text-[13px]"
+                        >
+                          <span className="text-slate-500 dark:text-slate-400 shrink-0 max-w-[44%]">
+                            {spec.label}
+                          </span>
+                          <span className="text-slate-900 dark:text-slate-100 font-medium text-right break-words">
+                            {spec.value}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {bullets.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Dettagli dal sito
+                    </h4>
+                    <ul className="space-y-1.5 text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {bullets.map((b, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <span className="text-slate-400 dark:text-slate-500 mt-1 shrink-0">
+                            ·
+                          </span>
+                          <span>{b.value}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {effective.notes && (
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 px-4 py-3 text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 block mb-1">
+                      Note personali
+                    </span>
+                    {effective.notes}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Attachments & Vault */}
+            <div ref={vaultSectionRef} className="space-y-3 pt-1">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Documenti e allegati
+                  {totalDocCount > 0 && (
+                    <span className="ml-1.5 text-xs font-medium text-slate-400 dark:text-slate-500 tabular-nums">
+                      {totalDocCount}
+                    </span>
+                  )}
+                </h4>
+                {!readOnly && totalDocCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDetailAddAttachOpen((prev) => !prev)}
+                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    {detailAddAttachOpen ? (
+                      <>
+                        <X className="w-3.5 h-3.5" />
+                        <span>Chiudi</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Aggiungi</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {!readOnly && showAttachComposer && (
+                <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/45 p-3.5 space-y-2.5">
+                  <select
+                    value={selectedAttachType}
+                    onChange={(e) =>
+                      setCardAttachType((prev) => ({
+                        ...prev,
+                        [baseItem.id]: e.target.value as ArticleAttachmentType,
+                      }))
+                    }
+                    aria-label="Tipologia allegato da caricare"
+                    className="w-full min-h-[42px] px-3 py-1.5 text-base sm:text-sm bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  >
+                    {RESEARCH_ATTACHMENT_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={isUploadingHere}
+                      onClick={() => onTriggerCardFileUpload(baseItem)}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-xs ring-1 ring-slate-200/80 dark:ring-slate-700 text-xs font-semibold disabled:opacity-50"
+                    >
+                      {isUploadingHere ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Upload className="w-4 h-4" />
+                      )}
+                      <span>{isUploadingHere ? 'Carico...' : 'Carica file'}</span>
+                    </button>
+
+                    {hasAddDocumentLinkSupport && (
+                      <button
+                        type="button"
+                        disabled={isUploadingHere}
+                        onClick={() => setDetailLinkDrawerOpen((prev) => !prev)}
+                        className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs ring-1 ring-slate-200/80 dark:ring-slate-700 text-xs font-semibold disabled:opacity-50"
+                      >
+                        <Link2 className="w-4 h-4" />
+                        <span>Allega link</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {detailLinkDrawerOpen && hasAddDocumentLinkSupport && (
+                    <div className="flex flex-col gap-2 pt-1">
+                      <input
+                        type="url"
+                        inputMode="url"
+                        disabled={isUploadingHere}
+                        value={attachLinkValue}
+                        onChange={(e) =>
+                          setCardAttachLinkUrl((prev) => ({
+                            ...prev,
+                            [baseItem.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="https://... (PDF, scheda, Google Drive)"
+                        className="w-full min-h-[42px] px-3 py-2 text-base bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={isUploadingHere || !attachLinkValue.trim()}
+                        onClick={() => void onCardAttachLink(baseItem)}
+                        className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white dark:bg-indigo-500 dark:text-slate-950 text-xs font-semibold disabled:opacity-50"
+                      >
+                        {isUploadingHere ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Link2 className="w-4 h-4" />
+                        )}
+                        <span>{isUploadingHere ? 'Salvo link...' : 'Salva link'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Queued Draft Found Documents */}
+              {queuedDraftDocs.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                    Documenti rilevati dal sito (tocca per includere o escludere):
+                  </div>
+                  {queuedDraftDocs.map((docLink) => {
+                    const isExcluded = Boolean(docLink.excluded);
+                    const mappedType = resolveProductOfficialDocAttachmentType(docLink);
+                    const meta = getResearchAttachmentTypeMeta(mappedType);
+                    return (
+                      <div
+                        key={docLink.url}
+                        role="button"
+                        tabIndex={readOnly ? -1 : 0}
+                        onClick={() => {
+                          if (readOnly) return;
+                          triggerHaptic('selection');
+                          setPendingDraftFoundDocs((prev) => {
+                            const curr = prev[baseItem.id] || [];
+                            return {
+                              ...prev,
+                              [baseItem.id]: curr.map((d) =>
+                                d.url === docLink.url ? { ...d, excluded: !d.excluded } : d
+                              ),
+                            };
+                          });
+                        }}
+                        className={`p-3 rounded-2xl flex items-center justify-between gap-3 transition-colors ${
+                          isExcluded
+                            ? 'border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/40 opacity-75'
+                            : 'bg-emerald-50/75 dark:bg-emerald-950/25 ring-1 ring-emerald-200 dark:ring-emerald-500/35'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-6 h-6 rounded-lg border inline-flex items-center justify-center shrink-0 ${
+                              isExcluded
+                                ? 'border-slate-400 bg-white dark:bg-slate-900'
+                                : 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-slate-950'
+                            }`}
+                          >
+                            {!isExcluded && <Check className="w-3.5 h-3.5" />}
+                          </span>
+                          <div className="min-w-0">
+                            <div
+                              className={`text-xs font-semibold truncate ${
+                                isExcluded
+                                  ? 'line-through text-slate-500 dark:text-slate-400'
+                                  : 'text-slate-900 dark:text-slate-100'
+                              }`}
+                            >
+                              {docLink.title}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {meta.label}
+                              {docLink.isOlderVersion ? ' · Versione precedente' : ''}
+                            </div>
+                          </div>
+                        </div>
+                        <a
+                          href={docLink.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          aria-label={`Apri ${docLink.title}`}
+                          className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-sky-600 dark:text-sky-300 shrink-0"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Saved Documents Vault */}
+              {itemDocs.length > 0 && (
+                <div className="space-y-2.5">
+                  {itemDocs.map((docItem) => {
+                    const parsedRef = parseResearchDocumentRef(docItem.referenceCode);
+                    const savedDocType = parsedRef?.docType || 'altro';
+                    const effectiveDocType =
+                      pendingCardEdits[baseItem.id]?.docTypes?.[docItem.id] ?? savedDocType;
+                    const docMeta = getResearchAttachmentTypeMeta(effectiveDocType);
+                    const isImg = docItem.fileMime?.startsWith('image/');
+                    const isLinkOnlyDoc = !docItem.fileSize && Boolean(docItem.cloudUrl);
+                    const isRetryingHere = retryingDocId === docItem.id;
+                    const openTabHref = isLinkOnlyDoc ? docItem.cloudUrl : vaultDocUrls[docItem.id];
+                    const displayTitle = resolveDocumentDisplayFileName(
+                      docItem.title,
+                      docItem.fileName,
+                      'Allegato'
+                    );
+                    const canTrimPdf =
+                      !readOnly &&
+                      hasUpdateDocumentSupport &&
+                      !isImg &&
+                      (docItem.fileMime === 'application/pdf' ||
+                        /\.pdf(?:[?#]|$)/i.test(
+                          `${docItem.fileName || ''} ${docItem.cloudUrl || ''}`
+                        ));
+
+                    return (
+                      <div
+                        key={docItem.id}
+                        className={`rounded-2xl p-3.5 space-y-2.5 ${
+                          isLinkOnlyDoc
+                            ? 'bg-amber-50/75 dark:bg-amber-950/25 ring-1 ring-amber-300/70 dark:ring-amber-500/35'
+                            : 'bg-slate-50/90 dark:bg-slate-800/45'
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 shadow-2xs flex items-center justify-center shrink-0">
+                            {isImg ? (
+                              <ImageIcon className="w-4.5 h-4.5 text-indigo-600 dark:text-indigo-300" />
+                            ) : isLinkOnlyDoc ? (
+                              <Link2 className="w-4.5 h-4.5 text-amber-600 dark:text-amber-300" />
+                            ) : (
+                              <FileText className="w-4.5 h-4.5 text-sky-600 dark:text-sky-400" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                              {displayTitle}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                              <span>
+                                {docItem.fileSize
+                                  ? formatFileSize(docItem.fileSize)
+                                  : isLinkOnlyDoc
+                                    ? 'Solo link esterno'
+                                    : 'Allegato'}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              {!readOnly && hasUpdateDocumentTypeSupport ? (
+                                <select
+                                  value={effectiveDocType}
+                                  disabled={
+                                    isSavingPendingHere ||
+                                    (savingEdit && pendingEditSaveItemId === baseItem.id)
+                                  }
+                                  onChange={(e) =>
+                                    onQuickDocTypeChange(
+                                      baseItem,
+                                      docItem,
+                                      e.target.value as ArticleAttachmentType
+                                    )
+                                  }
+                                  aria-label={`Tipo per ${displayTitle}`}
+                                  className="bg-transparent font-medium text-sky-700 dark:text-sky-300 dark:[color-scheme:dark] focus:outline-none cursor-pointer"
+                                >
+                                  {RESEARCH_ATTACHMENT_TYPE_OPTIONS.map((opt) => (
+                                    <option
+                                      key={opt.value}
+                                      value={opt.value}
+                                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                                    >
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span>{docMeta.label}</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {openTabHref ? (
+                            <a
+                              href={openTabHref}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-sky-700 dark:text-sky-300 shadow-2xs"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>Apri</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={openingDocId === docItem.id}
+                              onClick={() => void onOpenDocInNewTab(docItem)}
+                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-sky-700 dark:text-sky-300 shadow-2xs disabled:opacity-50"
+                            >
+                              {openingDocId === docItem.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              )}
+                              <span>Apri</span>
+                            </button>
+                          )}
+
+                          {!isLinkOnlyDoc && (
+                            <button
+                              type="button"
+                              disabled={downloadingDocId === docItem.id}
+                              onClick={() => void onDownloadDoc(docItem)}
+                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shadow-2xs disabled:opacity-50"
+                            >
+                              {downloadingDocId === docItem.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Download className="w-3.5 h-3.5" />
+                              )}
+                              <span>Scarica</span>
+                            </button>
+                          )}
+
+                          {canTrimPdf && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenTrimPdfModal(
+                                  {
+                                    title: docItem.title || displayTitle,
+                                    fileName: resolveDocumentDisplayFileName(
+                                      docItem.fileName,
+                                      `${displayTitle}.pdf`,
+                                      `${displayTitle}.pdf`
+                                    ),
+                                    fileKey: isLinkOnlyDoc ? undefined : docItem.attachmentKey,
+                                    cloudUrl: docItem.cloudUrl,
+                                  },
+                                  docItem
+                                )
+                              }
+                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-brand-600 dark:text-brand-300 shadow-2xs"
+                            >
+                              <Scissors className="w-3.5 h-3.5" />
+                              <span>Solo IT</span>
+                            </button>
+                          )}
+
+                          {isLinkOnlyDoc && !readOnly && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isRetryingHere || isUploadingHere}
+                                onClick={() => void onRetryLinkOnlyDocDownload(baseItem, docItem)}
+                                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-amber-800 dark:text-amber-300 shadow-2xs disabled:opacity-50"
+                              >
+                                {isRetryingHere ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                )}
+                                <span>Riprova</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isUploadingHere || isRetryingHere}
+                                onClick={() =>
+                                  onTriggerCardFileUpload(
+                                    baseItem,
+                                    parsedRef?.docType || 'manuale',
+                                    docItem
+                                  )
+                                }
+                                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-indigo-700 dark:text-indigo-300 shadow-2xs disabled:opacity-50"
+                              >
+                                <Upload className="w-3.5 h-3.5" />
+                                <span>Carica file</span>
+                              </button>
+                            </>
+                          )}
+
+                          {!readOnly && docItem.cloudUrl && (
+                            <button
+                              type="button"
+                              disabled={deletingDocId === docItem.id || isRetryingHere}
+                              onClick={() => void onUncheckSavedDoc(baseItem, docItem)}
+                              className="min-h-[38px] inline-flex items-center px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900 disabled:opacity-50"
+                            >
+                              Escludi
+                            </button>
+                          )}
+
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              disabled={deletingDocId === docItem.id || isRetryingHere}
+                              onClick={() => onRequestDeleteDoc(docItem, effective.title)}
+                              aria-label={`Elimina ${displayTitle}`}
+                              className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 ml-auto"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Optional Older / Excluded Versions */}
+              {optionalOlderDocs.length > 0 && !readOnly && (
+                <div className="space-y-2 pt-2">
+                  <div className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                    Esclusi / Versioni vecchie ({optionalOlderDocs.length}) · tocca per includere:
+                  </div>
+                  {optionalOlderDocs.map((olderDoc) => {
+                    const isAttachingOlder = attachingOptionalDocUrl === olderDoc.url;
+                    return (
+                      <button
+                        key={olderDoc.url}
+                        type="button"
+                        disabled={Boolean(attachingOptionalDocUrl)}
+                        onClick={() => void onAttachOptionalOlderDoc(baseItem, olderDoc)}
+                        className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl border border-dashed border-amber-300 dark:border-amber-500/40 bg-amber-50/50 dark:bg-amber-950/20 flex items-center justify-between gap-2 text-left disabled:opacity-60"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-slate-600 dark:text-slate-300 line-through truncate">
+                            {olderDoc.title}
+                          </div>
+                          <div className="text-[11px] text-amber-700 dark:text-amber-300">
+                            {olderDoc.isOlderVersion
+                              ? 'Versione vecchia · tocca per ripristinare'
+                              : 'Escluso · tocca per ripristinare'}
+                          </div>
+                        </div>
+                        {isAttachingOlder ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-amber-600 shrink-0" />
+                        ) : (
+                          <Plus className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Sleek Floating Action Footer */}
+        <div className="px-4 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-100 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md space-y-2 shrink-0">
+          {(isLocalDraft || hasPendingEdits) && !readOnly && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isSavingPendingHere || savingEdit}
+                onClick={() =>
+                  isLocalDraft
+                    ? onDiscardLocalDraft(baseItem.id)
+                    : onDiscardPendingCardEdit(baseItem.id)
+                }
+                className="flex-1 min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-xl"
+              >
+                {isLocalDraft ? 'Scarta bozza' : 'Annulla modifiche'}
+              </button>
+              <button
+                type="button"
+                disabled={isSavingPendingHere || savingEdit}
+                onClick={() => onRequestCommitPendingCardEdit(baseItem)}
+                className="flex-[1.5] min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-sky-600 dark:bg-sky-400 dark:text-slate-950 rounded-xl"
+              >
+                <Check className="w-4 h-4" />
+                <span>Salva modifiche</span>
+              </button>
+            </div>
+          )}
+
+          {!isLocalDraft &&
+            !hasPendingEdits &&
+            localQueueChange &&
+            !readOnly &&
+            localQueueChange.opIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onDiscardSimulatedOpsForItem(baseItem, localQueueChange)}
+                className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-200 text-xs font-semibold"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>
+                  {localQueueChange.isNew
+                    ? 'Elimina prodotto simulato dalla coda'
+                    : 'Ripristina modifiche simulate'}
+                </span>
+              </button>
+            )}
+
+          <div className="flex items-center justify-around gap-1">
+            {!readOnly && (
+              <button
+                type="button"
+                disabled={isRefreshingHere}
+                onClick={() => {
+                  triggerHaptic('light');
+                  onRequestRefresh(baseItem);
+                }}
+                className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 text-[11px] font-medium disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${isRefreshingHere ? 'animate-spin' : ''}`} />
+                <span>Aggiorna</span>
+              </button>
+            )}
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setDetailItemId(null);
+                  onStartEdit(baseItem);
+                }}
+                className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 text-[11px] font-medium"
+              >
+                <Pencil className="w-4 h-4" />
+                <span>Modifica</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onRequestShare(effective);
+              }}
+              className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 text-[11px] font-medium"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>Condividi</span>
+            </button>
+            {!readOnly ? (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('warning');
+                  setDetailItemId(null);
+                  onRequestDelete(baseItem);
+                }}
+                className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-[11px] font-medium"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Elimina</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void onCopyUrl(effective)}
+                className="flex-1 min-h-[44px] inline-flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 text-[11px] font-medium"
+              >
+                <Copy className="w-4 h-4" />
+                <span>{copiedId === baseItem.id ? 'Copiato' : 'Copia link'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  };
+
+  // Bottom Portaled Search & Action Dock
+  const dockNode =
+    typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            ref={dockPortalRef}
+            className={`group/portal md:hidden fixed inset-x-0 bottom-0 flex flex-col justify-end pointer-events-none ${
+              drawerOpen ? 'top-0 z-[75]' : 'z-[70]'
+            }`}
+            style={!drawerOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
+          >
+            {drawerOpen && (
+              <div
+                onClick={closeDrawer}
+                onTouchMove={(e) => e.preventDefault()}
+                className="flex-1 min-h-[max(4rem,calc(env(safe-area-inset-top)+1.5rem))] bg-slate-950/50 touch-none animate-sheet-backdrop-in"
+                aria-hidden="true"
+              />
+            )}
+
+            <div
+              className={`pointer-events-auto touch-manipulation ${
+                drawerOpen
+                  ? `max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
+                      !isDragging && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
+                    }`
+                  : 'px-3.5 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200/85 dark:border-slate-800/85 shadow-[0_-6px_24px_-10px_rgba(15,23,42,0.12)] dark:shadow-[0_-10px_30px_-10px_rgba(0,0,0,0.75)]'
+              }`}
+              style={{
+                transform:
+                  drawerOpen && dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
+                transition: isDragging ? 'none' : 'transform 210ms cubic-bezier(0.32, 0.72, 0, 1)',
+              }}
+            >
+              {drawerOpen && (
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                  {/* Swipe-down handle */}
+                  <div
+                    onTouchStart={(e) => handleSwipeStart(e, false)}
+                    onTouchMove={(e) => handleSwipeMove(e, false)}
+                    onTouchEnd={handleSwipeEnd}
+                    className="pt-2.5 pb-1.5 px-4 border-b border-slate-100 dark:border-slate-800/80 select-none touch-none shrink-0"
+                  >
+                    <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-1.5" />
+                    <div className="flex items-center justify-between gap-2 min-h-[28px]">
+                      <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                        <ChevronDown className="w-3.5 h-3.5" />
+                        <span>Scorri giù per chiudere</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={closeDrawer}
+                        className="min-h-[40px] -my-1 px-3 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl shrink-0"
+                      >
+                        Chiudi
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Drawer body */}
+                  <div
+                    ref={resultsScrollRef}
+                    onTouchStart={(e) => handleSwipeStart(e, true)}
+                    onTouchMove={(e) => handleSwipeMove(e, true)}
+                    onTouchEnd={handleSwipeEnd}
+                    className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3.5 space-y-4"
+                  >
+                    {/* Quick status & view toggles */}
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        Filtri rapidi
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {(['all', 'da_valutare', 'da_acquistare', 'acquistato'] as const).map(
+                          (st) => {
+                            const active = statusFilter === st;
+                            const label =
+                              st === 'all' ? 'Tutti' : getResearchStatusMeta(st).label;
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => {
+                                  triggerHaptic('selection');
+                                  setStatusFilter(st);
+                                }}
+                                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                                  active
+                                    ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                                    : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            );
+                          }
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setOnlyExtraFamily((prev) => !prev);
+                          }}
+                          className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                            onlyExtraFamily
+                              ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-slate-950 dark:border-emerald-500'
+                              : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800 text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>Extra Family ({extraFamilyCount})</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Live Search Results */}
+                    {searchText.trim() && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                            Risultati ({filteredResearches.length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={closeDrawer}
+                            className="min-h-[36px] px-2 text-xs font-semibold text-sky-600 dark:text-sky-400"
+                          >
+                            Vedi in lista
+                          </button>
+                        </div>
+                        {drawerLiveResults.length === 0 ? (
+                          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                            Nessun prodotto per &ldquo;{searchText.trim()}&rdquo;
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {drawerLiveResults.map((item) => {
+                              const eff = getEffectiveItem(item);
+                              const thumb =
+                                (eff.imageUrl && brokenImages[item.id] !== eff.imageUrl
+                                  ? eff.imageUrl
+                                  : undefined) || attachedThumbnails[item.id];
+                              return (
+                                <button
+                                  key={`mres-${item.id}`}
+                                  type="button"
+                                  onClick={() => {
+                                    closeDrawer();
+                                    openDetailFor(item.id, false);
+                                  }}
+                                  className="w-full min-h-[56px] px-3 py-2 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-950/70 flex items-center justify-between gap-3 text-left"
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div
+                                      className={`w-10 h-10 rounded-xl shrink-0 flex items-center justify-center overflow-hidden ${
+                                        thumb
+                                          ? 'bg-white p-1 ring-1 ring-black/[0.06]'
+                                          : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                                      }`}
+                                    >
+                                      {thumb ? (
+                                        <img
+                                          src={thumb}
+                                          alt=""
+                                          className="w-full h-full object-contain"
+                                        />
+                                      ) : (
+                                        <ShoppingBag className="w-4 h-4" />
+                                      )}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                        {eff.title}
+                                      </div>
+                                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                        {[inferProductBrand(eff), eff.store]
+                                          .filter(Boolean)
+                                          .join(' · ')}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100 shrink-0 tabular-nums">
+                                    {typeof eff.priceEur === 'number'
+                                      ? formatEuroIt(eff.priceEur)
+                                      : 'n/d'}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom Dock Input Bar */}
+              {drawerOpen ? (
+                <form
+                  ref={idleFormRef}
+                  onSubmit={handleSearchFormSubmit}
+                  onTouchStart={(e) => handleSwipeStart(e, false)}
+                  onTouchMove={(e) => handleSwipeMove(e, false)}
+                  onTouchEnd={handleSwipeEnd}
+                  className="relative z-10 px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900"
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="shrink-0 w-7 h-7 inline-flex items-center justify-center text-slate-400 dark:text-slate-500"
+                      aria-hidden="true"
+                    >
+                      <Search className="w-4 h-4" />
+                    </span>
+                    <input
+                      ref={searchInputRef}
+                      type="search"
+                      enterKeyHint="search"
+                      value={searchText}
+                      onFocus={() => setDrawerOpen(true)}
+                      onChange={(e) => setSearchText(e.target.value)}
+                      placeholder="Cerca prodotto, marca, stanza, nota..."
+                      className="flex-1 min-w-0 min-h-[38px] bg-transparent text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-normal focus:outline-none"
+                    />
+                    {searchText && (
+                      <button
+                        type="button"
+                        data-bar-action="true"
+                        aria-label="Svuota ricerca"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSearchText('');
+                          searchInputRef.current?.focus({ preventScroll: true });
+                        }}
+                        className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </form>
+              ) : (
+                <div className="relative z-10 max-w-lg mx-auto flex items-center gap-2">
+                  <form
+                    ref={idleFormRef}
+                    onSubmit={handleSearchFormSubmit}
+                    onClick={activateDrawerFromClick}
+                    className="flex-1 min-w-0 min-h-[44px] rounded-2xl bg-slate-100/95 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 px-3 flex items-center gap-2 cursor-text touch-manipulation active:scale-[0.99] transition-transform"
+                  >
+                    <span
+                      className="shrink-0 inline-flex items-center justify-center text-slate-400 dark:text-slate-500"
+                      aria-hidden="true"
+                    >
+                      <Search className="w-4 h-4" />
+                    </span>
+                    <input
+                      ref={searchInputRef}
+                      type="search"
+                      enterKeyHint="search"
+                      value={searchText}
+                      onFocus={() => setDrawerOpen(true)}
+                      onChange={(e) => {
+                        if (!drawerOpen) setDrawerOpen(true);
+                        setSearchText(e.target.value);
+                      }}
+                      placeholder="Cerca prodotti..."
+                      className="flex-1 min-w-0 min-h-[38px] bg-transparent text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-normal focus:outline-none"
+                    />
+                    {searchText && (
+                      <button
+                        type="button"
+                        data-bar-action="true"
+                        aria-label="Svuota ricerca"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSearchText('');
+                        }}
+                        className="min-w-[36px] min-h-[36px] -mr-1 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </form>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setFiltersOpen(true);
+                    }}
+                    aria-label="Filtri e ordinamento"
+                    className={`relative w-[44px] h-[44px] inline-flex items-center justify-center rounded-2xl border transition-colors shrink-0 ${
+                      activeFilterCount > 0
+                        ? 'bg-sky-50 border-sky-300 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/40 dark:text-sky-300'
+                        : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                    {activeFilterCount > 0 && (
+                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-sky-600 dark:bg-sky-400 text-white dark:text-slate-950 text-[10px] font-bold flex items-center justify-center tabular-nums">
+                        {activeFilterCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setAddSheetOpen(true);
+                      }}
+                      aria-label="Aggiungi prodotto da link o manualmente"
+                      className="w-[44px] h-[44px] inline-flex items-center justify-center rounded-2xl bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-400 dark:text-slate-950 shadow-sm shrink-0 active:scale-[0.97] transition-transform"
+                    >
+                      <Plus className="w-5 h-5" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
+
+  return (
+    <div className="space-y-4 pb-24 min-w-0">
+      {/* Compact Header & Clean Summary Strip */}
+      <header className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[22px] font-bold text-slate-950 dark:text-white tracking-tight truncate">
+            Prodotti
+          </h2>
+
+          <div className="flex items-center gap-0.5 shrink-0 -mr-1">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setOnlyExtraFamily((prev) => !prev);
+              }}
+              aria-pressed={onlyExtraFamily}
+              title={`Extra Family (${extraFamilyCount}/${allResearches.length})`}
+              aria-label={`Filtra Assicurazione Extra Family (${extraFamilyCount})`}
+              className={`relative w-11 h-11 inline-flex items-center justify-center rounded-xl transition-colors ${
+                onlyExtraFamily
+                  ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
+                  : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+              }`}
+            >
+              <ShieldCheck className="w-5 h-5" />
+              {extraFamilyCount > 0 && !onlyExtraFamily && (
+                <span className="absolute top-1.5 right-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-slate-950 text-[9px] font-bold flex items-center justify-center tabular-nums">
+                  {extraFamilyCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                onToggleGroupByRoom();
+              }}
+              aria-pressed={groupByRoom}
+              title="Dividi per stanze"
+              aria-label="Dividi per stanze di casa"
+              className={`w-11 h-11 inline-flex items-center justify-center rounded-xl transition-colors ${
+                groupByRoom
+                  ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Home className="w-5 h-5" />
+            </button>
+
+            {filteredResearches.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  void onCopyFilteredList();
+                }}
+                title="Copia elenco filtrato"
+                aria-label="Copia elenco filtrato"
+                className="w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                {listCopied ? (
+                  <Check className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <Copy className="w-5 h-5" />
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Clean Unboxed KPI Summary Line */}
+        <div className="text-[13px] text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span>
+            <strong className="text-slate-900 dark:text-slate-100 font-semibold">
+              {pageTotals.itemCount}
+            </strong>{' '}
+            {pageTotals.itemCount === 1 ? 'articolo' : 'articoli'}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            Totale{' '}
+            <strong className="text-slate-900 dark:text-slate-100 font-semibold">
+              {formatEuroIt(pageTotals.listTotal)}
+            </strong>
+          </span>
+          {pageTotals.paidCount > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="text-emerald-700 dark:text-emerald-400">
+                Pagato{' '}
+                <strong className="font-semibold">{formatEuroIt(pageTotals.paidTotal)}</strong>
+              </span>
+            </>
+          )}
+        </div>
+      </header>
+
+      <AccessUnlockBanner
+        isSignedIn={!readOnly}
+        onSignIn={onSignIn}
+        pageName="Prodotti"
+        unlockedFeatures={[
+          'Incolla link per ottenere scheda completa con foto, prezzo, colore e specifiche',
+          'Allega file PDF, link diretti, ricevute, garanzie o foto direttamente a ciascun prodotto',
+          'Segna e filtra i dispositivi coperti da Assicurazione Extra Family direttamente in elenco',
+        ]}
+      />
+
+      {/* Active Filter Summary Strip (only shown when filters/search active) */}
+      {hasAnyActiveFilter && (
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-500/35">
+          <div className="text-xs text-sky-900 dark:text-sky-100 truncate">
+            <span className="font-semibold">Filtri: </span>
+            <span>{activeFilterSummaryTokens.join(' · ')}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleClearAllFilters}
+            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-500/40 text-xs font-semibold text-sky-700 dark:text-sky-300 shrink-0"
+          >
+            Azzera
+          </button>
+        </div>
+      )}
+
+      {/* Main Product Feed */}
+      {filteredResearches.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 px-5 py-10 text-center space-y-3">
+          <ShoppingBag className="w-8 h-8 text-slate-400 mx-auto" />
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            {allResearches.length === 0
+              ? 'Nessun prodotto ancora salvato. Tocca + in basso per aggiungere un prodotto da link o manualmente.'
+              : 'Nessun prodotto corrisponde ai filtri selezionati.'}
+          </p>
+          {hasAnyActiveFilter ? (
+            <button
+              type="button"
+              onClick={handleClearAllFilters}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100"
+            >
+              Mostra tutti i prodotti
+            </button>
+          ) : !readOnly ? (
+            <button
+              type="button"
+              onClick={() => setAddSheetOpen(true)}
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 text-xs font-semibold"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Aggiungi prodotto</span>
+            </button>
+          ) : null}
+        </div>
+      ) : groupByRoom ? (
+        <div className="space-y-3.5">
+          {orderedGroupedRooms.map((group) => {
+            const autoExpand = Boolean(searchText.trim()) || selectedRooms.length > 0;
+            const isRoomCollapsed = !autoExpand && Boolean(collapsedRooms[group.key]);
+            return (
+              <section
+                key={group.key}
+                ref={getRoomSectionRef ? getRoomSectionRef(group.key) : undefined}
+                className={`bg-white dark:bg-slate-900/85 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden transition-all ${
+                  roomDragState?.sectionId === group.key
+                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
+                    : ''
+                }`}
+              >
+                <div
+                  {...getRoomHeaderHoldProps(group.key, visibleRoomIds)}
+                  onClick={() => {
+                    if (roomSuppressClickRef.current) {
+                      roomSuppressClickRef.current = false;
+                      return;
+                    }
+                    toggleRoomCollapsed(group.key);
+                  }}
+                  className={`px-4 py-3 bg-slate-50/75 dark:bg-slate-950/50 flex items-center justify-between gap-2 cursor-pointer select-none [-webkit-touch-callout:none] ${
+                    !isRoomCollapsed ? 'border-b border-slate-200/80 dark:border-slate-800' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {visibleRoomIds.length > 1 && (
+                      <span
+                        role="presentation"
+                        data-section-grip="true"
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Trascina per riordinare ${group.label}`}
+                        className="inline-flex items-center justify-center w-8 h-8 -ml-1.5 rounded-lg text-slate-400 dark:text-slate-500 touch-none shrink-0"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                    )}
+                    <h3 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {group.label}
+                    </h3>
+                    <span className="text-xs font-medium text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                      {group.items.length}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[13px] font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                      {formatEuroIt(group.listTotal)}
+                    </span>
+                    {selectedRooms.length === 0 && (
+                      <button
+                        type="button"
+                        data-no-section-drag="true"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          triggerHaptic('selection');
+                          setSelectedRooms([group.key]);
+                        }}
+                        className="min-h-[36px] px-2 py-1 rounded-lg text-xs font-semibold text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                      >
+                        Solo
+                      </button>
+                    )}
+                    <span className="w-7 h-7 -mr-1 inline-flex items-center justify-center text-slate-400 dark:text-slate-500">
+                      {isRoomCollapsed ? (
+                        <ChevronRight className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                {!isRoomCollapsed && (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {group.items.map((item) => renderMobileProductItem(item, true))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filteredResearches.map((item) => renderMobileProductItem(item, false))}
+        </div>
+      )}
+
+      {dockNode}
+
+      {/* ==================== 1. ADD PRODUCT SHEET ==================== */}
+      {addSheetOpen && !readOnly && (
+        <SwipeableSheet
+          mobileBreakpoint="always"
+          portal
+          disabled={inspecting}
+          onDismiss={() => setAddSheetOpen(false)}
+          asForm
+          onSubmit={async (e) => {
+            await onQuickAddSubmit(e);
+            setAddSheetOpen(false);
+          }}
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 animate-sheet-slide-up"
+          ariaLabel="Aggiungi o aggiorna prodotto da link"
+        >
+          <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 inline-flex items-center justify-center shrink-0">
+                {matchedExistingForInput ? (
+                  <RefreshCw className="w-4 h-4" />
+                ) : (
+                  <Link2 className="w-4 h-4" />
+                )}
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-50 truncate">
+                  {matchedExistingForInput
+                    ? 'Aggiorna prodotto dal sito'
+                    : 'Aggiungi prodotto'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Incolla il link o scegli l&apos;inserimento manuale
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAddSheetOpen(false)}
+              aria-label="Chiudi"
+              className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="relative">
+            <input
+              ref={addUrlInputRef}
+              type="text"
+              inputMode="url"
+              value={linkInput}
+              onChange={(e) => {
+                setLinkInput(e.target.value);
+                if (linkError) setLinkError(null);
+              }}
+              placeholder="https://www.amazon.it/... o link negozio"
+              className="w-full min-h-[48px] pl-3.5 pr-11 py-2.5 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
+            />
+            {linkInput && (
+              <button
+                type="button"
+                onClick={() => setLinkInput('')}
+                aria-label="Svuota URL"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {matchedExistingForInput && (
+            <div className="rounded-2xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/75 dark:bg-amber-950/30 p-3 space-y-2">
+              <div className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                Già in lista: {getEffectiveItem(matchedExistingForInput).title}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddSheetOpen(false);
+                  onStartEdit(matchedExistingForInput);
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-500/40 text-xs font-semibold text-amber-900 dark:text-amber-200"
+              >
+                Modifica scheda esistente
+              </button>
+            </div>
+          )}
+
+          {linkError && (
+            <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-200">
+              {linkError}
+            </div>
+          )}
+          {linkNotice && !linkError && (
+            <div className="rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-500/40 px-3 py-2 text-xs text-sky-800 dark:text-sky-200">
+              {linkNotice}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={inspecting || !linkInput.trim()}
+            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-400 dark:text-slate-950 text-sm font-semibold disabled:opacity-50"
+          >
+            {inspecting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : matchedExistingForInput ? (
+              <RefreshCw className="w-4 h-4" />
+            ) : (
+              <Sparkles className="w-4 h-4" />
+            )}
+            <span>
+              {inspecting
+                ? 'Analisi in corso...'
+                : matchedExistingForInput
+                  ? 'Aggiorna dal sito'
+                  : 'Importa da link'}
+            </span>
+          </button>
+
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              disabled={inspecting || !linkInput.trim()}
+              onClick={async () => {
+                await onOpenDraftFromLink(false);
+                setAddSheetOpen(false);
+              }}
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-45"
+            >
+              Anteprima prima
+            </button>
+            <button
+              type="button"
+              disabled={inspecting}
+              onClick={async () => {
+                setLinkInput('');
+                setAddSheetOpen(false);
+                await onOpenDraftFromLink(true);
+              }}
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-45"
+            >
+              Inserimento manuale
+            </button>
+          </div>
+        </SwipeableSheet>
+      )}
+
+      {/* ==================== 2. FILTERS & SORT SHEET ==================== */}
+      {filtersOpen && (
+        <SwipeableSheet
+          mobileBreakpoint="always"
+          portal
+          onDismiss={() => setFiltersOpen(false)}
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel="Filtri e ordinamento prodotti"
+        >
+          <div className="px-4 pt-2.5 pb-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
+            <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2.5" />
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">
+                Filtri &amp; Ordine
+              </h3>
+              <button
+                type="button"
+                onClick={() => setFiltersOpen(false)}
+                aria-label="Chiudi filtri"
+                className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 space-y-5"
+            data-no-sheet-swipe="true"
+          >
+            {/* View Toggles */}
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  onToggleGroupByRoom();
+                }}
+                aria-pressed={groupByRoom}
+                className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left ${
+                  groupByRoom
+                    ? 'bg-sky-50/80 border-sky-300 text-sky-900 dark:bg-sky-950/30 dark:border-sky-500/40 dark:text-sky-100'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950/60 dark:border-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2.5 text-sm font-medium">
+                  <Home className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <span>Dividi per stanze di casa</span>
+                </span>
+                <span
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    groupByRoom ? 'bg-sky-600 dark:bg-sky-400' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      groupByRoom ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setOnlyExtraFamily((prev) => !prev);
+                }}
+                aria-pressed={onlyExtraFamily}
+                className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left ${
+                  onlyExtraFamily
+                    ? 'bg-emerald-50/80 border-emerald-300 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-500/40 dark:text-emerald-100'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950/60 dark:border-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2.5 text-sm font-medium">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Solo Assicurazione Extra Family ({extraFamilyCount})</span>
+                </span>
+                <span
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    onlyExtraFamily
+                      ? 'bg-emerald-600 dark:bg-emerald-500'
+                      : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      onlyExtraFamily ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </span>
+              </button>
+            </div>
+
+            {/* Status Grid */}
+            <div className="space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Stato acquisto
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { value: 'all', label: 'Tutti', count: allResearches.length },
+                    {
+                      value: 'da_valutare',
+                      label: 'Da valutare',
+                      count: statusCounts.da_valutare,
+                    },
+                    {
+                      value: 'da_acquistare',
+                      label: 'Da acquistare',
+                      count: statusCounts.da_acquistare,
+                    },
+                    {
+                      value: 'acquistato',
+                      label: 'Acquistato',
+                      count: statusCounts.acquistato,
+                    },
+                  ] as const
+                ).map((st) => {
+                  const active = statusFilter === st.value;
+                  return (
+                    <button
+                      key={st.value}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setStatusFilter(st.value);
+                      }}
+                      className={`min-h-[44px] px-3 py-2 rounded-xl border flex items-center justify-between text-xs font-semibold ${
+                        active
+                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                          : 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <span>{st.label}</span>
+                      <span className="font-mono tabular-nums opacity-80">{st.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Rooms Multi-select */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Stanze di casa
+                </span>
+                {selectedRooms.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRooms([])}
+                    className="text-xs font-semibold text-sky-600 dark:text-sky-400"
+                  >
+                    Tutte le stanze
+                  </button>
+                )}
+              </div>
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+                {RESEARCH_ROOMS.map((rm) => {
+                  const cnt = roomStats.counts[rm.id] || 0;
+                  const active = selectedRooms.includes(rm.id);
+                  return (
+                    <button
+                      key={rm.id}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setSelectedRooms((prev) =>
+                          prev.includes(rm.id)
+                            ? prev.filter((k) => k !== rm.id)
+                            : [...prev, rm.id]
+                        );
+                      }}
+                      className={`w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between text-sm ${
+                        active
+                          ? 'bg-sky-50/90 dark:bg-sky-500/15 text-sky-900 dark:text-sky-100 font-semibold'
+                          : 'bg-white dark:bg-slate-950/40 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <span>{rm.label}</span>
+                      <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        <span>{cnt}</span>
+                        {active && <Check className="w-4 h-4 text-sky-600 dark:text-sky-400" />}
+                      </span>
+                    </button>
+                  );
+                })}
+                {roomStats.unassigned > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setSelectedRooms((prev) =>
+                        prev.includes('none')
+                          ? prev.filter((k) => k !== 'none')
+                          : [...prev, 'none']
+                      );
+                    }}
+                    className={`w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between text-sm ${
+                      selectedRooms.includes('none')
+                        ? 'bg-sky-50/90 dark:bg-sky-500/15 text-sky-900 dark:text-sky-100 font-semibold'
+                        : 'bg-white dark:bg-slate-950/40 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <span>Non assegnata</span>
+                    <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      <span>{roomStats.unassigned}</span>
+                      {selectedRooms.includes('none') && (
+                        <Check className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                      )}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Category, Brand, Store selects */}
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Categoria
+                </label>
+                <select
+                  value={categoryFilter}
+                  onChange={(e) =>
+                    setCategoryFilter(e.target.value as 'all' | ProductResearchCategory)
+                  }
+                  className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                >
+                  <option value="all">Tutte le categorie</option>
+                  {RESEARCH_CATEGORY_OPTIONS.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label} ({categoryCounts[c.value] || 0})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {(availableBrands.length > 0 || hasUnbranded) && (
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Marca
+                  </label>
+                  <select
+                    value={brandFilter}
+                    onChange={(e) => setBrandFilter(e.target.value)}
+                    className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  >
+                    <option value="all">Tutte le marche</option>
+                    {availableBrands.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                    {hasUnbranded && <option value="none">Senza marca</option>}
+                  </select>
+                </div>
+              )}
+
+              {availableStores.length > 0 && (
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Negozio
+                  </label>
+                  <select
+                    value={storeFilter}
+                    onChange={(e) => setStoreFilter(e.target.value)}
+                    className="w-full min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  >
+                    <option value="all">Tutti i negozi</option>
+                    {availableStores.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Ordina per
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={sortField}
+                    onChange={(e) => setSortField(e.target.value as ResearchSortField)}
+                    className="flex-1 min-w-0 min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  >
+                    {(Object.keys(SORT_LABELS) as ResearchSortField[]).map((k) => (
+                      <option key={k} value={k}>
+                        {SORT_LABELS[k]}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+                    }}
+                    className="min-h-[46px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 shrink-0"
+                  >
+                    {sortDirection === 'asc' ? 'Crescente' : 'Decrescente'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleClearAllFilters}
+              className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200"
+            >
+              Azzera
+            </button>
+            <button
+              type="button"
+              onClick={() => setFiltersOpen(false)}
+              className="flex-[1.5] min-h-[46px] px-4 py-2.5 rounded-xl bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 text-sm font-semibold"
+            >
+              Applica ({filteredResearches.length})
+            </button>
+          </div>
+        </SwipeableSheet>
+      )}
+
+      {/* ==================== 3. PRODUCT DETAIL & VAULT SHEET ==================== */}
+      {detailBaseItem && (
+        <SwipeableSheet
+          mobileBreakpoint="always"
+          portal
+          onDismiss={() => setDetailItemId(null)}
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel={`Scheda ${getEffectiveItem(detailBaseItem).title}`}
+        >
+          {renderDetailContent(detailBaseItem)}
+        </SwipeableSheet>
+      )}
+
+      {/* ==================== 4. QUICK ACTIONS SHEET ==================== */}
+      {actionBaseItem && (() => {
+        const eff = getEffectiveItem(actionBaseItem);
+        const isRefreshingHere = refreshingId === actionBaseItem.id;
+        return (
+          <SwipeableSheet
+            mobileBreakpoint="always"
+            portal
+            onDismiss={() => setActionItemId(null)}
+            backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
+            sheetClassName="w-full max-w-lg bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 animate-sheet-slide-up"
+            ariaLabel={`Azioni per ${eff.title}`}
+          >
+            <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+            <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 line-clamp-2">
+                  {eff.title}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                  {eff.store}
+                  {typeof eff.priceEur === 'number' ? ` · ${formatEuroIt(eff.priceEur)}` : ''}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActionItemId(null)}
+                aria-label="Chiudi menu azioni"
+                className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-400 shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const id = actionBaseItem.id;
+                  setActionItemId(null);
+                  openDetailFor(id, false);
+                }}
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-900 dark:text-slate-100"
+              >
+                <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <span>Apri scheda completa &amp; allegati</span>
+              </button>
+
+              <a
+                href={eff.url}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => setActionItemId(null)}
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-slate-200"
+              >
+                <ExternalLink className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <span>Apri sito {eff.store}</span>
+              </a>
+
+              {!readOnly && (
+                <button
+                  type="button"
+                  disabled={isRefreshingHere}
+                  onClick={() => {
+                    setActionItemId(null);
+                    onRequestRefresh(actionBaseItem);
+                  }}
+                  className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-slate-200 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-4 h-4 text-sky-600 dark:text-sky-400 ${isRefreshingHere ? 'animate-spin' : ''}`} />
+                  <span>Aggiorna prezzi e dati dal sito</span>
+                </button>
+              )}
+
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionItemId(null);
+                    onStartEdit(actionBaseItem);
+                  }}
+                  className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-slate-200"
+                >
+                  <Pencil className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                  <span>Modifica dettagli</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActionItemId(null);
+                  onRequestShare(eff);
+                }}
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-slate-200"
+              >
+                <Share2 className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                <span>Condividi / Scarica scheda</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  void onCopyUrl(eff);
+                  setActionItemId(null);
+                }}
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-sm font-semibold text-slate-800 dark:text-slate-200"
+              >
+                <Copy className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                <span>{copiedId === actionBaseItem.id ? 'Link copiato' : 'Copia URL link'}</span>
+              </button>
+
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionItemId(null);
+                    onRequestDelete(actionBaseItem);
+                  }}
+                  className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-500/35 flex items-center gap-3 text-sm font-semibold text-rose-700 dark:text-rose-300"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>
+                    {isLocalResearchDraftId(actionBaseItem.id)
+                      ? 'Scarta bozza'
+                      : 'Elimina prodotto'}
+                  </span>
+                </button>
+              )}
+            </div>
+          </SwipeableSheet>
+        );
+      })()}
+
+      {/* ==================== 5. DRAFT PREVIEW / MANUAL ADD SHEET ==================== */}
+      {draftForm.open && !readOnly && (
+        <SwipeableSheet
+          mobileBreakpoint="always"
+          portal
+          disabled={draftForm.savingNew}
+          onDismiss={draftForm.onClose}
+          asForm
+          onSubmit={draftForm.onSubmit}
+          backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
+          sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel="Anteprima e dettagli nuovo prodotto"
+        >
+          <div className="px-4 pt-2.5 pb-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
+            <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2.5" />
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-50">
+                <Sparkles className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <span>Dettagli nuovo prodotto</span>
+              </span>
+              <button
+                type="button"
+                onClick={draftForm.onClose}
+                aria-label="Chiudi anteprima"
+                className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 space-y-4 text-xs"
+            data-no-sheet-swipe="true"
+          >
+            {draftForm.imageUrl && /^https?:\/\/.+/.test(draftForm.imageUrl) && (
+              <div className="w-full h-32 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-center p-2">
+                <img
+                  src={draftForm.imageUrl}
+                  alt={draftForm.title || 'Anteprima'}
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                Titolo prodotto *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={160}
+                value={draftForm.title}
+                onChange={(e) => draftForm.setTitle(e.target.value)}
+                placeholder="Es. Lavatrice Samsung..."
+                className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Negozio *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={60}
+                  value={draftForm.store}
+                  onChange={(e) => draftForm.setStore(e.target.value)}
+                  placeholder="Amazon, IKEA..."
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Prezzo (€)
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  max="1000000"
+                  value={draftForm.price}
+                  onChange={(e) => draftForm.setPrice(e.target.value)}
+                  placeholder="58.00"
+                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                />
+              </div>
+            </div>
+
+            {draftForm.status === 'acquistato' && (
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  Prezzo pagato (€)
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  max="1000000"
+                  value={draftForm.paidPrice}
+                  onChange={(e) => draftForm.setPaidPrice(e.target.value)}
+                  placeholder="49.90"
+                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-emerald-300 dark:border-emerald-500/40 rounded-xl text-emerald-700 dark:text-emerald-200"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                Link URL *
+              </label>
+              <input
+                type="text"
+                inputMode="url"
+                required
+                maxLength={1000}
+                value={draftForm.url}
+                onChange={(e) => draftForm.setUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Marca
+                </label>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={draftForm.brand}
+                  onChange={(e) => draftForm.setBrand(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Modello / ASIN
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={draftForm.model}
+                  onChange={(e) => draftForm.setModel(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Stanza
+                </label>
+                <select
+                  value={draftForm.room}
+                  onChange={(e) => draftForm.setRoom(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                >
+                  <option value="">Nessuna stanza</option>
+                  {RESEARCH_ROOMS.map((rm) => (
+                    <option key={rm.id} value={rm.id}>
+                      {rm.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Stato
+                </label>
+                <select
+                  value={draftForm.status}
+                  onChange={(e) => {
+                    const next = e.target.value as ProductResearchStatus;
+                    draftForm.setStatus(next);
+                    if (next !== 'acquistato') draftForm.setPaidPrice('');
+                  }}
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                >
+                  {RESEARCH_STATUS_OPTIONS.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                Categoria
+              </label>
+              <select
+                value={draftForm.category}
+                onChange={(e) => draftForm.setCategory(e.target.value as ProductResearchCategory)}
+                className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+              >
+                {RESEARCH_CATEGORY_OPTIONS.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                URL Immagine
+              </label>
+              <input
+                type="text"
+                inputMode="url"
+                maxLength={1000}
+                value={draftForm.imageUrl}
+                onChange={(e) => draftForm.setImageUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                Colore / Finitura
+              </label>
+              <MobileColorFieldInput
+                value={draftForm.color}
+                onChange={draftForm.setColor}
+                onCommit={(nextVal, prevVal) => {
+                  draftForm.setTitle(
+                    replaceColorInTitle(
+                      draftForm.title,
+                      nextVal,
+                      prevVal,
+                      draftForm.availableColors
+                    ).slice(0, 160)
+                  );
+                  const variantImg = findColorImageUrl(draftForm.colorImages, nextVal);
+                  if (variantImg) draftForm.setImageUrl(variantImg);
+                }}
+                options={draftForm.availableColors}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                Taglia / Capacità
+              </label>
+              <MobileSizeFieldInput
+                value={draftForm.size}
+                onChange={draftForm.setSize}
+                onCommit={(nextVal, prevVal) => {
+                  draftForm.setTitle(
+                    replaceSizeInTitle(
+                      draftForm.title,
+                      nextVal,
+                      prevVal,
+                      draftForm.availableSizes
+                    ).slice(0, 160)
+                  );
+                  const variantPrice = findSizePrice(draftForm.sizePrices, nextVal);
+                  if (typeof variantPrice === 'number') {
+                    draftForm.setPrice(String(variantPrice));
+                  }
+                }}
+                options={draftForm.availableSizes}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                Specifiche tecniche (Etichetta: Valore)
+              </label>
+              <textarea
+                rows={4}
+                value={draftForm.techSpecs}
+                onChange={(e) => draftForm.setTechSpecs(e.target.value)}
+                className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Informazioni &amp; Punti chiave
+                </label>
+                <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                  {joinResearchSpecsAndInfo(draftForm.techSpecs, draftForm.infoText).length}/2000
+                </span>
+              </div>
+              <textarea
+                rows={4}
+                value={draftForm.infoText}
+                onChange={(e) => draftForm.setInfoText(e.target.value)}
+                className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                Note personali
+              </label>
+              <input
+                type="text"
+                maxLength={400}
+                value={draftForm.notes}
+                onChange={(e) => draftForm.setNotes(e.target.value)}
+                className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => draftForm.setFamilyWarranty(!draftForm.familyWarranty)}
+              aria-pressed={draftForm.familyWarranty}
+              className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left ${
+                draftForm.familyWarranty
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-500/40 dark:text-emerald-100'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 text-xs font-semibold">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Coperto da Assicurazione Extra Family</span>
+              </span>
+              <input
+                type="checkbox"
+                readOnly
+                checked={draftForm.familyWarranty}
+                className="w-5 h-5 accent-emerald-600 pointer-events-none"
+              />
+            </button>
+
+            {/* Draft Attachments & Found Documents */}
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Allega file (PDF, ricevute, foto)
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={draftForm.attachmentType}
+                  onChange={(e) =>
+                    draftForm.setAttachmentType(e.target.value as ArticleAttachmentType)
+                  }
+                  className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                >
+                  {RESEARCH_ATTACHMENT_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <label className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 text-xs font-semibold text-sky-700 dark:text-sky-200 cursor-pointer shrink-0">
+                  <Upload className="w-4 h-4" />
+                  <span>Scegli file</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept="application/pdf,.pdf,image/*,.doc,.docx,.txt"
+                    onChange={draftForm.onQueueFiles}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              {draftForm.attachments.length > 0 && (
+                <div className="space-y-1.5">
+                  {draftForm.attachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                    >
+                      <span className="truncate text-xs text-slate-800 dark:text-slate-200">
+                        {att.file.name} · {formatFileSize(att.file.size)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          draftForm.setAttachments((prev) => prev.filter((a) => a.id !== att.id))
+                        }
+                        aria-label={`Rimuovi ${att.file.name}`}
+                        className="w-8 h-8 inline-flex items-center justify-center text-rose-600"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {draftForm.foundDocuments.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                    Documenti ufficiali rilevati ({draftForm.foundDocuments.filter((d) => !d.excluded).length}/{draftForm.foundDocuments.length}):
+                  </div>
+                  {draftForm.foundDocuments.map((docLink) => {
+                    const isExcluded = Boolean(docLink.excluded);
+                    return (
+                      <button
+                        key={docLink.url}
+                        type="button"
+                        onClick={() =>
+                          draftForm.setFoundDocuments((prev) =>
+                            prev.map((d) =>
+                              d.url === docLink.url ? { ...d, excluded: !d.excluded } : d
+                            )
+                          )
+                        }
+                        className={`w-full min-h-[42px] px-3 py-2 rounded-xl border flex items-center gap-2 text-left text-xs ${
+                          isExcluded
+                            ? 'border-dashed border-slate-300 dark:border-slate-700 opacity-70 line-through'
+                            : 'border-emerald-300 bg-emerald-50/70 dark:border-emerald-500/40 dark:bg-emerald-950/25'
+                        }`}
+                      >
+                        <Check
+                          className={`w-4 h-4 shrink-0 ${
+                            isExcluded
+                              ? 'opacity-20'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        />
+                        <span className="truncate">{docLink.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={draftForm.savingNew}
+              onClick={draftForm.onClose}
+              className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50"
+            >
+              Annulla
+            </button>
+            <button
+              type="submit"
+              disabled={draftForm.savingNew}
+              className="flex-[1.5] min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 text-sm font-semibold disabled:opacity-50"
+            >
+              <Check className="w-4 h-4" />
+              <span>{draftForm.savingNew ? 'Salvataggio...' : 'Salva prodotto'}</span>
+            </button>
+          </div>
+        </SwipeableSheet>
+      )}
+
+      {/* ==================== 6. EDIT PRODUCT SHEET ==================== */}
+      {editForm.editingItem && !readOnly && (() => {
+        const target = editForm.editingItem;
+        const origBrand = (
+          inferProductBrand(target) ||
+          target.brand ||
+          ''
+        ).trim();
+        const origPrice =
+          typeof target.priceEur === 'number'
+            ? Math.round(target.priceEur * 100) / 100
+            : undefined;
+        const origPaid =
+          target.status === 'acquistato' && typeof target.paidPriceEur === 'number'
+            ? Math.round(target.paidPriceEur * 100) / 100
+            : undefined;
+        const nextPrice = parseOptionalPriceInput(editForm.price);
+        const nextPaid =
+          editForm.status === 'acquistato'
+            ? parseOptionalPriceInput(editForm.paidPrice)
+            : undefined;
+        const normEditUrl = normalizeResearchUrlInput(editForm.url) || editForm.url.trim();
+        const normOrigUrl = normalizeResearchUrlInput(target.url) || target.url.trim();
+        const origSplit = splitResearchSpecsAndInfo(target.specs);
+        const isDirty =
+          isLocalResearchDraftId(target.id) ||
+          editForm.title.trim() !== target.title.trim() ||
+          normEditUrl !== normOrigUrl ||
+          editForm.store.trim() !== target.store.trim() ||
+          editForm.brand.trim() !== origBrand ||
+          editForm.color.trim() !== (target.color || '').trim() ||
+          editForm.size.trim() !== (target.size || '').trim() ||
+          editForm.model.trim() !== (target.model || '').trim() ||
+          editForm.category !== target.category ||
+          editForm.status !== target.status ||
+          (normalizeResearchRoom(editForm.room) || '') !==
+            (normalizeResearchRoom(target.room) || '') ||
+          nextPrice !== origPrice ||
+          nextPaid !== origPaid ||
+          editForm.imageUrl.trim() !== (target.imageUrl || '').trim() ||
+          editForm.techSpecs.trim() !== origSplit.techSpecs.trim() ||
+          editForm.infoText.trim() !== origSplit.infoText.trim() ||
+          editForm.notes.trim() !== (target.notes || '').trim() ||
+          editForm.familyWarranty !== resolveEffectiveFamilyWarranty(target);
+
+        return (
+          <SwipeableSheet
+            mobileBreakpoint="always"
+            portal
+            disabled={editForm.savingEdit}
+            onDismiss={editForm.onClose}
+            asForm
+            onSubmit={(e) => {
+              if (!isDirty) {
+                e.preventDefault();
+                editForm.onClose();
+                return;
+              }
+              editForm.onSubmit(e, target);
+            }}
+            backdropClassName="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm animate-sheet-backdrop-in"
+            sheetClassName="w-full max-w-lg max-h-[92dvh] flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+            ariaLabel={`Modifica ${target.title}`}
+          >
+            <div className="px-4 pt-2.5 pb-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
+              <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2.5" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-50">
+                  <Pencil className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <span>Modifica prodotto</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={editForm.onClose}
+                  aria-label="Chiudi modifica"
+                  className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 space-y-4 text-xs"
+              data-no-sheet-swipe="true"
+            >
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Titolo *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={160}
+                  value={editForm.title}
+                  onChange={(e) => editForm.setTitle(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Link URL *
+                </label>
+                <input
+                  type="url"
+                  inputMode="url"
+                  required
+                  maxLength={1000}
+                  value={editForm.url}
+                  onChange={(e) => editForm.setUrl(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Negozio *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={60}
+                    value={editForm.store}
+                    onChange={(e) => editForm.setStore(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Prezzo online (€)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0"
+                    max="1000000"
+                    value={editForm.price}
+                    onChange={(e) => editForm.setPrice(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              {editForm.status === 'acquistato' && (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                    Prezzo pagato (€)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0"
+                    max="1000000"
+                    value={editForm.paidPrice}
+                    onChange={(e) => editForm.setPaidPrice(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-emerald-300 dark:border-emerald-500/40 rounded-xl text-emerald-700 dark:text-emerald-200"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Marca
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={editForm.brand}
+                    onChange={(e) => editForm.setBrand(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Modello / Codice
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={editForm.model}
+                    onChange={(e) => editForm.setModel(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Stanza
+                  </label>
+                  <select
+                    value={editForm.room}
+                    onChange={(e) => editForm.setRoom(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  >
+                    <option value="">Nessuna stanza</option>
+                    {RESEARCH_ROOMS.map((rm) => (
+                      <option key={rm.id} value={rm.id}>
+                        {rm.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Stato
+                  </label>
+                  <select
+                    value={editForm.status}
+                    onChange={(e) => {
+                      const next = e.target.value as ProductResearchStatus;
+                      editForm.setStatus(next);
+                      if (next !== 'acquistato') editForm.setPaidPrice('');
+                    }}
+                    className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                  >
+                    {RESEARCH_STATUS_OPTIONS.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Categoria
+                </label>
+                <select
+                  value={editForm.category}
+                  onChange={(e) => editForm.setCategory(e.target.value as ProductResearchCategory)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                >
+                  {RESEARCH_CATEGORY_OPTIONS.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  URL Immagine
+                </label>
+                <input
+                  type="url"
+                  inputMode="url"
+                  maxLength={1000}
+                  value={editForm.imageUrl}
+                  onChange={(e) => editForm.setImageUrl(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 text-base font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Colore
+                </label>
+                <MobileColorFieldInput
+                  value={editForm.color}
+                  onChange={editForm.setColor}
+                  onCommit={(nextVal, prevVal) => {
+                    editForm.setTitle(
+                      replaceColorInTitle(
+                        editForm.title,
+                        nextVal,
+                        prevVal,
+                        editForm.availableColors
+                      ).slice(0, 160)
+                    );
+                    const variantImg = findColorImageUrl(editForm.colorImages, nextVal);
+                    if (variantImg) editForm.setImageUrl(variantImg);
+                  }}
+                  options={editForm.availableColors}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Taglia / Capacità
+                </label>
+                <MobileSizeFieldInput
+                  value={editForm.size}
+                  onChange={editForm.setSize}
+                  onCommit={(nextVal, prevVal) => {
+                    editForm.setTitle(
+                      replaceSizeInTitle(
+                        editForm.title,
+                        nextVal,
+                        prevVal,
+                        editForm.availableSizes
+                      ).slice(0, 160)
+                    );
+                    const variantPrice = findSizePrice(editForm.sizePrices, nextVal);
+                    if (typeof variantPrice === 'number') {
+                      editForm.setPrice(String(variantPrice));
+                    }
+                  }}
+                  options={editForm.availableSizes}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Specifiche tecniche (Etichetta: Valore)
+                </label>
+                <textarea
+                  rows={4}
+                  value={editForm.techSpecs}
+                  onChange={(e) => editForm.setTechSpecs(e.target.value)}
+                  className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Informazioni &amp; Punti chiave
+                  </label>
+                  <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                    {joinResearchSpecsAndInfo(editForm.techSpecs, editForm.infoText).length}/2000
+                  </span>
+                </div>
+                <textarea
+                  rows={4}
+                  value={editForm.infoText}
+                  onChange={(e) => editForm.setInfoText(e.target.value)}
+                  className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Note personali
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={400}
+                  value={editForm.notes}
+                  onChange={(e) => editForm.setNotes(e.target.value)}
+                  className="w-full px-3 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => editForm.setFamilyWarranty(!editForm.familyWarranty)}
+                aria-pressed={editForm.familyWarranty}
+                className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-left ${
+                  editForm.familyWarranty
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-500/40 dark:text-emerald-100'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2 text-xs font-semibold">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Coperto da Assicurazione Extra Family</span>
+                </span>
+                <input
+                  type="checkbox"
+                  readOnly
+                  checked={editForm.familyWarranty}
+                  className="w-5 h-5 accent-emerald-600 pointer-events-none"
+                />
+              </button>
+            </div>
+
+            <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={editForm.savingEdit}
+                onClick={editForm.onClose}
+                className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50"
+              >
+                {isDirty ? 'Annulla' : 'Chiudi'}
+              </button>
+              {isDirty && (
+                <button
+                  type="submit"
+                  disabled={editForm.savingEdit}
+                  className="flex-[1.5] min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950 text-sm font-semibold disabled:opacity-50"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{editForm.savingEdit ? 'Salvataggio...' : 'Salva modifiche'}</span>
+                </button>
+              )}
+            </div>
+          </SwipeableSheet>
+        );
+      })()}
+    </div>
+  );
+};
+
+function buildUniqueVariantOptions(
+  list: string[] | undefined,
+  currentVal: string | undefined,
+  baseVal: string | undefined,
+  normFn: (v: string) => string
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (raw?: string) => {
+    const clean = (raw || '').trim();
+    if (!clean) return;
+    const key = normFn(clean);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+  (list || []).forEach(push);
+  if (out.length > 0) {
+    push(currentVal);
+    push(baseVal);
+  }
+  return out;
+}

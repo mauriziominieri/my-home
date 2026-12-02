@@ -860,18 +860,6 @@ export function RecurringDocumentsSection({
                         <span>Carica PDF</span>
                       </button>
                     )}
-
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        onClick={() => onUploadForTemplate(tpl, null)}
-                        title="Compila o incolla link senza file"
-                        className="flex-1 sm:flex-initial min-h-[42px] md:min-h-[38px] inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-medium rounded-xl bg-slate-50 sm:bg-transparent dark:bg-slate-800/60 sm:dark:bg-transparent text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap truncate"
-                      >
-                        <Plus className="w-3.5 h-3.5 shrink-0" />
-                        <span>Scheda</span>
-                      </button>
-                    )}
                   </div>
 
                   {/* Utility Row: Dove cliccare toggle + Personalizza */}

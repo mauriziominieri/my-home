@@ -1,3 +1,9 @@
+import type {
+  ArticleAttachmentType,
+  ProductResearchCategory,
+  ProductResearchStatus,
+} from '../types/home';
+
 export type ResearchRoomId =
   | 'salone'
   | 'cucina'
@@ -832,6 +838,263 @@ export const EXTRA_FAMILY_COVERAGE_INFO = {
   description:
     'Estensione assicurativa di protezione casa su grandi elettrodomestici e TV/elettronica (guasti elettrici, elettronici o meccanici oltre i 2 anni di garanzia legale). Tieni segnati qui i dispositivi assicurati per gestire subito eventuali sinistri o riparazioni.',
 };
+
+export interface InspectedDocumentLink {
+  title: string;
+  url: string;
+  kind?: 'manuale' | 'scheda' | 'bim_3d' | 'certificato';
+  isOlderVersion?: boolean;
+  updatedDate?: string;
+  excluded?: boolean;
+}
+
+export type OptionalResearchDocEntry = InspectedDocumentLink & {
+  restorableDocId?: string;
+  restorableAttachmentKey?: string;
+};
+
+export interface QueuedDraftAttachment {
+  id: string;
+  file: File;
+  docType: ArticleAttachmentType;
+  label: string;
+}
+
+export interface PendingCardEdit {
+  title?: string;
+  color?: string;
+  imageUrl?: string;
+  colorImages?: Record<string, string>;
+  size?: string;
+  priceEur?: number | null;
+  sizePrices?: Record<string, number>;
+  room?: string | null;
+  status?: ProductResearchStatus;
+  paidPriceEur?: number | null;
+  familyWarranty?: boolean;
+  docTypes?: Record<string, ArticleAttachmentType>;
+}
+
+export interface LocalQueueChangeEntry {
+  isNew: boolean;
+  changedFields: Set<string>;
+  details: string[];
+  opIds: string[];
+}
+
+export type ResearchSortField =
+  | 'title'
+  | 'price'
+  | 'brand'
+  | 'store'
+  | 'room'
+  | 'status'
+  | 'recent';
+
+export type SortDirection = 'asc' | 'desc';
+export type ResearchViewMode = 'grid' | 'list';
+export type ResearchRoomOrderKey = ResearchRoomId | 'none';
+
+export const DEFAULT_RESEARCH_ROOM_ORDER: readonly ResearchRoomOrderKey[] = [
+  ...RESEARCH_ROOMS.map((rm) => rm.id),
+  'none',
+];
+
+export const RESEARCH_ATTACHMENT_TYPE_OPTIONS: {
+  value: ArticleAttachmentType;
+  label: string;
+  badgeClass: string;
+}[] = [
+  {
+    value: 'scontrino_fattura',
+    label: 'Scontrino / Fattura',
+    badgeClass:
+      'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30',
+  },
+  {
+    value: 'manuale',
+    label: 'Manuale / Scheda PDF',
+    badgeClass:
+      'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-500/15 dark:text-cyan-300 dark:border-cyan-500/30',
+  },
+  {
+    value: 'garanzia_extra_family',
+    label: 'Garanzia / Polizza',
+    badgeClass:
+      'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30',
+  },
+  {
+    value: 'targhetta_pnc',
+    label: 'Targhetta / Seriale',
+    badgeClass:
+      'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30',
+  },
+  {
+    value: 'altro',
+    label: 'Altro allegato',
+    badgeClass:
+      'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-700/60 dark:text-slate-300 dark:border-slate-600/50',
+  },
+];
+
+export function getResearchAttachmentTypeMeta(docType?: ArticleAttachmentType) {
+  return (
+    RESEARCH_ATTACHMENT_TYPE_OPTIONS.find((opt) => opt.value === docType) ||
+    RESEARCH_ATTACHMENT_TYPE_OPTIONS[4]
+  );
+}
+
+export const RESEARCH_CATEGORY_OPTIONS: { value: ProductResearchCategory; label: string }[] = [
+  { value: 'elettrodomestici', label: 'Elettrodomestici' },
+  { value: 'elettronica', label: 'Elettronica & Tech' },
+  { value: 'casa_arredo', label: 'Casa & Arredo' },
+  { value: 'fai_da_te', label: 'Fai da te & Giardino' },
+  { value: 'auto', label: 'Auto & Accessori' },
+  { value: 'abbigliamento', label: 'Abbigliamento' },
+  { value: 'altro', label: 'Altro' },
+];
+
+export const RESEARCH_STATUS_OPTIONS: {
+  value: ProductResearchStatus;
+  label: string;
+  badgeClass: string;
+}[] = [
+  {
+    value: 'da_valutare',
+    label: 'Da valutare',
+    badgeClass:
+      'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700',
+  },
+  {
+    value: 'da_acquistare',
+    label: 'Da acquistare',
+    badgeClass:
+      'bg-sky-50 text-sky-700 border-sky-300 dark:bg-sky-500/15 dark:text-sky-200 dark:border-sky-400/40',
+  },
+  {
+    value: 'acquistato',
+    label: 'Acquistato',
+    badgeClass:
+      'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-400/40',
+  },
+];
+
+export function getResearchCategoryLabel(cat: ProductResearchCategory): string {
+  return RESEARCH_CATEGORY_OPTIONS.find((c) => c.value === cat)?.label || 'Altro';
+}
+
+export function getResearchStatusMeta(status: ProductResearchStatus) {
+  return (
+    RESEARCH_STATUS_OPTIONS.find((s) => s.value === status) || RESEARCH_STATUS_OPTIONS[0]
+  );
+}
+
+export const LOCAL_RESEARCH_DRAFT_PREFIX = 'local_draft_';
+
+export function isLocalResearchDraftId(id: string): boolean {
+  return id.startsWith(LOCAL_RESEARCH_DRAFT_PREFIX);
+}
+
+export function parseOptionalPriceInput(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number.parseFloat(trimmed.replace(',', '.'));
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  return Math.min(1000000, Math.round(parsed * 100) / 100);
+}
+
+export function formatEuroIt(value: number): string {
+  return `${value.toLocaleString('it-IT', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} €`;
+}
+
+export function normalizeResearchUrlInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname.includes('.')) return null;
+    return parsed.toString().slice(0, 1000);
+  } catch {
+    return null;
+  }
+}
+
+export function parseResearchSpecLines(
+  specs?: string
+): { label?: string; value: string; isBullet?: boolean }[] {
+  if (!specs) return [];
+  return specs
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      if (line.startsWith('•') || line.startsWith('- ')) {
+        return { value: line.replace(/^[•-]\s*/, '').trim(), isBullet: true };
+      }
+      const colonIdx = line.indexOf(':');
+      if (colonIdx > 1 && colonIdx < 42 && !/^https?:/i.test(line)) {
+        return {
+          label: line.slice(0, colonIdx).trim(),
+          value: line.slice(colonIdx + 1).trim(),
+        };
+      }
+      return { value: line };
+    })
+    .filter((entry) => Boolean(entry.value));
+}
+
+export function splitResearchSpecsAndInfo(raw?: string): {
+  techSpecs: string;
+  infoText: string;
+} {
+  if (!raw) return { techSpecs: '', infoText: '' };
+  const techLines: string[] = [];
+  const infoLines: string[] = [];
+  for (const rawLine of raw.split(/\n+/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith('•') || line.startsWith('- ')) {
+      const cleaned = line.replace(/^[•-]\s*/, '').trim();
+      if (cleaned) infoLines.push(`• ${cleaned}`);
+      continue;
+    }
+    const colonIdx = line.indexOf(':');
+    if (colonIdx > 1 && colonIdx < 42 && !/^https?:/i.test(line)) {
+      techLines.push(line);
+    } else {
+      infoLines.push(`• ${line}`);
+    }
+  }
+  return {
+    techSpecs: techLines.join('\n'),
+    infoText: infoLines.join('\n'),
+  };
+}
+
+export function joinResearchSpecsAndInfo(techSpecs: string, infoText: string): string {
+  const techLines = techSpecs
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const infoLines = infoText
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const cleaned = l.replace(/^[•-]\s*/, '').trim();
+      return cleaned ? `• ${cleaned}` : '';
+    })
+    .filter(Boolean);
+  const combined = [...techLines, ...infoLines].join('\n').trim();
+  if (combined.length <= 2000) return combined;
+  return combined.slice(0, 2000).trim();
+}
+
 
 
 

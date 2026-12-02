@@ -72,31 +72,55 @@ import {
 } from '../utils/documentVault';
 import {
   computeMissingLiveOptions,
+  DEFAULT_RESEARCH_ROOM_ORDER,
   EXTRA_FAMILY_COVERAGE_INFO,
   findColorImageUrl,
   findColorNameForHex,
   findSizePrice,
+  formatEuroIt,
+  getResearchAttachmentTypeMeta as getAttachmentTypeMeta,
+  getResearchCategoryLabel as getCategoryLabel,
   getResearchRoomLabel,
+  getResearchStatusMeta as getStatusMeta,
   inferProductBrand,
   inferResearchRoom,
+  InspectedDocumentLink,
   isDefaultExtraFamilyProduct,
+  isLocalResearchDraftId as isLocalDraftId,
+  joinResearchSpecsAndInfo as joinSpecsAndInfo,
+  LOCAL_RESEARCH_DRAFT_PREFIX as LOCAL_DRAFT_PREFIX,
+  LocalQueueChangeEntry,
   mergePreservedVariantOptions,
   normalizeBrandName,
   normalizeColorOptionKey,
   normalizeResearchRoom,
+  normalizeResearchUrlInput as normalizeUrlInput,
   normalizeSizeOptionKey,
+  OptionalResearchDocEntry,
+  parseOptionalPriceInput,
+  parseResearchSpecLines as parseSpecLines,
+  QueuedDraftAttachment,
   replaceColorInTitle,
   replaceSizeInTitle,
+  RESEARCH_ATTACHMENT_TYPE_OPTIONS as ATTACHMENT_TYPE_OPTIONS,
+  RESEARCH_CATEGORY_OPTIONS as CATEGORY_OPTIONS,
   RESEARCH_ROOMS,
+  RESEARCH_STATUS_OPTIONS as STATUS_OPTIONS,
   ResearchRoomId,
+  ResearchRoomOrderKey,
+  ResearchSortField,
+  ResearchViewMode,
   resolveColorHex,
   resolveEffectiveFamilyWarranty,
   sanitizeColorImagesMap,
   sanitizeSizePricesMap,
+  SortDirection,
+  splitResearchSpecsAndInfo as splitSpecsAndInfo,
 } from '../utils/researchHelpers';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ShareSheetModal } from './ShareSheetModal';
 import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal';
+import { ResearchesMobileView } from './ResearchesMobileView';
 import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SwipeableSheet } from './SwipeableSheet';
 import { useReorderableSections } from '../hooks/useReorderableSections';
@@ -119,22 +143,6 @@ import {
   parseResearchQueueDiffDetails,
   ResearchSiteRefreshDiff,
 } from '../utils/researchDiff';
-
-interface InspectedDocumentLink {
-  title: string;
-  url: string;
-  kind?: 'manuale' | 'scheda' | 'bim_3d' | 'certificato';
-  isOlderVersion?: boolean;
-  updatedDate?: string;
-  excluded?: boolean;
-}
-
-type ResearchRoomOrderKey = ResearchRoomId | 'none';
-
-const DEFAULT_RESEARCH_ROOM_ORDER: readonly ResearchRoomOrderKey[] = [
-  ...RESEARCH_ROOMS.map((rm) => rm.id),
-  'none',
-];
 
 interface ResearchesViewProps {
   researches: ProductResearchRecord[];
@@ -179,93 +187,6 @@ interface ResearchesViewProps {
   onDeleteResearchDocument: (docId: string) => Promise<void>;
 }
 
-interface QueuedDraftAttachment {
-  id: string;
-  file: File;
-  docType: ArticleAttachmentType;
-  label: string;
-}
-
-const ATTACHMENT_TYPE_OPTIONS: {
-  value: ArticleAttachmentType;
-  label: string;
-  badgeClass: string;
-}[] = [
-  {
-    value: 'scontrino_fattura',
-    label: 'Scontrino / Fattura',
-    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30',
-  },
-  {
-    value: 'manuale',
-    label: "Manuale / Scheda PDF",
-    badgeClass: 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-500/15 dark:text-cyan-300 dark:border-cyan-500/30',
-  },
-  {
-    value: 'garanzia_extra_family',
-    label: 'Garanzia / Polizza',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30',
-  },
-  {
-    value: 'targhetta_pnc',
-    label: 'Targhetta / Seriale',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30',
-  },
-  {
-    value: 'altro',
-    label: 'Altro allegato',
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-700/60 dark:text-slate-300 dark:border-slate-600/50',
-  },
-];
-
-function getAttachmentTypeMeta(docType?: ArticleAttachmentType) {
-  return (
-    ATTACHMENT_TYPE_OPTIONS.find((opt) => opt.value === docType) || ATTACHMENT_TYPE_OPTIONS[4]
-  );
-}
-
-const CATEGORY_OPTIONS: { value: ProductResearchCategory; label: string }[] = [
-  { value: 'elettrodomestici', label: 'Elettrodomestici' },
-  { value: 'elettronica', label: 'Elettronica & Tech' },
-  { value: 'casa_arredo', label: 'Casa & Arredo' },
-  { value: 'fai_da_te', label: 'Fai da te & Giardino' },
-  { value: 'auto', label: 'Auto & Accessori' },
-  { value: 'abbigliamento', label: 'Abbigliamento' },
-  { value: 'altro', label: 'Altro' },
-];
-
-const STATUS_OPTIONS: {
-  value: ProductResearchStatus;
-  label: string;
-  badgeClass: string;
-}[] = [
-  {
-    value: 'da_valutare',
-    label: 'Da valutare',
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700',
-  },
-  {
-    value: 'da_acquistare',
-    label: 'Da acquistare',
-    badgeClass: 'bg-sky-50 text-sky-700 border-sky-300 dark:bg-sky-500/15 dark:text-sky-200 dark:border-sky-400/40',
-  },
-  {
-    value: 'acquistato',
-    label: 'Acquistato',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-400/40',
-  },
-];
-
-type ResearchSortField =
-  | 'title'
-  | 'price'
-  | 'brand'
-  | 'store'
-  | 'room'
-  | 'status'
-  | 'recent';
-type SortDirection = 'asc' | 'desc';
-type ResearchViewMode = 'grid' | 'list';
 const VIEW_MODE_STORAGE_KEY = 'myhome_researches_view_mode';
 const GROUP_BY_ROOM_STORAGE_KEY = 'myhome_researches_group_by_room';
 const SIZE_PRICES_CACHE_STORAGE_KEY = 'myhome_researches_size_prices_v1';
@@ -491,21 +412,6 @@ function ColorSwatchDot({
   );
 }
 
-function parseOptionalPriceInput(raw: string): number | undefined {
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  const parsed = Number.parseFloat(trimmed.replace(',', '.'));
-  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
-  return Math.min(1000000, Math.round(parsed * 100) / 100);
-}
-
-function formatEuroIt(value: number): string {
-  return `${value.toLocaleString('it-IT', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} €`;
-}
-
 function ColorFieldInput({
   value,
   onChange,
@@ -697,20 +603,6 @@ function SizeFieldInput({
   );
 }
 
-function getCategoryLabel(cat: ProductResearchCategory): string {
-  return CATEGORY_OPTIONS.find((c) => c.value === cat)?.label || 'Altro';
-}
-
-function getStatusMeta(status: ProductResearchStatus) {
-  return STATUS_OPTIONS.find((s) => s.value === status) || STATUS_OPTIONS[0];
-}
-
-const LOCAL_DRAFT_PREFIX = 'local_draft_';
-
-function isLocalDraftId(id: string): boolean {
-  return id.startsWith(LOCAL_DRAFT_PREFIX);
-}
-
 function canonicalUrlForCompare(raw?: string): string {
   if (!raw) return '';
   const trimmed = raw.trim();
@@ -823,20 +715,6 @@ function hasResearchPayloadChanges(
     (existing.notes || '').trim().slice(0, 400) === (next.notes || '').trim().slice(0, 400) &&
     resolveEffectiveFamilyWarranty(existing) === resolveEffectiveFamilyWarranty(next)
   );
-}
-
-function normalizeUrlInput(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  try {
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    if (!parsed.hostname.includes('.')) return null;
-    return parsed.toString().slice(0, 1000);
-  } catch {
-    return null;
-  }
 }
 
 function inferCategoryFromText(text: string): ProductResearchCategory {
@@ -1019,72 +897,6 @@ function clientFallbackInspectUrl(validUrl: string): {
     model,
     specs,
   };
-}
-
-function parseSpecLines(specs?: string): { label?: string; value: string; isBullet?: boolean }[] {
-  if (!specs) return [];
-  return specs
-    .split(/\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      if (line.startsWith('•') || line.startsWith('- ')) {
-        return { value: line.replace(/^[•-]\s*/, '').trim(), isBullet: true };
-      }
-      const colonIdx = line.indexOf(':');
-      if (colonIdx > 1 && colonIdx < 42 && !/^https?:/i.test(line)) {
-        return {
-          label: line.slice(0, colonIdx).trim(),
-          value: line.slice(colonIdx + 1).trim(),
-        };
-      }
-      return { value: line };
-    })
-    .filter((entry) => Boolean(entry.value));
-}
-
-function splitSpecsAndInfo(raw?: string): { techSpecs: string; infoText: string } {
-  if (!raw) return { techSpecs: '', infoText: '' };
-  const techLines: string[] = [];
-  const infoLines: string[] = [];
-  for (const rawLine of raw.split(/\n+/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (line.startsWith('•') || line.startsWith('- ')) {
-      const cleaned = line.replace(/^[•-]\s*/, '').trim();
-      if (cleaned) infoLines.push(`• ${cleaned}`);
-      continue;
-    }
-    const colonIdx = line.indexOf(':');
-    if (colonIdx > 1 && colonIdx < 42 && !/^https?:/i.test(line)) {
-      techLines.push(line);
-    } else {
-      infoLines.push(`• ${line}`);
-    }
-  }
-  return {
-    techSpecs: techLines.join('\n'),
-    infoText: infoLines.join('\n'),
-  };
-}
-
-function joinSpecsAndInfo(techSpecs: string, infoText: string): string {
-  const techLines = techSpecs
-    .split(/\n+/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const infoLines = infoText
-    .split(/\n+/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => {
-      const cleaned = l.replace(/^[•-]\s*/, '').trim();
-      return cleaned ? `• ${cleaned}` : '';
-    })
-    .filter(Boolean);
-  const combined = [...techLines, ...infoLines].join('\n').trim();
-  if (combined.length <= 2000) return combined;
-  return combined.slice(0, 2000).trim();
 }
 
 function buildResearchSharePayload(item: ProductResearchRecord): ShareableItemPayload {
@@ -1408,10 +1220,6 @@ export function ResearchesView({
   const [pendingDraftFoundDocs, setPendingDraftFoundDocs] = useState<
     Record<string, InspectedDocumentLink[]>
   >({});
-  type OptionalResearchDocEntry = InspectedDocumentLink & {
-    restorableDocId?: string;
-    restorableAttachmentKey?: string;
-  };
   const [optionalOlderDocsById, setOptionalOlderDocsById] = useState<
     Record<string, OptionalResearchDocEntry[]>
   >({});
@@ -3084,13 +2892,13 @@ export function ResearchesView({
     }
   }
 
-  async function handleOpenDraftFromLink() {
+  async function handleOpenDraftFromLink(forceBlank = false) {
     if (readOnly) return;
     setLinkError(null);
     setLinkNotice(null);
     setFeedback(null);
 
-    const trimmed = linkInput.trim();
+    const trimmed = forceBlank ? '' : linkInput.trim();
     if (!trimmed) {
       setDraftUrl('');
       setDraftTitle('');
@@ -5941,6 +5749,103 @@ export function ResearchesView({
     return map;
   }, [groupedByRoom]);
 
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    window.addEventListener('resize', sync);
+    return () => {
+      mq.removeEventListener('change', sync);
+      window.removeEventListener('resize', sync);
+    };
+  }, []);
+
+  const editingItem = useMemo(
+    () => (editingId ? allResearches.find((r) => r.id === editingId) || null : null),
+    [editingId, allResearches]
+  );
+
+  async function handleAttachOptionalOlderDoc(
+    item: ProductResearchRecord,
+    olderDoc: OptionalResearchDocEntry
+  ) {
+    if (attachingOptionalDocUrl || readOnly) return;
+    const effective = getEffectiveItem(item);
+    const normOlderUrl = olderDoc.url.split('#')[0].toLowerCase();
+    if (olderDoc.isOlderVersion) {
+      knownOlderDocUrlsRef.current.add(normOlderUrl);
+    }
+    setAttachingOptionalDocUrl(olderDoc.url);
+    try {
+      if (writesDisabled) {
+        const restored = restoreSimulatedDeletedAttachment(
+          item.id,
+          olderDoc.url,
+          olderDoc.restorableDocId,
+          olderDoc.restorableAttachmentKey
+        );
+        if (restored) {
+          setOptionalOlderDocsById((prev) => {
+            const curr = prev[item.id] || [];
+            const next = curr.filter((d) => d.url !== olderDoc.url);
+            if (next.length === 0) {
+              const copy = { ...prev };
+              delete copy[item.id];
+              return copy;
+            }
+            return { ...prev, [item.id]: next };
+          });
+          return;
+        }
+      }
+      const attachRes = await autoAttachInspectedDocuments(
+        item.id,
+        effective.title,
+        effective.brand || effective.store,
+        [{ ...olderDoc, excluded: false }],
+        { upgradeLinkOnly: true }
+      );
+      if (writesDisabled && attachRes.downloaded + attachRes.linked > 0) {
+        trackQueuedCloudDoc(item.id, olderDoc);
+      }
+      setOptionalOlderDocsById((prev) => {
+        const curr = prev[item.id] || [];
+        const next = curr.filter((d) => d.url !== olderDoc.url);
+        if (next.length === 0) {
+          const copy = { ...prev };
+          delete copy[item.id];
+          return copy;
+        }
+        return { ...prev, [item.id]: next };
+      });
+    } finally {
+      setAttachingOptionalDocUrl(null);
+    }
+  }
+
+  function handleDiscardSimulatedOpsForItem(
+    item: ProductResearchRecord,
+    localQueueChange: LocalQueueChangeEntry
+  ) {
+    discardSimulatedFirestoreOps(localQueueChange.opIds);
+    dismissSiteRefreshDiff(item.id);
+    handleDiscardPendingCardEdit(item.id);
+    if (editingId === item.id) {
+      setEditingId(null);
+    }
+    setFeedback(
+      localQueueChange.isNew
+        ? `Prodotto simulato "${item.title}" eliminato dalla coda locale.`
+        : `Modifiche simulate per "${item.title}" eliminate dalla coda locale.`
+    );
+  }
+
   return (
     <div className="space-y-4 sm:space-y-6 pb-8 sm:pb-4 min-w-0">
       {/* Hidden input for uploading attachments directly onto any card */}
@@ -5952,6 +5857,231 @@ export function ResearchesView({
         className="hidden"
       />
 
+      {/* Dedicated Smartphone Experience (< 768px) */}
+      <div className="md:hidden">
+        <ResearchesMobileView
+          allResearches={allResearches}
+          filteredResearches={filteredResearches}
+          researchDocuments={researchDocuments}
+          readOnly={readOnly}
+          writesDisabled={writesDisabled}
+          onSignIn={onSignIn}
+          getEffectiveItem={getEffectiveItem}
+          extraFamilyCount={extraFamilyCount}
+          pageTotals={pageTotals}
+          roomStats={roomStats}
+          statusCounts={statusCounts}
+          categoryCounts={categoryCounts}
+          availableBrands={availableBrands}
+          hasUnbranded={hasUnbranded}
+          availableStores={availableStores}
+          searchText={searchText}
+          setSearchText={setSearchText}
+          statusFilter={statusFilter}
+          setStatusFilter={setStatusFilter}
+          categoryFilter={categoryFilter}
+          setCategoryFilter={setCategoryFilter}
+          onlyExtraFamily={onlyExtraFamily}
+          setOnlyExtraFamily={setOnlyExtraFamily}
+          selectedRooms={selectedRooms}
+          setSelectedRooms={setSelectedRooms}
+          brandFilter={brandFilter}
+          setBrandFilter={setBrandFilter}
+          storeFilter={storeFilter}
+          setStoreFilter={setStoreFilter}
+          sortField={sortField}
+          setSortField={setSortField}
+          sortDirection={sortDirection}
+          setSortDirection={setSortDirection}
+          groupByRoom={groupByRoom}
+          onToggleGroupByRoom={handleToggleGroupByRoom}
+          orderedGroupedRooms={orderedGroupedRooms}
+          visibleRoomIds={visibleRoomIds}
+          collapsedRooms={collapsedRooms}
+          toggleRoomCollapsed={toggleRoomCollapsed}
+          roomDragState={roomDragState}
+          roomSuppressClickRef={roomSuppressClickRef}
+          getRoomSectionRef={isMobileViewport ? getRoomSectionRef : undefined}
+          getRoomHeaderHoldProps={getRoomHeaderHoldProps}
+          linkInput={linkInput}
+          setLinkInput={setLinkInput}
+          inspecting={inspecting}
+          matchedExistingForInput={matchedExistingForInput}
+          onQuickAddSubmit={handleQuickAddSubmit}
+          onOpenDraftFromLink={handleOpenDraftFromLink}
+          linkError={linkError}
+          setLinkError={setLinkError}
+          linkNotice={linkNotice}
+          setLinkNotice={setLinkNotice}
+          attachedThumbnails={attachedThumbnails}
+          brokenImages={brokenImages}
+          onMarkBrokenImage={(id, url) =>
+            setBrokenImages((prev) => ({ ...prev, [id]: url }))
+          }
+          pendingCardEdits={pendingCardEdits}
+          localQueueChangesById={localQueueChangesById}
+          siteRefreshDiffById={siteRefreshDiffById}
+          onDismissSiteRefreshDiff={dismissSiteRefreshDiff}
+          unavailableVariantsById={unavailableVariantsById}
+          lazySizePriceLoadingIds={lazySizePriceLoadingIds}
+          savingPendingId={savingPendingId}
+          savingEdit={savingEdit}
+          pendingEditSaveItemId={pendingEditSave?.item.id || null}
+          refreshingId={refreshingId}
+          copiedId={copiedId}
+          listCopied={listCopied}
+          onCopyFilteredList={handleCopyFilteredList}
+          onCopyUrl={handleCopyUrl}
+          onQuickStatusChange={handleQuickStatusChange}
+          onQuickRoomChange={handleQuickRoomChange}
+          onQuickExtraFamilyToggle={handleQuickExtraFamilyToggle}
+          onQuickColorSelect={handleQuickColorSelect}
+          onQuickSizeSelect={handleQuickSizeSelect}
+          onStagePaidPrice={(item, paidPriceEur) =>
+            applyQuickCardPatch(item, { paidPriceEur: paidPriceEur ?? null })
+          }
+          onStartEdit={startEditItem}
+          onRequestRefresh={(item) => setPendingRefresh(item)}
+          onRequestDelete={(item) => setPendingDelete(item)}
+          onRequestShare={(effItem) => setShareItem(buildResearchSharePayload(effItem))}
+          onDiscardLocalDraft={handleDiscardLocalDraft}
+          onDiscardPendingCardEdit={handleDiscardPendingCardEdit}
+          onRequestCommitPendingCardEdit={requestCommitPendingCardEdit}
+          onDiscardSimulatedOpsForItem={handleDiscardSimulatedOpsForItem}
+          pendingDraftFoundDocs={pendingDraftFoundDocs}
+          setPendingDraftFoundDocs={setPendingDraftFoundDocs}
+          optionalOlderDocsById={optionalOlderDocsById}
+          attachingOptionalDocUrl={attachingOptionalDocUrl}
+          onAttachOptionalOlderDoc={handleAttachOptionalOlderDoc}
+          cardAttachType={cardAttachType}
+          setCardAttachType={setCardAttachType}
+          cardAttachLinkUrl={cardAttachLinkUrl}
+          setCardAttachLinkUrl={setCardAttachLinkUrl}
+          uploadingResearchId={uploadingResearchId}
+          downloadingDocId={downloadingDocId}
+          deletingDocId={deletingDocId}
+          openingDocId={openingDocId}
+          retryingDocId={retryingDocId}
+          vaultDocUrls={vaultDocUrls}
+          hasAddDocumentLinkSupport={Boolean(onAddResearchDocumentLink)}
+          hasUpdateDocumentTypeSupport={Boolean(onUpdateResearchDocumentType)}
+          hasUpdateDocumentSupport={Boolean(onUpdateResearchDocument)}
+          onTriggerCardFileUpload={triggerCardFileUpload}
+          onCardAttachLink={handleCardAttachLink}
+          onOpenDocInNewTab={handleOpenDocInNewTab}
+          onDownloadDoc={handleDownloadDoc}
+          onRetryLinkOnlyDocDownload={handleRetryLinkOnlyDocDownload}
+          onUncheckSavedDoc={handleUncheckSavedDoc}
+          onQuickDocTypeChange={handleQuickDocTypeChange}
+          onRequestDeleteDoc={(docItem, productTitle) =>
+            setPendingDeleteDoc({ doc: docItem, productTitle })
+          }
+          onOpenTrimPdfModal={(target, docItem) =>
+            setTrimPdfModalDoc({ target, docItem })
+          }
+          draftForm={{
+            open: draftOpen,
+            onClose: () => setDraftOpen(false),
+            onSubmit: (e) => void handleSaveDraft(e),
+            url: draftUrl,
+            setUrl: setDraftUrl,
+            title: draftTitle,
+            setTitle: setDraftTitle,
+            store: draftStore,
+            setStore: setDraftStore,
+            brand: draftBrand,
+            setBrand: setDraftBrand,
+            color: draftColor,
+            setColor: setDraftColor,
+            availableColors: draftAvailableColors,
+            colorImages: draftColorImages,
+            size: draftSize,
+            setSize: setDraftSize,
+            availableSizes: draftAvailableSizes,
+            sizePrices: draftSizePrices,
+            model: draftModel,
+            setModel: setDraftModel,
+            category: draftCategory,
+            setCategory: setDraftCategory,
+            status: draftStatus,
+            setStatus: setDraftStatus,
+            room: draftRoom,
+            setRoom: setDraftRoom,
+            price: draftPrice,
+            setPrice: setDraftPrice,
+            paidPrice: draftPaidPrice,
+            setPaidPrice: setDraftPaidPrice,
+            imageUrl: draftImageUrl,
+            setImageUrl: setDraftImageUrl,
+            techSpecs: draftTechSpecs,
+            setTechSpecs: setDraftTechSpecs,
+            infoText: draftInfoText,
+            setInfoText: setDraftInfoText,
+            notes: draftNotes,
+            setNotes: setDraftNotes,
+            familyWarranty: draftFamilyWarranty,
+            setFamilyWarranty: setDraftFamilyWarranty,
+            attachments: draftAttachments,
+            setAttachments: setDraftAttachments,
+            foundDocuments: draftFoundDocuments,
+            setFoundDocuments: setDraftFoundDocuments,
+            attachmentType: draftAttachmentType,
+            setAttachmentType: setDraftAttachmentType,
+            onQueueFiles: (e) => void handleQueueDraftFiles(e),
+            savingNew,
+          }}
+          editForm={{
+            editingItem,
+            onClose: () => {
+              setPendingEditSave(null);
+              setEditingId(null);
+            },
+            onSubmit: handleRequestSaveEdit,
+            url: editUrl,
+            setUrl: setEditUrl,
+            title: editTitle,
+            setTitle: setEditTitle,
+            store: editStore,
+            setStore: setEditStore,
+            brand: editBrand,
+            setBrand: setEditBrand,
+            color: editColor,
+            setColor: setEditColor,
+            availableColors: editAvailableColors,
+            colorImages: editColorImages,
+            size: editSize,
+            setSize: setEditSize,
+            availableSizes: editAvailableSizes,
+            sizePrices: editSizePrices,
+            model: editModel,
+            setModel: setEditModel,
+            category: editCategory,
+            setCategory: setEditCategory,
+            status: editStatus,
+            setStatus: setEditStatus,
+            room: editRoom,
+            setRoom: setEditRoom,
+            price: editPrice,
+            setPrice: setEditPrice,
+            paidPrice: editPaidPrice,
+            setPaidPrice: setEditPaidPrice,
+            imageUrl: editImageUrl,
+            setImageUrl: setEditImageUrl,
+            techSpecs: editTechSpecs,
+            setTechSpecs: setEditTechSpecs,
+            infoText: editInfoText,
+            setInfoText: setEditInfoText,
+            notes: editNotes,
+            setNotes: setEditNotes,
+            familyWarranty: editFamilyWarranty,
+            setFamilyWarranty: setEditFamilyWarranty,
+            savingEdit,
+          }}
+        />
+      </div>
+
+      {/* Desktop Experience (>= 768px, unchanged) */}
+      <div className="hidden md:block space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
@@ -10141,7 +10271,7 @@ export function ResearchesView({
                       return (
                         <section
                           key={group.key}
-                          ref={getRoomSectionRef(group.key)}
+                          ref={isMobileViewport ? undefined : getRoomSectionRef(group.key)}
                           className={`bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden transition-all ${
                             roomDragState?.sectionId === group.key
                               ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
@@ -10265,6 +10395,7 @@ export function ResearchesView({
         );
       })()}
       </div>
+      </div>
 
       {shareItem && (
         <ShareSheetModal
@@ -10279,7 +10410,7 @@ export function ResearchesView({
           mobileBreakpoint="sm"
           disabled={deleting}
           onDismiss={() => setPendingDelete(null)}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${pendingDelete.title}`}
         >
@@ -10355,7 +10486,7 @@ export function ResearchesView({
           mobileBreakpoint="sm"
           disabled={deletingDocId === pendingDeleteDoc.doc.id}
           onDismiss={() => setPendingDeleteDoc(null)}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${resolveDocumentDisplayFileName(
             pendingDeleteDoc.doc.title,
@@ -10423,7 +10554,7 @@ export function ResearchesView({
           mobileBreakpoint="sm"
           disabled={refreshingId === pendingRefresh.id}
           onDismiss={() => setPendingRefresh(null)}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Aggiornare ${getEffectiveItem(pendingRefresh).title}`}
         >
@@ -10483,7 +10614,7 @@ export function ResearchesView({
           mobileBreakpoint="sm"
           disabled={savingEdit}
           onDismiss={() => setPendingEditSave(null)}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={pendingEditSave.payload.title}
         >
@@ -10590,7 +10721,7 @@ export function ResearchesView({
 
       {(feedback || linkNotice || linkError) && (
         <div
-          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 sm:w-full sm:max-w-md z-50 flex flex-col gap-2 pointer-events-none"
+          className="fixed bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+4.25rem))] md:bottom-6 left-4 right-4 sm:left-auto sm:right-6 sm:w-full sm:max-w-md z-[85] flex flex-col gap-2 pointer-events-none"
           aria-live="polite"
         >
           {feedback && (
