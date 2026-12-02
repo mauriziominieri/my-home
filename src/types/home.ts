@@ -558,6 +558,7 @@ export interface HomeReminderRecord {
   capacityPct?: number; // 0-100 (es. stato capacità batteria auto)
   capacityCheckedDate?: string; // YYYY-MM-DD
   notes?: string;
+  vehiclePlate?: string;
   sourceDocId?: string;
   sourceCarDeadlineKey?:
     | 'insurance'

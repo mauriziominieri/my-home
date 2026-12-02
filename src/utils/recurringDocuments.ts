@@ -889,7 +889,7 @@ export const BUILTIN_RECURRING_DOC_TEMPLATES: RecurringDocumentTemplate[] = [
     shortLabel: 'Certificati ANPR',
     subtitle: 'Residenza, stato di famiglia, contestuale (scaricabili gratis online)',
     cadence: 'richiesta',
-    recommendedWhen: 'Validità 6 mesi',
+    recommendedWhen: 'Su richiesta',
     defaultProvider: 'ANPR · Ministero Interno',
     defaultCategory: 'Identità & Fisco',
     defaultPortalLabel: 'Apri Portale ANPR',
@@ -899,7 +899,7 @@ export const BUILTIN_RECURRING_DOC_TEMPLATES: RecurringDocumentTemplate[] = [
       'Seleziona "Certificati" (Residenza, Stato di famiglia, Contestuale)',
       'Scarica il PDF esente bollo e salvalo qui',
     ],
-    defaultExpiryPolicy: 'six_months',
+    defaultExpiryPolicy: 'none',
     isBuiltIn: true,
   },
 ];

@@ -60,6 +60,7 @@ import {
   downloadShareableItem,
   formatFileSize,
   MAX_CLOUD_FILE_BYTES,
+  resolveDocumentDisplayFileName,
   ShareableItemPayload,
 } from '../utils/documentVault';
 import {
@@ -687,11 +688,11 @@ export function CarView({
   function openCarDocPreview(docItem: HomeDocumentRecord) {
     const sharePayload = buildDocumentSharePayload(docItem);
     setPreviewDocTarget({
-      title: docItem.title || docItem.fileName || 'Documento auto',
+      title: resolveDocumentDisplayFileName(docItem.title, docItem.fileName, 'Documento auto'),
       subtitle: `${docItem.provider || 'Auto'} · ${docItem.category || profile.plate}`,
       attachmentKey: readOnly ? undefined : docItem.attachmentKey,
       cloudUrl: docItem.cloudUrl,
-      fileName: docItem.fileName,
+      fileName: resolveDocumentDisplayFileName(docItem.fileName, docItem.title, 'Documento auto'),
       mimeType: docItem.fileMime,
       sharePayload,
       readOnly,
@@ -2482,8 +2483,15 @@ export function CarView({
                       const canOpen = canPreviewCarDoc(docItem);
                       const isPdf = isPdfCarDoc(docItem);
                       const displayTitle = docItem.title || slot.title;
+                      const resolvedDocFileName = resolveDocumentDisplayFileName(
+                        docItem.fileName,
+                        '',
+                        ''
+                      );
                       const metaParts = [
-                        docItem.fileName && docItem.fileName !== displayTitle ? docItem.fileName : '',
+                        resolvedDocFileName && resolvedDocFileName !== displayTitle
+                          ? resolvedDocFileName
+                          : '',
                         docItem.fileSize ? formatFileSize(docItem.fileSize) : '',
                         docItem.expiryDate ? `Scad. ${docItem.expiryDate}` : '',
                       ].filter(Boolean);
@@ -2674,18 +2682,23 @@ export function CarView({
                               {docItem.title}
                             </div>
                             <div className="text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-500 dark:text-slate-400 tabular-nums">
-                              {docItem.fileName && <span>{docItem.fileName}</span>}
+                              {resolveDocumentDisplayFileName(docItem.fileName, '', '') && (
+                                <span>
+                                  {resolveDocumentDisplayFileName(docItem.fileName, '', '')}
+                                </span>
+                              )}
                               {docItem.fileSize ? (
                                 <>
-                                  {docItem.fileName && <span aria-hidden="true">·</span>}
+                                  {resolveDocumentDisplayFileName(docItem.fileName, '', '') && (
+                                    <span aria-hidden="true">·</span>
+                                  )}
                                   <span>{formatFileSize(docItem.fileSize)}</span>
                                 </>
                               ) : null}
                               {canOpen && (
                                 <>
-                                  {(docItem.fileName || docItem.fileSize) && (
-                                    <span aria-hidden="true">·</span>
-                                  )}
+                                  {(resolveDocumentDisplayFileName(docItem.fileName, '', '') ||
+                                    docItem.fileSize) && <span aria-hidden="true">·</span>}
                                   <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
                                     <FileCheck2 className="w-3 h-3" />
                                     <span>{isPdf ? 'PDF' : 'File'}</span>
@@ -2715,7 +2728,14 @@ export function CarView({
                               {docItem.title}
                             </div>
                             <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5">
-                              {docItem.fileName} {docItem.fileSize ? `· ${formatFileSize(docItem.fileSize)}` : ''}
+                              {[
+                                resolveDocumentDisplayFileName(docItem.fileName, '', ''),
+                                docItem.fileSize ? formatFileSize(docItem.fileSize) : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ') ||
+                                docItem.provider ||
+                                profile.plate}
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -3800,7 +3820,11 @@ export function CarView({
           onDismiss={() => setPendingDeleteDoc(null)}
           backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
-          ariaLabel={`Eliminare ${pendingDeleteDoc.fileName || pendingDeleteDoc.title}`}
+          ariaLabel={`Eliminare ${resolveDocumentDisplayFileName(
+            pendingDeleteDoc.title,
+            pendingDeleteDoc.fileName,
+            'Documento auto'
+          )}`}
         >
             <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
             <div className="flex items-start gap-3">
@@ -3809,7 +3833,13 @@ export function CarView({
               </div>
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Eliminare &quot;{pendingDeleteDoc.fileName || pendingDeleteDoc.title}&quot;?
+                  Eliminare &quot;
+                  {resolveDocumentDisplayFileName(
+                    pendingDeleteDoc.title,
+                    pendingDeleteDoc.fileName,
+                    'Documento auto'
+                  )}
+                  &quot;?
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
                   Il documento verrà rimosso dall&apos;archivio della macchina e dal vault.
@@ -3899,7 +3929,7 @@ export function CarView({
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
               {[
-                mobileDocActionTarget.doc.fileName,
+                resolveDocumentDisplayFileName(mobileDocActionTarget.doc.fileName, '', ''),
                 mobileDocActionTarget.doc.fileSize
                   ? formatFileSize(mobileDocActionTarget.doc.fileSize)
                   : '',

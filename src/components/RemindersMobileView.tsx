@@ -12,14 +12,16 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
+  Download,
   Euro,
   ExternalLink,
-  Eye,
   FileText,
   Gauge,
   GripVertical,
   History,
+  Image as ImageIcon,
   Landmark,
   ListFilter,
   Loader2,
@@ -37,6 +39,8 @@ import {
   Sparkles,
   Tag,
   Trash2,
+  Unlink,
+  Upload,
   X,
   Zap,
 } from 'lucide-react';
@@ -70,7 +74,7 @@ import {
   inferSmartCarCategoryForQuickReminder,
   isCarRelatedReminder,
 } from '../utils/crossModuleSync';
-import { formatFileSize } from '../utils/documentVault';
+import { formatFileSize, resolveDocumentDisplayFileName } from '../utils/documentVault';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import {
@@ -195,6 +199,7 @@ interface RemindersMobileViewProps {
   allDocuments?: HomeDocumentRecord[];
   uploadingQuietanzaId: string | null;
   uploadingDocReminderId?: string | null;
+  downloadingAttachmentKey?: string | null;
   todayIso: string;
   readOnly: boolean;
   isGmailConnected: boolean;
@@ -221,9 +226,12 @@ interface RemindersMobileViewProps {
   onRequestRenewCarInsurance: (item: HomeReminderRecord) => void;
   onAttachQuietanza: (item: HomeReminderRecord, file: File) => Promise<void>;
   onPreviewQuietanza: (item: HomeReminderRecord) => void;
+  onUnlinkQuietanza?: (item: HomeReminderRecord) => Promise<void>;
   onRequestDeleteQuietanza: (item: HomeReminderRecord) => void;
   onAttachDocument?: (item: HomeReminderRecord, file: File) => Promise<void>;
   onPreviewLinkedDoc?: (item: HomeReminderRecord, doc: HomeDocumentRecord) => void;
+  onDownloadAttachment?: (item: HomeReminderRecord, doc?: HomeDocumentRecord) => Promise<void>;
+  onUnlinkLinkedDoc?: (item: HomeReminderRecord, doc: HomeDocumentRecord) => Promise<void>;
   onRequestDeleteLinkedDoc?: (item: HomeReminderRecord, doc: HomeDocumentRecord) => void;
   onToggleCompleted: (item: HomeReminderRecord) => Promise<void>;
   onRestoreReminderSnapshot: (snapshot: HomeReminderRecord) => Promise<void>;
@@ -247,6 +255,7 @@ export function RemindersMobileView({
   allDocuments = [],
   uploadingQuietanzaId,
   uploadingDocReminderId = null,
+  downloadingAttachmentKey = null,
   todayIso,
   readOnly,
   isGmailConnected,
@@ -273,9 +282,12 @@ export function RemindersMobileView({
   onRequestRenewCarInsurance,
   onAttachQuietanza,
   onPreviewQuietanza,
+  onUnlinkQuietanza,
   onRequestDeleteQuietanza,
   onAttachDocument,
   onPreviewLinkedDoc,
+  onDownloadAttachment,
+  onUnlinkLinkedDoc,
   onRequestDeleteLinkedDoc,
   onToggleCompleted,
   onRestoreReminderSnapshot,
@@ -289,6 +301,7 @@ export function RemindersMobileView({
     key: 'urgency',
     dir: 'asc',
   });
+  const [openAttachmentsIds, setOpenAttachmentsIds] = useState<Record<string, boolean>>({});
   const [activePicker, setActivePicker] = useState<'category' | 'sort' | 'presets' | null>(null);
   const [presetGroupFilter, setPresetGroupFilter] = useState<'all' | ReminderPresetGroup>('all');
   const [presetSearch, setPresetSearch] = useState('');
@@ -2830,19 +2843,25 @@ export function RemindersMobileView({
                   </div>
                 )}
 
-                {/* Quietanza / Documenti allegati */}
+                {/* Allegati (stile unificato Prodotti) */}
                 {(() => {
                   const qMeta = resolveReminderQuietanza(reminder, carDocuments);
-                  const showQuietanzaBar = Boolean(qMeta) || isCarInsuranceReminder(reminder);
+                  const isInsuranceRem = isCarInsuranceReminder(reminder);
                   const isUploadingQ = uploadingQuietanzaId === reminder.id;
-                  const linkedDocs = getLinkedDocumentsForReminder(
+                  const rawLinkedDocs = getLinkedDocumentsForReminder(
                     allDocuments,
                     reminder.id,
                     reminder.quietanzaDocId,
                     reminder.sourceDocId
                   );
+                  const linkedDocs = qMeta?.linkedDoc?.id
+                    ? rawLinkedDocs.filter((d) => d.id !== qMeta.linkedDoc!.id)
+                    : rawLinkedDocs;
+                  const totalAttachmentCount = (qMeta ? 1 : 0) + linkedDocs.length;
+                  const isAttachOpen = Boolean(openAttachmentsIds[reminder.id]);
                   const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
                   const isUploadingDoc = uploadingDocReminderId === reminder.id;
+                  const isUploadingAny = isUploadingQ || isUploadingDoc;
                   const canQuickAttachDoc =
                     !readOnly &&
                     !reminder.isQuick &&
@@ -2851,177 +2870,372 @@ export function RemindersMobileView({
                       reminder.category === 'auto_manutenzione' ||
                       reminder.category === 'auto_pagamento' ||
                       reminder.category === 'reso_garanzia' ||
-                      linkedDocs.length > 0);
+                      totalAttachmentCount > 0);
+                  const showAttachmentsBar =
+                    totalAttachmentCount > 0 || canQuickAttachDoc || (!readOnly && isInsuranceRem);
                   const hasCrossLinks =
                     (isCarRem && Boolean(onOpenCar)) ||
-                    ((linkedDocs.length > 0 || Boolean(qMeta) || Boolean(reminder.sourceDocId)) &&
+                    ((totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
                       Boolean(onOpenDocuments));
-                  if (!showQuietanzaBar && linkedDocs.length === 0 && !canQuickAttachDoc && !hasCrossLinks) {
+                  if (!showAttachmentsBar && !hasCrossLinks) {
                     return null;
                   }
 
                   return (
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5">
-                      {showQuietanzaBar &&
-                        (qMeta ? (
-                          <div className="flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              data-no-longpress="true"
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                triggerHaptic('light');
-                                onPreviewQuietanza(reminder);
-                              }}
-                              className="min-w-0 flex-1 min-h-[38px] inline-flex items-center gap-2 text-left rounded-xl px-2 py-1 bg-sky-50/80 dark:bg-sky-500/10 border border-sky-200/80 dark:border-sky-500/25 active:scale-[0.99]"
-                            >
-                              <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                              <div className="min-w-0 flex-1">
-                                <div className="text-[11px] font-semibold text-sky-900 dark:text-sky-200 truncate">
-                                  {qMeta.fileName}
-                                </div>
-                                <div className="text-[10px] text-sky-700/80 dark:text-sky-300/80 truncate">
-                                  Quietanza{qMeta.fileSize ? ` · ${formatFileSize(qMeta.fileSize)}` : ''} · Tocca per aprire
-                                </div>
-                              </div>
-                              <Eye className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                            </button>
-
-                            {!readOnly && (
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  data-no-longpress="true"
-                                  disabled={isUploadingQ}
-                                  onPointerDown={(e) => e.stopPropagation()}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    triggerHaptic('light');
-                                    quietanzaTargetRef.current = reminder;
-                                    quietanzaInputRef.current?.click();
-                                  }}
-                                  aria-label="Sostituisci quietanza"
-                                  title="Sostituisci quietanza"
-                                  className="min-w-[36px] min-h-[38px] px-2 inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold active:scale-95 disabled:opacity-50"
-                                >
-                                  {isUploadingQ ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <Paperclip className="w-3.5 h-3.5" />
-                                  )}
-                                </button>
-                                <button
-                                  type="button"
-                                  data-no-longpress="true"
-                                  disabled={isUploadingQ}
-                                  onPointerDown={(e) => e.stopPropagation()}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    triggerHaptic('light');
-                                    onRequestDeleteQuietanza(reminder);
-                                  }}
-                                  aria-label="Rimuovi quietanza"
-                                  title="Rimuovi quietanza"
-                                  className="min-w-[36px] min-h-[38px] px-2 inline-flex items-center justify-center rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 active:scale-95 disabled:opacity-50"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        ) : !readOnly ? (
+                    <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800/70 space-y-2">
+                      {showAttachmentsBar && (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <button
                             type="button"
                             data-no-longpress="true"
-                            disabled={isUploadingQ}
                             onPointerDown={(e) => e.stopPropagation()}
                             onClick={(e) => {
                               e.stopPropagation();
                               triggerHaptic('light');
-                              quietanzaTargetRef.current = reminder;
-                              quietanzaInputRef.current?.click();
+                              setOpenAttachmentsIds((prev) => ({
+                                ...prev,
+                                [reminder.id]: !isAttachOpen,
+                              }));
                             }}
-                            className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-dashed border-sky-300 dark:border-sky-500/40 bg-sky-50/50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] disabled:opacity-50"
+                            title={`Allegati (${totalAttachmentCount})`}
+                            className={`inline-flex items-center gap-1.5 min-h-[40px] px-2.5 py-2 rounded-lg border text-xs transition-colors ${
+                              totalAttachmentCount > 0
+                                ? isAttachOpen
+                                  ? 'font-semibold text-emerald-900 bg-emerald-100 border-emerald-400 dark:text-emerald-100 dark:bg-emerald-500/30 dark:border-emerald-400/80'
+                                  : 'font-semibold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border-emerald-300 dark:text-emerald-200 dark:hover:text-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 dark:border-emerald-400/60'
+                                : 'font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                            }`}
                           >
-                            {isUploadingQ ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            <Paperclip
+                              className={`w-3.5 h-3.5 ${
+                                totalAttachmentCount > 0
+                                  ? 'text-emerald-600 dark:text-emerald-300'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            />
+                            <span>Allegati ({totalAttachmentCount})</span>
+                            {isAttachOpen ? (
+                              <ChevronUp
+                                className={`w-3.5 h-3.5 ${
+                                  totalAttachmentCount > 0
+                                    ? 'text-emerald-600 dark:text-emerald-300'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              />
                             ) : (
-                              <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                              <ChevronDown
+                                className={`w-3.5 h-3.5 ${
+                                  totalAttachmentCount > 0
+                                    ? 'text-emerald-600 dark:text-emerald-300'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              />
                             )}
-                            <span>{isUploadingQ ? 'Caricamento quietanza...' : 'Allega quietanza (PDF o foto)'}</span>
                           </button>
-                        ) : null)}
 
-                      {linkedDocs.map((doc) => (
-                        <div key={doc.id} className="flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            data-no-longpress="true"
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              triggerHaptic('light');
-                              onPreviewLinkedDoc?.(reminder, doc);
-                            }}
-                            className="min-w-0 flex-1 min-h-[38px] inline-flex items-center gap-2 text-left rounded-xl px-2 py-1 bg-indigo-50/80 dark:bg-indigo-500/10 border border-indigo-200/80 dark:border-indigo-500/25 active:scale-[0.99]"
-                          >
-                            <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                            <div className="min-w-0 flex-1">
-                              <div className="text-[11px] font-semibold text-indigo-950 dark:text-indigo-200 truncate">
-                                {doc.fileName || doc.title}
-                              </div>
-                              <div className="text-[10px] text-indigo-700/80 dark:text-indigo-300/80 truncate">
-                                Documento allegato{doc.fileSize ? ` · ${formatFileSize(doc.fileSize)}` : ''} · Tocca per aprire
-                              </div>
-                            </div>
-                            <Eye className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                          </button>
-                          {!readOnly && onRequestDeleteLinkedDoc && (
+                          {!readOnly && (canQuickAttachDoc || isInsuranceRem) && (
                             <button
                               type="button"
                               data-no-longpress="true"
+                              disabled={isUploadingAny}
                               onPointerDown={(e) => e.stopPropagation()}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 triggerHaptic('light');
-                                onRequestDeleteLinkedDoc(reminder, doc);
+                                if (isInsuranceRem && !qMeta) {
+                                  quietanzaTargetRef.current = reminder;
+                                  quietanzaInputRef.current?.click();
+                                } else {
+                                  linkedDocTargetRef.current = reminder;
+                                  linkedDocInputRef.current?.click();
+                                }
                               }}
-                              aria-label="Rimuovi documento allegato"
-                              title="Rimuovi documento allegato"
-                              className="min-w-[36px] min-h-[38px] px-2 inline-flex items-center justify-center rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 active:scale-95 shrink-0"
+                              className="inline-flex items-center gap-1.5 min-h-[40px] px-2.5 py-2 text-xs font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg transition-colors disabled:opacity-50"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              {isUploadingAny ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {isUploadingAny
+                                  ? 'Carico...'
+                                  : isInsuranceRem && !qMeta
+                                    ? 'Allega quietanza'
+                                    : 'Allega file'}
+                              </span>
                             </button>
                           )}
                         </div>
-                      ))}
+                      )}
 
-                      {canQuickAttachDoc && (
-                        <button
-                          type="button"
-                          data-no-longpress="true"
-                          disabled={isUploadingDoc}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            triggerHaptic('light');
-                            linkedDocTargetRef.current = reminder;
-                            linkedDocInputRef.current?.click();
-                          }}
-                          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-slate-700 dark:text-slate-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] disabled:opacity-50"
-                        >
-                          {isUploadingDoc ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                          ) : (
-                            <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                      {isAttachOpen && (
+                        <div className="space-y-1.5">
+                          {qMeta && (() => {
+                            const isImg = qMeta.fileMime?.startsWith('image/');
+                            const qDlKey = `quietanza-${reminder.id}`;
+                            const isDownloadingQ = downloadingAttachmentKey === qDlKey;
+                            return (
+                              <div className="flex items-center justify-between gap-2 rounded-lg min-h-[44px] px-2.5 py-2 text-xs border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800">
+                                <div className="min-w-0 flex items-center gap-2">
+                                  {isImg ? (
+                                    <ImageIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                                  ) : (
+                                    <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                                  )}
+                                  <div className="min-w-0">
+                                    <button
+                                      type="button"
+                                      data-no-longpress="true"
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        triggerHaptic('light');
+                                        onPreviewQuietanza(reminder);
+                                      }}
+                                      className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
+                                    >
+                                      {qMeta.fileName}
+                                    </button>
+                                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                                      <span className="px-1.5 py-0.5 rounded border font-medium bg-sky-50 border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-sky-300">
+                                        Quietanza
+                                      </span>
+                                      {qMeta.fileSize ? (
+                                        <span>{formatFileSize(qMeta.fileSize)}</span>
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center justify-end gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    data-no-longpress="true"
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      triggerHaptic('light');
+                                      onPreviewQuietanza(reminder);
+                                    }}
+                                    aria-label={`Apri ${qMeta.fileName}`}
+                                    title="Apri anteprima"
+                                    className="w-10 h-10 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                                  >
+                                    <ExternalLink className="w-4 h-4" />
+                                  </button>
+                                  {qMeta.attachmentKey && onDownloadAttachment && (
+                                    <button
+                                      type="button"
+                                      data-no-longpress="true"
+                                      disabled={isDownloadingQ}
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        triggerHaptic('light');
+                                        void onDownloadAttachment(reminder);
+                                      }}
+                                      aria-label={`Scarica ${qMeta.fileName}`}
+                                      title="Scarica allegato"
+                                      className="w-10 h-10 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
+                                    >
+                                      {isDownloadingQ ? (
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                      ) : (
+                                        <Download className="w-4 h-4" />
+                                      )}
+                                    </button>
+                                  )}
+                                  {!readOnly && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        data-no-longpress="true"
+                                        disabled={isUploadingQ}
+                                        onPointerDown={(e) => e.stopPropagation()}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          triggerHaptic('light');
+                                          quietanzaTargetRef.current = reminder;
+                                          quietanzaInputRef.current?.click();
+                                        }}
+                                        aria-label="Sostituisci quietanza"
+                                        title="Sostituisci quietanza"
+                                        className="w-10 h-10 inline-flex items-center justify-center text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
+                                      >
+                                        {isUploadingQ ? (
+                                          <Loader2 className="w-4 h-4 animate-spin" />
+                                        ) : (
+                                          <Upload className="w-4 h-4" />
+                                        )}
+                                      </button>
+                                      {onUnlinkQuietanza && (
+                                        <button
+                                          type="button"
+                                          data-no-longpress="true"
+                                          disabled={isUploadingQ}
+                                          onPointerDown={(e) => e.stopPropagation()}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            triggerHaptic('light');
+                                            void onUnlinkQuietanza(reminder);
+                                          }}
+                                          aria-label="Scollega quietanza (mantiene file in Documenti)"
+                                          title="Scollega quietanza (mantiene file in Documenti)"
+                                          className="w-10 h-10 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
+                                        >
+                                          <Unlink className="w-4 h-4" />
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        data-no-longpress="true"
+                                        disabled={isUploadingQ}
+                                        onPointerDown={(e) => e.stopPropagation()}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          triggerHaptic('light');
+                                          onRequestDeleteQuietanza(reminder);
+                                        }}
+                                        aria-label="Rimuovi quietanza"
+                                        title="Rimuovi allegato"
+                                        className="w-10 h-10 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
+                                      >
+                                        <Trash2 className="w-4 h-4" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()}
+
+                          {linkedDocs.map((doc) => {
+                            const docDisplayName = resolveDocumentDisplayFileName(
+                              doc.title,
+                              doc.fileName
+                            );
+                            const isImg = doc.fileMime?.startsWith('image/');
+                            const isDownloadingDoc = downloadingAttachmentKey === doc.id;
+                            return (
+                              <div
+                                key={doc.id}
+                                className="flex items-center justify-between gap-2 rounded-lg min-h-[44px] px-2.5 py-2 text-xs border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800"
+                              >
+                                <div className="min-w-0 flex items-center gap-2">
+                                  {isImg ? (
+                                    <ImageIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                                  ) : (
+                                    <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                                  )}
+                                  <div className="min-w-0">
+                                    <button
+                                      type="button"
+                                      data-no-longpress="true"
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        triggerHaptic('light');
+                                        onPreviewLinkedDoc?.(reminder, doc);
+                                      }}
+                                      className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
+                                    >
+                                      {docDisplayName}
+                                    </button>
+                                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                                      <span className="px-1.5 py-0.5 rounded border font-medium bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-500/15 dark:border-indigo-500/35 dark:text-indigo-300">
+                                        {doc.category || 'Documento'}
+                                      </span>
+                                      {doc.fileSize ? (
+                                        <span>{formatFileSize(doc.fileSize)}</span>
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center justify-end gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    data-no-longpress="true"
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      triggerHaptic('light');
+                                      onPreviewLinkedDoc?.(reminder, doc);
+                                    }}
+                                    aria-label={`Apri ${docDisplayName}`}
+                                    title="Apri anteprima"
+                                    className="w-10 h-10 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                                  >
+                                    <ExternalLink className="w-4 h-4" />
+                                  </button>
+                                  {doc.attachmentKey && onDownloadAttachment && (
+                                    <button
+                                      type="button"
+                                      data-no-longpress="true"
+                                      disabled={isDownloadingDoc}
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        triggerHaptic('light');
+                                        void onDownloadAttachment(reminder, doc);
+                                      }}
+                                      aria-label={`Scarica ${docDisplayName}`}
+                                      title="Scarica allegato"
+                                      className="w-10 h-10 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
+                                    >
+                                      {isDownloadingDoc ? (
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                      ) : (
+                                        <Download className="w-4 h-4" />
+                                      )}
+                                    </button>
+                                  )}
+                                  {!readOnly && onUnlinkLinkedDoc && (
+                                    <button
+                                      type="button"
+                                      data-no-longpress="true"
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        triggerHaptic('light');
+                                        void onUnlinkLinkedDoc(reminder, doc);
+                                      }}
+                                      aria-label={`Scollega ${docDisplayName} dal promemoria`}
+                                      title="Scollega dal promemoria (mantiene il file in Documenti)"
+                                      className="w-10 h-10 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                                    >
+                                      <Unlink className="w-4 h-4" />
+                                    </button>
+                                  )}
+                                  {!readOnly && onRequestDeleteLinkedDoc && (
+                                    <button
+                                      type="button"
+                                      data-no-longpress="true"
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        triggerHaptic('light');
+                                        onRequestDeleteLinkedDoc(reminder, doc);
+                                      }}
+                                      aria-label={`Rimuovi ${docDisplayName}`}
+                                      title="Rimuovi allegato"
+                                      className="w-10 h-10 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {totalAttachmentCount === 0 && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Nessun file allegato. Tocca &quot;Allega file&quot; qui sopra per caricare un PDF o una foto.
+                            </p>
                           )}
-                          <span>
-                            {isUploadingDoc
-                              ? 'Caricamento documento...'
-                              : 'Allega documento (PDF o foto)'}
-                          </span>
-                        </button>
+                        </div>
                       )}
 
                       {hasCrossLinks && (
@@ -3039,10 +3253,10 @@ export function RemindersMobileView({
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/30 text-[11px] font-semibold text-sky-700 dark:text-sky-300 active:scale-95"
                             >
                               <Car className="w-3 h-3 shrink-0" />
-                              <span>Auto {carProfile.plate}</span>
+                              <span>Auto {reminder.vehiclePlate || carProfile.plate}</span>
                             </button>
                           )}
-                          {(linkedDocs.length > 0 || Boolean(qMeta) || Boolean(reminder.sourceDocId)) &&
+                          {(totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
                             onOpenDocuments && (
                               <button
                                 type="button"
@@ -3085,6 +3299,7 @@ export function RemindersMobileView({
           const target = quietanzaTargetRef.current;
           quietanzaTargetRef.current = null;
           if (file && target) {
+            setOpenAttachmentsIds((prev) => ({ ...prev, [target.id]: true }));
             void onAttachQuietanza(target, file);
           }
         }}
@@ -3101,6 +3316,7 @@ export function RemindersMobileView({
           const target = linkedDocTargetRef.current;
           linkedDocTargetRef.current = null;
           if (file && target && onAttachDocument) {
+            setOpenAttachmentsIds((prev) => ({ ...prev, [target.id]: true }));
             void onAttachDocument(target, file);
           }
         }}

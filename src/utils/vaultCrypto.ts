@@ -21,6 +21,27 @@ const VERIFIER_PLAINTEXT = 'my-home-vault-key-verified-v1';
 export const MASKED_ENCRYPTED_FILE_NAME = 'documento-protetto.enc';
 export const MASKED_ENCRYPTED_MIME_TYPE = 'application/octet-stream';
 
+export function isMaskedEncryptedFileName(fileName?: string | null): boolean {
+  const clean = (fileName || '').trim().toLowerCase();
+  return Boolean(clean && clean === MASKED_ENCRYPTED_FILE_NAME.toLowerCase());
+}
+
+export function resolveDocumentDisplayFileName(
+  fileName?: string | null,
+  docTitle?: string | null,
+  fallback = 'Documento allegato'
+): string {
+  const cleanFile = (fileName || '').trim();
+  if (cleanFile && !isMaskedEncryptedFileName(cleanFile)) {
+    return cleanFile;
+  }
+  const cleanTitle = (docTitle || '').trim();
+  if (cleanTitle && !isMaskedEncryptedFileName(cleanTitle)) {
+    return cleanTitle;
+  }
+  return fallback;
+}
+
 export type VaultLockedReason = 'setup_required' | 'locked';
 
 export class VaultLockedError extends Error {

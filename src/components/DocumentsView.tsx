@@ -105,11 +105,14 @@ import {
   openVaultFileInNewTab,
   precacheAllCloudVaultFiles,
   resolveDefaultCategoryForResearchDoc,
+  resolveDocumentDisplayFileName,
   saveVaultFile,
   ShareableItemPayload,
   suggestCleanCategoryForDocument,
+  triggerFileDownload,
   VAULT_UPDATED_EVENT,
   VaultFileMeta,
+  isMaskedEncryptedFileName,
 } from '../utils/documentVault';
 import { useVaultCryptoState } from '../hooks/useVaultCryptoState';
 import {
@@ -289,6 +292,22 @@ function parseDocExpiryMs(raw?: string): number | null {
   const d = new Date(year, month - 1, day);
   if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
   return d.getTime();
+}
+
+function italianDateToIsoInput(raw?: string): string {
+  const s = (raw || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const parts = parseItalianDateParts(s);
+  if (!parts) return '';
+  return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+}
+
+function isoInputToItalianDate(iso?: string): string {
+  const s = (iso || '').trim();
+  const match = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return '';
+  return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
 function parseFlexibleDateMs(raw?: string): number | null {
@@ -957,7 +976,68 @@ export function DocumentsView({
   const smartImportInputRef = useRef<HTMLInputElement | null>(null);
   const billAttachInputRef = useRef<HTMLInputElement | null>(null);
   const manuallyTrimmedFileRef = useRef<File | null>(null);
+  const prewarmedDownloadRef = useRef<{
+    key: string;
+    blob: Blob;
+    fileName: string;
+    encrypted: boolean;
+  } | null>(null);
   const [attachingBillKey, setAttachingBillKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (readOnly) {
+      prewarmedDownloadRef.current = null;
+      return;
+    }
+    const activeKey =
+      mobileActionTarget?.kind === 'doc'
+        ? mobileActionTarget.row.fileKey
+        : mobileActionTarget?.kind === 'bill'
+          ? mobileActionTarget.bill.fileKey
+          : showForm && editingDoc && !removeCurrentAttachment
+            ? editingDoc.attachmentKey
+            : undefined;
+    if (!activeKey) {
+      prewarmedDownloadRef.current = null;
+      return;
+    }
+    const meta = vaultMeta[activeKey];
+    const isEnc = Boolean(
+      meta?.encrypted ||
+        (mobileActionTarget?.kind === 'doc' && mobileActionTarget.row.doc.encrypted) ||
+        (showForm && editingDoc?.encrypted)
+    );
+    if (isEnc && (!vaultCryptoState.configured || !vaultCryptoState.unlocked)) {
+      return;
+    }
+    if (prewarmedDownloadRef.current?.key === activeKey) return;
+    let cancelled = false;
+    void getVaultFile(activeKey)
+      .then((stored) => {
+        if (cancelled || !stored) return;
+        prewarmedDownloadRef.current = {
+          key: activeKey,
+          blob: stored.blob,
+          fileName: stored.fileName || meta?.fileName || 'documento.pdf',
+          encrypted: Boolean(stored.encrypted),
+        };
+      })
+      .catch(() => {
+        // Silent prewarm fallback: interactive download flow will fetch/unlock on tap
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    readOnly,
+    mobileActionTarget,
+    showForm,
+    editingDoc,
+    removeCurrentAttachment,
+    vaultMeta,
+    vaultCryptoState.configured,
+    vaultCryptoState.unlocked,
+  ]);
 
   const sectionOrderRef = useRef<DomainSectionId[]>(sectionOrder);
   sectionOrderRef.current = sectionOrder;
@@ -1988,7 +2068,11 @@ export function DocumentsView({
     setTrimPdfModal({
       target: {
         title: doc.title,
-        fileName: localFile?.fileName || doc.fileName || `${doc.title}.pdf`,
+        fileName: resolveDocumentDisplayFileName(
+          localFile?.fileName,
+          resolveDocumentDisplayFileName(doc.fileName, doc.title, `${doc.title}.pdf`),
+          `${doc.title}.pdf`
+        ),
         fileKey: fileKey || doc.attachmentKey,
         cloudUrl: doc.cloudUrl,
       },
@@ -2445,7 +2529,7 @@ export function DocumentsView({
       subtitle: `${doc.provider} · ${doc.category}`,
       attachmentKey: readOnly ? undefined : fileKey,
       cloudUrl: doc.cloudUrl,
-      fileName: doc.fileName,
+      fileName: resolveDocumentDisplayFileName(doc.fileName, doc.title),
       mimeType: doc.fileMime,
       sharePayload,
       readOnly,
@@ -2467,6 +2551,31 @@ export function DocumentsView({
 
   async function handleDownloadItem(payload: ShareableItemPayload, busyKey?: string) {
     const key = busyKey || payload.attachmentKey || payload.fallbackFileName;
+    const prewarmed =
+      !readOnly &&
+      payload.attachmentKey &&
+      prewarmedDownloadRef.current?.key === payload.attachmentKey
+        ? prewarmedDownloadRef.current
+        : null;
+    if (prewarmed) {
+      setDownloadingKey(key);
+      setStatusNotice(null);
+      try {
+        await triggerFileDownload(
+          prewarmed.blob,
+          prewarmed.fileName || payload.fallbackFileName,
+          { isEncrypted: prewarmed.encrypted }
+        );
+      } catch (err) {
+        setStatusNotice(
+          err instanceof Error ? err.message : 'Impossibile scaricare il file.'
+        );
+      } finally {
+        setDownloadingKey((prev) => (prev === key ? null : prev));
+      }
+      return;
+    }
+
     setDownloadingKey(key);
     setStatusNotice(null);
     const effectivePayload = readOnly ? { ...payload, attachmentKey: undefined } : payload;
@@ -4778,14 +4887,7 @@ export function DocumentsView({
       const zipBlob = await zip.generateAsync({ type: 'blob' });
       const zipName =
         yearFilter !== 'all' ? `documenti-${yearFilter}.zip` : 'documenti-selezionati.zip';
-      const url = URL.createObjectURL(zipBlob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = zipName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      await triggerFileDownload(zipBlob, zipName);
       setStatusNotice(
         `Scaricati ${selectedVisibleEntries.length} documenti in ${zipName}.`
       );
@@ -4906,7 +5008,9 @@ export function DocumentsView({
         try {
           const res = await encryptExistingVaultFile({
             key: fileKey,
-            fallbackFileName: doc.fileName,
+            fallbackFileName: isMaskedEncryptedFileName(doc.fileName)
+              ? `${doc.title || 'documento'}.pdf`
+              : doc.fileName,
             fallbackMimeType: doc.fileMime,
             ownerUid: ownerUid || auth.currentUser?.uid,
             displayTitle: doc.title,
@@ -5163,7 +5267,7 @@ export function DocumentsView({
             subtitle: `${doc.provider} · ${doc.category}`,
             attachmentKey: readOnly ? undefined : doc.attachmentKey,
             cloudUrl: doc.cloudUrl,
-            fileName: doc.fileName,
+            fileName: resolveDocumentDisplayFileName(doc.fileName, doc.title),
             mimeType: doc.fileMime,
             sharePayload: buildDocumentSharePayload(doc),
             readOnly,
@@ -6270,7 +6374,9 @@ export function DocumentsView({
               const catStyle = CATEGORY_ICON_STYLE[doc.category] || CATEGORY_ICON_STYLE.Altro;
               const CatIcon = catStyle.icon;
               const localFile = fileKey ? vaultMeta[fileKey] : undefined;
-              const canOpen = Boolean((!readOnly && (localFile || doc.fileName)) || doc.cloudUrl);
+              const canOpen = Boolean(
+                (!readOnly && (localFile || doc.fileName || doc.attachmentKey)) || doc.cloudUrl
+              );
               const openBusyKey = fileKey || doc.cloudUrl || doc.id;
               const expiryNotice = formatExpiryNotice(doc);
               const cleanRef =
@@ -6533,7 +6639,7 @@ export function DocumentsView({
                           void handleOpenAttachment(
                             readOnly ? undefined : fileKey,
                             doc.cloudUrl,
-                            doc.fileName || doc.title
+                            resolveDocumentDisplayFileName(doc.fileName, doc.title)
                           )
                         }
                         title="Apri in nuova scheda"
@@ -6638,7 +6744,9 @@ export function DocumentsView({
               const catStyle = CATEGORY_ICON_STYLE[doc.category] || CATEGORY_ICON_STYLE.Altro;
               const Icon = catStyle.icon;
               const localFile = fileKey ? vaultMeta[fileKey] : undefined;
-              const canOpen = Boolean((!readOnly && (localFile || doc.fileName)) || doc.cloudUrl);
+              const canOpen = Boolean(
+                (!readOnly && (localFile || doc.fileName || doc.attachmentKey)) || doc.cloudUrl
+              );
               const openBusyKey = fileKey || doc.cloudUrl || doc.id;
               const expiryNotice = formatExpiryNotice(doc);
               const cleanRef =
@@ -6856,7 +6964,7 @@ export function DocumentsView({
                             void handleOpenAttachment(
                               readOnly ? undefined : fileKey,
                               doc.cloudUrl,
-                              doc.fileName || doc.title
+                              resolveDocumentDisplayFileName(doc.fileName, doc.title)
                             )
                           }
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 hover:bg-brand-100 dark:bg-brand-500/15 dark:hover:bg-brand-500/25 rounded-lg transition-colors disabled:opacity-50"
@@ -8206,7 +8314,7 @@ export function DocumentsView({
                     subtitle: `${doc.provider} · ${doc.category}`,
                     attachmentKey: readOnly ? undefined : doc.attachmentKey,
                     cloudUrl: doc.cloudUrl,
-                    fileName: doc.fileName,
+                    fileName: resolveDocumentDisplayFileName(doc.fileName, doc.title),
                     mimeType: doc.fileMime,
                     sharePayload: buildDocumentSharePayload(doc),
                     readOnly,
@@ -8476,6 +8584,55 @@ export function DocumentsView({
           );
         };
 
+        const catStyle = CATEGORY_ICON_STYLE[category] || CATEGORY_ICON_STYLE.Altro;
+        const CatIcon = catStyle.icon;
+        const activeFileName = pendingFile
+          ? pendingFile.name
+          : hasExistingAttachedFile
+            ? resolveDocumentDisplayFileName(
+                existingLocalMeta?.fileName,
+                resolveDocumentDisplayFileName(editingDoc?.fileName, editingDoc?.title, 'Documento allegato'),
+                'Documento allegato'
+              )
+            : '';
+        const activeFileSize = pendingFile
+          ? formatFileSize(pendingFile.size)
+          : existingLocalMeta?.size
+            ? formatFileSize(existingLocalMeta.size)
+            : editingDoc?.fileSize
+              ? formatFileSize(editingDoc.fileSize)
+              : '';
+        const isCurrentFilePdf = Boolean(
+          (pendingFile &&
+            (pendingFile.type === 'application/pdf' || /\.pdf$/i.test(pendingFile.name))) ||
+            (!pendingFile &&
+              hasExistingAttachedFile &&
+              editingDoc &&
+              isPdfDocumentCandidate(editingDoc, existingLocalMeta))
+        );
+        const isCurrentFileEncrypted = Boolean(
+          pendingFile
+            ? docEncrypted || isCedolinoForm
+            : editingDoc?.encrypted || existingLocalMeta?.encrypted
+        );
+        const fileStatusParts = [
+          activeFileSize,
+          pendingFile
+            ? localOnlySave
+              ? 'Solo dispositivo'
+              : 'Pronto per il salvataggio'
+            : existingLocalMeta
+              ? formatStorageStatusLabel(existingLocalMeta)
+              : null,
+          isCurrentFileEncrypted ? 'Cifrato AES-256' : null,
+        ].filter(Boolean);
+
+        const issueIsoValue = italianDateToIsoInput(issueDate);
+        const expiryIsoValue = italianDateToIsoInput(expiryDate);
+        const hasLegacyIssueText = Boolean(issueDate.trim() && !issueIsoValue);
+        const hasLegacyExpiryText = Boolean(expiryDate.trim() && !expiryIsoValue);
+        const hasAnyFileAttached = Boolean(pendingFile || hasExistingAttachedFile);
+
         return (
           <SwipeableSheet
             asForm
@@ -8486,437 +8643,458 @@ export function DocumentsView({
               setShowForm(false);
               resetForm();
             }}
-            backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/60 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-            sheetClassName="w-full md:max-w-2xl max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+            backdropClassName="fixed inset-0 z-[85] flex items-end md:items-center justify-center bg-slate-950/65 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+            sheetClassName="w-full md:max-w-2xl max-h-[min(94vh,100%)] flex flex-col bg-slate-100/95 dark:bg-slate-950 border-t md:border border-slate-200 dark:border-slate-800 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
             ariaLabel={editingDoc ? 'Modifica dettagli o file' : 'Nuovo Documento'}
           >
-              {/* Mobile grab handle */}
-              <div className="md:hidden pt-3 pb-1 flex justify-center shrink-0">
-                <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
-              </div>
-
-              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
-                <div className="min-w-0">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
-                    {editingDoc ? 'Modifica dettagli / file' : 'Nuovo Documento'}
-                  </h2>
-                  {editingDoc && (
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      {editingDoc.title}
-                    </p>
-                  )}
+              {/* Header */}
+              <div className="bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800/90 shrink-0">
+                <div className="md:hidden pt-2.5 pb-0.5 flex justify-center">
+                  <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setPinned((prev) => !prev)}
-                    aria-pressed={pinned}
-                    className={`min-h-[38px] md:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
-                      pinned
-                        ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-300'
-                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <Star
-                      className={`w-3.5 h-3.5 ${
-                        pinned ? 'fill-amber-400 text-amber-500 dark:text-amber-400' : ''
+                <div className="px-4 py-3 md:px-5 md:py-3.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate tracking-tight">
+                      {editingDoc
+                        ? isCedolinoForm
+                          ? 'Modifica cedolino'
+                          : 'Modifica documento'
+                        : isCedolinoForm
+                          ? 'Nuovo cedolino'
+                          : 'Nuovo documento'}
+                    </h2>
+                    {editingDoc && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {editingDoc.title}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPinned((prev) => !prev)}
+                      aria-pressed={pinned}
+                      aria-label={pinned ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}
+                      title={pinned ? 'Nei preferiti' : 'Aggiungi ai preferiti'}
+                      className={`w-11 h-11 md:w-9 md:h-9 rounded-full flex items-center justify-center border transition-colors ${
+                        pinned
+                          ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-500/40 text-amber-600 dark:text-amber-400'
+                          : 'bg-slate-100/80 dark:bg-slate-800/80 border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-200/80 dark:hover:bg-slate-800'
                       }`}
-                    />
-                    <span>{pinned ? 'Preferito' : 'Aggiungi ai preferiti'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Chiudi"
-                    onClick={() => {
-                      setShowForm(false);
-                      resetForm();
-                    }}
-                    className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
+                    >
+                      <Star
+                        className={`w-4 h-4 ${
+                          pinned ? 'fill-amber-400 text-amber-500 dark:text-amber-400' : ''
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Chiudi"
+                      onClick={() => {
+                        setShowForm(false);
+                        resetForm();
+                      }}
+                      className="w-11 h-11 md:w-9 md:h-9 rounded-full bg-slate-100/80 dark:bg-slate-800/80 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-5 space-y-4 text-sm md:text-xs">
+              <div className="flex-1 overflow-y-auto px-4 py-4 md:px-5 space-y-4">
                 {isCedolinoForm && (
-                  <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-500/30 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+                  <div className="rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-500/30 px-3.5 py-3 flex items-start gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                     <div className="min-w-0">
                       <div className="font-semibold">
-                        Cedolino / Busta Paga · Cifratura E2EE automatica
+                        Cedolino · Cifratura E2EE automatica
                       </div>
-                      <div className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90 mt-0.5">
-                        Posizionato automaticamente in Periodici → Cedolini{formCedolinoHolderLabel ? ` · ${formCedolinoHolderLabel}` : ''} ({formCedolinoYear} · {ITALIAN_MONTHS[formCedolinoMonth - 1]}), senza scadenza o collegamenti superflui.
+                      <div className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90 mt-0.5 leading-relaxed">
+                        Salvato in Periodici → Cedolini{formCedolinoHolderLabel ? ` · ${formCedolinoHolderLabel}` : ''} ({formCedolinoYear} · {ITALIAN_MONTHS[formCedolinoMonth - 1]}).
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* 1. FILE & QUICK ACTIONS SECTION */}
-                <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                        <Paperclip className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
-                        <span>
-                          {pendingFile
-                            ? 'Nuovo file pronto per il salvataggio'
-                            : hasExistingAttachedFile
-                              ? 'File allegato'
-                              : isCedolinoForm
-                                ? 'Carica PDF del cedolino'
-                                : 'Allega file (PDF, foto, documento)'}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {pendingFile
-                          ? `${pendingFile.name} · ${
-                              localOnlySave ? 'solo locale' : 'sincronizzato'
-                            }`
-                          : hasExistingAttachedFile
-                            ? `${editingDoc?.fileName}${
-                                existingLocalMeta
-                                  ? ` · ${formatStorageStatusLabel(existingLocalMeta)}`
-                                  : ''
-                              }`
-                            : removeCurrentAttachment
-                              ? 'Allegato rimosso (salva per confermare o scegli un nuovo file).'
-                              : vaultStorageStatus?.configured
-                                ? 'Archiviazione sincronizzata su tutti i dispositivi.'
-                                : 'Archiviazione sincronizzata o solo locale.'}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                      <input
-                        ref={formFileInputRef}
-                        type="file"
-                        accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.txt,.csv,.json"
-                        onChange={(e) => {
-                          setRemoveCurrentAttachment(false);
-                          void handleFormFileSelected(e.target.files?.[0] || null);
-                        }}
-                        className="hidden"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => formFileInputRef.current?.click()}
-                        className="min-h-[38px] md:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-500/15 hover:bg-brand-100 dark:hover:bg-brand-500/25 rounded-xl"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>
-                          {pendingFile || hasExistingAttachedFile ? 'Sostituisci file' : 'Scegli file'}
-                        </span>
-                      </button>
-                      {hasExistingAttachedFile && !pendingFile && (
-                        <button
-                          type="button"
-                          onClick={() => setRemoveCurrentAttachment(true)}
-                          className="min-h-[38px] md:min-h-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-xl"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Rimuovi</span>
-                        </button>
-                      )}
-                      {removeCurrentAttachment && !pendingFile && (
-                        <button
-                          type="button"
-                          onClick={() => setRemoveCurrentAttachment(false)}
-                          className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-xl"
-                        >
-                          Ripristina
-                        </button>
-                      )}
-                    </div>
+                {/* 1. FILE HERO CARD */}
+                <div className="space-y-1.5">
+                  <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    File allegato
                   </div>
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+                    <input
+                      ref={formFileInputRef}
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.txt,.csv,.json"
+                      onChange={(e) => {
+                        setRemoveCurrentAttachment(false);
+                        void handleFormFileSelected(e.target.files?.[0] || null);
+                      }}
+                      className="hidden"
+                    />
 
-                  {/* Direct utilities for current file (Visualizza / Scarica / Solo IT) */}
-                  {((!pendingFile && canPreviewExisting && editingDoc && existingSharePayload) ||
-                    (!isCedolinoForm &&
-                      ((pendingFile &&
-                        (pendingFile.type === 'application/pdf' ||
-                          /\.pdf$/i.test(pendingFile.name))) ||
-                        (!pendingFile &&
-                          hasExistingAttachedFile &&
-                          editingDoc &&
-                          isPdfDocumentCandidate(editingDoc, existingLocalMeta))))) && (
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                      {!pendingFile && editingDoc && canPreviewExisting && existingSharePayload && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewTarget({
-                                title: editingDoc.title,
-                                subtitle: `${editingDoc.provider} · ${editingDoc.category}`,
-                                attachmentKey: editingDoc.attachmentKey,
-                                cloudUrl: editingDoc.cloudUrl,
-                                fileName: editingDoc.fileName,
-                                mimeType: editingDoc.fileMime,
-                                sharePayload: existingSharePayload,
-                              })
-                            }
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    {hasAnyFileAttached ? (
+                      <>
+                        <div className="p-3.5 flex items-center gap-3">
+                          <div
+                            className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                              isCurrentFileEncrypted
+                                ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                                : isCurrentFilePdf
+                                  ? 'bg-brand-500/12 text-brand-600 dark:text-brand-400'
+                                  : 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                            }`}
                           >
-                            <Eye className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-                            <span>Visualizza</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleDownloadItem(existingSharePayload, editingDoc.id)
-                            }
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                          >
-                            <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                            <span>Scarica</span>
-                          </button>
-                        </>
-                      )}
-
-                      {!isCedolinoForm &&
-                        ((pendingFile &&
-                          (pendingFile.type === 'application/pdf' ||
-                            /\.pdf$/i.test(pendingFile.name))) ||
-                          (!pendingFile &&
-                            hasExistingAttachedFile &&
-                            editingDoc &&
-                            isPdfDocumentCandidate(editingDoc, existingLocalMeta))) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (pendingFile) {
-                                setTrimPdfModal({
-                                  target: {
-                                    title: title.trim() || pendingFile.name,
-                                    fileName: pendingFile.name,
-                                    file: pendingFile,
-                                  },
-                                  isPendingFormFile: true,
-                                });
-                              } else if (editingDoc) {
-                                openPdfTrimForDocument(editingDoc, editingDoc.attachmentKey);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-brand-50 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-500/25"
-                          >
-                            <Scissors className="w-3.5 h-3.5" />
-                            <span>Solo IT (riduci PDF)</span>
-                          </button>
-                        )}
-                    </div>
-                  )}
-
-                  {pendingFile && (
-                    <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                      {isCedolinoForm ? (
-                        <div className="flex items-start gap-2 text-[11px] text-emerald-700 dark:text-emerald-300">
-                          <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
-                          <span className="leading-snug font-medium">
-                            Cifratura End-to-End AES-256 obbligatoria e attiva per tutti i cedolini.
-                          </span>
-                        </div>
-                      ) : (
-                        <label className="flex items-start gap-2 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={docEncrypted}
-                            onChange={(e) => {
-                              setDocEncrypted(e.target.checked);
-                              setDocEncryptedManual(true);
-                            }}
-                            className="h-4 w-4 mt-0.5 rounded accent-emerald-600 dark:accent-emerald-400 shrink-0"
-                          />
-                          <span className="flex-1 leading-snug">
-                            <span className="font-semibold inline-flex items-center gap-1">
-                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                              <span>Proteggi con cifratura End-to-End AES-256 (consigliato per documenti sensibili)</span>
-                            </span>
-                            {autoSensitiveDetected && docEncrypted && (
-                              <span className="block text-[10px] text-emerald-700 dark:text-emerald-300 mt-0.5">
-                                Attivata automaticamente: rilevato documento personale, fiscale o lavorativo.
-                              </span>
+                            {isCurrentFileEncrypted ? (
+                              <ShieldCheck className="w-5 h-5" />
+                            ) : isCurrentFilePdf ? (
+                              <FileText className="w-5 h-5" />
+                            ) : (
+                              <Paperclip className="w-5 h-5" />
                             )}
-                          </span>
-                        </label>
-                      )}
-
-                      <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={localOnlySave}
-                          onChange={(e) => setLocalOnlySave(e.target.checked)}
-                          className="h-4 w-4 rounded accent-brand-600 dark:accent-brand-400"
-                        />
-                        <span>Salva allegato solo su questo dispositivo (0 byte cloud)</span>
-                      </label>
-                    </div>
-                  )}
-
-                  {/* Collapsible external URL (hidden on streamlined cedolino flow unless already populated) */}
-                  {(!isCedolinoForm || cloudUrl.trim()) &&
-                    (linkSectionOpen ? (
-                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                            Link esterno / URL sorgente
-                          </label>
-                          {!cloudUrl.trim() && (
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {activeFileName}
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+                              {fileStatusParts.length > 0
+                                ? fileStatusParts.join(' · ')
+                                : 'Allegato pronto'}
+                            </div>
+                          </div>
+                          {hasExistingAttachedFile && !pendingFile && (
                             <button
                               type="button"
-                              onClick={() => setLinkSectionOpen(false)}
-                              className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                              aria-label="Rimuovi file allegato"
+                              title="Rimuovi allegato"
+                              onClick={() => setRemoveCurrentAttachment(true)}
+                              className="w-10 h-10 rounded-xl flex items-center justify-center text-rose-500 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
                             >
-                              Nascondi
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           )}
                         </div>
-                        <input
-                          type="url"
-                          value={cloudUrl}
-                          onChange={(e) => setCloudUrl(e.target.value)}
-                          placeholder="https://..."
-                          className="w-full min-h-[40px] md:min-h-0 px-3 py-1.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                        />
-                      </div>
+
+                        {/* Integrated action strip */}
+                        <div className="grid grid-flow-col auto-cols-fr divide-x divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40">
+                          {!pendingFile && editingDoc && canPreviewExisting && existingSharePayload && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewTarget({
+                                  title: editingDoc.title,
+                                  subtitle: `${editingDoc.provider} · ${editingDoc.category}`,
+                                  attachmentKey: editingDoc.attachmentKey,
+                                  cloudUrl: editingDoc.cloudUrl,
+                                  fileName: resolveDocumentDisplayFileName(
+                                    existingLocalMeta?.fileName,
+                                    resolveDocumentDisplayFileName(editingDoc.fileName, editingDoc.title),
+                                    editingDoc.title
+                                  ),
+                                  mimeType: editingDoc.fileMime,
+                                  sharePayload: existingSharePayload,
+                                })
+                              }
+                              className="min-h-[46px] md:min-h-[40px] px-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
+                              <span className="truncate">Visualizza</span>
+                            </button>
+                          )}
+                          {!pendingFile && editingDoc && canPreviewExisting && existingSharePayload && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleDownloadItem(existingSharePayload, editingDoc.id)
+                              }
+                              className="min-h-[46px] md:min-h-[40px] px-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors"
+                            >
+                              <Download className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                              <span className="truncate">Scarica</span>
+                            </button>
+                          )}
+                          {!isCedolinoForm && isCurrentFilePdf && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (pendingFile) {
+                                  setTrimPdfModal({
+                                    target: {
+                                      title: title.trim() || pendingFile.name,
+                                      fileName: pendingFile.name,
+                                      file: pendingFile,
+                                    },
+                                    isPendingFormFile: true,
+                                  });
+                                } else if (editingDoc) {
+                                  openPdfTrimForDocument(editingDoc, editingDoc.attachmentKey);
+                                }
+                              }}
+                              className="min-h-[46px] md:min-h-[40px] px-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors"
+                            >
+                              <Scissors className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">Solo IT</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => formFileInputRef.current?.click()}
+                            className="min-h-[46px] md:min-h-[40px] px-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors"
+                          >
+                            <Upload className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Sostituisci</span>
+                          </button>
+                        </div>
+                      </>
                     ) : (
-                      <div className="pt-1">
+                      <div className="p-3.5 space-y-2">
                         <button
                           type="button"
-                          onClick={() => setLinkSectionOpen(true)}
-                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-brand-700 dark:text-brand-300 hover:underline"
+                          onClick={() => formFileInputRef.current?.click()}
+                          className="w-full min-h-[76px] rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 px-4 py-3 flex items-center gap-3 text-left transition-colors"
                         >
-                          <Link2 className="w-3.5 h-3.5" />
-                          <span>Aggiungi link esterno / Cloud</span>
+                          <div className="w-10 h-10 rounded-xl bg-brand-500/12 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
+                            <FileUp className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                              {isCedolinoForm ? 'Carica PDF del cedolino' : 'Allega PDF, foto o documento'}
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                              {removeCurrentAttachment
+                                ? 'Allegato rimosso (tocca per sceglierne un altro)'
+                                : vaultStorageStatus?.configured
+                                  ? 'Sincronizzato su tutti i tuoi dispositivi'
+                                  : 'Archivio cloud o solo su questo dispositivo'}
+                            </div>
+                          </div>
+                        </button>
+                        {removeCurrentAttachment && (
+                          <button
+                            type="button"
+                            onClick={() => setRemoveCurrentAttachment(false)}
+                            className="min-h-[40px] w-full rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors"
+                          >
+                            Ripristina file precedente
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Modern iOS toggles for new pending file */}
+                    {pendingFile && (
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+                        {isCedolinoForm ? (
+                          <div className="px-3.5 py-3 flex items-center gap-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+                            <ShieldCheck className="w-4 h-4 shrink-0" />
+                            <span className="font-medium leading-snug">
+                              Cifratura End-to-End AES-256 attiva di default per tutti i cedolini.
+                            </span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={docEncrypted}
+                            onClick={() => {
+                              setDocEncrypted((prev) => !prev);
+                              setDocEncryptedManual(true);
+                            }}
+                            className="w-full px-3.5 py-3 min-h-[52px] flex items-center justify-between gap-3 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                          >
+                            <div className="min-w-0 flex items-start gap-2.5">
+                              <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                                  Proteggi con cifratura E2EE (AES-256)
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                                  {autoSensitiveDetected && docEncrypted
+                                    ? 'Attivata in automatico: documento sensibile rilevato'
+                                    : 'Consigliato per documenti personali, fiscali o contratti'}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              aria-hidden="true"
+                              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
+                                docEncrypted
+                                  ? 'bg-emerald-500 dark:bg-emerald-500'
+                                  : 'bg-slate-300 dark:bg-slate-700'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                                  docEncrypted ? 'translate-x-5' : 'translate-x-0'
+                                }`}
+                              />
+                            </span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={localOnlySave}
+                          onClick={() => setLocalOnlySave((prev) => !prev)}
+                          className="w-full px-3.5 py-3 min-h-[48px] flex items-center justify-between gap-3 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                        >
+                          <div className="min-w-0 flex items-center gap-2.5">
+                            <HardDrive className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                                Salva solo su questo telefono
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                0 byte su cloud
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            aria-hidden="true"
+                            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
+                              localOnlySave
+                                ? 'bg-brand-600 dark:bg-brand-400'
+                                : 'bg-slate-300 dark:bg-slate-700'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                                localOnlySave ? 'translate-x-5' : 'translate-x-0'
+                              }`}
+                            />
+                          </span>
                         </button>
                       </div>
-                    ))}
+                    )}
+
+                    {/* Collapsible external URL row */}
+                    {(!isCedolinoForm || cloudUrl.trim()) && (
+                      <div className="border-t border-slate-100 dark:border-slate-800">
+                        {linkSectionOpen ? (
+                          <div className="px-3.5 py-2.5 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                Link esterno / URL sorgente
+                              </label>
+                              {!cloudUrl.trim() && (
+                                <button
+                                  type="button"
+                                  onClick={() => setLinkSectionOpen(false)}
+                                  className="text-xs font-medium text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 px-1.5 py-0.5"
+                                >
+                                  Nascondi
+                                </button>
+                              )}
+                            </div>
+                            <input
+                              type="url"
+                              value={cloudUrl}
+                              onChange={(e) => setCloudUrl(e.target.value)}
+                              placeholder="https://..."
+                              className="w-full min-h-[40px] md:min-h-[34px] px-2.5 py-1.5 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                            />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setLinkSectionOpen(true)}
+                            className="w-full min-h-[44px] md:min-h-[38px] px-3.5 flex items-center gap-2 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                          >
+                            <Link2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Aggiungi link esterno / Cloud</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* 2. ESSENTIAL FIELDS */}
                 {isCedolinoForm ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div className="space-y-1">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                        Mese di riferimento *
-                      </label>
-                      <select
-                        value={formCedolinoMonth}
-                        onChange={(e) =>
-                          handleCedolinoPeriodChange(Number(e.target.value), formCedolinoYear)
-                        }
-                        className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
-                      >
-                        {ITALIAN_MONTHS.map((mName, idx) => (
-                          <option key={mName} value={idx + 1}>
-                            {mName}
-                          </option>
-                        ))}
-                      </select>
+                  <div className="space-y-1.5">
+                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Dati cedolino
                     </div>
-
-                    <div className="space-y-1">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                        Anno *
-                      </label>
-                      <select
-                        value={formCedolinoYear}
-                        onChange={(e) =>
-                          handleCedolinoPeriodChange(formCedolinoMonth, Number(e.target.value))
-                        }
-                        className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
-                      >
-                        {cedolinoYearOptions.map((yr) => (
-                          <option key={yr} value={yr}>
-                            {yr}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="space-y-1 sm:col-span-2">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                        Intestatario cedolino *
-                      </label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {([
-                          { id: 'maurizio' as const, label: 'Maurizio' },
-                          { id: 'roberta' as const, label: 'Roberta' },
-                          { id: null, label: 'Non specificato' },
-                        ]).map((opt) => {
-                          const active = formCedolinoHolder === opt.id;
-                          return (
-                            <button
-                              key={opt.id || 'none'}
-                              type="button"
-                              onClick={() => handleCedolinoHolderChange(opt.id)}
-                              className={`min-h-[40px] md:min-h-0 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
-                                active
-                                  ? opt.id === 'roberta'
-                                    ? 'bg-rose-50 dark:bg-rose-500/15 border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-200'
-                                    : opt.id === 'maurizio'
-                                      ? 'bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/40 text-sky-700 dark:text-sky-200'
-                                      : 'bg-slate-200/80 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100'
-                                  : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 shadow-xs overflow-hidden">
+                      <div className="grid grid-cols-2 divide-x divide-slate-100 dark:divide-slate-800">
+                        <div className="px-3.5 py-2.5">
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Mese *
+                          </label>
+                          <select
+                            value={formCedolinoMonth}
+                            onChange={(e) =>
+                              handleCedolinoPeriodChange(Number(e.target.value), formCedolinoYear)
+                            }
+                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                          >
+                            {ITALIAN_MONTHS.map((mName, idx) => (
+                              <option key={mName} value={idx + 1}>
+                                {mName}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="px-3.5 py-2.5">
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Anno *
+                          </label>
+                          <select
+                            value={formCedolinoYear}
+                            onChange={(e) =>
+                              handleCedolinoPeriodChange(formCedolinoMonth, Number(e.target.value))
+                            }
+                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                          >
+                            {cedolinoYearOptions.map((yr) => (
+                              <option key={yr} value={yr}>
+                                {yr}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="space-y-1 sm:col-span-2">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                        Titolo cedolino *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={80}
-                        value={title}
-                        onChange={(e) => setTitle(e.target.value)}
-                        placeholder="Es. Cedolino Febbraio 2026"
-                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
+                      <div className="px-3.5 py-3 space-y-2">
+                        <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Intestatario *
+                        </label>
+                        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950">
+                          {([
+                            { id: 'maurizio' as const, label: 'Maurizio' },
+                            { id: 'roberta' as const, label: 'Roberta' },
+                            { id: null, label: 'Altro' },
+                          ]).map((opt) => {
+                            const active = formCedolinoHolder === opt.id;
+                            return (
+                              <button
+                                key={opt.id || 'none'}
+                                type="button"
+                                onClick={() => handleCedolinoHolderChange(opt.id)}
+                                className={`min-h-[38px] md:min-h-[32px] px-2 rounded-lg text-xs font-semibold transition-all ${
+                                  active
+                                    ? opt.id === 'roberta'
+                                      ? 'bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-300 shadow-xs'
+                                      : opt.id === 'maurizio'
+                                        ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-300 shadow-xs'
+                                        : 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
-                    <div className="space-y-1">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                        Datore di lavoro / Portale
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={80}
-                        value={provider}
-                        onChange={(e) => setProvider(e.target.value)}
-                        placeholder="Es. Azienda, NoiPA, Zucchetti..."
-                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                        Note (opzionali)
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={180}
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        placeholder="Eventuali annotazioni..."
-                        className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <div className="space-y-1 sm:col-span-2">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                          Titolo documento *
+                      <div className="px-3.5 py-2.5">
+                        <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Titolo cedolino *
                         </label>
                         <input
                           type="text"
@@ -8924,116 +9102,231 @@ export function DocumentsView({
                           maxLength={80}
                           value={title}
                           onChange={(e) => setTitle(e.target.value)}
-                          placeholder="Es. Manuale Lavatrice Bosch / Polizza Casa"
-                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                          placeholder="Es. Cedolino Febbraio 2026"
+                          className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
                         />
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                          Categoria *
-                        </label>
-                        <select
-                          value={category}
-                          onChange={(e) => setCategory(e.target.value as HomeDocumentCategory)}
-                          className="w-full min-h-[44px] md:min-h-0 px-3 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
-                        >
-                          {DOCUMENT_CATEGORIES.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                          Marca / Ente / Fornitore
+                      <div className="px-3.5 py-2.5">
+                        <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Datore di lavoro / Portale
                         </label>
                         <input
                           type="text"
                           maxLength={80}
                           value={provider}
                           onChange={(e) => setProvider(e.target.value)}
-                          placeholder="Es. Bosch, WindTre, Intesa, Comune..."
-                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                        />
-                      </div>
-                    </div>
-
-                    {/* 3. DATES, CODE & NOTES */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                      <div className="space-y-1">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                          Data documento
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={20}
-                          value={issueDate}
-                          onChange={(e) => setIssueDate(e.target.value)}
-                          placeholder="GG/MM/AAAA"
-                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                          placeholder="Es. Azienda, NoiPA, Zucchetti..."
+                          className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
                         />
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                          Scadenza / Rinnovo
+                      <div className="px-3.5 py-2.5">
+                        <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Note (opzionali)
                         </label>
-                        <input
-                          type="text"
-                          maxLength={20}
-                          value={expiryDate}
-                          onChange={(e) => setExpiryDate(e.target.value)}
-                          placeholder="GG/MM/AAAA"
-                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                          Codice / N° Pratica
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={80}
-                          value={referenceCode}
-                          onChange={(e) => setReferenceCode(e.target.value)}
-                          placeholder="Polizza, pratica o seriale"
-                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                        />
-                      </div>
-
-                      <div className="space-y-1 sm:col-span-3">
-                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                          Note / Dati utili
-                        </label>
-                        <input
-                          type="text"
+                        <textarea
+                          rows={2}
                           maxLength={180}
                           value={notes}
                           onChange={(e) => setNotes(e.target.value)}
-                          placeholder="Annotazioni rapide, IBAN, credenziali, posizione..."
-                          className="w-full min-h-[44px] md:min-h-0 px-3.5 py-2 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                          placeholder="Eventuali annotazioni..."
+                          className="w-full mt-1 bg-transparent text-base md:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none"
                         />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {/* Dettagli principali */}
+                    <div className="space-y-1.5">
+                      <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Dettagli principali
+                      </div>
+                      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 shadow-xs overflow-hidden">
+                        <div className="px-3.5 py-2.5">
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Titolo documento *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={80}
+                            value={title}
+                            onChange={(e) => setTitle(e.target.value)}
+                            placeholder="Es. Manuale Lavatrice Bosch / Polizza Casa"
+                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="px-3.5 py-2.5 flex items-center gap-3">
+                          <div
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${catStyle.surfaceBg}`}
+                          >
+                            <CatIcon className={`w-4 h-4 ${catStyle.iconColor}`} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              Categoria *
+                            </label>
+                            <select
+                              value={category}
+                              onChange={(e) =>
+                                setCategory(e.target.value as HomeDocumentCategory)
+                              }
+                              className="w-full min-h-[34px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                            >
+                              {DOCUMENT_CATEGORIES.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="px-3.5 py-2.5">
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Marca / Ente / Fornitore
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={provider}
+                            onChange={(e) => setProvider(e.target.value)}
+                            placeholder="Es. Bosch, WindTre, Intesa, Comune..."
+                            className="w-full min-h-[36px] mt-0.5 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Date, Codice & Note */}
+                    <div className="space-y-1.5">
+                      <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Date, codice &amp; note
+                      </div>
+                      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 shadow-xs overflow-hidden">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800">
+                          <div className="px-3.5 py-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                Data documento
+                              </label>
+                              {issueDate.trim() && (
+                                <button
+                                  type="button"
+                                  aria-label="Svuota data documento"
+                                  onClick={() => setIssueDate('')}
+                                  className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                >
+                                  Rimuovi
+                                </button>
+                              )}
+                            </div>
+                            {hasLegacyIssueText ? (
+                              <input
+                                type="text"
+                                maxLength={20}
+                                value={issueDate}
+                                onChange={(e) => setIssueDate(e.target.value)}
+                                placeholder="GG/MM/AAAA"
+                                className="w-full min-h-[38px] mt-0.5 bg-transparent font-mono text-base md:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                              />
+                            ) : (
+                              <input
+                                type="date"
+                                value={issueIsoValue}
+                                onChange={(e) =>
+                                  setIssueDate(isoInputToItalianDate(e.target.value))
+                                }
+                                className="w-full min-h-[38px] mt-0.5 bg-transparent font-mono text-base md:text-xs text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                              />
+                            )}
+                          </div>
+
+                          <div className="px-3.5 py-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                Scadenza / Rinnovo
+                              </label>
+                              {expiryDate.trim() && (
+                                <button
+                                  type="button"
+                                  aria-label="Svuota scadenza"
+                                  onClick={() => setExpiryDate('')}
+                                  className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                >
+                                  Rimuovi
+                                </button>
+                              )}
+                            </div>
+                            {hasLegacyExpiryText ? (
+                              <input
+                                type="text"
+                                maxLength={20}
+                                value={expiryDate}
+                                onChange={(e) => setExpiryDate(e.target.value)}
+                                placeholder="GG/MM/AAAA"
+                                className="w-full min-h-[38px] mt-0.5 bg-transparent font-mono text-base md:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                              />
+                            ) : (
+                              <input
+                                type="date"
+                                value={expiryIsoValue}
+                                onChange={(e) =>
+                                  setExpiryDate(isoInputToItalianDate(e.target.value))
+                                }
+                                className="w-full min-h-[38px] mt-0.5 bg-transparent font-mono text-base md:text-xs text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
+                              />
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="px-3.5 py-2.5">
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Codice / N° Pratica
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={referenceCode}
+                            onChange={(e) => setReferenceCode(e.target.value)}
+                            placeholder="Polizza, pratica o seriale"
+                            className="w-full min-h-[36px] mt-0.5 bg-transparent font-mono text-base md:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="px-3.5 py-2.5">
+                          <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Note / Dati utili
+                          </label>
+                          <textarea
+                            rows={2}
+                            maxLength={180}
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            placeholder="Annotazioni rapide, IBAN, credenziali, posizione..."
+                            className="w-full mt-1 bg-transparent text-base md:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none"
+                          />
+                        </div>
                       </div>
                     </div>
                   </>
                 )}
 
                 {parseRecurringDocumentRef(preservedInternalRef) && !linkedResearchId && !isCedolinoForm && (
-                  <div className="px-3.5 py-2.5 rounded-xl bg-brand-50/75 dark:bg-brand-950/35 border border-brand-200/80 dark:border-brand-500/30 flex items-center justify-between gap-2 text-xs">
+                  <div className="px-3.5 py-3 rounded-2xl bg-brand-50/80 dark:bg-brand-950/35 border border-brand-200/80 dark:border-brand-500/30 flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2 text-brand-800 dark:text-brand-200 min-w-0">
                       <CalendarClock className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
                       <span className="truncate font-medium">
-                        Collegato alla sezione Documenti Periodici
+                        Collegato a Documenti Periodici
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setPreservedInternalRef('')}
-                      className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline shrink-0"
+                      className="min-h-[36px] px-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline shrink-0"
                     >
                       Scollega
                     </button>
@@ -9042,185 +9335,193 @@ export function DocumentsView({
 
                 {/* 4. SCALABLE PRODUCT ASSOCIATION (OPTIONAL & SEARCHABLE) */}
                 {researches.length > 0 && !isCedolinoForm && (
-                  <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-2.5">
-                    {linkedProduct ? (
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {linkedProduct.imageUrl ? (
-                            <img
-                              src={linkedProduct.imageUrl}
-                              alt=""
-                              className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-800 bg-white shrink-0"
-                            />
-                          ) : (
-                            <div className="w-9 h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center shrink-0">
-                              <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                              Collegato al prodotto
-                            </div>
-                            <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                              {linkedProduct.title}
+                  <div className="space-y-1.5">
+                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Prodotto collegato
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+                      {linkedProduct ? (
+                        <div className="p-3.5 space-y-3">
+                          <div className="flex items-center gap-3">
+                            {linkedProduct.imageUrl ? (
+                              <img
+                                src={linkedProduct.imageUrl}
+                                alt=""
+                                className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-800 bg-white shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-xl bg-violet-500/10 flex items-center justify-center shrink-0">
+                                <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {linkedProduct.title}
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                Prodotto associato
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                          <select
-                            aria-label="Tipo allegato prodotto"
-                            value={linkedDocType}
-                            onChange={(e) => setLinkedDocType(e.target.value as ArticleAttachmentType)}
-                            className="h-11 md:h-9 px-2.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
-                          >
-                            {PRODUCT_LINK_TYPE_OPTIONS.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            onClick={() => setProductPickerOpen((prev) => !prev)}
-                            className="h-11 md:h-9 px-3 md:px-2.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                          >
-                            Cambia
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLinkedResearchId('');
-                              setProductPickerOpen(false);
-                              setProductPickerQuery('');
-                            }}
-                            className="h-11 md:h-9 px-3 md:px-2.5 text-xs font-medium rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
-                          >
-                            Scollega
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                            <select
+                              aria-label="Tipo allegato prodotto"
+                              value={linkedDocType}
+                              onChange={(e) =>
+                                setLinkedDocType(e.target.value as ArticleAttachmentType)
+                              }
+                              className="flex-1 min-w-[160px] min-h-[44px] md:min-h-[36px] px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                            >
+                              {PRODUCT_LINK_TYPE_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => setProductPickerOpen((prev) => !prev)}
+                              className="min-h-[44px] md:min-h-[36px] px-3.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              Cambia
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLinkedResearchId('');
+                                setProductPickerOpen(false);
+                                setProductPickerQuery('');
+                              }}
+                              className="min-h-[44px] md:min-h-[36px] px-3 text-xs font-semibold rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+                            >
+                              Scollega
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                          <ShoppingBag className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
-                          <span>Nessun prodotto collegato</span>
-                        </div>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => setProductPickerOpen((prev) => !prev)}
-                          className="text-xs font-semibold text-brand-700 dark:text-brand-300 hover:underline"
+                          className="w-full min-h-[50px] px-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                         >
-                          {productPickerOpen ? 'Chiudi ricerca' : 'Collega a un prodotto...'}
+                          <div className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-200 font-medium">
+                            <ShoppingBag className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
+                            <span>Collega a un prodotto casa</span>
+                          </div>
+                          <span className="text-xs font-semibold text-brand-700 dark:text-brand-300">
+                            {productPickerOpen ? 'Chiudi' : 'Scegli'}
+                          </span>
                         </button>
-                      </div>
-                    )}
+                      )}
 
-                    {productPickerOpen && (
-                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
-                        <div className="relative">
-                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            type="text"
-                            value={productPickerQuery}
-                            onChange={(e) => setProductPickerQuery(e.target.value)}
-                            placeholder={`Cerca tra ${researches.length} prodotti (nome, marca, modello, stanza)...`}
-                            className="w-full h-10 md:h-9 pl-8 pr-8 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
-                          />
-                          {productPickerQuery && (
-                            <button
-                              type="button"
-                              aria-label="Svuota ricerca prodotto"
-                              onClick={() => setProductPickerQuery('')}
-                              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        <div className="max-h-44 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                          {filteredPickerProducts.length === 0 ? (
-                            <div className="px-3 py-2.5 text-xs text-slate-500">
-                              Nessun prodotto trovato per &ldquo;{productPickerQuery}&rdquo;.
-                            </div>
-                          ) : (
-                            filteredPickerProducts.map((res) => {
-                              const roomLbl = res.room ? getResearchRoomLabel(res.room) : '';
-                              const sub = [
-                                res.brand,
-                                res.model,
-                                roomLbl && roomLbl !== 'Nessuna stanza' ? roomLbl : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' · ');
-                              return (
-                                <button
-                                  key={res.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setLinkedResearchId(res.id);
-                                    setPreservedInternalRef('');
-                                    setProductPickerOpen(false);
-                                    setProductPickerQuery('');
-                                  }}
-                                  className={`w-full px-3 py-2 text-left flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors ${
-                                    linkedResearchId === res.id
-                                      ? 'bg-brand-50/70 dark:bg-brand-500/10'
-                                      : ''
-                                  }`}
-                                >
-                                  {res.imageUrl ? (
-                                    <img
-                                      src={res.imageUrl}
-                                      alt=""
-                                      className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-800 bg-white shrink-0"
-                                    />
-                                  ) : (
-                                    <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                                      <ShoppingBag className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
-                                    </div>
-                                  )}
-                                  <div className="min-w-0 flex-1">
-                                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                      {res.title}
-                                    </div>
-                                    {sub && (
-                                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                        {sub}
+                      {productPickerOpen && (
+                        <div className="p-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-2">
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={productPickerQuery}
+                              onChange={(e) => setProductPickerQuery(e.target.value)}
+                              placeholder={`Cerca tra ${researches.length} prodotti (nome, marca, stanza)...`}
+                              className="w-full min-h-[44px] md:min-h-[36px] pl-8 pr-8 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                            />
+                            {productPickerQuery && (
+                              <button
+                                type="button"
+                                aria-label="Svuota ricerca prodotto"
+                                onClick={() => setProductPickerQuery('')}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                            {filteredPickerProducts.length === 0 ? (
+                              <div className="px-3 py-3 text-xs text-slate-500">
+                                Nessun prodotto trovato per &ldquo;{productPickerQuery}&rdquo;.
+                              </div>
+                            ) : (
+                              filteredPickerProducts.map((res) => {
+                                const roomLbl = res.room ? getResearchRoomLabel(res.room) : '';
+                                const sub = [
+                                  res.brand,
+                                  res.model,
+                                  roomLbl && roomLbl !== 'Nessuna stanza' ? roomLbl : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ');
+                                return (
+                                  <button
+                                    key={res.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setLinkedResearchId(res.id);
+                                      setPreservedInternalRef('');
+                                      setProductPickerOpen(false);
+                                      setProductPickerQuery('');
+                                    }}
+                                    className={`w-full min-h-[48px] px-3 py-2 text-left flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors ${
+                                      linkedResearchId === res.id
+                                        ? 'bg-brand-50/70 dark:bg-brand-500/10'
+                                        : ''
+                                    }`}
+                                  >
+                                    {res.imageUrl ? (
+                                      <img
+                                        src={res.imageUrl}
+                                        alt=""
+                                        className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-800 bg-white shrink-0"
+                                      />
+                                    ) : (
+                                      <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                                        <ShoppingBag className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
                                       </div>
                                     )}
-                                  </div>
-                                </button>
-                              );
-                            })
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                        {res.title}
+                                      </div>
+                                      {sub && (
+                                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                          {sub}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                          {researches.length > 8 && !qProd && (
+                            <p className="text-[11px] text-slate-400 dark:text-slate-500 px-1">
+                              Mostrati i primi 8 di {researches.length} prodotti: digita per filtrare.
+                            </p>
                           )}
                         </div>
-                        {researches.length > 8 && !qProd && (
-                          <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                            Mostrati i primi 8 di {researches.length} prodotti: digita per filtrare.
-                          </p>
-                        )}
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
 
-              <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2 shrink-0">
+              {/* Sticky Footer */}
+              <div className="px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:px-5 md:py-3.5 border-t border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm flex items-center justify-end gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     setShowForm(false);
                     resetForm();
                   }}
-                  className="min-h-[44px] md:min-h-0 px-4 py-2 text-sm md:text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                  className="min-h-[48px] md:min-h-[38px] px-4 py-2 text-sm md:text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
                 >
                   Annulla
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[44px] md:min-h-0 flex-1 md:flex-none px-5 py-2.5 md:py-2 text-sm md:text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl disabled:opacity-60"
+                  className="min-h-[48px] md:min-h-[38px] flex-1 md:flex-none px-6 py-2.5 md:py-2 text-sm md:text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl shadow-xs disabled:opacity-60 transition-colors"
                 >
                   {saving ? 'Salvataggio...' : editingDoc ? 'Salva modifiche' : 'Salva documento'}
                 </button>

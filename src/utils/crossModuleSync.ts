@@ -27,6 +27,7 @@ import {
   isCedolinoDocument,
   parseRecurringDocumentRef,
 } from './recurringDocuments';
+import { resolveDocumentDisplayFileName } from './vaultCrypto';
 
 export type CarDeadlineKey = NonNullable<HomeReminderRecord['sourceCarDeadlineKey']>;
 
@@ -733,8 +734,12 @@ function inferReminderRuleForDocument(
   }
 
   const isCedolino = recurringRef === 'cedolino' || isCedolinoDocument(doc);
-  const isExpiringRecurringTemplate =
-    recurringRef === 'isee_inps' || recurringRef === 'anpr_certificati';
+  const isAnprCertificate =
+    recurringRef === 'anpr_certificati' ||
+    /\b(?:certificat[oi]\s+anagrafic[oi]|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale)\b|\banpr\b/i.test(
+      hay
+    );
+  const isExpiringRecurringTemplate = recurringRef === 'isee_inps';
 
   if (recurringRef === 'isee_inps') {
     category = 'altro';
@@ -742,17 +747,11 @@ function inferReminderRuleForDocument(
     durationMonths = 0;
     leadMonths = 1;
     renewable = true;
-  } else if (recurringRef === 'anpr_certificati') {
-    category = 'altro';
-    durationYears = 0;
-    durationMonths = 6;
-    leadMonths = 1;
-    renewable = false;
   }
 
   // Only create reminders for things that actually expire or renew:
-  // - NEVER for payslips (cedolini / buste paga), manuals, or historical tax/bank statements without explicit expiry
-  // - Only if an explicit expiryDate is provided OR it's an expiring car/driving deadline OR an expiring template (ISEE / ANPR)
+  // - NEVER for payslips (cedolini / buste paga), ANPR anagrafici, manuals, or historical tax/bank statements
+  // - Only if an explicit expiryDate is provided (on non-ANPR docs) OR it's an expiring car/driving deadline OR ISEE
   const hasExplicitExpiry = Boolean(expiryIso);
   const hasGenuineCarDeadline =
     deadlineKey === 'insurance' ||
@@ -763,6 +762,7 @@ function inferReminderRuleForDocument(
     deadlineKey === 'license';
   const shouldCreate =
     !isCedolino &&
+    !isAnprCertificate &&
     doc.category !== 'Manuali & Istruzioni' &&
     (hasExplicitExpiry || hasGenuineCarDeadline || isExpiringRecurringTemplate);
 
@@ -813,8 +813,16 @@ export function isAutoCreatedNonExpiringDocReminder(
   }
   const hasAutoCreatedNote = Boolean(reminder.notes && /creato da documento:/i.test(reminder.notes));
   if (!hasAutoCreatedNote) return false;
+  const hay = `${reminder.title} ${reminder.notes || ''}`.toLowerCase();
   if (linkedDoc) {
     const recId = parseRecurringDocumentRef(linkedDoc.referenceCode);
+    if (
+      recId === 'anpr_certificati' &&
+      (!linkedDoc.expiryDate?.trim() ||
+        (reminder.durationYears === 0 && reminder.durationMonths === 6 && !reminder.renewable))
+    ) {
+      return true;
+    }
     if (
       (recId === 'cu_cud' ||
         recId === 'modello_730' ||
@@ -825,7 +833,15 @@ export function isAutoCreatedNonExpiringDocReminder(
       return true;
     }
   }
-  const hay = `${reminder.title} ${reminder.notes || ''}`.toLowerCase();
+  if (
+    !reminder.sourceCarDeadlineKey &&
+    reminder.durationYears === 0 &&
+    reminder.durationMonths === 6 &&
+    !reminder.renewable &&
+    /\b(?:certificat[oi]\s+anagrafic[oi]|anpr)\b/.test(hay)
+  ) {
+    return true;
+  }
   return /\b(?:cedolino|busta\s*paga|buste\s*paga|prospetto\s*paga|statino\s*paga)\b/.test(hay);
 }
 
@@ -1087,7 +1103,10 @@ export function buildSyncPlanFromDocument(params: {
             ? {
                 quietanzaDocId: docId,
                 quietanzaFileKey: enrichedDoc.attachmentKey,
-                quietanzaFileName: enrichedDoc.fileName,
+                quietanzaFileName: resolveDocumentDisplayFileName(
+                  enrichedDoc.fileName,
+                  enrichedDoc.title
+                ),
                 quietanzaFileMime: enrichedDoc.fileMime,
                 quietanzaFileSize: enrichedDoc.fileSize,
               }
@@ -1134,7 +1153,10 @@ export function buildSyncPlanFromDocument(params: {
           ? {
               quietanzaDocId: docId,
               quietanzaFileKey: enrichedDoc.attachmentKey,
-              quietanzaFileName: enrichedDoc.fileName,
+              quietanzaFileName: resolveDocumentDisplayFileName(
+                enrichedDoc.fileName,
+                enrichedDoc.title
+              ),
               quietanzaFileMime: enrichedDoc.fileMime,
               quietanzaFileSize: enrichedDoc.fileSize,
             }

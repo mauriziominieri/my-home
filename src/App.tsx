@@ -18,6 +18,7 @@ import {
   Clock,
   CloudUpload,
   Database,
+  Download,
   ExternalLink,
   FlaskConical,
   FolderOpen,
@@ -565,6 +566,8 @@ import {
   getVaultFile,
   getTariBillFileKey,
   getWaterBillFileKey,
+  IOS_PENDING_DOWNLOAD_EVENT,
+  IosPendingDownloadDetail,
   isOctopusContractRecord,
   listVaultFileMetadata,
   homeDocumentToArticlePayload,
@@ -579,6 +582,7 @@ import {
 import {
   isSensitiveDocumentCandidate,
   lockVaultCrypto,
+  resolveDocumentDisplayFileName,
   syncVaultE2eeContextFromArticles,
   VAULT_E2EE_CONFIG_DOC_ID,
   VaultE2eeConfig,
@@ -1330,6 +1334,23 @@ export default function App() {
       setTodayIso((prev) => (prev === next ? prev : next));
     }, 60_000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  const [pendingIosDownload, setPendingIosDownload] = useState<IosPendingDownloadDetail | null>(
+    null
+  );
+
+  useEffect(() => {
+    const handleIosPendingDownload = (event: Event) => {
+      const detail = (event as CustomEvent<IosPendingDownloadDetail>).detail;
+      if (detail?.file) {
+        setPendingIosDownload(detail);
+      }
+    };
+    window.addEventListener(IOS_PENDING_DOWNLOAD_EVENT, handleIosPendingDownload);
+    return () => {
+      window.removeEventListener(IOS_PENDING_DOWNLOAD_EVENT, handleIosPendingDownload);
+    };
   }, []);
 
   useEffect(() => {
@@ -4419,21 +4440,30 @@ export default function App() {
       for (const linked of linkedDocs) {
         if (/^[a-zA-Z0-9_-]+$/.test(linked.id)) {
           const linkedPath = `users/${user.uid}/homeArticles/${linked.id}`;
-          const linkedLabel = linked.title || linked.fileName || linked.id;
+          const linkedLabel = resolveDocumentDisplayFileName(
+            linked.title,
+            linked.fileName,
+            linked.id
+          );
+          const readableLinkedFile = linked.fileName
+            ? resolveDocumentDisplayFileName(linked.fileName, linked.title)
+            : '';
           setSimulatedOpDetailHint(linkedPath, {
             title: linkedLabel,
             actionLabel: 'Allegato rimosso',
             groupKey: `research:${id}`,
             groupSection: 'Prodotti',
             groupTitle: researchTitle,
-            changedDetails: linked.fileName ? [`File: ${linked.fileName}`] : undefined,
+            changedDetails: readableLinkedFile ? [`File: ${readableLinkedFile}`] : undefined,
           });
           await deleteDoc(doc(db, linkedPath));
         }
         if (linked.attachmentKey) {
           keysToDelete.push(linked.attachmentKey);
           if (linked.fileName || linked.title) {
-            removedFileNames.push(linked.fileName || linked.title);
+            removedFileNames.push(
+              resolveDocumentDisplayFileName(linked.fileName, linked.title, linked.id)
+            );
           }
         }
       }
@@ -6321,17 +6351,22 @@ export default function App() {
       );
     }
 
+    const readableStoredFileName = resolveDocumentDisplayFileName(
+      stored.fileName,
+      effectiveDocItem.title,
+      file.name
+    );
     const uploadedRecord: HomeDocumentRecord = {
       ...effectiveDocItem,
       id: docId,
       attachmentKey,
-      fileName: stored.fileName,
+      fileName: readableStoredFileName,
       fileMime: stored.mimeType,
       fileSize: stored.size,
       encrypted: shouldEncrypt || stored.encrypted || undefined,
     };
     if (syncPlan.reminderUpsert && syncPlan.reminderUpsert.payload.quietanzaDocId === docId) {
-      syncPlan.reminderUpsert.payload.quietanzaFileName = stored.fileName;
+      syncPlan.reminderUpsert.payload.quietanzaFileName = readableStoredFileName;
       syncPlan.reminderUpsert.payload.quietanzaFileMime = stored.mimeType;
       syncPlan.reminderUpsert.payload.quietanzaFileSize = stored.size;
       syncPlan.reminderUpsert.payload.quietanzaFileKey = attachmentKey;
@@ -7341,11 +7376,14 @@ export default function App() {
           }
         : undefined;
     if (targetDoc) {
+      const readableTargetFile = targetDoc.fileName
+        ? resolveDocumentDisplayFileName(targetDoc.fileName, targetDoc.title)
+        : '';
       setSimulatedOpDetailHint(path, {
-        title: targetDoc.title || targetDoc.fileName || docId,
+        title: resolveDocumentDisplayFileName(targetDoc.title, targetDoc.fileName, docId),
         actionLabel: linkedGroupHint ? 'Allegato rimosso' : 'Eliminazione',
         ...linkedGroupHint,
-        changedDetails: targetDoc.fileName ? [`File: ${targetDoc.fileName}`] : undefined,
+        changedDetails: readableTargetFile ? [`File: ${readableTargetFile}`] : undefined,
         ...(targetDoc.cloudUrl?.trim() ? { sourceCloudUrl: targetDoc.cloudUrl.trim() } : {}),
       });
     }
@@ -7355,7 +7393,11 @@ export default function App() {
         await deleteVaultFiles([targetDoc.attachmentKey], user.uid, {
           ...linkedGroupHint,
           actionLabel: 'File allegato rimosso',
-          displayTitle: targetDoc.fileName || targetDoc.title || 'Allegato',
+          displayTitle: resolveDocumentDisplayFileName(
+            targetDoc.fileName,
+            targetDoc.title,
+            'Allegato'
+          ),
         });
       }
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
@@ -7391,6 +7433,63 @@ export default function App() {
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, path);
       throw error;
+    }
+  }
+
+  async function handleUnlinkLinkedDocument(reminderId: string, docId: string) {
+    if (!user || !canEdit || !/^[a-zA-Z0-9_-]+$/.test(reminderId)) return;
+    const remArt = latestHomeArticlesRef.current.find(
+      (a) => a.id === reminderId && a.room === SYSTEM_ROOM_REMINDERS
+    );
+    const rem = remArt ? articleToReminder(remArt) : undefined;
+    const docArt = /^[a-zA-Z0-9_-]+$/.test(docId)
+      ? latestHomeArticlesRef.current.find(
+          (a) => a.id === docId && a.room === SYSTEM_ROOM_DOCUMENTS
+        )
+      : undefined;
+    const targetDoc = docArt ? articleToHomeDocument(docArt) : undefined;
+
+    if (rem) {
+      const { id: _remId, ...remRest } = rem;
+      const matchesSource = rem.sourceDocId === docId;
+      const matchesQuietanza =
+        rem.quietanzaDocId === docId ||
+        Boolean(targetDoc?.attachmentKey && rem.quietanzaFileKey === targetDoc.attachmentKey);
+      if (matchesSource || matchesQuietanza) {
+        await handleUpdateArticle(
+          reminderId,
+          reminderToArticlePayload({
+            ...remRest,
+            sourceDocId: matchesSource ? undefined : rem.sourceDocId,
+            ...(matchesQuietanza
+              ? {
+                  quietanzaDocId: undefined,
+                  quietanzaFileKey: undefined,
+                  quietanzaFileName: undefined,
+                  quietanzaFileMime: undefined,
+                  quietanzaFileSize: undefined,
+                }
+              : {}),
+          })
+        );
+      }
+    }
+
+    if (targetDoc) {
+      const { id: _docId, ...docRest } = targetDoc;
+      const artRef = parseArticleDocumentRef(targetDoc.referenceCode);
+      const shouldClearLinked = targetDoc.linkedReminderId === reminderId;
+      const shouldClearRef = artRef?.articleId === reminderId;
+      if (shouldClearLinked || shouldClearRef) {
+        await handleUpdateArticle(
+          docId,
+          homeDocumentToArticlePayload({
+            ...docRest,
+            linkedReminderId: shouldClearLinked ? undefined : targetDoc.linkedReminderId,
+            referenceCode: shouldClearRef ? undefined : targetDoc.referenceCode,
+          })
+        );
+      }
     }
   }
 
@@ -7454,7 +7553,7 @@ export default function App() {
         if (/^[a-zA-Z0-9_-]+$/.test(linked.id)) {
           const linkedPath = `users/${user.uid}/homeArticles/${linked.id}`;
           setSimulatedOpDetailHint(linkedPath, {
-            title: linked.title || linked.fileName || linked.id,
+            title: resolveDocumentDisplayFileName(linked.title, linked.fileName, linked.id),
             actionLabel: 'Allegato rimosso',
             groupKey: `article:${id}`,
             groupSection: 'Archivio',
@@ -7465,7 +7564,9 @@ export default function App() {
         if (linked.attachmentKey) {
           keysToDelete.push(linked.attachmentKey);
           if (linked.fileName || linked.title) {
-            fileNamesToDelete.push(linked.fileName || linked.title);
+            fileNamesToDelete.push(
+              resolveDocumentDisplayFileName(linked.fileName, linked.title, linked.id)
+            );
           }
         }
       }
@@ -8504,6 +8605,7 @@ export default function App() {
               onUpdateReminder={handleUpdateReminder}
               onDeleteReminder={handleDeleteArticle}
               onUploadLinkedDocument={handleUploadLinkedDocument}
+              onUnlinkLinkedDocument={handleUnlinkLinkedDocument}
               onDeleteLinkedDocument={handleDeleteLinkedDocument}
               onSaveNotifyConfig={handleSaveReminderNotifyConfig}
               onSendDailyDigestEmail={(items) => handleSendReminderDigestEmail(items, false)}
@@ -8729,6 +8831,54 @@ export default function App() {
                 </span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {pendingIosDownload && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Salva file su iPhone"
+          className="fixed inset-x-0 bottom-0 z-[110] p-3 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center pointer-events-none"
+        >
+          <div className="pointer-events-auto w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  File pronto per il salvataggio
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  {pendingIosDownload.fileName}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Chiudi"
+                onClick={() => setPendingIosDownload(null)}
+                className="w-10 h-10 -mr-2 -mt-2 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-full shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const target = pendingIosDownload;
+                setPendingIosDownload(null);
+                if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                  void navigator
+                    .share({
+                      files: [target.file],
+                      title: target.fileName,
+                    })
+                    .catch(() => {});
+                }
+              }}
+              className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 text-sm font-bold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 rounded-xl active:scale-[0.99] transition-transform"
+            >
+              <Download className="w-4 h-4" />
+              <span>Salva su File / Condividi</span>
+            </button>
           </div>
         </div>
       )}

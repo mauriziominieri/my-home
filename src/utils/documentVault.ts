@@ -37,10 +37,14 @@ import {
   decryptVaultFileBlob,
   encryptVaultFileBlob,
   isEncryptedVaultBlob,
+  isMaskedEncryptedFileName,
   isVaultLockedError,
   MASKED_ENCRYPTED_FILE_NAME,
   MASKED_ENCRYPTED_MIME_TYPE,
+  resolveDocumentDisplayFileName,
 } from './vaultCrypto';
+
+export { isMaskedEncryptedFileName, resolveDocumentDisplayFileName };
 
 export const SYSTEM_ROOM_DOCUMENTS = '__documenti__';
 
@@ -2532,6 +2536,22 @@ function encodeContentDispositionHeader(safeName: string): string {
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8Name}`;
 }
 
+export const IOS_PENDING_DOWNLOAD_EVENT = 'myhome-ios-pending-download';
+
+export interface IosPendingDownloadDetail {
+  file: File;
+  fileName: string;
+}
+
+function dispatchIosPendingDownload(file: File, fileName: string): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<IosPendingDownloadDetail>(IOS_PENDING_DOWNLOAD_EVENT, {
+      detail: { file, fileName },
+    })
+  );
+}
+
 function triggerAnchorBlobDownload(blob: Blob, safeName: string): void {
   const downloadBlob =
     blob.type === 'application/octet-stream'
@@ -2549,18 +2569,7 @@ function triggerAnchorBlobDownload(blob: Blob, safeName: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-function triggerHttpAttachmentUrl(downloadUrl: string, safeName: string): void {
-  if (isStandalonePwa()) {
-    const a = document.createElement('a');
-    a.href = downloadUrl;
-    a.download = safeName;
-    a.rel = 'noopener';
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    return;
-  }
+function triggerHttpAttachmentUrl(downloadUrl: string, _safeName: string): void {
   const iframe = document.createElement('iframe');
   iframe.style.display = 'none';
   iframe.setAttribute('aria-hidden', 'true');
@@ -2660,21 +2669,61 @@ export async function triggerFileDownload(
     triggerAnchorBlobDownload(blob, safeName);
     return;
   }
+
+  // On iPhone / iPad (Safari & standalone PWA), <a download> on blob: or PDF URLs often
+  // navigates full-page to QuickLook without downloading. Use native iOS Share ("Salva su File")
+  // synchronously first; if user gesture expired after async cloud fetch, emit pending-download
+  // prompt so one tap invokes navigator.share synchronously.
   const realMime = inferDownloadMimeType(safeName, blob.type);
-  const swUrl = await createServiceWorkerDownloadUrl(blob, safeName, realMime);
-  if (swUrl) {
-    triggerHttpAttachmentUrl(swUrl, safeName);
-    return;
-  }
-  // Never upload decrypted zero-knowledge E2EE bytes to server RAM ticket
-  if (!options?.isEncrypted) {
-    const serverUrl = await createServerTicketDownloadUrl(blob, safeName, realMime);
-    if (serverUrl) {
-      triggerHttpAttachmentUrl(serverUrl, safeName);
+  const typedBlob = blob.type === realMime ? blob : new Blob([blob], { type: realMime });
+  const shareFile = new File([typedBlob], safeName, { type: realMime });
+
+  const canShareFiles =
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function' &&
+    navigator.canShare({ files: [shareFile] });
+
+  if (canShareFiles) {
+    try {
+      await navigator.share({
+        files: [shareFile],
+        title: safeName,
+      });
+      return;
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return;
+      }
+      dispatchIosPendingDownload(shareFile, safeName);
       return;
     }
   }
-  triggerAnchorBlobDownload(blob, safeName);
+
+  if (!isStandalonePwa()) {
+    const swUrl = await createServiceWorkerDownloadUrl(
+      typedBlob,
+      safeName,
+      'application/octet-stream'
+    );
+    if (swUrl) {
+      triggerHttpAttachmentUrl(swUrl, safeName);
+      return;
+    }
+    if (!options?.isEncrypted) {
+      const serverUrl = await createServerTicketDownloadUrl(
+        typedBlob,
+        safeName,
+        'application/octet-stream'
+      );
+      if (serverUrl) {
+        triggerHttpAttachmentUrl(serverUrl, safeName);
+        return;
+      }
+    }
+  }
+
+  dispatchIosPendingDownload(shareFile, safeName);
 }
 
 export function triggerBlobDownload(
@@ -2806,7 +2855,12 @@ export function buildDocumentSharePayload(docItem: HomeDocumentRecord): Shareabl
         { label: 'Data documento / stipula', value: docItem.issueDate || '' },
         { label: 'Scadenza / Rinnovo', value: docItem.expiryDate || '' },
         { label: 'Link Cloud / Drive', value: docItem.cloudUrl || '' },
-        { label: 'File allegato', value: docItem.fileName || 'Scheda digitale' },
+        {
+          label: 'File allegato',
+          value: docItem.fileName
+            ? resolveDocumentDisplayFileName(docItem.fileName, docItem.title, 'Scheda digitale')
+            : 'Scheda digitale',
+        },
       ],
       docItem.notes
     ),

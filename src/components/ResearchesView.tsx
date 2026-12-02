@@ -64,6 +64,7 @@ import {
   getVaultFile,
   isEnergyLabelText,
   MAX_CLOUD_FILE_BYTES,
+  resolveDocumentDisplayFileName,
   resolveProductOfficialDocAttachmentType,
   saveVaultFile,
   ShareableItemPayload,
@@ -5426,7 +5427,7 @@ export function ResearchesView({
     const rawTitle = (docItem.title || '').trim();
     const prodLow = item.title.trim().toLowerCase();
     const sepIdx = rawTitle.lastIndexOf(' · ');
-    let cleanDocTitle = rawTitle || docItem.fileName || 'Allegato';
+    let cleanDocTitle = resolveDocumentDisplayFileName(rawTitle, docItem.fileName, 'Allegato');
     if (sepIdx > 0 && prodLow) {
       const left = rawTitle.slice(0, sepIdx).trim();
       const right = rawTitle.slice(sepIdx + 3).trim().toLowerCase();
@@ -9658,10 +9659,18 @@ export function ResearchesView({
                                           return left;
                                         }
                                         if (left && prodLow.startsWith(left.toLowerCase())) {
-                                          return docItem.fileName || rawTitle.slice(sepIdx + 3).trim() || rawTitle;
+                                          return resolveDocumentDisplayFileName(
+                                            docItem.fileName,
+                                            rawTitle.slice(sepIdx + 3).trim() || rawTitle,
+                                            rawTitle
+                                          );
                                         }
                                       }
-                                      return rawTitle || docItem.fileName || 'Allegato';
+                                      return resolveDocumentDisplayFileName(
+                                        rawTitle,
+                                        docItem.fileName,
+                                        'Allegato'
+                                      );
                                     })();
                                     return (
                                       <div
@@ -9881,9 +9890,11 @@ export function ResearchesView({
                                                     setTrimPdfModalDoc({
                                                       target: {
                                                         title: docItem.title || cardDocDisplayTitle,
-                                                        fileName:
-                                                          docItem.fileName ||
+                                                        fileName: resolveDocumentDisplayFileName(
+                                                          docItem.fileName,
                                                           `${cardDocDisplayTitle}.pdf`,
+                                                          `${cardDocDisplayTitle}.pdf`
+                                                        ),
                                                         fileKey: isLinkOnlyDoc
                                                           ? undefined
                                                           : docItem.attachmentKey,
@@ -10400,7 +10411,11 @@ export function ResearchesView({
           onDismiss={() => setPendingDeleteDoc(null)}
           backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
-          ariaLabel={`Eliminare ${pendingDeleteDoc.doc.title || pendingDeleteDoc.doc.fileName}`}
+          ariaLabel={`Eliminare ${resolveDocumentDisplayFileName(
+            pendingDeleteDoc.doc.title,
+            pendingDeleteDoc.doc.fileName,
+            'Allegato'
+          )}`}
         >
             <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
             <div className="flex items-start gap-3">
@@ -10416,7 +10431,11 @@ export function ResearchesView({
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                   {writesDisabled ? 'Modalità Test attiva: vuoi rimuovere in locale ' : 'Vuoi davvero rimuovere '}
                   <span className="font-semibold text-slate-900 dark:text-slate-100 break-words">
-                    {pendingDeleteDoc.doc.title || pendingDeleteDoc.doc.fileName}
+                    {resolveDocumentDisplayFileName(
+                      pendingDeleteDoc.doc.title,
+                      pendingDeleteDoc.doc.fileName,
+                      'Allegato'
+                    )}
                   </span>{' '}
                   da{' '}
                   <span className="font-semibold text-slate-900 dark:text-slate-100">

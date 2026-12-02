@@ -2987,6 +2987,7 @@ export function DocumentsMobileView({
                           onDownloadDocument={onDownloadRawDocument}
                           onEditDocument={onEditDocument}
                           unencryptedSensitiveDocIds={unencryptedSensitiveDocIds}
+                          embeddedInSection
                         />
                       </div>
                     )}

@@ -20,6 +20,8 @@ import {
 import {
   formatFileSize,
   getVaultFile,
+  isMaskedEncryptedFileName,
+  resolveDocumentDisplayFileName,
   ShareableItemPayload,
   triggerBlobDownload,
 } from '../utils/documentVault';
@@ -363,9 +365,14 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           if (cancelled) return;
           if (stored && stored.blob && stored.blob.size > 0) {
             setIsEncryptedFile(Boolean(stored.encrypted));
+            const effectiveFileName = resolveDocumentDisplayFileName(
+              stored.fileName,
+              resolveDocumentDisplayFileName(target.fileName, target.title, 'documento.pdf'),
+              'documento.pdf'
+            );
             const resolved = await resolveFromBlob(
               stored.blob,
-              stored.fileName || target.fileName || target.title || 'documento.pdf',
+              effectiveFileName,
               stored.mimeType || target.mimeType || stored.blob.type
             );
             if (!cancelled) setContent(resolved);
@@ -378,12 +385,15 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           const fetchEp = resolveApiUrl('/api/researches/fetch-document');
           if (fetchEp) {
             try {
+              const unmaskedTargetFileName = !isMaskedEncryptedFileName(target.fileName)
+                ? target.fileName
+                : undefined;
               const resp = await fetch(fetchEp, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   url: cleanUrl,
-                  title: target.title || target.fileName || 'documento',
+                  title: target.title || unmaskedTargetFileName || 'documento',
                   allowLargePdf: true,
                 }),
               });
@@ -393,7 +403,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 if (!cancelled && remoteBlob.size > 0) {
                   const resolved = await resolveFromBlob(
                     remoteBlob,
-                    target.fileName || target.title || 'documento.pdf',
+                    unmaskedTargetFileName || target.title || 'documento.pdf',
                     ct || remoteBlob.type
                   );
                   if (!cancelled) setContent(resolved);
@@ -537,9 +547,14 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               {target.title}
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-              {content && 'fileName' in content
+              {content && 'fileName' in content && !isMaskedEncryptedFileName(content.fileName)
                 ? `${content.fileName}${content.size > 0 ? ` · ${formatFileSize(content.size)}` : ''}`
-                : target.subtitle || target.fileName || 'Anteprima documento'}
+                : target.subtitle ||
+                  resolveDocumentDisplayFileName(
+                    target.fileName,
+                    target.title,
+                    'Anteprima documento'
+                  )}
             </p>
           </div>
 

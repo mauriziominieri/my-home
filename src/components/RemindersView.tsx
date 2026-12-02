@@ -9,13 +9,17 @@ import {
   Car,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Download,
   Euro,
   ExternalLink,
   Eye,
   FileText,
   Gauge,
   GripVertical,
+  Image as ImageIcon,
   Landmark,
   LayoutGrid,
   List,
@@ -35,6 +39,8 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Unlink,
+  Upload,
   X,
   Zap,
 } from 'lucide-react';
@@ -51,8 +57,11 @@ import { resolveApiUrl } from '../utils/apiBase';
 import { buildArticleDocumentRef, buildCarDocumentRef } from '../utils/carGroceryStore';
 import {
   buildDocumentSharePayload,
+  downloadShareableItem,
   formatFileSize,
+  isMaskedEncryptedFileName,
   MAX_CLOUD_FILE_BYTES,
+  resolveDocumentDisplayFileName,
 } from '../utils/documentVault';
 import {
   addDaysToIso,
@@ -116,6 +125,7 @@ interface RemindersViewProps {
     file: File,
     options?: { isOlderVersion?: boolean; replacesDocId?: string; extractedText?: string }
   ) => Promise<HomeDocumentRecord>;
+  onUnlinkLinkedDocument?: (reminderId: string, docId: string) => Promise<void>;
   onDeleteLinkedDocument?: (docId: string) => Promise<void>;
   onSaveNotifyConfig: (cfg: ReminderNotificationConfig) => Promise<void>;
   onSendDailyDigestEmail: (
@@ -301,16 +311,25 @@ export function resolveReminderQuietanza(
       : undefined);
 
   const attachmentKey = matchedDoc?.attachmentKey || reminder.quietanzaFileKey;
-  const fileName =
-    matchedDoc?.fileName || reminder.quietanzaFileName || matchedDoc?.title || '';
-  if (!matchedDoc && !attachmentKey && !fileName) {
+  const rawFileName =
+    matchedDoc && !isMaskedEncryptedFileName(matchedDoc.fileName)
+      ? matchedDoc.fileName!.trim()
+      : reminder.quietanzaFileName && !isMaskedEncryptedFileName(reminder.quietanzaFileName)
+        ? reminder.quietanzaFileName.trim()
+        : matchedDoc?.title?.trim() || '';
+  if (!matchedDoc && !attachmentKey && !rawFileName) {
     return null;
   }
+  const fileName = resolveDocumentDisplayFileName(
+    matchedDoc?.title || rawFileName,
+    rawFileName,
+    'Quietanza assicurazione'
+  );
   return {
     hasQuietanza: Boolean(attachmentKey || matchedDoc),
     linkedDoc: matchedDoc,
     attachmentKey,
-    fileName: fileName || 'Quietanza assicurazione',
+    fileName,
     fileMime: matchedDoc?.fileMime || reminder.quietanzaFileMime,
     fileSize: matchedDoc?.fileSize ?? reminder.quietanzaFileSize,
   };
@@ -517,6 +536,7 @@ export function RemindersView({
   onUpdateReminder,
   onDeleteReminder,
   onUploadLinkedDocument,
+  onUnlinkLinkedDocument,
   onDeleteLinkedDocument,
   onSaveNotifyConfig,
   onSendDailyDigestEmail,
@@ -577,11 +597,14 @@ export function RemindersView({
 
   const [uploadingQuietanzaId, setUploadingQuietanzaId] = useState<string | null>(null);
   const [uploadingDocReminderId, setUploadingDocReminderId] = useState<string | null>(null);
+  const [downloadingAttachmentKey, setDownloadingAttachmentKey] = useState<string | null>(null);
+  const [openAttachmentsIds, setOpenAttachmentsIds] = useState<Record<string, boolean>>({});
   const [previewTarget, setPreviewTarget] = useState<DocumentPreviewTarget | null>(null);
   const [pendingDeleteQuietanza, setPendingDeleteQuietanza] = useState<HomeReminderRecord | null>(null);
   const [deletingQuietanza, setDeletingQuietanza] = useState(false);
   const [pendingDeleteLinkedDoc, setPendingDeleteLinkedDoc] = useState<{
     doc: HomeDocumentRecord;
+    reminderId: string;
     reminderTitle: string;
   } | null>(null);
   const [deletingLinkedDoc, setDeletingLinkedDoc] = useState(false);
@@ -652,6 +675,7 @@ export function RemindersView({
   const [fRenewable, setFRenewable] = useState(true);
   const [fPaidPriceEur, setFPaidPriceEur] = useState('');
   const [fBankName, setFBankName] = useState('');
+  const [fVehiclePlate, setFVehiclePlate] = useState('');
   const [fCapacityPct, setFCapacityPct] = useState('');
   const [fCapacityCheckedDate, setFCapacityCheckedDate] = useState('');
   const [fNotes, setFNotes] = useState('');
@@ -794,6 +818,12 @@ export function RemindersView({
     (fPresetKey === 'car_insurance' ||
       isCarInsuranceReminder({ title: fTitle, category: fCategory }));
 
+  const isCarVehicleForm =
+    !fIsQuick &&
+    (fCategory === 'auto_manutenzione' || fCategory === 'auto_pagamento') &&
+    fPresetKey !== 'car_patente' &&
+    !/\bpatente\b/i.test(fTitle);
+
   function handleFormCategoryChange(nextCategory: ReminderCategory) {
     setFCategory(nextCategory);
     if (nextCategory !== 'auto_manutenzione') {
@@ -802,6 +832,13 @@ export function RemindersView({
         setFCapacityPct('');
         setFCapacityCheckedDate('');
       }
+    }
+    if (nextCategory === 'auto_manutenzione' || nextCategory === 'auto_pagamento') {
+      if (!fVehiclePlate.trim() && fPresetKey !== 'car_patente' && !/\bpatente\b/i.test(fTitle)) {
+        setFVehiclePlate((carProfile.plate || '').trim().toUpperCase());
+      }
+    } else {
+      setFVehiclePlate('');
     }
     if (nextCategory === 'casa_mutuo' || nextCategory === 'reso_garanzia') {
       setFRenewable(false);
@@ -813,6 +850,12 @@ export function RemindersView({
 
   function applyPresetToForm(preset: ReminderTemplatePreset) {
     const built = preset.build(todayIso, carProfile);
+    const isVehiclePreset =
+      preset.key !== 'car_patente' &&
+      (built.category === 'auto_manutenzione' || built.category === 'auto_pagamento');
+    const resolvedPlate = isVehiclePreset
+      ? (built.vehiclePlate || carProfile.plate || '').trim().toUpperCase()
+      : '';
     setFPresetKey(preset.key);
     setFTitle(preset.key === 'amazon_return' ? '' : built.title);
     setFCategory(built.category);
@@ -835,6 +878,7 @@ export function RemindersView({
     setFRenewable(built.renewable);
     setFPaidPriceEur(typeof built.paidPriceEur === 'number' ? String(built.paidPriceEur) : '');
     setFBankName(built.bankName || '');
+    setFVehiclePlate(resolvedPlate);
     setFCapacityPct(built.capacityPct !== undefined ? String(built.capacityPct) : '');
     setFCapacityCheckedDate(built.capacityCheckedDate || '');
     setFNotes(built.notes || '');
@@ -868,6 +912,7 @@ export function RemindersView({
       setFRenewable(true);
       setFPaidPriceEur('');
       setFBankName('');
+      setFVehiclePlate((carProfile.plate || '').trim().toUpperCase());
       setFCapacityPct('');
       setFCapacityCheckedDate('');
       setFNotes('');
@@ -905,6 +950,14 @@ export function RemindersView({
     setFRenewable(item.renewable);
     setFPaidPriceEur(typeof item.paidPriceEur === 'number' ? String(item.paidPriceEur) : '');
     setFBankName(item.bankName || '');
+    const isCarVehicleItem =
+      !item.isQuick &&
+      (item.category === 'auto_manutenzione' || item.category === 'auto_pagamento') &&
+      !/\bpatente\b/i.test(item.title);
+    setFVehiclePlate(
+      item.vehiclePlate ||
+        (isCarVehicleItem ? (carProfile.plate || '').trim().toUpperCase() : '')
+    );
     setFCapacityPct(
       item.capacityPct !== undefined
         ? String(item.capacityPct)
@@ -1281,9 +1334,15 @@ export function RemindersView({
     try {
       const uploaded = await uploadDocumentForReminder(item.id, item, file);
       if (uploaded) {
+        const readableName = resolveDocumentDisplayFileName(
+          uploaded.title,
+          uploaded.fileName,
+          file.name
+        );
+        setOpenAttachmentsIds((prev) => ({ ...prev, [item.id]: true }));
         setNotice({
           tone: 'ok',
-          text: `Documento "${uploaded.fileName || file.name}" allegato a "${item.title}" e salvato in Documenti.`,
+          text: `Documento "${readableName}" allegato a "${item.title}" e salvato in Documenti.`,
         });
       }
     } catch (err) {
@@ -1304,21 +1363,59 @@ export function RemindersView({
       });
       return;
     }
+    const readableName = resolveDocumentDisplayFileName(
+      linkedDoc.fileName,
+      linkedDoc.title,
+      'Documento'
+    );
+    const displayDocName = resolveDocumentDisplayFileName(
+      linkedDoc.title,
+      linkedDoc.fileName,
+      item.title
+    );
     setPreviewTarget({
-      title: linkedDoc.title || linkedDoc.fileName || item.title,
+      title: displayDocName,
       subtitle: [
         item.title,
         linkedDoc.provider || null,
-        linkedDoc.fileName || null,
+        readableName !== displayDocName ? readableName : null,
       ]
         .filter(Boolean)
         .join(' · '),
       attachmentKey: linkedDoc.attachmentKey,
-      fileName: linkedDoc.fileName || linkedDoc.title || 'Documento',
+      fileName: readableName,
       mimeType: linkedDoc.fileMime,
       sharePayload: buildDocumentSharePayload(linkedDoc),
       readOnly,
     });
+  }
+
+  async function handleUnlinkLinkedDoc(item: HomeReminderRecord, targetDoc: HomeDocumentRecord) {
+    if (readOnly || !onUnlinkLinkedDocument) return;
+    setDeletingLinkedDoc(true);
+    setNotice(null);
+    try {
+      await onUnlinkLinkedDocument(item.id, targetDoc.id);
+      if (pendingDeleteLinkedDoc?.doc.id === targetDoc.id) {
+        setPendingDeleteLinkedDoc(null);
+      }
+      const readableName = resolveDocumentDisplayFileName(
+        targetDoc.title,
+        targetDoc.fileName,
+        'Documento'
+      );
+      setNotice({
+        tone: 'info',
+        text: `Documento "${readableName}" scollegato da "${item.title}" (il file resta salvato in Documenti).`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Errore scollegamento documento.',
+      });
+    } finally {
+      setDeletingLinkedDoc(false);
+    }
   }
 
   async function confirmDeleteLinkedDoc() {
@@ -1329,9 +1426,14 @@ export function RemindersView({
       const { doc: targetDoc, reminderTitle } = pendingDeleteLinkedDoc;
       await onDeleteLinkedDocument(targetDoc.id);
       setPendingDeleteLinkedDoc(null);
+      const readableName = resolveDocumentDisplayFileName(
+        targetDoc.title,
+        targetDoc.fileName,
+        'Documento'
+      );
       setNotice({
         tone: 'info',
-        text: `Documento "${targetDoc.fileName || targetDoc.title}" rimosso da "${reminderTitle}".`,
+        text: `Documento "${readableName}" rimosso da "${reminderTitle}".`,
       });
     } catch (err) {
       setNotice({
@@ -1340,6 +1442,49 @@ export function RemindersView({
       });
     } finally {
       setDeletingLinkedDoc(false);
+    }
+  }
+
+  async function handleDownloadReminderAttachment(
+    item: HomeReminderRecord,
+    doc?: HomeDocumentRecord
+  ) {
+    const dlKey = doc ? doc.id : `quietanza-${item.id}`;
+    setDownloadingAttachmentKey(dlKey);
+    setNotice(null);
+    try {
+      if (doc) {
+        await downloadShareableItem(buildDocumentSharePayload(doc));
+        return;
+      }
+      const qMeta = resolveReminderQuietanza(item, carDocuments);
+      if (!qMeta || !qMeta.attachmentKey) {
+        setNotice({
+          tone: 'err',
+          text: 'File della quietanza non trovato in archivio.',
+        });
+        return;
+      }
+      const syntheticDoc: HomeDocumentRecord = qMeta.linkedDoc || {
+        id: item.quietanzaDocId || `rem-q-${item.id}`,
+        title: `Quietanza ${item.title}`,
+        category: 'Assicurazioni',
+        provider: carProfile.insuranceCompany || 'Assicurazione Auto',
+        issueDate: item.lastRenewalDate || item.startDate,
+        attachmentKey: qMeta.attachmentKey,
+        fileName: qMeta.fileName,
+        fileMime: qMeta.fileMime,
+        fileSize: qMeta.fileSize,
+        pinned: false,
+      };
+      await downloadShareableItem(buildDocumentSharePayload(syntheticDoc));
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Impossibile scaricare il file allegato.',
+      });
+    } finally {
+      setDownloadingAttachmentKey((prev) => (prev === dlKey ? null : prev));
     }
   }
 
@@ -1353,6 +1498,9 @@ export function RemindersView({
     const effectiveTrackKm = isKmRelevantForm && fTrackKm;
     const effectiveRenewable = isRenewableRelevantForm && fRenewable;
     const effectiveBankName = isMortgageForm ? fBankName.trim().slice(0, 80) || undefined : undefined;
+    const effectiveVehiclePlate = isCarVehicleForm
+      ? fVehiclePlate.trim().toUpperCase().slice(0, 24) || undefined
+      : undefined;
     const nextDurationYears = Math.max(0, Number(fDurationYears) || 0);
     const nextDurationMonths = Math.max(0, Number(fDurationMonths) || 0);
     const nextDurationDays = Math.max(0, Number(fDurationDays) || 0);
@@ -1421,6 +1569,7 @@ export function RemindersView({
           lastNotifiedDate: existing?.lastNotifiedDate,
           paidPriceEur: parsePaidPriceInput(fPaidPriceEur),
           bankName: effectiveBankName,
+          vehiclePlate: effectiveVehiclePlate,
           lastRenewalDate: existing?.lastRenewalDate,
           sourceDocId: existing?.sourceDocId,
           sourceCarDeadlineKey: existing?.sourceCarDeadlineKey,
@@ -1558,12 +1707,17 @@ export function RemindersView({
       );
       if (!uploaded) return;
 
+      const readableQName = resolveDocumentDisplayFileName(
+        uploaded.title,
+        uploaded.fileName,
+        file.name
+      );
       const { id, ...rest } = item;
       await onUpdateReminder(id, {
         ...rest,
         quietanzaDocId: uploaded.id,
         quietanzaFileKey: uploaded.attachmentKey || undefined,
-        quietanzaFileName: uploaded.fileName || file.name,
+        quietanzaFileName: readableQName,
         quietanzaFileMime: uploaded.fileMime || file.type || undefined,
         quietanzaFileSize: uploaded.fileSize ?? file.size,
       });
@@ -1576,9 +1730,10 @@ export function RemindersView({
         }
       }
 
+      setOpenAttachmentsIds((prev) => ({ ...prev, [item.id]: true }));
       setNotice({
         tone: 'ok',
-        text: `Quietanza "${uploaded.fileName || file.name}" allegata a "${item.title}" e salvata in Documenti.`,
+        text: `Quietanza "${readableQName}" allegata a "${item.title}" e salvata in Documenti.`,
       });
     } catch (err) {
       setNotice({
@@ -1628,6 +1783,42 @@ export function RemindersView({
       sharePayload: buildDocumentSharePayload(syntheticDoc),
       readOnly,
     });
+  }
+
+  async function handleUnlinkQuietanza(target: HomeReminderRecord) {
+    if (readOnly) return;
+    setDeletingQuietanza(true);
+    setNotice(null);
+    try {
+      const qMeta = resolveReminderQuietanza(target, carDocuments);
+      if (qMeta?.linkedDoc?.id && onUnlinkLinkedDocument) {
+        await onUnlinkLinkedDocument(target.id, qMeta.linkedDoc.id);
+      } else {
+        const { id, ...rest } = target;
+        await onUpdateReminder(id, {
+          ...rest,
+          quietanzaDocId: undefined,
+          quietanzaFileKey: undefined,
+          quietanzaFileName: undefined,
+          quietanzaFileMime: undefined,
+          quietanzaFileSize: undefined,
+        });
+      }
+      if (pendingDeleteQuietanza?.id === target.id) {
+        setPendingDeleteQuietanza(null);
+      }
+      setNotice({
+        tone: 'info',
+        text: `Quietanza scollegata da "${target.title}" (il file resta salvato in Documenti).`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Errore scollegamento quietanza.',
+      });
+    } finally {
+      setDeletingQuietanza(false);
+    }
   }
 
   async function confirmDeleteQuietanza() {
@@ -1730,7 +1921,11 @@ export function RemindersView({
         quietanzaDocId: uploadedDoc ? uploadedDoc.id : undefined,
         quietanzaFileKey: uploadedDoc ? uploadedDoc.attachmentKey || undefined : undefined,
         quietanzaFileName: uploadedDoc
-          ? uploadedDoc.fileName || renewQuietanzaFile?.name || undefined
+          ? resolveDocumentDisplayFileName(
+              uploadedDoc.title,
+              uploadedDoc.fileName,
+              renewQuietanzaFile?.name || 'Quietanza assicurazione'
+            )
           : undefined,
         quietanzaFileMime: uploadedDoc
           ? uploadedDoc.fileMime || renewQuietanzaFile?.type || undefined
@@ -2234,6 +2429,7 @@ export function RemindersView({
         allDocuments={allDocuments}
         uploadingQuietanzaId={uploadingQuietanzaId}
         uploadingDocReminderId={uploadingDocReminderId}
+        downloadingAttachmentKey={downloadingAttachmentKey}
         todayIso={todayIso}
         readOnly={readOnly}
         isGmailConnected={isGmailConnected}
@@ -2260,11 +2456,18 @@ export function RemindersView({
         onRequestRenewCarInsurance={openRenewInsuranceDialog}
         onAttachQuietanza={handleAttachQuietanza}
         onPreviewQuietanza={handlePreviewQuietanza}
+        onUnlinkQuietanza={handleUnlinkQuietanza}
         onRequestDeleteQuietanza={(item) => setPendingDeleteQuietanza(item)}
         onAttachDocument={handleAttachReminderDocument}
         onPreviewLinkedDoc={handlePreviewLinkedDocument}
+        onDownloadAttachment={handleDownloadReminderAttachment}
+        onUnlinkLinkedDoc={onUnlinkLinkedDocument ? handleUnlinkLinkedDoc : undefined}
         onRequestDeleteLinkedDoc={(item, linkedDoc) =>
-          setPendingDeleteLinkedDoc({ doc: linkedDoc, reminderTitle: item.title })
+          setPendingDeleteLinkedDoc({
+            doc: linkedDoc,
+            reminderId: item.id,
+            reminderTitle: item.title,
+          })
         }
         onToggleCompleted={handleToggleCompleted}
         onRestoreReminderSnapshot={handleRestoreReminderSnapshot}
@@ -3292,13 +3495,55 @@ export function RemindersView({
                         ? 'text-amber-700 dark:text-amber-300'
                         : 'text-slate-700 dark:text-slate-300';
 
+                  const qMeta = resolveReminderQuietanza(reminder, carDocuments);
+                  const rawLinkedDocs = getLinkedDocumentsForReminder(
+                    allDocuments,
+                    reminder.id,
+                    reminder.quietanzaDocId,
+                    reminder.sourceDocId
+                  );
+                  const linkedDocs = qMeta?.linkedDoc?.id
+                    ? rawLinkedDocs.filter((d) => d.id !== qMeta.linkedDoc!.id)
+                    : rawLinkedDocs;
+                  const totalAttachmentCount = (qMeta ? 1 : 0) + linkedDocs.length;
+                  const isAttachOpen = Boolean(openAttachmentsIds[reminder.id]);
+                  const isUploadingQ = uploadingQuietanzaId === reminder.id;
+                  const isUploadingDoc = uploadingDocReminderId === reminder.id;
+                  const isUploadingAny = isUploadingQ || isUploadingDoc;
+                  const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
+                  const isInsuranceRem = isCarInsuranceReminder(reminder);
+                  const canQuickAttachDoc =
+                    !readOnly &&
+                    !reminder.isQuick &&
+                    (reminder.category === 'casa_mutuo' ||
+                      reminder.category === 'auto_manutenzione' ||
+                      reminder.category === 'auto_pagamento' ||
+                      reminder.category === 'reso_garanzia' ||
+                      totalAttachmentCount > 0);
+                  const showAttachmentsTrigger =
+                    totalAttachmentCount > 0 || canQuickAttachDoc || (!readOnly && isInsuranceRem);
+                  const paidLabel =
+                    reminder.category === 'casa_mutuo'
+                      ? 'Importo'
+                      : isInsuranceRem
+                        ? 'Pagata'
+                        : 'Pagato';
+                  const hasMetaRow =
+                    Boolean(reminder.bankName) ||
+                    typeof reminder.paidPriceEur === 'number' ||
+                    Boolean(reminder.lastRenewalDate) ||
+                    (isCarRem && Boolean(onOpenCar)) ||
+                    ((totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
+                      Boolean(onOpenDocuments));
+
                   return (
                     <div
                       key={reminder.id}
-                      className={`px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/35 transition-colors ${
+                      className={`px-4 py-3.5 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/35 ${
                         reminder.completed ? 'opacity-75' : ''
                       }`}
                     >
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div className="min-w-0 lg:flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                           <span className="font-semibold text-slate-700 dark:text-slate-300">
@@ -3364,191 +3609,48 @@ export function RemindersView({
                         <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                           {reminder.title}
                         </h3>
-                        {(() => {
-                          const qMeta = resolveReminderQuietanza(reminder, carDocuments);
-                          const isUploadingQ = uploadingQuietanzaId === reminder.id;
-                          const linkedDocs = getLinkedDocumentsForReminder(
-                            allDocuments,
-                            reminder.id,
-                            reminder.quietanzaDocId,
-                            reminder.sourceDocId
-                          );
-                          const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
-                          const isUploadingDoc = uploadingDocReminderId === reminder.id;
-                          const canQuickAttachDoc =
-                            !readOnly &&
-                            !reminder.isQuick &&
-                            (reminder.category === 'casa_mutuo' ||
-                              reminder.category === 'auto_manutenzione' ||
-                              reminder.category === 'auto_pagamento' ||
-                              reminder.category === 'reso_garanzia' ||
-                              linkedDocs.length > 0);
-                          const paidLabel =
-                            reminder.category === 'casa_mutuo'
-                              ? 'Importo'
-                              : isCarInsuranceReminder(reminder)
-                                ? 'Pagata'
-                                : 'Pagato';
-                          const hasMetaRow =
-                            Boolean(reminder.bankName) ||
-                            typeof reminder.paidPriceEur === 'number' ||
-                            Boolean(reminder.lastRenewalDate) ||
-                            Boolean(qMeta) ||
-                            isCarInsuranceReminder(reminder) ||
-                            linkedDocs.length > 0 ||
-                            canQuickAttachDoc ||
-                            (isCarRem && Boolean(onOpenCar)) ||
-                            (Boolean(reminder.sourceDocId) && Boolean(onOpenDocuments));
-                          if (!hasMetaRow) return null;
-                          return (
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                              {reminder.bankName && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                                  <Landmark className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" />
-                                  <span className="max-w-[160px] truncate">{reminder.bankName}</span>
-                                </span>
-                              )}
-                              {typeof reminder.paidPriceEur === 'number' && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
-                                  <Euro className="w-3 h-3 shrink-0" />
-                                  <span>{paidLabel} {formatReminderPaidEur(reminder.paidPriceEur)}</span>
-                                </span>
-                              )}
-                              {reminder.lastRenewalDate && (
-                                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                                  Rinnovo {formatIsoToItDate(reminder.lastRenewalDate)}
-                                </span>
-                              )}
-                              {qMeta ? (
-                                <span className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => handlePreviewQuietanza(reminder)}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 transition-colors"
-                                    title={`Apri quietanza: ${qMeta.fileName}`}
-                                  >
-                                    <FileText className="w-3 h-3 shrink-0" />
-                                    <span className="max-w-[160px] truncate">{qMeta.fileName}</span>
-                                  </button>
-                                  {!readOnly && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        disabled={isUploadingQ}
-                                        onClick={() => {
-                                          quietanzaTargetRef.current = reminder;
-                                          quietanzaInputRef.current?.click();
-                                        }}
-                                        title="Sostituisci quietanza"
-                                        className="p-1 rounded-md text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
-                                      >
-                                        {isUploadingQ ? (
-                                          <Loader2 className="w-3 h-3 animate-spin" />
-                                        ) : (
-                                          <Paperclip className="w-3 h-3" />
-                                        )}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={isUploadingQ}
-                                        onClick={() => setPendingDeleteQuietanza(reminder)}
-                                        title="Rimuovi quietanza"
-                                        className="p-1 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
-                                      >
-                                        <Trash2 className="w-3 h-3" />
-                                      </button>
-                                    </>
-                                  )}
-                                </span>
-                              ) : !readOnly && isCarInsuranceReminder(reminder) ? (
+                        {hasMetaRow && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {reminder.bankName && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                                <Landmark className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" />
+                                <span className="max-w-[160px] truncate">{reminder.bankName}</span>
+                              </span>
+                            )}
+                            {typeof reminder.paidPriceEur === 'number' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
+                                <Euro className="w-3 h-3 shrink-0" />
+                                <span>{paidLabel} {formatReminderPaidEur(reminder.paidPriceEur)}</span>
+                              </span>
+                            )}
+                            {reminder.lastRenewalDate && (
+                              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                Rinnovo {formatIsoToItDate(reminder.lastRenewalDate)}
+                              </span>
+                            )}
+                            {isCarRem && onOpenCar && (
+                              <button
+                                type="button"
+                                onClick={onOpenCar}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/30 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 transition-colors"
+                              >
+                                <Car className="w-3 h-3 shrink-0" />
+                                <span>Auto {reminder.vehiclePlate || carProfile.plate}</span>
+                              </button>
+                            )}
+                            {(totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
+                              onOpenDocuments && (
                                 <button
                                   type="button"
-                                  disabled={isUploadingQ}
-                                  onClick={() => {
-                                    quietanzaTargetRef.current = reminder;
-                                    quietanzaInputRef.current?.click();
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-dashed border-sky-300 dark:border-sky-500/40 bg-sky-50/60 dark:bg-sky-500/10 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100/70 dark:hover:bg-sky-500/20 disabled:opacity-50"
+                                  onClick={onOpenDocuments}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
                                 >
-                                  {isUploadingQ ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    <Paperclip className="w-3 h-3" />
-                                  )}
-                                  <span>{isUploadingQ ? 'Caricamento...' : 'Allega quietanza'}</span>
-                                </button>
-                              ) : null}
-
-                              {linkedDocs.map((doc) => (
-                                <span key={doc.id} className="inline-flex items-center gap-0.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => handlePreviewLinkedDocument(reminder, doc)}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/35 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 transition-colors"
-                                    title={`Apri documento: ${doc.fileName || doc.title}`}
-                                  >
-                                    <FileText className="w-3 h-3 shrink-0" />
-                                    <span className="max-w-[140px] truncate">{doc.fileName || doc.title}</span>
-                                  </button>
-                                  {!readOnly && onDeleteLinkedDocument && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setPendingDeleteLinkedDoc({ doc, reminderTitle: reminder.title })
-                                      }
-                                      title="Rimuovi documento allegato"
-                                      className="p-1 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </span>
-                              ))}
-
-                              {canQuickAttachDoc && (
-                                <button
-                                  type="button"
-                                  disabled={isUploadingDoc}
-                                  onClick={() => {
-                                    linkedDocTargetRef.current = reminder;
-                                    linkedDocInputRef.current?.click();
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
-                                >
-                                  {isUploadingDoc ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    <Paperclip className="w-3 h-3" />
-                                  )}
-                                  <span>{isUploadingDoc ? 'Caricamento...' : 'Allega doc'}</span>
+                                  <FileText className="w-3 h-3 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                                  <span>Vedi in Documenti</span>
                                 </button>
                               )}
-
-                              {isCarRem && onOpenCar && (
-                                <button
-                                  type="button"
-                                  onClick={onOpenCar}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/30 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 transition-colors"
-                                >
-                                  <Car className="w-3 h-3 shrink-0" />
-                                  <span>Auto {carProfile.plate}</span>
-                                </button>
-                              )}
-
-                              {(linkedDocs.length > 0 || Boolean(qMeta) || Boolean(reminder.sourceDocId)) &&
-                                onOpenDocuments && (
-                                  <button
-                                    type="button"
-                                    onClick={onOpenDocuments}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-                                  >
-                                    <FileText className="w-3 h-3 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                                    <span>Vedi in Documenti</span>
-                                  </button>
-                                )}
-                            </div>
-                          );
-                        })()}
+                          </div>
+                        )}
                         {reminder.notes && (
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                             {reminder.notes}
@@ -3614,82 +3716,351 @@ export function RemindersView({
                         </div>
                       </div>
 
-                      {!readOnly && (
-                        <div className="flex items-center justify-end gap-1.5 shrink-0">
-                          {reminder.isQuick && reminder.repeatDaily && !reminder.completed && (
-                            <button
-                              type="button"
-                              onClick={() => void handleCompleteQuickToday(reminder)}
-                              title="Segna fatto oggi e ripeti domani"
-                              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                            >
-                              <Check className="w-3 h-3" />
-                              <span>Fatto oggi</span>
-                            </button>
-                          )}
-                          {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
-                            <button
-                              type="button"
-                              onClick={() => void handleSnoozeQuickOneHour(reminder)}
-                              title="Rimanda di 1 ora"
-                              className="min-h-[34px] inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                            >
-                              <Clock className="w-3 h-3" />
-                              <span>+1h</span>
-                            </button>
-                          )}
-                          {reminder.renewable && (
-                            <button
-                              type="button"
-                              onClick={() => openRenewOrCycle(reminder)}
-                              title={renewMeta.tooltip}
-                              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                            >
-                              <RefreshCw className="w-3 h-3" />
-                              <span>{renewMeta.desktopListLabel}</span>
-                            </button>
-                          )}
-                          {(!reminder.renewable || reminder.completed) && (
-                            <button
-                              type="button"
-                              onClick={() => void handleToggleCompleted(reminder)}
-                              className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                                reminder.completed
-                                  ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
-                                  : reminder.isQuick && reminder.repeatDaily
-                                    ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
-                                    : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
+                      <div className="flex items-center justify-end gap-1.5 shrink-0">
+                        {showAttachmentsTrigger && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenAttachmentsIds((prev) => ({
+                                ...prev,
+                                [reminder.id]: !isAttachOpen,
+                              }))
+                            }
+                            title={`Allegati (${totalAttachmentCount})`}
+                            className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] rounded-lg border transition-colors whitespace-nowrap ${
+                              totalAttachmentCount > 0
+                                ? isAttachOpen
+                                  ? 'font-semibold text-emerald-900 bg-emerald-100 border-emerald-400 dark:text-emerald-100 dark:bg-emerald-500/30 dark:border-emerald-400/80 shadow-sm shadow-emerald-500/20'
+                                  : 'font-semibold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border-emerald-300 dark:text-emerald-200 dark:hover:text-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 dark:border-emerald-400/60'
+                                : 'font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-400 dark:hover:text-slate-200 dark:bg-slate-800/70 dark:hover:bg-slate-800 border-transparent'
+                            }`}
+                          >
+                            <Paperclip
+                              className={`w-3 h-3 ${
+                                totalAttachmentCount > 0
+                                  ? 'text-emerald-600 dark:text-emerald-300'
+                                  : 'text-slate-500 dark:text-slate-400'
                               }`}
+                            />
+                            <span>Allegati ({totalAttachmentCount})</span>
+                          </button>
+                        )}
+                        {!readOnly && (canQuickAttachDoc || isInsuranceRem) && (
+                          <button
+                            type="button"
+                            disabled={isUploadingAny}
+                            onClick={() => {
+                              if (isInsuranceRem && !qMeta) {
+                                quietanzaTargetRef.current = reminder;
+                                quietanzaInputRef.current?.click();
+                              } else {
+                                linkedDocTargetRef.current = reminder;
+                                linkedDocInputRef.current?.click();
+                              }
+                            }}
+                            title={isInsuranceRem && !qMeta ? 'Allega quietanza' : 'Allega file'}
+                            aria-label={isInsuranceRem && !qMeta ? 'Allega quietanza' : 'Allega file'}
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {isUploadingAny ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Upload className="w-3 h-3" />
+                            )}
+                            <span>{isUploadingAny ? 'Carico...' : 'Allega'}</span>
+                          </button>
+                        )}
+
+                        {!readOnly && (
+                          <div className="flex items-center gap-1 pl-1 border-l border-slate-200 dark:border-slate-800">
+                            {reminder.isQuick && reminder.repeatDaily && !reminder.completed && (
+                              <button
+                                type="button"
+                                onClick={() => void handleCompleteQuickToday(reminder)}
+                                title="Segna fatto oggi e ripeti domani"
+                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                              >
+                                <Check className="w-3 h-3" />
+                                <span>Fatto oggi</span>
+                              </button>
+                            )}
+                            {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
+                              <button
+                                type="button"
+                                onClick={() => void handleSnoozeQuickOneHour(reminder)}
+                                title="Rimanda di 1 ora"
+                                className="min-h-[34px] inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                              >
+                                <Clock className="w-3 h-3" />
+                                <span>+1h</span>
+                              </button>
+                            )}
+                            {reminder.renewable && (
+                              <button
+                                type="button"
+                                onClick={() => openRenewOrCycle(reminder)}
+                                title={renewMeta.tooltip}
+                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                                <span>{renewMeta.desktopListLabel}</span>
+                              </button>
+                            )}
+                            {(!reminder.renewable || reminder.completed) && (
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleCompleted(reminder)}
+                                className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                                  reminder.completed
+                                    ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                    : reminder.isQuick && reminder.repeatDaily
+                                      ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                      : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
+                                }`}
+                              >
+                                {reminder.completed ? (
+                                  <>
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>Riapri</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>{reminder.isQuick && reminder.repeatDaily ? 'Stop' : 'Completa'}</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openEditForm(reminder)}
+                              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                              aria-label="Modifica promemoria"
                             >
-                              {reminder.completed ? (
-                                <>
-                                  <RotateCcw className="w-3 h-3" />
-                                  <span>Riapri</span>
-                                </>
-                              ) : (
-                                <>
-                                  <CheckCircle2 className="w-3 h-3" />
-                                  <span>{reminder.isQuick && reminder.repeatDaily ? 'Stop' : 'Completa'}</span>
-                                </>
-                              )}
+                              <Pencil className="w-3.5 h-3.5" />
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => setPendingDelete(reminder)}
+                              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                              aria-label="Elimina promemoria"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      </div>
+
+                      {isAttachOpen && (
+                        <div className="mt-2.5 pt-2.5 border-t border-slate-200 dark:border-slate-800/70 space-y-2">
+                          {totalAttachmentCount > 0 ? (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                              {qMeta && (() => {
+                                const isImg = qMeta.fileMime?.startsWith('image/');
+                                const qDlKey = `quietanza-${reminder.id}`;
+                                const isDownloadingQ = downloadingAttachmentKey === qDlKey;
+                                return (
+                                  <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800">
+                                    <div className="min-w-0 flex items-center gap-1.5">
+                                      {isImg ? (
+                                        <ImageIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                                      ) : (
+                                        <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                      )}
+                                      <div className="min-w-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => handlePreviewQuietanza(reminder)}
+                                          className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
+                                          title={`Apri: ${qMeta.fileName}`}
+                                        >
+                                          {qMeta.fileName}
+                                        </button>
+                                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                          <span className="px-1.5 py-0.5 rounded border font-medium bg-sky-50 border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-sky-300">
+                                            Quietanza
+                                          </span>
+                                          {qMeta.fileSize ? (
+                                            <span>{formatFileSize(qMeta.fileSize)}</span>
+                                          ) : null}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePreviewQuietanza(reminder)}
+                                        title="Apri anteprima"
+                                        aria-label={`Apri ${qMeta.fileName}`}
+                                        className="p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors"
+                                      >
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                      </button>
+                                      {qMeta.attachmentKey && (
+                                        <button
+                                          type="button"
+                                          disabled={isDownloadingQ}
+                                          onClick={() => void handleDownloadReminderAttachment(reminder)}
+                                          title="Scarica allegato"
+                                          aria-label={`Scarica ${qMeta.fileName}`}
+                                          className="p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                        >
+                                          {isDownloadingQ ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                          ) : (
+                                            <Download className="w-3.5 h-3.5" />
+                                          )}
+                                        </button>
+                                      )}
+                                      {!readOnly && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            disabled={isUploadingQ}
+                                            onClick={() => {
+                                              quietanzaTargetRef.current = reminder;
+                                              quietanzaInputRef.current?.click();
+                                            }}
+                                            title="Sostituisci quietanza"
+                                            aria-label="Sostituisci quietanza"
+                                            className="p-1 inline-flex items-center justify-center text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                          >
+                                            {isUploadingQ ? (
+                                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                            ) : (
+                                              <Upload className="w-3.5 h-3.5" />
+                                            )}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={isUploadingQ || deletingQuietanza}
+                                            onClick={() => void handleUnlinkQuietanza(reminder)}
+                                            title="Scollega dal promemoria (mantiene il file in Documenti)"
+                                            aria-label="Scollega quietanza"
+                                            className="p-1 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                          >
+                                            <Unlink className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={isUploadingQ}
+                                            onClick={() => setPendingDeleteQuietanza(reminder)}
+                                            title="Rimuovi allegato"
+                                            aria-label="Rimuovi quietanza"
+                                            className="p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+
+                              {linkedDocs.map((doc) => {
+                                const docDisplayName = resolveDocumentDisplayFileName(
+                                  doc.title,
+                                  doc.fileName
+                                );
+                                const isImg = doc.fileMime?.startsWith('image/');
+                                const isDownloadingDoc = downloadingAttachmentKey === doc.id;
+                                return (
+                                  <div
+                                    key={doc.id}
+                                    className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800"
+                                  >
+                                    <div className="min-w-0 flex items-center gap-1.5">
+                                      {isImg ? (
+                                        <ImageIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                                      ) : (
+                                        <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                      )}
+                                      <div className="min-w-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => handlePreviewLinkedDocument(reminder, doc)}
+                                          className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
+                                          title={`Apri: ${docDisplayName}`}
+                                        >
+                                          {docDisplayName}
+                                        </button>
+                                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                          <span className="px-1.5 py-0.5 rounded border font-medium bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-500/15 dark:border-indigo-500/35 dark:text-indigo-300">
+                                            {doc.category || 'Documento'}
+                                          </span>
+                                          {doc.fileSize ? (
+                                            <span>{formatFileSize(doc.fileSize)}</span>
+                                          ) : null}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePreviewLinkedDocument(reminder, doc)}
+                                        title="Apri anteprima"
+                                        aria-label={`Apri ${docDisplayName}`}
+                                        className="p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors"
+                                      >
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                      </button>
+                                      {doc.attachmentKey && (
+                                        <button
+                                          type="button"
+                                          disabled={isDownloadingDoc}
+                                          onClick={() => void handleDownloadReminderAttachment(reminder, doc)}
+                                          title="Scarica allegato"
+                                          aria-label={`Scarica ${docDisplayName}`}
+                                          className="p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                        >
+                                          {isDownloadingDoc ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                          ) : (
+                                            <Download className="w-3.5 h-3.5" />
+                                          )}
+                                        </button>
+                                      )}
+                                      {!readOnly && onUnlinkLinkedDocument && (
+                                        <button
+                                          type="button"
+                                          disabled={deletingLinkedDoc}
+                                          onClick={() => void handleUnlinkLinkedDoc(reminder, doc)}
+                                          title="Scollega dal promemoria (mantiene il file in Documenti)"
+                                          aria-label={`Scollega ${docDisplayName}`}
+                                          className="p-1 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                        >
+                                          <Unlink className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                      {!readOnly && onDeleteLinkedDocument && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setPendingDeleteLinkedDoc({
+                                              doc,
+                                              reminderId: reminder.id,
+                                              reminderTitle: reminder.title,
+                                            })
+                                          }
+                                          title="Rimuovi allegato"
+                                          aria-label={`Rimuovi ${docDisplayName}`}
+                                          className="p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded transition-colors"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Nessun file allegato. Usa &quot;Allega&quot; per collegare un PDF o una foto.
+                            </p>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => openEditForm(reminder)}
-                            className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
-                            aria-label="Modifica promemoria"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPendingDelete(reminder)}
-                            className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
-                            aria-label="Elimina promemoria"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
                         </div>
                       )}
                     </div>
@@ -3974,14 +4345,21 @@ export function RemindersView({
                       {(() => {
                         const qMeta = resolveReminderQuietanza(reminder, carDocuments);
                         const isUploadingQ = uploadingQuietanzaId === reminder.id;
-                        const linkedDocs = getLinkedDocumentsForReminder(
+                        const rawLinkedDocs = getLinkedDocumentsForReminder(
                           allDocuments,
                           reminder.id,
                           reminder.quietanzaDocId,
                           reminder.sourceDocId
                         );
+                        const linkedDocs = qMeta?.linkedDoc?.id
+                          ? rawLinkedDocs.filter((d) => d.id !== qMeta.linkedDoc!.id)
+                          : rawLinkedDocs;
+                        const totalAttachmentCount = (qMeta ? 1 : 0) + linkedDocs.length;
+                        const isAttachOpen = Boolean(openAttachmentsIds[reminder.id]);
                         const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
+                        const isInsuranceRem = isCarInsuranceReminder(reminder);
                         const isUploadingDoc = uploadingDocReminderId === reminder.id;
+                        const isUploadingAny = isUploadingQ || isUploadingDoc;
                         const canQuickAttachDoc =
                           !readOnly &&
                           !reminder.isQuick &&
@@ -3989,168 +4367,309 @@ export function RemindersView({
                             reminder.category === 'auto_manutenzione' ||
                             reminder.category === 'auto_pagamento' ||
                             reminder.category === 'reso_garanzia' ||
-                            linkedDocs.length > 0);
-                        if (
-                          !qMeta &&
-                          !isCarInsuranceReminder(reminder) &&
-                          linkedDocs.length === 0 &&
-                          !canQuickAttachDoc &&
-                          !(isCarRem && onOpenCar) &&
-                          !(reminder.sourceDocId && onOpenDocuments)
-                        ) {
+                            totalAttachmentCount > 0);
+                        const showAttachmentsBar =
+                          totalAttachmentCount > 0 || canQuickAttachDoc || (!readOnly && isInsuranceRem);
+                        const showCrossLinks =
+                          (isCarRem && Boolean(onOpenCar)) ||
+                          ((totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
+                            Boolean(onOpenDocuments));
+                        if (!showAttachmentsBar && !showCrossLinks) {
                           return null;
                         }
                         return (
-                          <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5">
-                            {qMeta ? (
-                              <div className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 bg-sky-50/75 dark:bg-sky-500/10 border border-sky-200/80 dark:border-sky-500/25">
+                          <div className="border-t border-slate-200 dark:border-slate-800/70 pt-2.5 space-y-2">
+                            {showAttachmentsBar && (
+                              <div className="flex flex-wrap items-center justify-between gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => handlePreviewQuietanza(reminder)}
-                                  className="min-w-0 flex-1 flex items-center gap-2 text-left hover:opacity-85 transition-opacity"
+                                  onClick={() =>
+                                    setOpenAttachmentsIds((prev) => ({
+                                      ...prev,
+                                      [reminder.id]: !isAttachOpen,
+                                    }))
+                                  }
+                                  title={`Allegati (${totalAttachmentCount})`}
+                                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] transition-colors ${
+                                    totalAttachmentCount > 0
+                                      ? isAttachOpen
+                                        ? 'font-semibold text-emerald-900 bg-emerald-100 border-emerald-400 dark:text-emerald-100 dark:bg-emerald-500/30 dark:border-emerald-400/80'
+                                        : 'font-semibold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border-emerald-300 dark:text-emerald-200 dark:hover:text-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 dark:border-emerald-400/60'
+                                      : 'font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                                  }`}
                                 >
-                                  <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-semibold text-sky-900 dark:text-sky-100 truncate">
-                                      {qMeta.fileName}
-                                    </div>
-                                    <div className="text-[10px] text-sky-700/80 dark:text-sky-300/80">
-                                      Quietanza{qMeta.fileSize ? ` · ${formatFileSize(qMeta.fileSize)}` : ''} · Clicca per aprire
-                                    </div>
-                                  </div>
-                                </button>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => handlePreviewQuietanza(reminder)}
-                                    title="Apri quietanza"
-                                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-500/35 text-[11px] font-semibold text-sky-700 dark:text-sky-300 inline-flex items-center gap-1"
-                                  >
-                                    <Eye className="w-3 h-3" />
-                                    <span>Apri</span>
-                                  </button>
-                                  {!readOnly && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        disabled={isUploadingQ}
-                                        onClick={() => {
-                                          quietanzaTargetRef.current = reminder;
-                                          quietanzaInputRef.current?.click();
-                                        }}
-                                        title="Sostituisci quietanza"
-                                        className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-sky-600 disabled:opacity-50"
-                                      >
-                                        {isUploadingQ ? (
-                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                        ) : (
-                                          <Paperclip className="w-3.5 h-3.5" />
-                                        )}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={isUploadingQ}
-                                        onClick={() => setPendingDeleteQuietanza(reminder)}
-                                        title="Rimuovi quietanza"
-                                        className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-100 disabled:opacity-50"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
-                                    </>
+                                  <Paperclip
+                                    className={`w-3.5 h-3.5 ${
+                                      totalAttachmentCount > 0
+                                        ? 'text-emerald-600 dark:text-emerald-300'
+                                        : 'text-slate-500 dark:text-slate-400'
+                                    }`}
+                                  />
+                                  <span>Allegati ({totalAttachmentCount})</span>
+                                  {isAttachOpen ? (
+                                    <ChevronUp
+                                      className={`w-3 h-3 ${
+                                        totalAttachmentCount > 0
+                                          ? 'text-emerald-600 dark:text-emerald-300'
+                                          : 'text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    />
+                                  ) : (
+                                    <ChevronDown
+                                      className={`w-3 h-3 ${
+                                        totalAttachmentCount > 0
+                                          ? 'text-emerald-600 dark:text-emerald-300'
+                                          : 'text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    />
                                   )}
-                                </div>
-                              </div>
-                            ) : !readOnly && isCarInsuranceReminder(reminder) ? (
-                              <button
-                                type="button"
-                                disabled={isUploadingQ}
-                                onClick={() => {
-                                  quietanzaTargetRef.current = reminder;
-                                  quietanzaInputRef.current?.click();
-                                }}
-                                className="w-full min-h-[36px] px-3 py-1.5 rounded-xl border border-dashed border-sky-300 dark:border-sky-500/40 bg-sky-50/50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-sky-100/70 dark:hover:bg-sky-500/20 transition-colors disabled:opacity-50"
-                              >
-                                {isUploadingQ ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Paperclip className="w-3.5 h-3.5" />
-                                )}
-                                <span>{isUploadingQ ? 'Caricamento quietanza...' : 'Allega quietanza (PDF o foto)'}</span>
-                              </button>
-                            ) : null}
-
-                            {linkedDocs.map((doc) => (
-                              <div
-                                key={doc.id}
-                                className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 bg-indigo-50/75 dark:bg-indigo-500/10 border border-indigo-200/80 dark:border-indigo-500/25"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => handlePreviewLinkedDocument(reminder, doc)}
-                                  className="min-w-0 flex-1 flex items-center gap-2 text-left hover:opacity-85 transition-opacity"
-                                >
-                                  <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-semibold text-indigo-950 dark:text-indigo-100 truncate">
-                                      {doc.fileName || doc.title}
-                                    </div>
-                                    <div className="text-[10px] text-indigo-700/80 dark:text-indigo-300/80">
-                                      Documento allegato{doc.fileSize ? ` · ${formatFileSize(doc.fileSize)}` : ''}
-                                    </div>
-                                  </div>
                                 </button>
-                                <div className="flex items-center gap-1 shrink-0">
+
+                                {!readOnly && (canQuickAttachDoc || isInsuranceRem) && (
                                   <button
                                     type="button"
-                                    onClick={() => handlePreviewLinkedDocument(reminder, doc)}
-                                    title="Apri documento"
-                                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-500/35 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1"
-                                  >
-                                    <Eye className="w-3 h-3" />
-                                    <span>Apri</span>
-                                  </button>
-                                  {!readOnly && onDeleteLinkedDocument && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setPendingDeleteLinkedDoc({ doc, reminderTitle: reminder.title })
+                                    disabled={isUploadingAny}
+                                    onClick={() => {
+                                      if (isInsuranceRem && !qMeta) {
+                                        quietanzaTargetRef.current = reminder;
+                                        quietanzaInputRef.current?.click();
+                                      } else {
+                                        linkedDocTargetRef.current = reminder;
+                                        linkedDocInputRef.current?.click();
                                       }
-                                      title="Rimuovi documento allegato"
-                                      className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-100"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-
-                            {canQuickAttachDoc && (
-                              <button
-                                type="button"
-                                disabled={isUploadingDoc}
-                                onClick={() => {
-                                  linkedDocTargetRef.current = reminder;
-                                  linkedDocInputRef.current?.click();
-                                }}
-                                className="w-full min-h-[36px] px-3 py-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-slate-700 dark:text-slate-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
-                              >
-                                {isUploadingDoc ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Paperclip className="w-3.5 h-3.5" />
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-md transition-colors disabled:opacity-50"
+                                  >
+                                    {isUploadingAny ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Upload className="w-3 h-3" />
+                                    )}
+                                    <span>
+                                      {isUploadingAny
+                                        ? 'Carico...'
+                                        : isInsuranceRem && !qMeta
+                                          ? 'Allega quietanza'
+                                          : 'Allega file'}
+                                    </span>
+                                  </button>
                                 )}
-                                  <span>
-                                    {isUploadingDoc
-                                      ? 'Caricamento documento...'
-                                      : 'Allega documento (PDF o foto)'}
-                                  </span>
-                                </button>
-                              )}
+                              </div>
+                            )}
 
-                            {((isCarRem && onOpenCar) ||
-                              ((linkedDocs.length > 0 || Boolean(qMeta) || Boolean(reminder.sourceDocId)) &&
-                                onOpenDocuments)) && (
+                            {isAttachOpen && (
+                              <div className="space-y-1.5">
+                                {qMeta && (() => {
+                                  const isImg = qMeta.fileMime?.startsWith('image/');
+                                  const qDlKey = `quietanza-${reminder.id}`;
+                                  const isDownloadingQ = downloadingAttachmentKey === qDlKey;
+                                  return (
+                                    <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800">
+                                      <div className="min-w-0 flex items-center gap-1.5">
+                                        {isImg ? (
+                                          <ImageIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                                        ) : (
+                                          <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                        )}
+                                        <div className="min-w-0">
+                                          <button
+                                            type="button"
+                                            onClick={() => handlePreviewQuietanza(reminder)}
+                                            className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
+                                            title={`Apri: ${qMeta.fileName}`}
+                                          >
+                                            {qMeta.fileName}
+                                          </button>
+                                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                            <span className="px-1.5 py-0.5 rounded border font-medium bg-sky-50 border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-sky-300">
+                                              Quietanza
+                                            </span>
+                                            {qMeta.fileSize ? (
+                                              <span>{formatFileSize(qMeta.fileSize)}</span>
+                                            ) : null}
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center justify-end gap-1 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => handlePreviewQuietanza(reminder)}
+                                          title="Apri anteprima"
+                                          aria-label={`Apri ${qMeta.fileName}`}
+                                          className="p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors"
+                                        >
+                                          <ExternalLink className="w-3.5 h-3.5" />
+                                        </button>
+                                        {qMeta.attachmentKey && (
+                                          <button
+                                            type="button"
+                                            disabled={isDownloadingQ}
+                                            onClick={() => void handleDownloadReminderAttachment(reminder)}
+                                            title="Scarica allegato"
+                                            aria-label={`Scarica ${qMeta.fileName}`}
+                                            className="p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                          >
+                                            {isDownloadingQ ? (
+                                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                            ) : (
+                                              <Download className="w-3.5 h-3.5" />
+                                            )}
+                                          </button>
+                                        )}
+                                        {!readOnly && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              disabled={isUploadingQ}
+                                              onClick={() => {
+                                                quietanzaTargetRef.current = reminder;
+                                                quietanzaInputRef.current?.click();
+                                              }}
+                                              title="Sostituisci quietanza"
+                                              aria-label="Sostituisci quietanza"
+                                              className="p-1 inline-flex items-center justify-center text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                            >
+                                              {isUploadingQ ? (
+                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                              ) : (
+                                                <Upload className="w-3.5 h-3.5" />
+                                              )}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={isUploadingQ || deletingQuietanza}
+                                              onClick={() => void handleUnlinkQuietanza(reminder)}
+                                              title="Scollega dal promemoria (mantiene il file in Documenti)"
+                                              aria-label="Scollega quietanza"
+                                              className="p-1 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                            >
+                                              <Unlink className="w-3.5 h-3.5" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={isUploadingQ}
+                                              onClick={() => setPendingDeleteQuietanza(reminder)}
+                                              title="Rimuovi allegato"
+                                              aria-label="Rimuovi quietanza"
+                                              className="p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                          </>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+
+                                {linkedDocs.map((doc) => {
+                                  const docDisplayName = resolveDocumentDisplayFileName(
+                                    doc.title,
+                                    doc.fileName
+                                  );
+                                  const isImg = doc.fileMime?.startsWith('image/');
+                                  const isDownloadingDoc = downloadingAttachmentKey === doc.id;
+                                  return (
+                                    <div
+                                      key={doc.id}
+                                      className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800"
+                                    >
+                                      <div className="min-w-0 flex items-center gap-1.5">
+                                        {isImg ? (
+                                          <ImageIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                                        ) : (
+                                          <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                        )}
+                                        <div className="min-w-0">
+                                          <button
+                                            type="button"
+                                            onClick={() => handlePreviewLinkedDocument(reminder, doc)}
+                                            className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
+                                            title={`Apri: ${docDisplayName}`}
+                                          >
+                                            {docDisplayName}
+                                          </button>
+                                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                            <span className="px-1.5 py-0.5 rounded border font-medium bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-500/15 dark:border-indigo-500/35 dark:text-indigo-300">
+                                              {doc.category || 'Documento'}
+                                            </span>
+                                            {doc.fileSize ? (
+                                              <span>{formatFileSize(doc.fileSize)}</span>
+                                            ) : null}
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center justify-end gap-1 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => handlePreviewLinkedDocument(reminder, doc)}
+                                          title="Apri anteprima"
+                                          aria-label={`Apri ${docDisplayName}`}
+                                          className="p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors"
+                                        >
+                                          <ExternalLink className="w-3.5 h-3.5" />
+                                        </button>
+                                        {doc.attachmentKey && (
+                                          <button
+                                            type="button"
+                                            disabled={isDownloadingDoc}
+                                            onClick={() => void handleDownloadReminderAttachment(reminder, doc)}
+                                            title="Scarica allegato"
+                                            aria-label={`Scarica ${docDisplayName}`}
+                                            className="p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                          >
+                                            {isDownloadingDoc ? (
+                                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                            ) : (
+                                              <Download className="w-3.5 h-3.5" />
+                                            )}
+                                          </button>
+                                        )}
+                                        {!readOnly && onUnlinkLinkedDocument && (
+                                          <button
+                                            type="button"
+                                            disabled={deletingLinkedDoc}
+                                            onClick={() => void handleUnlinkLinkedDoc(reminder, doc)}
+                                            title="Scollega dal promemoria (mantiene il file in Documenti)"
+                                            aria-label={`Scollega ${docDisplayName}`}
+                                            className="p-1 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
+                                          >
+                                            <Unlink className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                        {!readOnly && onDeleteLinkedDocument && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setPendingDeleteLinkedDoc({
+                                                doc,
+                                                reminderId: reminder.id,
+                                                reminderTitle: reminder.title,
+                                              })
+                                            }
+                                            title="Rimuovi allegato"
+                                            aria-label={`Rimuovi ${docDisplayName}`}
+                                            className="p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded transition-colors"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+
+                                {totalAttachmentCount === 0 && (
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                    Nessun file allegato. Usa &quot;Allega file&quot; qui sopra per caricare un PDF o una foto.
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                            {showCrossLinks && (
                               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                                 {isCarRem && onOpenCar && (
                                   <button
@@ -4159,10 +4678,14 @@ export function RemindersView({
                                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/30 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 transition-colors"
                                   >
                                     <Car className="w-3 h-3 shrink-0" />
-                                    <span>Apri in Macchina</span>
+                                    <span>
+                                      {reminder.vehiclePlate
+                                        ? `Auto ${reminder.vehiclePlate}`
+                                        : 'Apri in Macchina'}
+                                    </span>
                                   </button>
                                 )}
-                                {(linkedDocs.length > 0 || Boolean(qMeta) || Boolean(reminder.sourceDocId)) &&
+                                {(totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
                                   onOpenDocuments && (
                                     <button
                                       type="button"
@@ -4459,20 +4982,41 @@ export function RemindersView({
                         <span>{qMeta ? 'Sostituisci file quietanza' : 'Allega quietanza (PDF o foto)'}</span>
                       </button>
                     )}
-                    {linkedDocs.map((doc) => (
-                      <button
-                        key={doc.id}
-                        type="button"
-                        onClick={() => {
-                          setMobileActionTarget(null);
-                          handlePreviewLinkedDocument(target, doc);
-                        }}
-                        className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 text-sm font-semibold"
-                      >
-                        <Eye className="w-4 h-4 shrink-0" />
-                        <span className="truncate">Apri {doc.fileName || doc.title}</span>
-                      </button>
-                    ))}
+                    {linkedDocs.map((doc) => {
+                      const docDisplayName = resolveDocumentDisplayFileName(
+                        doc.title,
+                        doc.fileName
+                      );
+                      return (
+                        <div key={doc.id} className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMobileActionTarget(null);
+                              handlePreviewLinkedDocument(target, doc);
+                            }}
+                            className="flex-1 min-w-0 min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 text-sm font-semibold"
+                          >
+                            <Eye className="w-4 h-4 shrink-0" />
+                            <span className="truncate">Apri {docDisplayName}</span>
+                          </button>
+                          {!readOnly && onUnlinkLinkedDocument && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMobileActionTarget(null);
+                                void handleUnlinkLinkedDoc(target, doc);
+                              }}
+                              title="Scollega dal promemoria (mantiene il file in Documenti)"
+                              className="min-h-[48px] px-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-amber-500/15 text-slate-700 dark:text-slate-200 hover:text-amber-700 dark:hover:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                            >
+                              <Unlink className="w-4 h-4 shrink-0" />
+                              <span>Scollega</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                     {showDocUploadAction && onUploadLinkedDocument && (
                       <button
                         type="button"
@@ -4661,6 +5205,50 @@ export function RemindersView({
                     ))}
                   </select>
                 </label>
+
+                {isCarVehicleForm && (
+                  <label className="space-y-1 sm:col-span-2 block">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-600 dark:text-slate-400 font-medium">
+                        Targa auto
+                      </span>
+                      {carProfile.plate && (
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500 font-mono">
+                          Da Macchina: {carProfile.plate}
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <Car className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        maxLength={24}
+                        autoCapitalize="characters"
+                        placeholder={carProfile.plate || 'Es. EA218ES'}
+                        value={fVehiclePlate}
+                        onChange={(e) => {
+                          const prevPlate = fVehiclePlate.trim().toUpperCase();
+                          const nextPlate = e.target.value.toUpperCase();
+                          setFVehiclePlate(nextPlate);
+                          const cleanNext = nextPlate.trim();
+                          if (prevPlate && cleanNext && prevPlate !== cleanNext) {
+                            setFTitle((prevTitle) => {
+                              const escaped = prevPlate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                              const re = new RegExp(`\\(([^)]*?)\\b${escaped}\\b([^)]*)\\)`, 'i');
+                              if (re.test(prevTitle)) {
+                                return prevTitle
+                                  .replace(re, (_m, before, after) => `(${before}${cleanNext}${after})`)
+                                  .slice(0, 80);
+                              }
+                              return prevTitle;
+                            });
+                          }
+                        }}
+                        className="w-full h-11 md:h-9 pl-9 pr-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono uppercase tracking-wider text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
+                  </label>
+                )}
 
                 {fIsQuick ? (
                   <label className="space-y-1 block">
@@ -5076,138 +5664,216 @@ export function RemindersView({
                 </label>
 
                 {!fIsQuick && onUploadLinkedDocument && (
-                  <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1.5">
-                        <Paperclip className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
-                        <span>Documenti allegati (PDF o foto, opz.)</span>
+                  <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border font-semibold text-xs text-emerald-800 bg-emerald-50 border-emerald-300 dark:text-emerald-200 dark:bg-emerald-500/20 dark:border-emerald-400/60">
+                        <Paperclip className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300 shrink-0" />
+                        <span>
+                          Allegati (
+                          {!editingId
+                            ? fPendingFiles.length
+                            : (() => {
+                                const ed = reminders.find((r) => r.id === editingId);
+                                if (!ed) return 0;
+                                const edQ = resolveReminderQuietanza(ed, carDocuments);
+                                const raw = getLinkedDocumentsForReminder(
+                                  allDocuments,
+                                  ed.id,
+                                  ed.quietanzaDocId,
+                                  ed.sourceDocId
+                                );
+                                return raw.filter((d) => !edQ?.linkedDoc?.id || d.id !== edQ.linkedDoc.id).length;
+                              })()}
+                          )
+                        </span>
                       </span>
+
+                      <button
+                        type="button"
+                        disabled={Boolean(editingId && uploadingDocReminderId === editingId)}
+                        onClick={() => {
+                          if (!editingId) {
+                            modalDocInputRef.current?.click();
+                          } else {
+                            const ed = reminders.find((r) => r.id === editingId);
+                            if (ed) {
+                              linkedDocTargetRef.current = ed;
+                              linkedDocInputRef.current?.click();
+                            }
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 min-h-[38px] md:min-h-0 px-2.5 py-1.5 text-xs md:text-[11px] font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg md:rounded-md transition-colors disabled:opacity-50"
+                      >
+                        {editingId && uploadingDocReminderId === editingId ? (
+                          <Loader2 className="w-3.5 h-3.5 md:w-3 md:h-3 animate-spin shrink-0" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5 md:w-3 md:h-3 shrink-0" />
+                        )}
+                        <span>
+                          {editingId && uploadingDocReminderId === editingId
+                            ? 'Carico...'
+                            : !editingId && fPendingFiles.length > 0
+                              ? 'Allega altro'
+                              : isMortgageForm && !editingId
+                                ? 'Allega contratto / file'
+                                : 'Allega file'}
+                        </span>
+                      </button>
                     </div>
 
                     {!editingId ? (
                       <div className="space-y-1.5">
-                        {fPendingFiles.map((file, idx) => (
-                          <div
-                            key={`${file.name}-${file.size}-${idx}`}
-                            className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                  {file.name}
-                                </div>
-                                <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                  {formatFileSize(file.size)} · Verrà salvato in Documenti
+                        {fPendingFiles.map((file, idx) => {
+                          const isImg = file.type.startsWith('image/');
+                          return (
+                            <div
+                              key={`${file.name}-${file.size}-${idx}`}
+                              className="flex items-center justify-between gap-2 rounded-lg md:rounded-md min-h-[44px] md:min-h-0 px-2.5 py-2 md:px-2 md:py-1.5 text-xs md:text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800"
+                            >
+                              <div className="min-w-0 flex items-center gap-2 md:gap-1.5">
+                                {isImg ? (
+                                  <ImageIcon className="w-4 h-4 md:w-3.5 md:h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                                ) : (
+                                  <FileText className="w-4 h-4 md:w-3.5 md:h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="text-slate-800 dark:text-slate-200 font-medium truncate">
+                                    {file.name}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                    <span className="px-1.5 py-0.5 rounded border font-medium bg-sky-50 border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-sky-300">
+                                      In coda
+                                    </span>
+                                    <span>{formatFileSize(file.size)}</span>
+                                  </div>
                                 </div>
                               </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFPendingFiles((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                aria-label={`Rimuovi ${file.name}`}
+                                className="w-9 h-9 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center rounded-lg md:rounded text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setFPendingFiles((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              aria-label={`Rimuovi ${file.name}`}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => modalDocInputRef.current?.click()}
-                          className="w-full min-h-[42px] md:min-h-[36px] px-3 py-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
-                        >
-                          <Paperclip className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            {fPendingFiles.length > 0
-                              ? 'Allega un altro documento'
-                              : isMortgageForm
-                                ? 'Allega contratto mutuo, piano ammortamento o altri file'
-                                : 'Allega documenti (PDF o foto)'}
-                          </span>
-                        </button>
+                          );
+                        })}
                       </div>
                     ) : (
                       (() => {
                         const editedItem = reminders.find((r) => r.id === editingId);
                         if (!editedItem) return null;
-                        const linkedDocs = getLinkedDocumentsForReminder(
+                        const editedQ = resolveReminderQuietanza(editedItem, carDocuments);
+                        const rawLinkedDocs = getLinkedDocumentsForReminder(
                           allDocuments,
                           editedItem.id,
                           editedItem.quietanzaDocId,
                           editedItem.sourceDocId
                         );
-                        const isUploadingDoc = uploadingDocReminderId === editedItem.id;
+                        const linkedDocs = editedQ?.linkedDoc?.id
+                          ? rawLinkedDocs.filter((d) => d.id !== editedQ.linkedDoc!.id)
+                          : rawLinkedDocs;
                         return (
                           <div className="space-y-1.5">
-                            {linkedDocs.map((doc) => (
-                              <div
-                                key={doc.id}
-                                className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-500/35"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => handlePreviewLinkedDocument(editedItem, doc)}
-                                  className="min-w-0 flex-1 flex items-center gap-2 text-left"
+                            {linkedDocs.map((doc) => {
+                              const docDisplayName = resolveDocumentDisplayFileName(
+                                doc.title,
+                                doc.fileName
+                              );
+                              const isImg = doc.fileMime?.startsWith('image/');
+                              const isDownloadingDoc = downloadingAttachmentKey === doc.id;
+                              return (
+                                <div
+                                  key={doc.id}
+                                  className="flex items-center justify-between gap-2 rounded-lg md:rounded-md min-h-[44px] md:min-h-0 px-2.5 py-2 md:px-2 md:py-1.5 text-xs md:text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800"
                                 >
-                                  <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                      {doc.fileName || doc.title}
-                                    </div>
-                                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                      {doc.fileSize ? formatFileSize(doc.fileSize) : 'Salvato in Documenti'}
+                                  <div className="min-w-0 flex items-center gap-2 md:gap-1.5">
+                                    {isImg ? (
+                                      <ImageIcon className="w-4 h-4 md:w-3.5 md:h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                                    ) : (
+                                      <FileText className="w-4 h-4 md:w-3.5 md:h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                    )}
+                                    <div className="min-w-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePreviewLinkedDocument(editedItem, doc)}
+                                        className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
+                                        title={`Apri: ${docDisplayName}`}
+                                      >
+                                        {docDisplayName}
+                                      </button>
+                                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                        <span className="px-1.5 py-0.5 rounded border font-medium bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-500/15 dark:border-indigo-500/35 dark:text-indigo-300">
+                                          {doc.category || 'Documento'}
+                                        </span>
+                                        {doc.fileSize ? (
+                                          <span>{formatFileSize(doc.fileSize)}</span>
+                                        ) : null}
+                                      </div>
                                     </div>
                                   </div>
-                                </button>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => handlePreviewLinkedDocument(editedItem, doc)}
-                                    className="px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold"
-                                  >
-                                    Apri
-                                  </button>
-                                  {onDeleteLinkedDocument && (
+                                  <div className="flex items-center justify-end gap-1 shrink-0">
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        setPendingDeleteLinkedDoc({
-                                          doc,
-                                          reminderTitle: editedItem.title,
-                                        })
-                                      }
-                                      aria-label={`Rimuovi ${doc.fileName || doc.title}`}
-                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                                      onClick={() => handlePreviewLinkedDocument(editedItem, doc)}
+                                      title="Apri anteprima"
+                                      aria-label={`Apri ${docDisplayName}`}
+                                      className="w-9 h-9 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg md:rounded transition-colors"
                                     >
-                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <ExternalLink className="w-4 h-4 md:w-3.5 md:h-3.5" />
                                     </button>
-                                  )}
+                                    {doc.attachmentKey && (
+                                      <button
+                                        type="button"
+                                        disabled={isDownloadingDoc}
+                                        onClick={() => void handleDownloadReminderAttachment(editedItem, doc)}
+                                        title="Scarica allegato"
+                                        aria-label={`Scarica ${docDisplayName}`}
+                                        className="w-9 h-9 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded-lg md:rounded transition-colors disabled:opacity-50"
+                                      >
+                                        {isDownloadingDoc ? (
+                                          <Loader2 className="w-4 h-4 md:w-3.5 md:h-3.5 animate-spin" />
+                                        ) : (
+                                          <Download className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                                        )}
+                                      </button>
+                                    )}
+                                    {onUnlinkLinkedDocument && (
+                                      <button
+                                        type="button"
+                                        disabled={deletingLinkedDoc}
+                                        onClick={() => void handleUnlinkLinkedDoc(editedItem, doc)}
+                                        title="Scollega dal promemoria (mantiene il file in Documenti)"
+                                        aria-label={`Scollega ${docDisplayName}`}
+                                        className="w-9 h-9 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded-lg md:rounded transition-colors disabled:opacity-50"
+                                      >
+                                        <Unlink className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                                      </button>
+                                    )}
+                                    {onDeleteLinkedDocument && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPendingDeleteLinkedDoc({
+                                            doc,
+                                            reminderId: editedItem.id,
+                                            reminderTitle: editedItem.title,
+                                          })
+                                        }
+                                        title="Rimuovi allegato"
+                                        aria-label={`Rimuovi ${docDisplayName}`}
+                                        className="w-9 h-9 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg md:rounded transition-colors"
+                                      >
+                                        <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
-                            <button
-                              type="button"
-                              disabled={isUploadingDoc}
-                              onClick={() => {
-                                linkedDocTargetRef.current = editedItem;
-                                linkedDocInputRef.current?.click();
-                              }}
-                              className="w-full min-h-[42px] md:min-h-[36px] px-3 py-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-                            >
-                              {isUploadingDoc ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                              ) : (
-                                <Paperclip className="w-3.5 h-3.5 shrink-0" />
-                              )}
-                              <span>
-                                {isUploadingDoc
-                                  ? 'Caricamento documento...'
-                                  : 'Allega documento (PDF o foto)'}
-                              </span>
-                            </button>
+                              );
+                            })}
                           </div>
                         );
                       })()
@@ -5614,75 +6280,102 @@ export function RemindersView({
                 Rimuovere la quietanza allegata?
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Il file verrà scollegato dal promemoria &quot;{pendingDeleteQuietanza.title}&quot; e rimosso dall&apos;archivio.
+                Puoi soltanto scollegare la quietanza da &quot;{pendingDeleteQuietanza.title}&quot; mantenendo il file in Documenti, oppure eliminarla definitivamente.
               </p>
             </div>
           </div>
-          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
             <button
               type="button"
               disabled={deletingQuietanza}
               onClick={() => setPendingDeleteQuietanza(null)}
-              className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+              className="min-h-[46px] md:min-h-[38px] px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
             >
               Annulla
+            </button>
+            <button
+              type="button"
+              disabled={deletingQuietanza}
+              onClick={() => void handleUnlinkQuietanza(pendingDeleteQuietanza)}
+              className="flex-1 md:flex-initial min-h-[46px] md:min-h-[38px] px-3.5 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-100 dark:bg-amber-500/20 hover:bg-amber-200 dark:hover:bg-amber-500/30 rounded-xl inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              <Unlink className="w-3.5 h-3.5 shrink-0" />
+              <span>Scollega soltanto</span>
             </button>
             <button
               type="button"
               disabled={deletingQuietanza}
               onClick={() => void confirmDeleteQuietanza()}
-              className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl disabled:opacity-50"
+              className="flex-1 md:flex-initial min-h-[46px] md:min-h-[38px] px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl disabled:opacity-50"
             >
-              {deletingQuietanza ? 'Rimozione...' : 'Rimuovi'}
+              {deletingQuietanza ? 'Eliminazione...' : 'Elimina file'}
             </button>
           </div>
         </SwipeableSheet>
       )}
 
-      {/* ==================== MODAL / BOTTOM SHEET: ELIMINA DOCUMENTO ALLEGATO ==================== */}
-      {pendingDeleteLinkedDoc && !readOnly && (
-        <SwipeableSheet
-          mobileBreakpoint="md"
-          disabled={deletingLinkedDoc}
-          onDismiss={() => setPendingDeleteLinkedDoc(null)}
-          backdropClassName="fixed inset-0 z-[90] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 animate-sheet-slide-up"
-          ariaLabel={`Rimuovere ${pendingDeleteLinkedDoc.doc.fileName || pendingDeleteLinkedDoc.doc.title}`}
-        >
-          <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
-          <div className="flex items-start gap-3">
-            <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
-              <AlertTriangle className="w-5 h-5" />
+      {/* ==================== MODAL / BOTTOM SHEET: SCOLLEGA / ELIMINA DOCUMENTO ALLEGATO ==================== */}
+      {pendingDeleteLinkedDoc && !readOnly && (() => {
+        const pendingDocDisplayName = resolveDocumentDisplayFileName(
+          pendingDeleteLinkedDoc.doc.title,
+          pendingDeleteLinkedDoc.doc.fileName
+        );
+        const linkedRem = reminders.find((r) => r.id === pendingDeleteLinkedDoc.reminderId);
+        return (
+          <SwipeableSheet
+            mobileBreakpoint="md"
+            disabled={deletingLinkedDoc}
+            onDismiss={() => setPendingDeleteLinkedDoc(null)}
+            backdropClassName="fixed inset-0 z-[90] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+            sheetClassName="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 animate-sheet-slide-up"
+            ariaLabel={`Gestire collegamento ${pendingDocDisplayName}`}
+          >
+            <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Scollegare o eliminare il documento?
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Puoi scollegare &quot;{pendingDocDisplayName}&quot; dal promemoria &quot;{pendingDeleteLinkedDoc.reminderTitle}&quot; mantenendo intatto il file in Documenti, oppure eliminarlo del tutto.
+                </p>
+              </div>
             </div>
-            <div className="space-y-1">
-              <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100">
-                Rimuovere il documento allegato?
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Il file &quot;{pendingDeleteLinkedDoc.doc.fileName || pendingDeleteLinkedDoc.doc.title}&quot; verrà rimosso dal promemoria &quot;{pendingDeleteLinkedDoc.reminderTitle}&quot; e dall&apos;archivio Documenti.
-              </p>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={deletingLinkedDoc}
+                onClick={() => setPendingDeleteLinkedDoc(null)}
+                className="min-h-[46px] md:min-h-[38px] px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+              >
+                Annulla
+              </button>
+              {onUnlinkLinkedDocument && linkedRem && (
+                <button
+                  type="button"
+                  disabled={deletingLinkedDoc}
+                  onClick={() => void handleUnlinkLinkedDoc(linkedRem, pendingDeleteLinkedDoc.doc)}
+                  className="flex-1 md:flex-initial min-h-[46px] md:min-h-[38px] px-3.5 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-100 dark:bg-amber-500/20 hover:bg-amber-200 dark:hover:bg-amber-500/30 rounded-xl inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Unlink className="w-3.5 h-3.5 shrink-0" />
+                  <span>Scollega soltanto</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={deletingLinkedDoc}
+                onClick={() => void confirmDeleteLinkedDoc()}
+                className="flex-1 md:flex-initial min-h-[46px] md:min-h-[38px] px-3.5 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl disabled:opacity-50"
+              >
+                {deletingLinkedDoc ? 'Eliminazione...' : 'Elimina file'}
+              </button>
             </div>
-          </div>
-          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              disabled={deletingLinkedDoc}
-              onClick={() => setPendingDeleteLinkedDoc(null)}
-              className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
-            >
-              Annulla
-            </button>
-            <button
-              type="button"
-              disabled={deletingLinkedDoc}
-              onClick={() => void confirmDeleteLinkedDoc()}
-              className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl disabled:opacity-50"
-            >
-              {deletingLinkedDoc ? 'Rimozione...' : 'Rimuovi'}
-            </button>
-          </div>
-        </SwipeableSheet>
-      )}
+          </SwipeableSheet>
+        );
+      })()}
 
       {/* ==================== MODAL / BOTTOM SHEET: ELIMINA PROMEMORIA ==================== */}
       {pendingDelete && (

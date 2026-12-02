@@ -61,6 +61,7 @@ interface RecurringDocumentsSectionProps {
   onDownloadDocument: (doc: HomeDocumentRecord) => void;
   onEditDocument: (doc: HomeDocumentRecord) => void;
   unencryptedSensitiveDocIds?: Set<string>;
+  embeddedInSection?: boolean;
 }
 
 type CadenceFilter = 'all' | RecurringCadence;
@@ -186,6 +187,7 @@ export function RecurringDocumentsSection({
   onDownloadDocument,
   onEditDocument,
   unencryptedSensitiveDocIds,
+  embeddedInSection = false,
 }: RecurringDocumentsSectionProps) {
   const [cadenceFilter, setCadenceFilter] = useState<CadenceFilter>('all');
   const [cedolinoHolderFilter, setCedolinoHolderFilter] = useState<'all' | CedolinoHolder>('all');
@@ -578,7 +580,11 @@ export function RecurringDocumentsSection({
       />
 
       {/* Compact Control & Summary Strip */}
-      <div className="px-4 sm:px-5 py-3 bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+      <div
+        className={`${
+          embeddedInSection ? 'px-3.5 py-2.5' : 'px-4 sm:px-5 py-3'
+        } bg-slate-50/75 dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3`}
+      >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
           <span>
             <strong className="font-semibold text-emerald-700 dark:text-emerald-400">
@@ -642,8 +648,14 @@ export function RecurringDocumentsSection({
         </div>
       </div>
 
-      {/* Cards Grid */}
-      <div className="p-2.5 sm:p-4 lg:p-5 bg-slate-50/40 dark:bg-slate-950/30 grid grid-cols-1 lg:grid-cols-2 grid-flow-row-dense gap-3.5 sm:gap-4">
+      {/* Cards Grid / Embedded Flat Rows */}
+      <div
+        className={
+          embeddedInSection
+            ? 'divide-y divide-slate-200/80 dark:divide-slate-800 bg-transparent grid grid-cols-1'
+            : 'p-2.5 sm:p-4 lg:p-5 bg-slate-50/40 dark:bg-slate-950/30 grid grid-cols-1 lg:grid-cols-2 grid-flow-row-dense gap-3.5 sm:gap-4'
+        }
+      >
         {filteredSummaries.map(({ template: tpl, matchedDocs, state, statusLabel }) => {
           const Icon = getTemplateIcon(tpl.id);
           const iconColors = getTemplateIconClasses(tpl.id);
@@ -717,9 +729,13 @@ export function RecurringDocumentsSection({
           return (
             <article
               key={tpl.id}
-              className={`bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col gap-3.5 sm:gap-4 ${
-                isCedolinoCard ? 'lg:col-span-2' : ''
-              }`}
+              className={
+                embeddedInSection
+                  ? 'bg-transparent px-3.5 py-4 flex flex-col gap-3.5'
+                  : `bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col gap-3.5 sm:gap-4 ${
+                      isCedolinoCard ? 'lg:col-span-2' : ''
+                    }`
+              }
             >
               {/* Header: Icon + Title + Unboxed Metadata & Status */}
               <div className="flex items-start gap-3.5">
@@ -891,7 +907,13 @@ export function RecurringDocumentsSection({
 
                   {/* Expandable Step-by-Step Guide */}
                   {guideOpen && (
-                    <ol className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 rounded-xl px-3.5 py-2.5 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+                    <ol
+                      className={`rounded-xl px-3.5 py-2.5 space-y-1.5 text-xs text-slate-700 dark:text-slate-300 ${
+                        embeddedInSection
+                          ? 'bg-slate-50 dark:bg-slate-800/45'
+                          : 'bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800'
+                      }`}
+                    >
                       {tpl.steps.map((step, idx) => (
                         <li
                           key={`${tpl.id}-step-${idx}`}
@@ -1003,7 +1025,11 @@ export function RecurringDocumentsSection({
                         return (
                           <div
                             key={stateKey}
-                            className="rounded-xl border border-slate-200/75 dark:border-slate-800/90 bg-white dark:bg-slate-900/80 overflow-hidden"
+                            className={
+                              embeddedInSection
+                                ? 'space-y-1'
+                                : 'rounded-xl border border-slate-200/75 dark:border-slate-800/90 bg-white dark:bg-slate-900/80 overflow-hidden'
+                            }
                           >
                             <button
                               type="button"
@@ -1014,7 +1040,11 @@ export function RecurringDocumentsSection({
                                 }))
                               }
                               aria-expanded={isYearOpen}
-                              className="w-full min-h-[40px] md:min-h-0 px-3 sm:px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50/90 dark:hover:bg-slate-800/50 transition-colors"
+                              className={`w-full min-h-[40px] md:min-h-0 px-3 sm:px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors ${
+                                embeddedInSection
+                                  ? 'rounded-xl bg-slate-100/85 dark:bg-slate-800/60 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                                  : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/50'
+                              }`}
                             >
                               <span className="flex items-center gap-1.5 tabular-nums">
                                 {isYearOpen ? (
@@ -1030,7 +1060,13 @@ export function RecurringDocumentsSection({
                             </button>
 
                             {isYearOpen && (
-                              <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border-t border-slate-100 dark:border-slate-800/90">
+                              <div
+                                className={`divide-y divide-slate-100 dark:divide-slate-800/80 ${
+                                  embeddedInSection
+                                    ? 'pt-0.5'
+                                    : 'border-t border-slate-100 dark:border-slate-800/90'
+                                }`}
+                              >
                                 {sortedItems.map(({ doc, month, year }) => {
                                   const localFile = doc.attachmentKey
                                     ? vaultMeta[doc.attachmentKey]
@@ -1087,7 +1123,9 @@ export function RecurringDocumentsSection({
                                   return (
                                     <div
                                       key={doc.id}
-                                      className="px-2.5 sm:px-3.5 py-2 flex items-center justify-between gap-2 text-xs hover:bg-slate-50/75 dark:hover:bg-slate-800/35 transition-colors"
+                                      className={`${
+                                        embeddedInSection ? 'px-0.5 py-2' : 'px-2.5 sm:px-3.5 py-2'
+                                      } flex items-center justify-between gap-2 text-xs hover:bg-slate-50/75 dark:hover:bg-slate-800/35 transition-colors`}
                                     >
                                       <button
                                         type="button"
@@ -1287,11 +1325,15 @@ export function RecurringDocumentsSection({
                           return (
                             <div
                               key={block.key}
-                              className={`rounded-xl bg-slate-50/80 dark:bg-slate-950/45 border border-slate-200/75 dark:border-slate-800/80 p-3 sm:p-4 space-y-2.5 sm:space-y-3 ${
-                                block.key === 'unassigned' && cedolinoHolderFilter === 'all'
-                                  ? 'lg:col-span-2'
-                                  : ''
-                              }`}
+                              className={
+                                embeddedInSection
+                                  ? 'pt-3.5 border-t border-slate-200/75 dark:border-slate-800/80 first:pt-0 first:border-t-0 space-y-2.5'
+                                  : `rounded-xl bg-slate-50/80 dark:bg-slate-950/45 border border-slate-200/75 dark:border-slate-800/80 p-3 sm:p-4 space-y-2.5 sm:space-y-3 ${
+                                      block.key === 'unassigned' && cedolinoHolderFilter === 'all'
+                                        ? 'lg:col-span-2'
+                                        : ''
+                                    }`
+                              }
                             >
                               <div className="flex items-center justify-between gap-2.5">
                                 <div className="min-w-0 flex items-center gap-2.5 flex-1">
@@ -1409,7 +1451,13 @@ export function RecurringDocumentsSection({
                                   </div>
 
                                   {holderGuideOpen && (
-                                    <ol className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl px-3 py-2.5 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+                                    <ol
+                                      className={`rounded-xl px-3 py-2.5 space-y-1.5 text-xs text-slate-700 dark:text-slate-300 ${
+                                        embeddedInSection
+                                          ? 'bg-slate-50 dark:bg-slate-800/45'
+                                          : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800'
+                                      }`}
+                                    >
                                       {holderCfg.steps.map((step, idx) => (
                                         <li
                                           key={`${holderGuideKey}-step-${idx}`}
@@ -1427,7 +1475,13 @@ export function RecurringDocumentsSection({
                               )}
 
                               {block.docs.length === 0 ? (
-                                <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40 px-4 py-5 text-center space-y-2">
+                                <div
+                                  className={`rounded-xl px-4 py-4 text-center space-y-2 ${
+                                    embeddedInSection
+                                      ? 'bg-slate-50/90 dark:bg-slate-800/40'
+                                      : 'border border-dashed border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40 py-5'
+                                  }`}
+                                >
                                   <p className="text-xs text-slate-500 dark:text-slate-400">
                                     Nessun cedolino salvato per {block.label}.
                                   </p>
@@ -1491,7 +1545,13 @@ export function RecurringDocumentsSection({
                     )}
                   </div>
 
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 overflow-hidden">
+                  <div
+                    className={
+                      embeddedInSection
+                        ? 'divide-y divide-slate-100 dark:divide-slate-800/80 border-t border-slate-100 dark:border-slate-800/80'
+                        : 'divide-y divide-slate-100 dark:divide-slate-800/80 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 overflow-hidden'
+                    }
+                  >
                     {visibleDocs.map((doc) => {
                       const localFile = doc.attachmentKey
                         ? vaultMeta[doc.attachmentKey]
@@ -1503,7 +1563,9 @@ export function RecurringDocumentsSection({
                       return (
                         <div
                           key={doc.id}
-                          className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                          className={`${
+                            embeddedInSection ? 'px-0.5 py-2.5' : 'px-3 py-2.5'
+                          } flex items-center justify-between gap-2 text-xs`}
                         >
                           <button
                             type="button"
