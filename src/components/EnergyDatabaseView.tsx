@@ -1264,9 +1264,9 @@ export function EnergyDatabaseView({
 
   const bestCombo = combinationRanking[0];
 
-  type EnergySectionId = 'autopilot' | 'mappa' | 'classifica' | 'accensioni' | 'dettaglio';
+  type EnergySectionId = 'mappa' | 'classifica' | 'accensioni' | 'dettaglio';
   const DEFAULT_ENERGY_SECTION_ORDER = useMemo<readonly EnergySectionId[]>(
-    () => ['autopilot', 'mappa', 'classifica', 'accensioni', 'dettaglio'],
+    () => ['mappa', 'classifica', 'accensioni', 'dettaglio'],
     []
   );
   const {
@@ -1287,9 +1287,6 @@ export function EnergyDatabaseView({
   const visibleEnergySections = useMemo<EnergySectionId[]>(
     () =>
       energySectionOrder.filter((id) => {
-        if (id === 'autopilot') {
-          return Boolean(isAutopilotVisible && onActivateAutopilot && onTurnOffAutopilot);
-        }
         if (id === 'mappa') return isMapVisible;
         if (id === 'classifica') return isClassificaVisible;
         if (id === 'accensioni') return isAccensioniVisible;
@@ -1298,9 +1295,6 @@ export function EnergyDatabaseView({
       }),
     [
       energySectionOrder,
-      isAutopilotVisible,
-      onActivateAutopilot,
-      onTurnOffAutopilot,
       isMapVisible,
       isClassificaVisible,
       isAccensioniVisible,
@@ -1314,11 +1308,6 @@ export function EnergyDatabaseView({
 
   const energyDragMetaMap = useMemo<Record<EnergySectionId, DragOverlaySectionMeta>>(
     () => ({
-      autopilot: {
-        title: 'Autopilot Clima Giornaliero',
-        icon: <Clock className="w-4 h-4" />,
-        iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-      },
       mappa: {
         title: `Mappa Annuale ${selectedYear}`,
         icon: <LayoutGrid className="w-4 h-4" />,
@@ -1575,45 +1564,23 @@ export function EnergyDatabaseView({
         </div>
       </div>
 
+      {isAutopilotVisible && onActivateAutopilot && onTurnOffAutopilot && (
+        <ClimateAutopilotCard
+          autopilot={climateAutopilot}
+          todaySessions={todaySessions}
+          todayVmcMax={todayVmcMax}
+          readOnly={readOnly}
+          onActivateAutopilot={onActivateAutopilot}
+          onTurnOffAutopilot={onTurnOffAutopilot}
+        />
+      )}
+
       <div className="space-y-6">
       {visibleEnergySections.map((energySecId) => {
         const isEnergyDragged = energyDragState?.sectionId === energySecId;
         const reorderEnergyCls = `transition-[transform,opacity] duration-200 ${
           isEnergyDragged ? 'opacity-40 scale-[0.985]' : ''
         }`;
-
-        if (energySecId === 'autopilot' && isAutopilotVisible && onActivateAutopilot && onTurnOffAutopilot) {
-          return (
-            <div key="autopilot" ref={getEnergySectionRef('autopilot')} className={reorderEnergyCls}>
-              {visibleEnergySections.length > 1 && (
-                <div
-                  {...getEnergyHeaderHoldProps('autopilot', visibleEnergySections)}
-                  className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none"
-                >
-                  <span
-                    role="presentation"
-                    data-section-grip="true"
-                    onClick={(e) => e.stopPropagation()}
-                    title="Trascina per riordinare la sezione"
-                    aria-label="Trascina per riordinare Autopilot Clima"
-                    className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                  >
-                    <GripVertical className="w-4 h-4" />
-                  </span>
-                  <span>Autopilot Clima</span>
-                </div>
-              )}
-              <ClimateAutopilotCard
-                autopilot={climateAutopilot}
-                todaySessions={todaySessions}
-                todayVmcMax={todayVmcMax}
-                readOnly={readOnly}
-                onActivateAutopilot={onActivateAutopilot}
-                onTurnOffAutopilot={onTurnOffAutopilot}
-              />
-            </div>
-          );
-        }
 
         if (energySecId === 'mappa' && isMapVisible) {
           return (

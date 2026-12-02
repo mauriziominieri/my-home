@@ -5,14 +5,12 @@ import {
   Clock,
   Droplets,
   Flame,
-  GripVertical,
   Minus,
   Pencil,
   Plus,
   Search,
   ShieldCheck,
   Snowflake,
-  Sparkles,
   Thermometer,
   Trash2,
   Wind,
@@ -56,8 +54,6 @@ import {
   toggleSort,
 } from './SortableHeader';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
-import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
-import { useReorderableSections } from '../hooks/useReorderableSections';
 
 interface DomoticsViewProps {
   config: HomeSystemConfig;
@@ -82,13 +78,6 @@ interface DomoticsViewProps {
 
 type DomoticsTabId = 'log' | 'ariston' | 'neasmart' | 'tutte';
 type SessionFilterId = 'tutte' | 'riscaldamento' | 'raffrescamento' | 'vmc';
-type DomoticsSectionId = 'autopilot' | 'log' | 'ariston' | 'neasmart';
-const DOMOTICS_SECTION_DEFAULT_ORDER: readonly DomoticsSectionId[] = [
-  'autopilot',
-  'log',
-  'ariston',
-  'neasmart',
-];
 
 const ARISTON_MODES: { value: AristonMode; label: string }[] = [
   { value: 'riscaldamento', label: 'Riscaldamento' },
@@ -492,78 +481,7 @@ export function DomoticsView({
   const showNeaSmartSection = activeTab === 'neasmart' || activeTab === 'tutte';
 
   const latestLogReading = climateLogs[0] ? readingsByDate.get(climateLogs[0].date) : undefined;
-
-  const {
-    sectionOrder,
-    dragState,
-    dragInitialIndexRef,
-    dragSlotPitch,
-    setVisibleIds,
-    getSectionRef,
-    getDragSlotRef,
-    getHeaderHoldProps,
-  } = useReorderableSections<DomoticsSectionId>(
-    'myhome_domotics_section_order_v1',
-    DOMOTICS_SECTION_DEFAULT_ORDER
-  );
-
-  const visibleSectionIds = useMemo(() => {
-    const hasAutopilot = Boolean(showLogSection && onActivateAutopilot && onTurnOffAutopilot);
-    return sectionOrder.filter((id) => {
-      if (id === 'autopilot') return hasAutopilot;
-      if (id === 'log') return showLogSection;
-      if (id === 'ariston') return showAristonSection;
-      if (id === 'neasmart') return showNeaSmartSection;
-      return false;
-    });
-  }, [
-    sectionOrder,
-    showLogSection,
-    showAristonSection,
-    showNeaSmartSection,
-    onActivateAutopilot,
-    onTurnOffAutopilot,
-  ]);
-
-  useEffect(() => {
-    setVisibleIds(visibleSectionIds);
-  }, [visibleSectionIds, setVisibleIds]);
-
-  const sectionMetaMap: Record<DomoticsSectionId, DragOverlaySectionMeta> = {
-    autopilot: {
-      title: 'Autopilot Clima Giornaliero',
-      subtitle: climateAutopilot?.active
-        ? `Attivo · ${climateAutopilot.targetTemp.toFixed(1)} °C`
-        : 'Pianificazione giornaliera automatica',
-      icon: <Sparkles className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-    },
-    log: {
-      title: 'Registro Accensioni NeaSmart',
-      subtitle: 'Sessioni giornaliere correlate ai consumi reali',
-      count: climateLogs.length,
-      icon: <Clock className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-    ariston: {
-      title: 'Pompa di Calore Ariston',
-      subtitle: `${aristonModeLabel} · Mandata ${config.floorFlowTemp}°C`,
-      icon: <Flame className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    },
-    neasmart: {
-      title: 'Deumidificatore NeaSmart',
-      subtitle: `${config.neasmartPower ? 'Attivo' : 'Standby'} · Target ${config.neasmartTargetHumidity}% UR`,
-      icon: <Droplets className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-  };
-
-  const aristonAndNeaAdjacent = (() => {
-    const aIdx = visibleSectionIds.indexOf('ariston');
-    const nIdx = visibleSectionIds.indexOf('neasmart');
-    return aIdx !== -1 && nIdx !== -1 && Math.abs(aIdx - nIdx) === 1;
-  })();
+  const aristonAndNeaAdjacent = showAristonSection && showNeaSmartSection;
 
   return (
     <div className="space-y-5">
@@ -711,79 +629,30 @@ export function DomoticsView({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {visibleSectionIds.map((secId) => {
-          if (secId === 'autopilot') {
-            return (
-              <section
-                key="autopilot"
-                ref={getSectionRef('autopilot')}
-                className="lg:col-span-2 relative"
-              >
-                <div
-                  {...getHeaderHoldProps('autopilot', visibleSectionIds)}
-                  className="flex items-center justify-between gap-2 px-1 pb-1.5 select-none"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Autopilot Clima"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Autopilot Clima
-                    </span>
-                  </div>
-                </div>
-                {onActivateAutopilot && onTurnOffAutopilot && (
-                  <ClimateAutopilotCard
-                    autopilot={climateAutopilot}
-                    todaySessions={todaySessions}
-                    todayVmcMax={todayVmcMax}
-                    readOnly={readOnly}
-                    onActivateAutopilot={onActivateAutopilot}
-                    onTurnOffAutopilot={onTurnOffAutopilot}
-                  />
-                )}
-              </section>
-            );
-          }
+        {showLogSection && onActivateAutopilot && onTurnOffAutopilot && (
+          <section className="lg:col-span-2 relative">
+            <ClimateAutopilotCard
+              autopilot={climateAutopilot}
+              todaySessions={todaySessions}
+              todayVmcMax={todayVmcMax}
+              readOnly={readOnly}
+              onActivateAutopilot={onActivateAutopilot}
+              onTurnOffAutopilot={onTurnOffAutopilot}
+            />
+          </section>
+        )}
 
-          if (secId === 'log') {
-            return (
-              <section
-                key="log"
-                ref={getSectionRef('log')}
-                className="lg:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs dark:shadow-none"
-              >
-                <div
-                  {...getHeaderHoldProps('log', visibleSectionIds)}
-                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800 select-none"
-                >
-                  <div className="flex items-start gap-2 min-w-0">
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Registro Accensioni NeaSmart"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                        Registro Accensioni NeaSmart (6 Stanze)
-                      </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                        Sessioni giornaliere correlate ai consumi reali e-distribuzione.
-                      </p>
-                    </div>
-                  </div>
+        {showLogSection && (
+          <section className="lg:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs dark:shadow-none">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Registro Accensioni NeaSmart (6 Stanze)
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                  Sessioni giornaliere correlate ai consumi reali e-distribuzione.
+                </p>
+              </div>
               {!readOnly && (
                 <button
                   type="button"
@@ -1178,45 +1047,26 @@ export function DomoticsView({
                 </tbody>
               </table>
             </div>
-              </section>
-            );
-          }
+          </section>
+        )}
 
-          if (secId === 'ariston') {
-            return (
-              <section
-                key="ariston"
-                ref={getSectionRef('ariston')}
-                className={`${
-                  aristonAndNeaAdjacent ? 'lg:col-span-1' : 'lg:col-span-2'
-                } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 space-y-5 shadow-xs dark:shadow-none ${
-                  readOnly ? 'pointer-events-none opacity-85' : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps('ariston', visibleSectionIds)}
-                  className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800 select-none"
-                >
-                  <div className="flex items-start gap-2 min-w-0">
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Pompa di Calore Ariston"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                        Pompa di Calore Ariston
-                      </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                        Impianto radiante a pavimento e Acqua Calda Sanitaria
-                      </p>
-                    </div>
-                  </div>
+        {showAristonSection && (
+          <section
+            className={`${
+              aristonAndNeaAdjacent ? 'lg:col-span-1' : 'lg:col-span-2'
+            } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 space-y-5 shadow-xs dark:shadow-none ${
+              readOnly ? 'pointer-events-none opacity-85' : ''
+            }`}
+          >
+            <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Pompa di Calore Ariston
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                  Impianto radiante a pavimento e Acqua Calda Sanitaria
+                </p>
+              </div>
                   {config.aristonMode === 'raffrescamento' ? (
                     <Snowflake className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
                   ) : (
@@ -1299,45 +1149,26 @@ export function DomoticsView({
                 disabled={saving}
                 onCommit={(val) => applyChange({ dhwTargetTemp: val })}
               />
-              </section>
-            );
-          }
+          </section>
+        )}
 
-          if (secId === 'neasmart') {
-            return (
-              <section
-                key="neasmart"
-                ref={getSectionRef('neasmart')}
-                className={`${
-                  aristonAndNeaAdjacent ? 'lg:col-span-1' : 'lg:col-span-2'
-                } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 space-y-5 shadow-xs dark:shadow-none ${
-                  readOnly ? 'pointer-events-none opacity-85' : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps('neasmart', visibleSectionIds)}
-                  className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800 select-none"
-                >
-                  <div className="flex items-start gap-2 min-w-0">
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Deumidificatore NeaSmart"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                        Deumidificatore NeaSmart
-                      </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                        Controllo igrometrico e sicurezza raffrescamento radiante
-                      </p>
-                    </div>
-                  </div>
+        {showNeaSmartSection && (
+          <section
+            className={`${
+              aristonAndNeaAdjacent ? 'lg:col-span-1' : 'lg:col-span-2'
+            } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 space-y-5 shadow-xs dark:shadow-none ${
+              readOnly ? 'pointer-events-none opacity-85' : ''
+            }`}
+          >
+            <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Deumidificatore NeaSmart
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                  Controllo igrometrico e sicurezza raffrescamento radiante
+                </p>
+              </div>
                   <Droplets className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
                 </div>
 
@@ -1449,22 +1280,9 @@ export function DomoticsView({
                 <Thermometer className="w-4 h-4 shrink-0" />
                 <span>Dati sincronizzati in tempo reale su Firestore.</span>
               </div>
-              </section>
-            );
-          }
-
-          return null;
-        })}
+          </section>
+        )}
       </div>
-
-      <SectionDragOverlay
-        dragState={dragState}
-        visibleIds={visibleSectionIds}
-        sectionMetaMap={sectionMetaMap}
-        initialIndex={dragInitialIndexRef.current}
-        slotPitch={dragSlotPitch}
-        getDragSlotRef={getDragSlotRef}
-      />
 
       {/* Bottom Sheet / Modal for Create or Edit Climate Session */}
       {sessionModalOpen && !readOnly && (

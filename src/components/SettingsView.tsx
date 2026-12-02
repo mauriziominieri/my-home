@@ -9,7 +9,6 @@ import {
   ExternalLink,
   FlaskConical,
   Globe,
-  GripVertical,
   HardDrive,
   Laptop,
   Loader2,
@@ -54,8 +53,6 @@ import {
   SimulatedOpsQueueList,
   SimulatedQueueContext,
 } from './SimulatedOpsQueueList';
-import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
-import { useReorderableSections } from '../hooks/useReorderableSections';
 import { BillRecord, HomeArticleRecord, HomeSystemConfig } from '../types/home';
 import {
   AppAccentPalette,
@@ -785,20 +782,6 @@ export function SettingsView({
   const showSyncCasa = activeTab === 'tutte' || activeTab === 'sync_casa';
   const showManutenzione = activeTab === 'tutte' || activeTab === 'manutenzione';
 
-  const {
-    sectionOrder: settingsSectionOrder,
-    dragState: settingsDragState,
-    dragInitialIndexRef: settingsDragInitialIndexRef,
-    dragSlotPitch: settingsDragSlotPitch,
-    setVisibleIds: setVisibleSettingsIds,
-    getSectionRef,
-    getDragSlotRef,
-    getHeaderHoldProps,
-  } = useReorderableSections<SettingsSectionId>(
-    'myhome_settings_section_order_v1',
-    DEFAULT_SETTINGS_SECTIONS
-  );
-
   const isSectionVisibleForTab = (secId: SettingsSectionId): boolean => {
     switch (secId) {
       case 'test_mode':
@@ -817,13 +800,9 @@ export function SettingsView({
     }
   };
 
-  const visibleSettingsSections = settingsSectionOrder.filter((secId) =>
+  const visibleSettingsSections = DEFAULT_SETTINGS_SECTIONS.filter((secId) =>
     isSectionVisibleForTab(secId)
   );
-
-  useEffect(() => {
-    setVisibleSettingsIds(visibleSettingsSections);
-  }, [visibleSettingsSections, setVisibleSettingsIds]);
 
   const getSettingsSpanClass = (secId: SettingsSectionId, idx: number): string => {
     if (WIDE_SETTINGS_SECTIONS.has(secId)) return 'lg:col-span-2';
@@ -843,63 +822,6 @@ export function SettingsView({
       return 'lg:col-span-2';
     }
     return 'lg:col-span-1';
-  };
-
-  const settingsSectionMetaMap: Record<SettingsSectionId, DragOverlaySectionMeta> = {
-    test_mode: {
-      title: 'Modalità Test Browser',
-      subtitle: settings.firestoreWritesDisabled ? '0 scritture Firestore' : 'Scritture dirette attive',
-      icon: <FlaskConical className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-brand-500/10 text-brand-600 dark:text-brand-400',
-    },
-    quota: {
-      title: 'Telemetria & Quota Firestore',
-      subtitle: 'Consumo giornaliero reads/writes',
-      icon: <Database className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-    appearance: {
-      title: 'Tema Visivo & Interfaccia',
-      subtitle: settings.theme === 'dark' ? 'Dark Mode' : 'Light Mode',
-      icon: <Palette className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-brand-500/10 text-brand-600 dark:text-brand-400',
-    },
-    gmail_sync: {
-      title: 'Sincronizzazione Gmail INBOX',
-      subtitle: isGmailConnected ? 'Account collegato' : 'Apps Script & Sync manuale',
-      icon: <Mail className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-    },
-    pod_tariff: {
-      title: 'Contatore POD & Tariffa',
-      subtitle: homeConfig.podCode,
-      icon: <Zap className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-    backend_server: {
-      title: 'Server Backend Ricerche',
-      subtitle: settings.backendApiUrl ? 'Backend remoto configurato' : 'Ricerca diretta browser',
-      icon: <Server className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-    local_cache: {
-      title: 'Cache Locale & Browser',
-      subtitle: `${storageStats.keyCount} chiavi salvate`,
-      icon: <HardDrive className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-    firebase_status: {
-      title: 'Stato Progetto Firebase',
-      subtitle: FIREBASE_PROJECT_ID,
-      icon: <Database className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-    db_cleanup: {
-      title: 'Pulizia & Coerenza DB Firestore',
-      subtitle: 'Audit e rimozione record obsoleti',
-      icon: <Trash2 className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
-    },
   };
 
   const settingsTabs: { id: SettingsTabId; label: string; badge?: number }[] = [
@@ -1001,7 +923,7 @@ export function SettingsView({
         })}
       </div>
 
-      {/* ==================== SEZIONI IMPOSTAZIONI RIORDINABILI ==================== */}
+      {/* ==================== SEZIONI IMPOSTAZIONI ==================== */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
         {visibleSettingsSections.map((secId, idx) => {
           const spanClass = getSettingsSpanClass(secId, idx);
@@ -1010,33 +932,15 @@ export function SettingsView({
               return (
                 <section
                   key={secId}
-                  ref={getSectionRef(secId)}
                   className={`${spanClass} rounded-2xl p-4 sm:p-5 border transition-all ${
                     !settings.firestoreWritesDisabled
                       ? 'bg-amber-50/80 border-amber-300 dark:bg-amber-950/25 dark:border-amber-500/40'
                       : cardCls
-                  } ${
-                    settingsDragState?.sectionId === secId
-                      ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                      : ''
                   }`}
                 >
                   <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
                     <div className="space-y-1.5 max-w-2xl">
-                      <div
-                        {...getHeaderHoldProps(secId, visibleSettingsSections)}
-                        className="flex items-start gap-2.5 select-none"
-                      >
-                        <span
-                          role="presentation"
-                          data-section-grip="true"
-                          onClick={(e) => e.stopPropagation()}
-                          title="Trascina per riordinare la sezione"
-                          aria-label="Trascina per riordinare Modalità Test Browser"
-                          className="inline-flex items-center justify-center w-8 h-8 -ml-1 mt-0.5 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                        >
-                          <GripVertical className="w-4 h-4" />
-                        </span>
+                      <div className="flex items-start gap-2.5">
                         <div
                           className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                             !settings.firestoreWritesDisabled
@@ -1268,29 +1172,11 @@ export function SettingsView({
               return (
                 <section
                   key={secId}
-                  ref={getSectionRef(secId)}
-                  className={`${cardCls} ${spanClass} ${
-                    settingsDragState?.sectionId === secId
-                      ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                      : ''
-                  }`}
+                  className={`${cardCls} ${spanClass}`}
                 >
-                  <div
-                    {...getHeaderHoldProps(secId, visibleSettingsSections)}
-                    className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4 select-none"
-                  >
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
                     <div className="space-y-1">
                       <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                        <span
-                          role="presentation"
-                          data-section-grip="true"
-                          onClick={(e) => e.stopPropagation()}
-                          title="Trascina per riordinare la sezione"
-                          aria-label="Trascina per riordinare Telemetria e Quota"
-                          className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                        >
-                          <GripVertical className="w-4 h-4" />
-                        </span>
                         <Database className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                         <span>Telemetria Browser Firestore &amp; Quota Reale</span>
                       </h2>
@@ -2008,27 +1894,9 @@ export function SettingsView({
               return (
                 <section
                   key={secId}
-                  ref={getSectionRef(secId)}
-                  className={`${cardCls} ${spanClass} ${
-                    settingsDragState?.sectionId === secId
-                      ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                      : ''
-                  }`}
+                  className={`${cardCls} ${spanClass}`}
                 >
-                  <div
-                    {...getHeaderHoldProps(secId, visibleSettingsSections)}
-                    className="flex items-center gap-2 mb-4 select-none"
-                  >
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Tema Visivo"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
+                  <div className="flex items-center gap-2 mb-4">
                     {settings.theme === 'dark' ? (
                       <Moon className="w-4 h-4 text-brand-600 dark:text-brand-400" />
                     ) : (
@@ -2265,27 +2133,9 @@ export function SettingsView({
               return (
                 <section
                   key={secId}
-                  ref={getSectionRef(secId)}
-                  className={`${cardCls} ${spanClass} ${
-                    settingsDragState?.sectionId === secId
-                      ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                      : ''
-                  }`}
+                  className={`${cardCls} ${spanClass}`}
                 >
-                  <div
-                    {...getHeaderHoldProps(secId, visibleSettingsSections)}
-                    className="flex items-start gap-2 mb-4 select-none"
-                  >
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Sincronizzazione Gmail"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
+                  <div className="flex items-start gap-2 mb-4">
                     <div className="space-y-0.5">
                       <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                         Apps Script 24/7 · Controllo automatico
@@ -2342,27 +2192,9 @@ export function SettingsView({
               return (
                 <section
                   key={secId}
-                  ref={getSectionRef(secId)}
-                  className={`${cardCls} ${spanClass} ${
-                    settingsDragState?.sectionId === secId
-                      ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                      : ''
-                  }`}
+                  className={`${cardCls} ${spanClass}`}
                 >
-                  <div
-                    {...getHeaderHoldProps(secId, visibleSettingsSections)}
-                    className="flex items-start gap-2 mb-4 select-none"
-                  >
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Contatore POD"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
+                  <div className="flex items-start gap-2 mb-4">
                     <div className="space-y-0.5">
                       <div className="text-[11px] font-medium text-sky-700 dark:text-sky-300">
                         Rilevamento automatico dalle bollette
@@ -2424,27 +2256,9 @@ export function SettingsView({
               return (
                 <section
                   key={secId}
-                  ref={getSectionRef(secId)}
-                  className={`${cardCls} ${spanClass} ${
-                    settingsDragState?.sectionId === secId
-                      ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                      : ''
-                  }`}
+                  className={`${cardCls} ${spanClass}`}
                 >
-                  <div
-                    {...getHeaderHoldProps(secId, visibleSettingsSections)}
-                    className="flex items-start gap-2 mb-3 select-none"
-                  >
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Server Backend Ricerche"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
+                  <div className="flex items-start gap-2 mb-3">
                     <div className="space-y-0.5">
                       <div className="text-[11px] font-medium flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
                         <Globe className="w-3.5 h-3.5 shrink-0" />
@@ -2567,27 +2381,9 @@ export function SettingsView({
               return (
                 <section
                   key={secId}
-                  ref={getSectionRef(secId)}
-                  className={`${cardCls} ${spanClass} ${
-                    settingsDragState?.sectionId === secId
-                      ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                      : ''
-                  }`}
+                  className={`${cardCls} ${spanClass}`}
                 >
-                  <div
-                    {...getHeaderHoldProps(secId, visibleSettingsSections)}
-                    className="flex items-center gap-2 mb-4 select-none"
-                  >
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Cache Locale"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
+                  <div className="flex items-center gap-2 mb-4">
                     <HardDrive className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                     <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
                       Cache Locale &amp; Browser
@@ -2641,27 +2437,9 @@ export function SettingsView({
               return (
                 <section
                   key={secId}
-                  ref={getSectionRef(secId)}
-                  className={`${cardCls} ${spanClass} ${
-                    settingsDragState?.sectionId === secId
-                      ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                      : ''
-                  }`}
+                  className={`${cardCls} ${spanClass}`}
                 >
-                  <div
-                    {...getHeaderHoldProps(secId, visibleSettingsSections)}
-                    className="flex items-center gap-2 mb-4 select-none"
-                  >
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Stato Progetto Firebase"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
+                  <div className="flex items-center gap-2 mb-4">
                     <Database className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                     <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
                       Stato Progetto Firebase
@@ -2710,29 +2488,11 @@ export function SettingsView({
               return (
                 <section
                   key={secId}
-                  ref={getSectionRef(secId)}
-                  className={`${cardCls} ${spanClass} ${
-                    settingsDragState?.sectionId === secId
-                      ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                      : ''
-                  }`}
+                  className={`${cardCls} ${spanClass}`}
                 >
-                  <div
-                    {...getHeaderHoldProps(secId, visibleSettingsSections)}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3 select-none"
-                  >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
                     <div className="space-y-1">
                       <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                        <span
-                          role="presentation"
-                          data-section-grip="true"
-                          onClick={(e) => e.stopPropagation()}
-                          title="Trascina per riordinare la sezione"
-                          aria-label="Trascina per riordinare Pulizia Database"
-                          className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                        >
-                          <GripVertical className="w-4 h-4" />
-                        </span>
                         <Trash2 className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                         <span>Pulizia &amp; Coerenza Database Firestore</span>
                       </h2>
@@ -2936,15 +2696,6 @@ export function SettingsView({
           }
         })}
       </div>
-
-      <SectionDragOverlay
-        dragState={settingsDragState}
-        visibleIds={visibleSettingsSections}
-        sectionMetaMap={settingsSectionMetaMap}
-        initialIndex={settingsDragInitialIndexRef.current}
-        slotPitch={settingsDragSlotPitch}
-        getDragSlotRef={getDragSlotRef}
-      />
     </div>
   );
 }

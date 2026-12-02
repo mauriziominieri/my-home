@@ -9,20 +9,17 @@ import {
   Calendar,
   Car,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Clock,
-  Download,
   Euro,
   ExternalLink,
   FileText,
   Gauge,
-  GripVertical,
   History,
-  Image as ImageIcon,
   Landmark,
+  Link2,
   ListFilter,
   Loader2,
   Mail,
@@ -34,12 +31,9 @@ import {
   Repeat,
   RotateCcw,
   Search,
-  Send,
   ShieldAlert,
   Sparkles,
   Tag,
-  Trash2,
-  Unlink,
   Upload,
   X,
   Zap,
@@ -55,6 +49,7 @@ import {
   addDaysToIso,
   computeLocalTargetMs,
   formatIsoToItDate,
+  formatReminderLinkDisplay,
   formatReminderPaidEur,
   formatTimeHHMM,
   getAvailableReminderPresets,
@@ -66,7 +61,6 @@ import {
   normalizeTimeHHMM,
   REMINDER_CATEGORY_META,
   REMINDER_PRESET_GROUPS,
-  ReminderLifecycleInfo,
   ReminderPresetGroup,
   ReminderTemplatePreset,
 } from '../utils/remindersStore';
@@ -74,18 +68,16 @@ import {
   inferSmartCarCategoryForQuickReminder,
   isCarRelatedReminder,
 } from '../utils/crossModuleSync';
-import { formatFileSize, resolveDocumentDisplayFileName } from '../utils/documentVault';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { ReminderAttachmentsPanel } from './ReminderAttachmentsPanel';
 import {
   BatteryCellVisual,
   EnrichedReminderEntry,
   getBatteryCapacityMeta,
   resolveReminderQuietanza,
 } from './RemindersView';
-import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SwipeableSheet } from './SwipeableSheet';
-import { useReorderableSections } from '../hooks/useReorderableSections';
 
 export type ReminderFilterTab =
   | 'all'
@@ -107,29 +99,6 @@ export interface ReminderUndoToast {
   label: string;
   previous: HomeReminderRecord;
 }
-
-const SEGMENT_FILTERS = ['all', 'in_scadenza', 'rapidi', 'completati'] as const;
-type SegmentFilterId = (typeof SEGMENT_FILTERS)[number];
-
-type RemindersMobileSectionId =
-  | 'callmebot_banner'
-  | 'triggered_banner'
-  | 'daily_digest'
-  | 'reminders_list';
-
-const DEFAULT_REMINDERS_MOBILE_SECTIONS: readonly RemindersMobileSectionId[] = [
-  'callmebot_banner',
-  'triggered_banner',
-  'daily_digest',
-  'reminders_list',
-];
-
-const SEGMENT_LABELS: Record<SegmentFilterId, string> = {
-  all: 'Tutti',
-  in_scadenza: 'Scadenze',
-  rapidi: 'Rapidi',
-  completati: 'Fatti',
-};
 
 const MOBILE_SORT_OPTIONS: Array<{
   key: ReminderMobileSortKey;
@@ -180,19 +149,11 @@ function toLocalIsoDate(dt: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-function buildWhatsAppUrl(phoneRaw: string | undefined, text: string): string {
-  const digits = (phoneRaw || '').replace(/[^\d]/g, '');
-  const encoded = encodeURIComponent(text);
-  return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
-}
-
 interface RemindersMobileViewProps {
   reminders: HomeReminderRecord[];
   enrichedReminders: EnrichedReminderEntry[];
   warningItems: EnrichedReminderEntry[];
-  dueTodayItems: EnrichedReminderEntry[];
   triggeredQuickItems: EnrichedReminderEntry[];
-  digestBody: string;
   notifyConfig: ReminderNotificationConfig;
   carProfile: CarProfile;
   carDocuments: HomeDocumentRecord[];
@@ -202,9 +163,6 @@ interface RemindersMobileViewProps {
   downloadingAttachmentKey?: string | null;
   todayIso: string;
   readOnly: boolean;
-  isGmailConnected: boolean;
-  sendingEmail: boolean;
-  sendingWhatsappBot: boolean;
   verifyingWhatsappBot: boolean;
   savingCfg: boolean;
   notice: { tone: 'ok' | 'err' | 'info'; text: string } | null;
@@ -217,38 +175,34 @@ interface RemindersMobileViewProps {
   onOpenNewForm: (preset?: ReminderTemplatePreset, prefillTitle?: string) => void;
   onOpenAmazonReturnModal: () => void;
   onOpenEditForm: (item: HomeReminderRecord) => void;
+  onOpenQuickLinkModal?: (item: HomeReminderRecord) => void;
   onOpenActionsSheet: (entry: EnrichedReminderEntry) => void;
   onAddQuickReminder: (payload: Omit<HomeReminderRecord, 'id'>) => Promise<void>;
   onQuickAddPreset: (preset: ReminderTemplatePreset) => void | Promise<void>;
-  onCompleteQuickToday: (item: HomeReminderRecord) => Promise<void>;
-  onSnoozeQuickOneHour: (item: HomeReminderRecord) => Promise<void>;
-  onRenewCycle: (item: HomeReminderRecord) => Promise<void>;
+  onCompleteQuickToday: (item: HomeReminderRecord, onAfterConfirm?: () => void) => Promise<void>;
+  onSnoozeQuickOneHour: (item: HomeReminderRecord, onAfterConfirm?: () => void) => Promise<void>;
+  onRenewCycle: (item: HomeReminderRecord, onAfterConfirm?: () => void) => Promise<void>;
   onRequestRenewCarInsurance: (item: HomeReminderRecord) => void;
   onAttachQuietanza: (item: HomeReminderRecord, file: File) => Promise<void>;
   onPreviewQuietanza: (item: HomeReminderRecord) => void;
-  onUnlinkQuietanza?: (item: HomeReminderRecord) => Promise<void>;
+  onUnlinkQuietanza?: (item: HomeReminderRecord) => Promise<void> | void;
   onRequestDeleteQuietanza: (item: HomeReminderRecord) => void;
   onAttachDocument?: (item: HomeReminderRecord, file: File) => Promise<void>;
   onPreviewLinkedDoc?: (item: HomeReminderRecord, doc: HomeDocumentRecord) => void;
   onDownloadAttachment?: (item: HomeReminderRecord, doc?: HomeDocumentRecord) => Promise<void>;
-  onUnlinkLinkedDoc?: (item: HomeReminderRecord, doc: HomeDocumentRecord) => Promise<void>;
+  onUnlinkLinkedDoc?: (item: HomeReminderRecord, doc: HomeDocumentRecord) => Promise<void> | void;
   onRequestDeleteLinkedDoc?: (item: HomeReminderRecord, doc: HomeDocumentRecord) => void;
-  onToggleCompleted: (item: HomeReminderRecord) => Promise<void>;
+  onToggleCompleted: (item: HomeReminderRecord, onAfterConfirm?: () => void) => Promise<void>;
   onRestoreReminderSnapshot: (snapshot: HomeReminderRecord) => Promise<void>;
-  onSendEmailNow: () => Promise<void>;
-  onSendCallMeBotWhatsapp: () => Promise<void>;
   onVerifyWhatsappBot: () => Promise<void>;
   onClearWhatsappBotAlert: () => Promise<void>;
-  onMarkNotifiedToday: (reminderIds: string[]) => Promise<void>;
 }
 
 export function RemindersMobileView({
   reminders,
   enrichedReminders,
   warningItems,
-  dueTodayItems,
   triggeredQuickItems,
-  digestBody,
   notifyConfig,
   carProfile,
   carDocuments,
@@ -258,9 +212,6 @@ export function RemindersMobileView({
   downloadingAttachmentKey = null,
   todayIso,
   readOnly,
-  isGmailConnected,
-  sendingEmail,
-  sendingWhatsappBot,
   verifyingWhatsappBot,
   savingCfg,
   notice,
@@ -273,6 +224,7 @@ export function RemindersMobileView({
   onOpenNewForm,
   onOpenAmazonReturnModal,
   onOpenEditForm,
+  onOpenQuickLinkModal,
   onOpenActionsSheet,
   onAddQuickReminder,
   onQuickAddPreset,
@@ -291,11 +243,8 @@ export function RemindersMobileView({
   onRequestDeleteLinkedDoc,
   onToggleCompleted,
   onRestoreReminderSnapshot,
-  onSendEmailNow,
-  onSendCallMeBotWhatsapp,
   onVerifyWhatsappBot,
   onClearWhatsappBotAlert,
-  onMarkNotifiedToday,
 }: RemindersMobileViewProps) {
   const [sort, setSort] = useState<ReminderMobileSortState>({
     key: 'urgency',
@@ -322,14 +271,10 @@ export function RemindersMobileView({
   const [qSaving, setQSaving] = useState(false);
   const [sheetNotice, setSheetNotice] = useState<string | null>(null);
   const [undoToast, setUndoToast] = useState<ReminderUndoToast | null>(null);
-  const [showDigestActionsWhenHandled, setShowDigestActionsWhenHandled] = useState(false);
 
   // Smooth swipe-to-dismiss & 60fps visualViewport tracking (matching GroceryMobileView)
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const [dragSliderPos, setDragSliderPos] = useState<number | null>(null);
-  const [isSlidingSeg, setIsSlidingSeg] = useState(false);
-  const [segDetentPulse, setSegDetentPulse] = useState(false);
 
   const portalRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -338,15 +283,6 @@ export function RemindersMobileView({
   const idleFormRef = useRef<HTMLFormElement | null>(null);
   const idleTapStartRef = useRef<{ x: number; y: number } | null>(null);
   const lastTouchActivateRef = useRef<number>(0);
-  const segTrackRef = useRef<HTMLDivElement | null>(null);
-  const segDragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    moved: boolean;
-    lastIdx: number;
-  } | null>(null);
-  const segPointerHandledAtRef = useRef<number>(0);
-  const segDetentTimerRef = useRef<number | null>(null);
   const resultsScrollRef = useRef<HTMLDivElement | null>(null);
   const touchStartYRef = useRef<number | null>(null);
   const touchStartTimeRef = useRef<number>(0);
@@ -385,7 +321,6 @@ export function RemindersMobileView({
     return () => {
       clearLongPress();
       if (popResetTimerRef.current !== null) window.clearTimeout(popResetTimerRef.current);
-      if (segDetentTimerRef.current !== null) window.clearTimeout(segDetentTimerRef.current);
       if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
       if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
     };
@@ -788,67 +723,6 @@ export function RemindersMobileView({
   );
   const completedCount = useMemo(() => reminders.filter((r) => r.completed).length, [reminders]);
 
-  const {
-    sectionOrder: mobileSectionOrder,
-    dragState: mobileDragState,
-    dragInitialIndexRef: mobileDragInitialIndexRef,
-    dragSlotPitch: mobileDragSlotPitch,
-    setVisibleIds: setVisibleMobileIds,
-    getSectionRef,
-    getDragSlotRef,
-    getHeaderHoldProps,
-  } = useReorderableSections<RemindersMobileSectionId>(
-    'myhome_reminders_mobile_section_order_v1',
-    DEFAULT_REMINDERS_MOBILE_SECTIONS
-  );
-
-  const visibleMobileSections = mobileSectionOrder.filter((secId) => {
-    switch (secId) {
-      case 'callmebot_banner':
-        return (
-          notifyConfig.whatsappBotStatus === 'paused' ||
-          notifyConfig.whatsappBotStatus === 'error'
-        );
-      case 'triggered_banner':
-        return triggeredQuickItems.length > 0;
-      case 'daily_digest':
-        return warningItems.length > 0;
-      case 'reminders_list':
-        return true;
-    }
-  });
-
-  useEffect(() => {
-    setVisibleMobileIds(visibleMobileSections);
-  }, [visibleMobileSections, setVisibleMobileIds]);
-
-  const mobileSectionMetaMap: Record<RemindersMobileSectionId, DragOverlaySectionMeta> = {
-    callmebot_banner: {
-      title: 'Stato Bot WhatsApp',
-      subtitle: 'Avviso CallMeBot',
-      icon: <ShieldAlert className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
-    },
-    triggered_banner: {
-      title: 'Rapidi attivi adesso',
-      count: triggeredQuickItems.length,
-      icon: <Zap className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    },
-    daily_digest: {
-      title: 'Avviso giornaliero scadenze',
-      count: warningItems.length,
-      icon: <CheckCircle2 className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    },
-    reminders_list: {
-      title: 'Elenco Promemoria',
-      count: mobileFilteredItemsLengthHint(activeCount, warningItems.length),
-      icon: <Bell className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-  };
-
   const categoryCounts = useMemo(() => {
     const counts: Record<ReminderCategory, number> = {
       auto_manutenzione: 0,
@@ -896,6 +770,7 @@ export function RemindersMobileView({
           catLabel,
           reminder.isQuick ? 'promemoria rapido' : '',
           reminder.repeatDaily ? 'ripeti ogni giorno giornaliero' : '',
+          ...(reminder.links || []).flatMap((l) => [l.label, l.url]),
           formatIsoToItDate(lifecycle.dueDateIso),
           lifecycle.remainingHumanLabel,
         ]
@@ -944,6 +819,7 @@ export function RemindersMobileView({
         const haystack = [
           reminder.title,
           reminder.notes,
+          ...(reminder.links || []).flatMap((l) => [l.label, l.url]),
           REMINDER_CATEGORY_META[reminder.category]?.label,
           lifecycle.remainingHumanLabel,
         ]
@@ -955,112 +831,7 @@ export function RemindersMobileView({
       .slice(0, 6);
   }, [drawerQuery, enrichedReminders]);
 
-  // Sliding bottom segmented control state
-  const currentSegIdx = SEGMENT_FILTERS.indexOf(filterCategory as SegmentFilterId);
-  const effectiveSegIdx = currentSegIdx >= 0 ? currentSegIdx : 0;
-  const isSegmentSelected = currentSegIdx >= 0;
-  const displaySliderPos = dragSliderPos !== null ? dragSliderPos : effectiveSegIdx;
-  const highlightedSliderIdx = Math.min(3, Math.max(0, Math.round(displaySliderPos)));
-
-  function getSegmentPillClass(idx: number): string {
-    if (!isSegmentSelected && dragSliderPos === null) {
-      return 'bg-slate-600 dark:bg-slate-600 shadow-xs';
-    }
-    if (idx === 1) {
-      return 'bg-amber-500 dark:bg-amber-500 shadow-[0_4px_14px_-2px_rgba(245,158,11,0.5)]';
-    }
-    if (idx === 2) {
-      return 'bg-sky-600 dark:bg-sky-500 shadow-[0_4px_14px_-2px_rgba(14,165,233,0.5)]';
-    }
-    if (idx === 3) {
-      return 'bg-emerald-600 dark:bg-emerald-500 shadow-[0_4px_14px_-2px_rgba(16,185,129,0.5)]';
-    }
-    return 'bg-slate-900 dark:bg-white shadow-[0_4px_14px_-2px_rgba(15,23,42,0.3)]';
-  }
-
-  function computeSegFraction(clientX: number): { frac: number; idx: number } {
-    const rect = segTrackRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0) {
-      return { frac: effectiveSegIdx, idx: effectiveSegIdx };
-    }
-    const rel = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const frac = Math.max(0, Math.min(3, rel * 4 - 0.5));
-    const idx = Math.max(0, Math.min(3, Math.floor(rel * 4)));
-    return { frac, idx };
-  }
-
-  function pulseSegDetent() {
-    setSegDetentPulse(true);
-    if (segDetentTimerRef.current !== null) window.clearTimeout(segDetentTimerRef.current);
-    segDetentTimerRef.current = window.setTimeout(() => {
-      setSegDetentPulse(false);
-      segDetentTimerRef.current = null;
-    }, 110);
-  }
-
-  function handleSegPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore synthetic
-    }
-    segDragRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      moved: false,
-      lastIdx: effectiveSegIdx,
-    };
-  }
-
-  function handleSegPointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    const drag = segDragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    const dx = Math.abs(e.clientX - drag.startX);
-    if (!drag.moved && dx < 6) return;
-
-    if (!drag.moved) {
-      drag.moved = true;
-      setIsSlidingSeg(true);
-    }
-
-    const { frac, idx } = computeSegFraction(e.clientX);
-    setDragSliderPos(frac);
-    if (idx !== drag.lastIdx) {
-      drag.lastIdx = idx;
-      triggerHaptic('selection');
-      pulseSegDetent();
-      onChangeFilterCategory(SEGMENT_FILTERS[idx]);
-    }
-  }
-
-  function finishSegPointer(e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) {
-    const drag = segDragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // ignore
-    }
-
-    if (!cancelled && drag.moved) {
-      segPointerHandledAtRef.current = Date.now();
-      const { idx } = computeSegFraction(e.clientX);
-      if (idx !== drag.lastIdx) {
-        triggerHaptic('selection');
-        pulseSegDetent();
-        onChangeFilterCategory(SEGMENT_FILTERS[idx]);
-      }
-    }
-
-    segDragRef.current = null;
-    setIsSlidingSeg(false);
-    setDragSliderPos(null);
-  }
-
-  // Primary 1-tap action with haptic + undo toast
+  // Primary 1-tap action with confirmation & undo toast
   async function handleOneTapPrimary(reminder: HomeReminderRecord, e: React.MouseEvent) {
     e.stopPropagation();
     if (readOnly) return;
@@ -1070,24 +841,30 @@ export function RemindersMobileView({
       return;
     }
     const snapshot = { ...reminder };
-    triggerHaptic('success');
+    triggerHaptic('light');
 
     if (reminder.isQuick && reminder.repeatDaily && !reminder.completed) {
-      await onCompleteQuickToday(reminder);
-      triggerUndoToast(`"${reminder.title}" fatto oggi`, snapshot);
+      await onCompleteQuickToday(reminder, () => {
+        triggerHaptic('success');
+        triggerUndoToast(`"${reminder.title}" fatto oggi`, snapshot);
+      });
       return;
     }
     if (reminder.renewable) {
       const renewMeta = getReminderRenewButtonMeta(reminder);
-      await onRenewCycle(reminder);
-      triggerUndoToast(`"${reminder.title}" ${renewMeta.actionPastLabel}`, snapshot);
+      await onRenewCycle(reminder, () => {
+        triggerHaptic('success');
+        triggerUndoToast(`"${reminder.title}" ${renewMeta.actionPastLabel}`, snapshot);
+      });
       return;
     }
-    await onToggleCompleted(reminder);
-    triggerUndoToast(
-      reminder.completed ? `"${reminder.title}" riaperto` : `"${reminder.title}" completato`,
-      snapshot
-    );
+    await onToggleCompleted(reminder, () => {
+      triggerHaptic('success');
+      triggerUndoToast(
+        reminder.completed ? `"${reminder.title}" riaperto` : `"${reminder.title}" completato`,
+        snapshot
+      );
+    });
   }
 
   async function handleOneTapSnooze(reminder: HomeReminderRecord, e: React.MouseEvent) {
@@ -1095,8 +872,10 @@ export function RemindersMobileView({
     if (readOnly) return;
     const snapshot = { ...reminder };
     triggerHaptic('light');
-    await onSnoozeQuickOneHour(reminder);
-    triggerUndoToast(`"${reminder.title}" rimandato +1h`, snapshot);
+    await onSnoozeQuickOneHour(reminder, () => {
+      triggerHaptic('success');
+      triggerUndoToast(`"${reminder.title}" rimandato +1h`, snapshot);
+    });
   }
 
   const activeCategoryLabel = useMemo(() => {
@@ -1732,90 +1511,6 @@ export function RemindersMobileView({
           </div>
         </form>
 
-        {/* Fixed Swipeable Haptic Segmented Filter Bar Directly Below Bar */}
-        {!drawerOpen && (
-          <div
-            ref={segTrackRef}
-            onPointerDown={handleSegPointerDown}
-            onPointerMove={handleSegPointerMove}
-            onPointerUp={(e) => finishSegPointer(e, false)}
-            onPointerCancel={(e) => finishSegPointer(e, true)}
-            role="group"
-            aria-label="Filtra promemoria toccando o scorrendo il dito"
-            className="max-w-lg mx-auto mt-1.5 relative grid grid-cols-4 p-1 rounded-2xl bg-slate-200/80 dark:bg-slate-800/90 border border-slate-300/70 dark:border-slate-700/80 touch-none select-none overflow-hidden"
-          >
-            {/* Animated Sliding Selection Pill */}
-            {(isSegmentSelected || dragSliderPos !== null) && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-1 left-1 right-1"
-              >
-                <div
-                  style={{
-                    width: '25%',
-                    transform: `translate3d(${displaySliderPos * 100}%, 0, 0) scale(${
-                      segDetentPulse ? 1.07 : isSlidingSeg ? 1.03 : 1
-                    })`,
-                  }}
-                  className={`h-full rounded-xl ${getSegmentPillClass(highlightedSliderIdx)} ${
-                    isSlidingSeg
-                      ? 'transition-[transform,background-color] duration-100 ease-out'
-                      : 'transition-all duration-200 ease-out'
-                  }`}
-                />
-              </div>
-            )}
-
-            {SEGMENT_FILTERS.map((segId, idx) => {
-              const isActive =
-                (isSegmentSelected || dragSliderPos !== null) && highlightedSliderIdx === idx;
-              const isPressed = filterCategory === segId;
-              const count =
-                segId === 'in_scadenza'
-                  ? warningItems.length
-                  : segId === 'rapidi'
-                    ? quickActiveCount
-                    : segId === 'completati'
-                      ? completedCount
-                      : null;
-
-              const activeTextClass =
-                idx === 0
-                  ? 'text-white dark:text-slate-950 scale-[1.03]'
-                  : 'text-white scale-[1.03]';
-
-              return (
-                <button
-                  key={segId}
-                  type="button"
-                  aria-pressed={isPressed}
-                  onClick={() => {
-                    if (Date.now() - segPointerHandledAtRef.current < 350) return;
-                    triggerHaptic('selection');
-                    pulseSegDetent();
-                    onChangeFilterCategory(segId);
-                  }}
-                  className={`relative z-10 min-h-[38px] rounded-xl px-1 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap inline-flex items-center justify-center gap-1 transition-all duration-150 ${
-                    isActive
-                      ? activeTextClass
-                      : 'text-slate-600 dark:text-slate-300 opacity-90'
-                  }`}
-                >
-                  <span>{SEGMENT_LABELS[segId]}</span>
-                  {count !== null && count > 0 && (
-                    <span
-                      className={`text-[10px] font-mono tabular-nums ${
-                        isActive ? 'opacity-90' : 'text-slate-400 dark:text-slate-500'
-                      }`}
-                    >
-                      {count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
     </div>
   );
@@ -2098,7 +1793,7 @@ export function RemindersMobileView({
   ) : null;
 
   return (
-    <div className="md:hidden space-y-2.5 pb-[calc(9.5rem+env(safe-area-inset-bottom))]">
+    <div className="md:hidden space-y-2.5 pb-[calc(6.75rem+env(safe-area-inset-bottom))]">
       {/* ==================== COMPACT 2-ROW HEADER ==================== */}
       <div className="space-y-0.5">
         <div className="flex items-center justify-between gap-2">
@@ -2187,44 +1882,20 @@ export function RemindersMobileView({
         </div>
       )}
 
-      {/* ==================== SEZIONI MOBILE RIORDINABILI ==================== */}
-      {visibleMobileSections.map((secId) => {
-        switch (secId) {
-          case 'callmebot_banner':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                role="alert"
-                className={`rounded-2xl border border-rose-300 dark:border-rose-500/45 bg-rose-50/95 dark:bg-rose-950/35 p-3 space-y-2 transition-all ${
-                  mobileDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps(secId, visibleMobileSections)}
-                  className="flex items-center gap-1.5 text-xs font-bold text-rose-900 dark:text-rose-100 select-none"
-                >
-                  {visibleMobileSections.length > 1 && (
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Avviso Bot WhatsApp"
-                      className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-rose-400 hover:text-rose-700 dark:text-rose-300/70 cursor-grab active:cursor-grabbing touch-none shrink-0"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                  )}
-                  <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                  <span className="truncate">
-                    {notifyConfig.whatsappBotStatus === 'paused'
-                      ? `Bot WA CallMeBot in pausa (HTTP ${notifyConfig.whatsappBotLastErrorHttp || 208})`
-                      : 'Errore notifiche WhatsApp'}
-                  </span>
-                </div>
+      {(notifyConfig.whatsappBotStatus === 'paused' ||
+        notifyConfig.whatsappBotStatus === 'error') && (
+        <section
+          role="alert"
+          className="rounded-2xl border border-rose-300 dark:border-rose-500/45 bg-rose-50/95 dark:bg-rose-950/35 p-3 space-y-2"
+        >
+          <div className="flex items-center gap-1.5 text-xs font-bold text-rose-900 dark:text-rose-100">
+            <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+            <span className="truncate">
+              {notifyConfig.whatsappBotStatus === 'paused'
+                ? `Bot WA CallMeBot in pausa (HTTP ${notifyConfig.whatsappBotLastErrorHttp || 208})`
+                : 'Errore notifiche WhatsApp'}
+            </span>
+          </div>
           {!readOnly && (
             <div className="flex flex-wrap items-center gap-1.5">
               {notifyConfig.whatsappBotStatus === 'paused' && (
@@ -2259,43 +1930,21 @@ export function RemindersMobileView({
               </button>
             </div>
           )}
-              </section>
-            );
+        </section>
+      )}
 
-          case 'triggered_banner':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                role="status"
-                className={`rounded-2xl border border-amber-300 dark:border-amber-500/45 bg-amber-50/90 dark:bg-amber-950/30 p-3 space-y-2 transition-all ${
-                  mobileDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps(secId, visibleMobileSections)}
-                  className="flex items-center gap-1.5 text-xs font-bold text-amber-900 dark:text-amber-100 select-none"
-                >
-                  {visibleMobileSections.length > 1 && (
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Rapidi attivi"
-                      className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-amber-500 hover:text-amber-700 dark:text-amber-300/70 cursor-grab active:cursor-grabbing touch-none shrink-0"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                  )}
-                  <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span>
-                    {triggeredQuickItems.length}{' '}
-                    {triggeredQuickItems.length === 1 ? 'rapido attivo adesso' : 'rapidi attivi adesso'}
-                  </span>
-                </div>
+      {triggeredQuickItems.length > 0 && (
+        <section
+          role="status"
+          className="rounded-2xl border border-amber-300 dark:border-amber-500/45 bg-amber-50/90 dark:bg-amber-950/30 p-3 space-y-2"
+        >
+          <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900 dark:text-amber-100">
+            <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              {triggeredQuickItems.length}{' '}
+              {triggeredQuickItems.length === 1 ? 'rapido attivo adesso' : 'rapidi attivi adesso'}
+            </span>
+          </div>
           <div className="divide-y divide-amber-200/80 dark:divide-amber-500/20">
             {triggeredQuickItems.map(({ reminder, lifecycle }) => (
               <div
@@ -2332,160 +1981,20 @@ export function RemindersMobileView({
               </div>
             ))}
           </div>
-              </section>
-            );
+        </section>
+      )}
 
-          case 'daily_digest':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`rounded-2xl border px-3 py-2.5 space-y-2 transition-all ${
-                  dueTodayItems.length > 0
-                    ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300 dark:border-amber-500/40'
-                    : 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-500/35'
-                } ${
-                  mobileDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps(secId, visibleMobileSections)}
-                  className="flex items-center justify-between gap-2 select-none"
-                >
-                  <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    {visibleMobileSections.length > 1 && (
-                      <span
-                        role="presentation"
-                        data-section-grip="true"
-                        onClick={(e) => e.stopPropagation()}
-                        title="Trascina per riordinare la sezione"
-                        aria-label="Trascina per riordinare Avviso giornaliero"
-                        className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-700 dark:text-slate-500 cursor-grab active:cursor-grabbing touch-none shrink-0"
-                      >
-                        <GripVertical className="w-4 h-4" />
-                      </span>
-                    )}
-                    <CheckCircle2
-                      className={`w-4 h-4 shrink-0 ${
-                        dueTodayItems.length > 0
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-emerald-600 dark:text-emerald-400'
-                      }`}
-                    />
-              <span className="truncate">
-                {dueTodayItems.length > 0
-                  ? `${dueTodayItems.length} ${
-                      dueTodayItems.length === 1 ? 'scadenza' : 'scadenze'
-                    } da notificare oggi`
-                  : `Avviso oggi gestito (${warningItems.length})`}
-              </span>
-            </div>
-
-            {dueTodayItems.length === 0 && !readOnly && (
-              <button
-                type="button"
-                onClick={() => setShowDigestActionsWhenHandled((p) => !p)}
-                className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0"
-              >
-                {showDigestActionsWhenHandled ? 'Nascondi' : 'Invia ancora'}
-              </button>
-            )}
-          </div>
-
-          {!readOnly && (dueTodayItems.length > 0 || showDigestActionsWhenHandled) && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={sendingEmail}
-                onClick={() => void onSendEmailNow()}
-                className="min-h-[38px] inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-white bg-sky-600 dark:bg-sky-500 dark:text-slate-950 rounded-xl disabled:opacity-50"
-              >
-                <Mail className="w-3.5 h-3.5" />
-                <span>{sendingEmail ? 'Invio...' : isGmailConnected ? 'Gmail' : 'Connetti Gmail'}</span>
-              </button>
-
-              <a
-                href={buildWhatsAppUrl(notifyConfig.whatsappPhone, digestBody)}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => {
-                  if (dueTodayItems.length > 0) {
-                    void onMarkNotifiedToday(dueTodayItems.map((d) => d.reminder.id));
-                  }
-                }}
-                className="min-h-[38px] inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-white bg-emerald-600 rounded-xl"
-              >
-                <MessageCircle className="w-3.5 h-3.5" />
-                <span>WhatsApp</span>
-              </a>
-
-              {notifyConfig.callmebotApiKey &&
-                notifyConfig.whatsappPhone &&
-                dueTodayItems.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={sendingWhatsappBot}
-                    onClick={() => void onSendCallMeBotWhatsapp()}
-                    className="min-h-[38px] inline-flex items-center gap-1 px-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-300 dark:border-emerald-500/35 rounded-xl"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{sendingWhatsappBot ? '...' : 'Bot WA'}</span>
-                  </button>
-                )}
-
-              {dueTodayItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void onMarkNotifiedToday(dueTodayItems.map((d) => d.reminder.id))}
-                  className="min-h-[38px] inline-flex items-center gap-1 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>Segna oggi</span>
-                </button>
-              )}
-            </div>
-          )}
-              </section>
-            );
-
-          case 'reminders_list':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`space-y-2.5 transition-all ${
-                  mobileDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                {/* ==================== 60% / 40% CATEGORY & SORT BAR ==================== */}
-                <div
-                  {...getHeaderHoldProps(secId, visibleMobileSections)}
-                  className="flex items-stretch gap-1.5 select-none"
-                >
-                  {visibleMobileSections.length > 1 && (
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Elenco promemoria"
-                      className="inline-flex items-center justify-center w-8 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-400 hover:text-slate-600 dark:text-slate-500 cursor-grab active:cursor-grabbing touch-none shrink-0"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                  )}
-                  <div className="flex-1 min-w-0 grid grid-cols-5 items-stretch gap-1.5">
-                    <div
-                      className={`col-span-3 min-w-0 inline-flex items-stretch rounded-xl border overflow-hidden transition-colors ${
-                        filterCategory !== 'all'
-                          ? 'bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/45 text-sky-800 dark:text-sky-200'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
-                      }`}
-                    >
+      <section className="space-y-2.5">
+        {/* ==================== 60% / 40% CATEGORY & SORT BAR ==================== */}
+        <div className="flex items-stretch gap-1.5">
+          <div className="flex-1 min-w-0 grid grid-cols-5 items-stretch gap-1.5">
+            <div
+              className={`col-span-3 min-w-0 inline-flex items-stretch rounded-xl border overflow-hidden transition-colors ${
+                filterCategory !== 'all'
+                  ? 'bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/45 text-sky-800 dark:text-sky-200'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
+              }`}
+            >
           <button
             type="button"
             onClick={() => {
@@ -2643,6 +2152,43 @@ export function RemindersMobileView({
                     ? 'Riapri'
                     : 'Fatto';
 
+            const qMeta = resolveReminderQuietanza(reminder, carDocuments);
+            const isInsuranceRem = isCarInsuranceReminder(reminder);
+            const isUploadingQ = uploadingQuietanzaId === reminder.id;
+            const rawLinkedDocs = getLinkedDocumentsForReminder(
+              allDocuments,
+              reminder.id,
+              reminder.quietanzaDocId,
+              reminder.sourceDocId
+            );
+            const linkedDocs = qMeta?.linkedDoc?.id
+              ? rawLinkedDocs.filter((d) => d.id !== qMeta.linkedDoc!.id)
+              : rawLinkedDocs;
+            const totalAttachmentCount = (qMeta ? 1 : 0) + linkedDocs.length;
+            const isAttachOpen = Boolean(openAttachmentsIds[reminder.id]);
+            const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
+            const isUploadingDoc = uploadingDocReminderId === reminder.id;
+            const isUploadingAny = isUploadingQ || isUploadingDoc;
+            const reminderLinks = reminder.links || [];
+            const canQuickAttachDoc =
+              !readOnly &&
+              !reminder.isQuick &&
+              Boolean(onAttachDocument) &&
+              (reminder.category === 'casa_mutuo' ||
+                reminder.category === 'auto_manutenzione' ||
+                reminder.category === 'auto_pagamento' ||
+                reminder.category === 'reso_garanzia' ||
+                totalAttachmentCount > 0);
+            const showAttachmentsBar =
+              totalAttachmentCount > 0 || canQuickAttachDoc || (!readOnly && isInsuranceRem);
+            const hasMetaRow =
+              Boolean(reminder.bankName) ||
+              typeof reminder.paidPriceEur === 'number' ||
+              Boolean(reminder.lastRenewalDate) ||
+              (isCarRem && Boolean(onOpenCar)) ||
+              ((totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
+                Boolean(onOpenDocuments));
+
             return (
               <article
                 key={cardKey}
@@ -2652,135 +2198,124 @@ export function RemindersMobileView({
                   triggerHaptic('light');
                   onOpenActionsSheet(entry);
                 }}
-                className={`relative overflow-hidden rounded-2xl border ${cardBorder} px-3.5 py-3 space-y-2.5 active:scale-[0.985] transition-transform touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${getHapticCardClass(cardKey)}`}
+                className={`relative overflow-hidden rounded-2xl border ${cardBorder} px-4 py-3.5 space-y-3 active:scale-[0.985] transition-transform touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${getHapticCardClass(cardKey)}`}
               >
                 {renderHoldProgressBar(cardKey)}
 
-                {/* Main Row: Metadata & Title on Left, 1-Tap Thumb Action on Right */}
-                <div className="flex items-start justify-between gap-2.5">
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span className="font-semibold text-slate-700 dark:text-slate-300">
-                        {reminder.isQuick ? 'Rapido' : catMeta.shortLabel}
+                {/* Full-Width Header: Eyebrow + Title + Inline Context Metadata */}
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      {reminder.isQuick ? 'Rapido' : catMeta.shortLabel}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    {reminder.isQuick ? (
+                      <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
+                        {reminder.repeatDaily ? (
+                          <>
+                            <Repeat className="w-3 h-3" />
+                            Ogni giorno
+                          </>
+                        ) : (
+                          <>
+                            <Zap className="w-3 h-3" />
+                            Singolo
+                          </>
+                        )}
                       </span>
-                      <span aria-hidden="true">·</span>
-                      {reminder.isQuick ? (
-                        <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
-                          {reminder.repeatDaily ? (
-                            <>
-                              <Repeat className="w-3 h-3" />
-                              Ogni giorno
-                            </>
-                          ) : (
-                            <>
-                              <Zap className="w-3 h-3" />
-                              Singolo
-                            </>
-                          )}
-                        </span>
-                      ) : reminder.notifyEnabled ? (
-                        <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
-                          <Bell className="w-3 h-3" />
-                          {reminder.leadMonths > 0 ? `${reminder.leadMonths}m` : ''}
-                          {reminder.leadMonths > 0 && reminder.leadDays > 0 ? ' ' : ''}
-                          {reminder.leadDays > 0 ? `${reminder.leadDays}g` : ''} prima
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300">
-                          <BellOff className="w-3 h-3" />
-                          Solo barra vita
-                        </span>
-                      )}
-                      {(reminder.renewalCount || 0) > 0 && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">
-                            {renewMeta.counterWord} {reminder.renewalCount}x
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    <h3 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                      {reminder.title}
-                    </h3>
-
-                    {(reminder.bankName ||
-                      typeof reminder.paidPriceEur === 'number' ||
-                      reminder.lastRenewalDate) && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        {reminder.bankName && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                            <Landmark className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" />
-                            <span className="max-w-[140px] truncate">{reminder.bankName}</span>
-                          </span>
-                        )}
-                        {typeof reminder.paidPriceEur === 'number' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
-                            <Euro className="w-3 h-3 shrink-0" />
-                            <span>
-                              {reminder.category === 'casa_mutuo'
-                                ? 'Importo'
-                                : isCarInsuranceReminder(reminder)
-                                  ? 'Pagata'
-                                  : 'Pagato'}{' '}
-                              {formatReminderPaidEur(reminder.paidPriceEur)}
-                            </span>
-                          </span>
-                        )}
-                        {reminder.lastRenewalDate && (
-                          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                            Rinnovo {formatIsoToItDate(reminder.lastRenewalDate)}
-                          </span>
-                        )}
-                      </div>
+                    ) : reminder.notifyEnabled ? (
+                      <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
+                        <Bell className="w-3 h-3" />
+                        {reminder.leadMonths > 0 ? `${reminder.leadMonths}m` : ''}
+                        {reminder.leadMonths > 0 && reminder.leadDays > 0 ? ' ' : ''}
+                        {reminder.leadDays > 0 ? `${reminder.leadDays}g` : ''} prima
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300">
+                        <BellOff className="w-3 h-3" />
+                        Nessun avviso
+                      </span>
                     )}
-
-                    {reminder.notes && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
-                        {reminder.notes}
-                      </p>
+                    {(reminder.renewalCount || 0) > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">
+                          {renewMeta.counterWord} {reminder.renewalCount}x
+                        </span>
+                      </>
                     )}
                   </div>
 
-                  {!readOnly && (
-                    <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
-                      {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
+                  <h3 className="text-[15.5px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                    {reminder.title}
+                  </h3>
+
+                  {hasMetaRow && (
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                      {reminder.bankName && (
+                        <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">
+                          <Landmark className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
+                          <span className="max-w-[150px] truncate">{reminder.bankName}</span>
+                        </span>
+                      )}
+                      {typeof reminder.paidPriceEur === 'number' && (
+                        <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
+                          <Euro className="w-3 h-3 shrink-0" />
+                          <span>
+                            {reminder.category === 'casa_mutuo'
+                              ? 'Importo'
+                              : isInsuranceRem
+                                ? 'Pagata'
+                                : 'Pagato'}{' '}
+                            {formatReminderPaidEur(reminder.paidPriceEur)}
+                          </span>
+                        </span>
+                      )}
+                      {reminder.lastRenewalDate && (
+                        <span className="font-mono text-slate-500 dark:text-slate-400">
+                          Rinnovo {formatIsoToItDate(reminder.lastRenewalDate)}
+                        </span>
+                      )}
+                      {isCarRem && onOpenCar && (
                         <button
                           type="button"
                           data-no-longpress="true"
                           onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => void handleOneTapSnooze(reminder, e)}
-                          aria-label={`Rimanda ${reminder.title} di 1 ora`}
-                          className="min-w-[40px] min-h-[42px] px-2 inline-flex items-center justify-center text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl active:scale-95"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            triggerHaptic('light');
+                            onOpenCar();
+                          }}
+                          className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-300 active:opacity-70"
                         >
-                          +1h
+                          <Car className="w-3 h-3 shrink-0" />
+                          <span>Auto {reminder.vehiclePlate || carProfile.plate}</span>
                         </button>
                       )}
-                      <button
-                        type="button"
-                        data-no-longpress="true"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => void handleOneTapPrimary(reminder, e)}
-                        aria-label={`${primaryBtnLabel} ${reminder.title}`}
-                        className={`min-h-[42px] px-3 inline-flex items-center justify-center gap-1 text-xs font-bold rounded-xl active:scale-95 transition-transform ${
-                          reminder.completed
-                            ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-                            : reminder.renewable || (reminder.isQuick && reminder.repeatDaily)
-                              ? 'bg-emerald-600 dark:bg-emerald-400 text-white dark:text-slate-950 shadow-xs'
-                              : 'bg-sky-600 dark:bg-sky-400 text-white dark:text-slate-950 shadow-xs'
-                        }`}
-                      >
-                        {reminder.completed ? (
-                          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                        ) : reminder.renewable ? (
-                          <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                        ) : (
-                          <Check className="w-3.5 h-3.5 shrink-0" />
+                      {(totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
+                        onOpenDocuments && (
+                          <button
+                            type="button"
+                            data-no-longpress="true"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerHaptic('light');
+                              onOpenDocuments();
+                            }}
+                            className="inline-flex items-center gap-1 font-semibold text-indigo-700 dark:text-indigo-300 active:opacity-70"
+                          >
+                            <FileText className="w-3 h-3 shrink-0" />
+                            <span>Documenti</span>
+                          </button>
                         )}
-                        <span>{primaryBtnLabel}</span>
-                      </button>
                     </div>
+                  )}
+
+                  {reminder.notes && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 pt-0.5 leading-relaxed">
+                      {reminder.notes}
+                    </p>
                   )}
                 </div>
 
@@ -2843,48 +2378,37 @@ export function RemindersMobileView({
                   </div>
                 )}
 
-                {/* Allegati (stile unificato Prodotti) */}
-                {(() => {
-                  const qMeta = resolveReminderQuietanza(reminder, carDocuments);
-                  const isInsuranceRem = isCarInsuranceReminder(reminder);
-                  const isUploadingQ = uploadingQuietanzaId === reminder.id;
-                  const rawLinkedDocs = getLinkedDocumentsForReminder(
-                    allDocuments,
-                    reminder.id,
-                    reminder.quietanzaDocId,
-                    reminder.sourceDocId
-                  );
-                  const linkedDocs = qMeta?.linkedDoc?.id
-                    ? rawLinkedDocs.filter((d) => d.id !== qMeta.linkedDoc!.id)
-                    : rawLinkedDocs;
-                  const totalAttachmentCount = (qMeta ? 1 : 0) + linkedDocs.length;
-                  const isAttachOpen = Boolean(openAttachmentsIds[reminder.id]);
-                  const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
-                  const isUploadingDoc = uploadingDocReminderId === reminder.id;
-                  const isUploadingAny = isUploadingQ || isUploadingDoc;
-                  const canQuickAttachDoc =
-                    !readOnly &&
-                    !reminder.isQuick &&
-                    Boolean(onAttachDocument) &&
-                    (reminder.category === 'casa_mutuo' ||
-                      reminder.category === 'auto_manutenzione' ||
-                      reminder.category === 'auto_pagamento' ||
-                      reminder.category === 'reso_garanzia' ||
-                      totalAttachmentCount > 0);
-                  const showAttachmentsBar =
-                    totalAttachmentCount > 0 || canQuickAttachDoc || (!readOnly && isInsuranceRem);
-                  const hasCrossLinks =
-                    (isCarRem && Boolean(onOpenCar)) ||
-                    ((totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
-                      Boolean(onOpenDocuments));
-                  if (!showAttachmentsBar && !hasCrossLinks) {
-                    return null;
-                  }
+                {/* Custom External Links */}
+                {reminderLinks.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {reminderLinks.map((lnk) => {
+                      const disp = formatReminderLinkDisplay(lnk);
+                      return (
+                        <a
+                          key={lnk.url}
+                          href={lnk.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-no-longpress="true"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1.5 min-h-[34px] max-w-full px-2.5 py-1 rounded-xl bg-slate-50 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/80 active:scale-95 text-[11px] font-semibold text-sky-700 dark:text-sky-300 transition-transform"
+                        >
+                          <Link2 className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{disp.title}</span>
+                          <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
+                        </a>
+                      );
+                    })}
+                  </div>
+                )}
 
-                  return (
-                    <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800/70 space-y-2">
-                      {showAttachmentsBar && (
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* Unified Bottom Bar: Allegati / Allega / + Link on Left, Primary Thumb CTA on Right */}
+                {(showAttachmentsBar || !readOnly) && (
+                  <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800/70 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        {showAttachmentsBar && (
                           <button
                             type="button"
                             data-no-longpress="true"
@@ -2898,7 +2422,7 @@ export function RemindersMobileView({
                               }));
                             }}
                             title={`Allegati (${totalAttachmentCount})`}
-                            className={`inline-flex items-center gap-1.5 min-h-[40px] px-2.5 py-2 rounded-lg border text-xs transition-colors ${
+                            className={`inline-flex items-center gap-1.5 min-h-[40px] px-2.5 py-2 rounded-xl border text-xs transition-colors ${
                               totalAttachmentCount > 0
                                 ? isAttachOpen
                                   ? 'font-semibold text-emerald-900 bg-emerald-100 border-emerald-400 dark:text-emerald-100 dark:bg-emerald-500/30 dark:border-emerald-400/80'
@@ -2932,16 +2456,148 @@ export function RemindersMobileView({
                               />
                             )}
                           </button>
+                        )}
 
-                          {!readOnly && (canQuickAttachDoc || isInsuranceRem) && (
+                        {!readOnly && (canQuickAttachDoc || isInsuranceRem) && (
+                          <button
+                            type="button"
+                            data-no-longpress="true"
+                            disabled={isUploadingAny}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerHaptic('light');
+                              if (isInsuranceRem && !qMeta) {
+                                quietanzaTargetRef.current = reminder;
+                                quietanzaInputRef.current?.click();
+                              } else {
+                                linkedDocTargetRef.current = reminder;
+                                linkedDocInputRef.current?.click();
+                              }
+                            }}
+                            aria-label={isInsuranceRem && !qMeta ? 'Allega quietanza' : 'Allega file'}
+                            className="inline-flex items-center gap-1 min-h-[40px] px-2.5 py-2 text-xs font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-xl transition-colors disabled:opacity-50"
+                          >
+                            {isUploadingAny ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isUploadingAny ? 'Carico...' : 'Allega'}</span>
+                          </button>
+                        )}
+
+                        {!readOnly && onOpenQuickLinkModal && (
+                          <button
+                            type="button"
+                            data-no-longpress="true"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerHaptic('light');
+                              onOpenQuickLinkModal(reminder);
+                            }}
+                            aria-label={`Gestisci link di ${reminder.title}`}
+                            className="inline-flex items-center gap-1 min-h-[40px] px-2.5 py-2 text-xs font-medium whitespace-nowrap text-slate-600 bg-slate-100/90 hover:bg-sky-50 border border-slate-200/80 dark:text-slate-300 dark:bg-slate-800/80 dark:border-slate-700/80 rounded-xl active:scale-95 transition-all"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>
+                              {reminderLinks.length > 0
+                                ? `Link (${reminderLinks.length})`
+                                : '+ Link'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+
+                      {!readOnly && (
+                        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                          {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
                             <button
                               type="button"
                               data-no-longpress="true"
-                              disabled={isUploadingAny}
                               onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                triggerHaptic('light');
+                              onClick={(e) => void handleOneTapSnooze(reminder, e)}
+                              aria-label={`Rimanda ${reminder.title} di 1 ora`}
+                              className="min-w-[42px] min-h-[40px] px-2.5 inline-flex items-center justify-center text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl active:scale-95"
+                            >
+                              +1h
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            data-no-longpress="true"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => void handleOneTapPrimary(reminder, e)}
+                            aria-label={`${primaryBtnLabel} ${reminder.title}`}
+                            className={`min-h-[40px] px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold rounded-xl active:scale-95 transition-transform ${
+                              reminder.completed
+                                ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                                : reminder.renewable || (reminder.isQuick && reminder.repeatDaily)
+                                  ? 'bg-emerald-600 dark:bg-emerald-400 text-white dark:text-slate-950 shadow-xs'
+                                  : 'bg-sky-600 dark:bg-sky-400 text-white dark:text-slate-950 shadow-xs'
+                            }`}
+                          >
+                            {reminder.completed ? (
+                              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                            ) : reminder.renewable ? (
+                              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>{primaryBtnLabel}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {isAttachOpen && (
+                      <ReminderAttachmentsPanel
+                        reminderId={reminder.id}
+                        qMeta={qMeta}
+                        linkedDocs={linkedDocs}
+                        readOnly={readOnly}
+                        isInsuranceRem={isInsuranceRem}
+                        isUploadingQ={isUploadingQ}
+                        isUploadingAny={isUploadingAny}
+                        downloadingAttachmentKey={downloadingAttachmentKey}
+                        layout="mobile"
+                        withMobileLongPressGuard
+                        onPreviewQuietanza={() => onPreviewQuietanza(reminder)}
+                        onDownloadQuietanza={
+                          qMeta?.attachmentKey && onDownloadAttachment
+                            ? () => void onDownloadAttachment(reminder)
+                            : undefined
+                        }
+                        onReplaceQuietanza={() => {
+                          quietanzaTargetRef.current = reminder;
+                          quietanzaInputRef.current?.click();
+                        }}
+                        onUnlinkQuietanza={
+                          onUnlinkQuietanza
+                            ? () => void onUnlinkQuietanza(reminder)
+                            : undefined
+                        }
+                        onDeleteQuietanza={() => onRequestDeleteQuietanza(reminder)}
+                        onPreviewLinkedDoc={(doc) => onPreviewLinkedDoc?.(reminder, doc)}
+                        onDownloadLinkedDoc={
+                          onDownloadAttachment
+                            ? (doc) => void onDownloadAttachment(reminder, doc)
+                            : undefined
+                        }
+                        onUnlinkLinkedDoc={
+                          onUnlinkLinkedDoc
+                            ? (doc) => void onUnlinkLinkedDoc(reminder, doc)
+                            : undefined
+                        }
+                        onDeleteLinkedDoc={
+                          onRequestDeleteLinkedDoc
+                            ? (doc) => onRequestDeleteLinkedDoc(reminder, doc)
+                            : undefined
+                        }
+                        onAddAttachment={
+                          !readOnly && (canQuickAttachDoc || isInsuranceRem)
+                            ? () => {
                                 if (isInsuranceRem && !qMeta) {
                                   quietanzaTargetRef.current = reminder;
                                   quietanzaInputRef.current?.click();
@@ -2949,344 +2605,19 @@ export function RemindersMobileView({
                                   linkedDocTargetRef.current = reminder;
                                   linkedDocInputRef.current?.click();
                                 }
-                              }}
-                              className="inline-flex items-center gap-1.5 min-h-[40px] px-2.5 py-2 text-xs font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg transition-colors disabled:opacity-50"
-                            >
-                              {isUploadingAny ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Upload className="w-3.5 h-3.5" />
-                              )}
-                              <span>
-                                {isUploadingAny
-                                  ? 'Carico...'
-                                  : isInsuranceRem && !qMeta
-                                    ? 'Allega quietanza'
-                                    : 'Allega file'}
-                              </span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {isAttachOpen && (
-                        <div className="space-y-1.5">
-                          {qMeta && (() => {
-                            const isImg = qMeta.fileMime?.startsWith('image/');
-                            const qDlKey = `quietanza-${reminder.id}`;
-                            const isDownloadingQ = downloadingAttachmentKey === qDlKey;
-                            return (
-                              <div className="flex items-center justify-between gap-2 rounded-lg min-h-[44px] px-2.5 py-2 text-xs border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800">
-                                <div className="min-w-0 flex items-center gap-2">
-                                  {isImg ? (
-                                    <ImageIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-300 shrink-0" />
-                                  ) : (
-                                    <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                                  )}
-                                  <div className="min-w-0">
-                                    <button
-                                      type="button"
-                                      data-no-longpress="true"
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        triggerHaptic('light');
-                                        onPreviewQuietanza(reminder);
-                                      }}
-                                      className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
-                                    >
-                                      {qMeta.fileName}
-                                    </button>
-                                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                                      <span className="px-1.5 py-0.5 rounded border font-medium bg-sky-50 border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-sky-300">
-                                        Quietanza
-                                      </span>
-                                      {qMeta.fileSize ? (
-                                        <span>{formatFileSize(qMeta.fileSize)}</span>
-                                      ) : null}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center justify-end gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    data-no-longpress="true"
-                                    onPointerDown={(e) => e.stopPropagation()}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      triggerHaptic('light');
-                                      onPreviewQuietanza(reminder);
-                                    }}
-                                    aria-label={`Apri ${qMeta.fileName}`}
-                                    title="Apri anteprima"
-                                    className="w-10 h-10 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg transition-colors"
-                                  >
-                                    <ExternalLink className="w-4 h-4" />
-                                  </button>
-                                  {qMeta.attachmentKey && onDownloadAttachment && (
-                                    <button
-                                      type="button"
-                                      data-no-longpress="true"
-                                      disabled={isDownloadingQ}
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        triggerHaptic('light');
-                                        void onDownloadAttachment(reminder);
-                                      }}
-                                      aria-label={`Scarica ${qMeta.fileName}`}
-                                      title="Scarica allegato"
-                                      className="w-10 h-10 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
-                                    >
-                                      {isDownloadingQ ? (
-                                        <Loader2 className="w-4 h-4 animate-spin" />
-                                      ) : (
-                                        <Download className="w-4 h-4" />
-                                      )}
-                                    </button>
-                                  )}
-                                  {!readOnly && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        data-no-longpress="true"
-                                        disabled={isUploadingQ}
-                                        onPointerDown={(e) => e.stopPropagation()}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          triggerHaptic('light');
-                                          quietanzaTargetRef.current = reminder;
-                                          quietanzaInputRef.current?.click();
-                                        }}
-                                        aria-label="Sostituisci quietanza"
-                                        title="Sostituisci quietanza"
-                                        className="w-10 h-10 inline-flex items-center justify-center text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
-                                      >
-                                        {isUploadingQ ? (
-                                          <Loader2 className="w-4 h-4 animate-spin" />
-                                        ) : (
-                                          <Upload className="w-4 h-4" />
-                                        )}
-                                      </button>
-                                      {onUnlinkQuietanza && (
-                                        <button
-                                          type="button"
-                                          data-no-longpress="true"
-                                          disabled={isUploadingQ}
-                                          onPointerDown={(e) => e.stopPropagation()}
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            triggerHaptic('light');
-                                            void onUnlinkQuietanza(reminder);
-                                          }}
-                                          aria-label="Scollega quietanza (mantiene file in Documenti)"
-                                          title="Scollega quietanza (mantiene file in Documenti)"
-                                          className="w-10 h-10 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
-                                        >
-                                          <Unlink className="w-4 h-4" />
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        data-no-longpress="true"
-                                        disabled={isUploadingQ}
-                                        onPointerDown={(e) => e.stopPropagation()}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          triggerHaptic('light');
-                                          onRequestDeleteQuietanza(reminder);
-                                        }}
-                                        aria-label="Rimuovi quietanza"
-                                        title="Rimuovi allegato"
-                                        className="w-10 h-10 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
-                                      >
-                                        <Trash2 className="w-4 h-4" />
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })()}
-
-                          {linkedDocs.map((doc) => {
-                            const docDisplayName = resolveDocumentDisplayFileName(
-                              doc.title,
-                              doc.fileName
-                            );
-                            const isImg = doc.fileMime?.startsWith('image/');
-                            const isDownloadingDoc = downloadingAttachmentKey === doc.id;
-                            return (
-                              <div
-                                key={doc.id}
-                                className="flex items-center justify-between gap-2 rounded-lg min-h-[44px] px-2.5 py-2 text-xs border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800"
-                              >
-                                <div className="min-w-0 flex items-center gap-2">
-                                  {isImg ? (
-                                    <ImageIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-300 shrink-0" />
-                                  ) : (
-                                    <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                                  )}
-                                  <div className="min-w-0">
-                                    <button
-                                      type="button"
-                                      data-no-longpress="true"
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        triggerHaptic('light');
-                                        onPreviewLinkedDoc?.(reminder, doc);
-                                      }}
-                                      className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
-                                    >
-                                      {docDisplayName}
-                                    </button>
-                                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                                      <span className="px-1.5 py-0.5 rounded border font-medium bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-500/15 dark:border-indigo-500/35 dark:text-indigo-300">
-                                        {doc.category || 'Documento'}
-                                      </span>
-                                      {doc.fileSize ? (
-                                        <span>{formatFileSize(doc.fileSize)}</span>
-                                      ) : null}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center justify-end gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    data-no-longpress="true"
-                                    onPointerDown={(e) => e.stopPropagation()}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      triggerHaptic('light');
-                                      onPreviewLinkedDoc?.(reminder, doc);
-                                    }}
-                                    aria-label={`Apri ${docDisplayName}`}
-                                    title="Apri anteprima"
-                                    className="w-10 h-10 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg transition-colors"
-                                  >
-                                    <ExternalLink className="w-4 h-4" />
-                                  </button>
-                                  {doc.attachmentKey && onDownloadAttachment && (
-                                    <button
-                                      type="button"
-                                      data-no-longpress="true"
-                                      disabled={isDownloadingDoc}
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        triggerHaptic('light');
-                                        void onDownloadAttachment(reminder, doc);
-                                      }}
-                                      aria-label={`Scarica ${docDisplayName}`}
-                                      title="Scarica allegato"
-                                      className="w-10 h-10 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
-                                    >
-                                      {isDownloadingDoc ? (
-                                        <Loader2 className="w-4 h-4 animate-spin" />
-                                      ) : (
-                                        <Download className="w-4 h-4" />
-                                      )}
-                                    </button>
-                                  )}
-                                  {!readOnly && onUnlinkLinkedDoc && (
-                                    <button
-                                      type="button"
-                                      data-no-longpress="true"
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        triggerHaptic('light');
-                                        void onUnlinkLinkedDoc(reminder, doc);
-                                      }}
-                                      aria-label={`Scollega ${docDisplayName} dal promemoria`}
-                                      title="Scollega dal promemoria (mantiene il file in Documenti)"
-                                      className="w-10 h-10 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded-lg transition-colors"
-                                    >
-                                      <Unlink className="w-4 h-4" />
-                                    </button>
-                                  )}
-                                  {!readOnly && onRequestDeleteLinkedDoc && (
-                                    <button
-                                      type="button"
-                                      data-no-longpress="true"
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        triggerHaptic('light');
-                                        onRequestDeleteLinkedDoc(reminder, doc);
-                                      }}
-                                      aria-label={`Rimuovi ${docDisplayName}`}
-                                      title="Rimuovi allegato"
-                                      className="w-10 h-10 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg transition-colors"
-                                    >
-                                      <Trash2 className="w-4 h-4" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-
-                          {totalAttachmentCount === 0 && (
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              Nessun file allegato. Tocca &quot;Allega file&quot; qui sopra per caricare un PDF o una foto.
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      {hasCrossLinks && (
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          {isCarRem && onOpenCar && (
-                            <button
-                              type="button"
-                              data-no-longpress="true"
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                triggerHaptic('light');
-                                onOpenCar();
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/30 text-[11px] font-semibold text-sky-700 dark:text-sky-300 active:scale-95"
-                            >
-                              <Car className="w-3 h-3 shrink-0" />
-                              <span>Auto {reminder.vehiclePlate || carProfile.plate}</span>
-                            </button>
-                          )}
-                          {(totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
-                            onOpenDocuments && (
-                              <button
-                                type="button"
-                                data-no-longpress="true"
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  triggerHaptic('light');
-                                  onOpenDocuments();
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300 active:scale-95"
-                              >
-                                <FileText className="w-3 h-3 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                                <span>Vedi in Documenti</span>
-                              </button>
-                            )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
+                              }
+                            : undefined
+                        }
+                      />
+                    )}
+                  </div>
+                )}
               </article>
             );
           })}
         </div>
       )}
-              </section>
-            );
-        }
-      })}
+      </section>
 
       <input
         ref={quietanzaInputRef}
@@ -3329,18 +2660,6 @@ export function RemindersMobileView({
         (typeof document !== 'undefined'
           ? createPortal(pickerPortalNode, document.body)
           : pickerPortalNode)}
-      <SectionDragOverlay
-        dragState={mobileDragState}
-        visibleIds={visibleMobileSections}
-        sectionMetaMap={mobileSectionMetaMap}
-        initialIndex={mobileDragInitialIndexRef.current}
-        slotPitch={mobileDragSlotPitch}
-        getDragSlotRef={getDragSlotRef}
-      />
     </div>
   );
-}
-
-function mobileFilteredItemsLengthHint(activeCount: number, warningCount: number): string {
-  return warningCount > 0 ? `${activeCount} attivi · ${warningCount} urgenti` : `${activeCount}`;
 }

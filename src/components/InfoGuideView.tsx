@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -8,7 +8,6 @@ import {
   Clock,
   Download,
   Droplets,
-  GripVertical,
   Info,
   Lock,
   Moon,
@@ -25,25 +24,8 @@ import {
 } from 'lucide-react';
 import aiHandoffContent from '../../AI_HANDOFF.md?raw';
 import { triggerBlobDownload } from '../utils/documentVault';
-import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
-import { useReorderableSections } from '../hooks/useReorderableSections';
 
 type GuideTab = 'all' | 'neasmart' | 'ariston' | 'edistribuzione' | 'vmc';
-type InfoGuideSectionId =
-  | 'handoff'
-  | 'overview'
-  | 'vmc'
-  | 'neasmart'
-  | 'ariston'
-  | 'edistribuzione';
-const INFO_SECTION_DEFAULT_ORDER: readonly InfoGuideSectionId[] = [
-  'handoff',
-  'overview',
-  'vmc',
-  'neasmart',
-  'ariston',
-  'edistribuzione',
-];
 
 interface AccordionProps {
   id: string;
@@ -167,78 +149,6 @@ export function InfoGuideView() {
 
   const hasAnySection = showVmc || showNea || showAriston || showEdist;
 
-  const {
-    sectionOrder,
-    dragState,
-    dragInitialIndexRef,
-    dragSlotPitch,
-    setVisibleIds,
-    getSectionRef,
-    getDragSlotRef,
-    getHeaderHoldProps,
-  } = useReorderableSections<InfoGuideSectionId>(
-    'myhome_info_section_order_v1',
-    INFO_SECTION_DEFAULT_ORDER
-  );
-
-  const sectionVisibility: Record<InfoGuideSectionId, boolean> = {
-    handoff: !q,
-    overview: !q && activeTab === 'all',
-    vmc: showVmc,
-    neasmart: showNea,
-    ariston: showAriston,
-    edistribuzione: showEdist,
-  };
-
-  const visibleSectionIds = useMemo(
-    () => sectionOrder.filter((id) => sectionVisibility[id]),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sectionOrder, q, activeTab, showVmc, showNea, showAriston, showEdist]
-  );
-
-  useEffect(() => {
-    setVisibleIds(visibleSectionIds);
-  }, [visibleSectionIds, setVisibleIds]);
-
-  const sectionMetaMap: Record<InfoGuideSectionId, DragOverlaySectionMeta> = {
-    handoff: {
-      title: 'Istruzioni per Assistente AI',
-      subtitle: 'Passaggio di consegne aggiornato',
-      icon: <Bot className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-    overview: {
-      title: 'Come lavorano insieme le 3 app',
-      subtitle: 'Nea Smart 2.0 + Ariston NET + e-distribuzione',
-      icon: <Info className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-    vmc: {
-      title: 'VMC — Ventilazione Meccanica',
-      subtitle: 'Ricambio d’aria casa 24/7 e recupero calore',
-      icon: <Wind className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400',
-    },
-    neasmart: {
-      title: 'Rehau Nea Smart 2.0',
-      subtitle: 'Termostati di zona · 6 stanze',
-      icon: <Thermometer className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    },
-    ariston: {
-      title: 'Ariston NET',
-      subtitle: 'Pompa di calore centrale & ACS',
-      icon: <Power className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
-    },
-    edistribuzione: {
-      title: 'e-distribuzione & Automazioni 24/7',
-      subtitle: 'Contatore 6 kW, fasce F1/F2/F3 e sync Gmail',
-      icon: <Zap className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-  };
-
   return (
     <div className="space-y-4 sm:space-y-5 pb-6 sm:pb-2">
       {/* ==================== HEADER ==================== */}
@@ -297,26 +207,9 @@ export function InfoGuideView() {
         </div>
       </div>
 
-      {visibleSectionIds.map((secId) => {
-        if (secId === 'handoff') {
-          return (
-            <section
-              key="handoff"
-              ref={getSectionRef('handoff')}
-              {...getHeaderHoldProps('handoff', visibleSectionIds)}
-              className="bg-gradient-to-r from-sky-50 via-white to-emerald-50/70 dark:from-sky-950/60 dark:via-slate-900/90 dark:to-emerald-950/40 border border-sky-200 dark:border-sky-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5"
-            >
-              <div className="flex items-start gap-2.5 sm:gap-3">
-                <span
-                  role="presentation"
-                  data-section-grip="true"
-                  onClick={(e) => e.stopPropagation()}
-                  title="Trascina per riordinare la sezione"
-                  aria-label="Trascina per riordinare Passaggio di consegne"
-                  className="inline-flex items-center justify-center w-8 h-8 -ml-1 mt-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/70 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                >
-                  <GripVertical className="w-4 h-4" />
-                </span>
+      {!q && (
+        <section className="bg-gradient-to-r from-sky-50 via-white to-emerald-50/70 dark:from-sky-950/60 dark:via-slate-900/90 dark:to-emerald-950/40 border border-sky-200 dark:border-sky-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
+          <div className="flex items-start gap-2.5 sm:gap-3">
                 <div className="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-400/30 flex items-center justify-center text-sky-700 dark:text-sky-300 shrink-0">
                   <Bot className="w-5 h-5" />
                 </div>
@@ -346,34 +239,15 @@ export function InfoGuideView() {
                 <Download className="w-4 h-4 shrink-0" />
                 <span>Scarica Istruzioni AI (.md)</span>
               </button>
-            </section>
-          );
-        }
+        </section>
+      )}
 
-        if (secId === 'overview') {
-          return (
-            <section
-              key="overview"
-              ref={getSectionRef('overview')}
-              className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3"
-            >
-              <div
-                {...getHeaderHoldProps('overview', visibleSectionIds)}
-                className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100 select-none"
-              >
-                <span
-                  role="presentation"
-                  data-section-grip="true"
-                  onClick={(e) => e.stopPropagation()}
-                  title="Trascina per riordinare la sezione"
-                  aria-label="Trascina per riordinare Come lavorano insieme le 3 app"
-                  className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                >
-                  <GripVertical className="w-4 h-4" />
-                </span>
-                <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                <span>Come lavorano insieme le 3 app</span>
-              </div>
+      {!q && activeTab === 'all' && (
+        <section className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+            <span>Come lavorano insieme le 3 app</span>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
             <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800/80 rounded-xl p-3.5 space-y-1">
@@ -413,31 +287,12 @@ export function InfoGuideView() {
               <strong className="text-slate-800 dark:text-slate-200">Nota integrazione:</strong> Nea Smart 2.0 e Ariston NET usano cloud privati; le accensioni si registrano in <strong className="text-slate-800 dark:text-slate-200">Consumi Annuali</strong>, mentre contatore e bollette si sincronizzano in automatico.
             </span>
           </div>
-            </section>
-          );
-        }
+        </section>
+      )}
 
-        if (secId === 'vmc') {
-          return (
-            <section
-              key="vmc"
-              ref={getSectionRef('vmc')}
-              className="bg-white dark:bg-slate-900/75 border border-fuchsia-200 dark:border-fuchsia-500/25 rounded-2xl p-4 sm:p-5 space-y-3"
-            >
-              <div
-                {...getHeaderHoldProps('vmc', visibleSectionIds)}
-                className="flex items-center gap-2.5 sm:gap-3 border-b border-slate-200 dark:border-slate-800 pb-3 select-none"
-              >
-                <span
-                  role="presentation"
-                  data-section-grip="true"
-                  onClick={(e) => e.stopPropagation()}
-                  title="Trascina per riordinare la sezione"
-                  aria-label="Trascina per riordinare VMC"
-                  className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                >
-                  <GripVertical className="w-4 h-4" />
-                </span>
+      {showVmc && (
+        <section className="bg-white dark:bg-slate-900/75 border border-fuchsia-200 dark:border-fuchsia-500/25 rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
                 <div className="w-9 h-9 rounded-xl bg-fuchsia-50 dark:bg-fuchsia-500/15 border border-fuchsia-200 dark:border-fuchsia-500/30 flex items-center justify-center text-fuchsia-700 dark:text-fuchsia-300 shrink-0">
                   <Wind className="w-4 h-4" />
                 </div>
@@ -473,31 +328,12 @@ export function InfoGuideView() {
               </p>
             </div>
           </div>
-            </section>
-          );
-        }
+        </section>
+      )}
 
-        if (secId === 'neasmart') {
-          return (
-            <section
-              key="neasmart"
-              ref={getSectionRef('neasmart')}
-              className="bg-white dark:bg-slate-900/75 border border-amber-200 dark:border-amber-500/25 rounded-2xl p-4 sm:p-5 space-y-3"
-            >
-              <div
-                {...getHeaderHoldProps('neasmart', visibleSectionIds)}
-                className="flex items-center gap-2.5 sm:gap-3 border-b border-slate-200 dark:border-slate-800 pb-3 select-none"
-              >
-                <span
-                  role="presentation"
-                  data-section-grip="true"
-                  onClick={(e) => e.stopPropagation()}
-                  title="Trascina per riordinare la sezione"
-                  aria-label="Trascina per riordinare Rehau Nea Smart 2.0"
-                  className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                >
-                  <GripVertical className="w-4 h-4" />
-                </span>
+      {showNea && (
+        <section className="bg-white dark:bg-slate-900/75 border border-amber-200 dark:border-amber-500/25 rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
                 <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 flex items-center justify-center text-amber-700 dark:text-amber-300 shrink-0">
                   <Thermometer className="w-4 h-4" />
                 </div>
@@ -685,31 +521,12 @@ export function InfoGuideView() {
               </ul>
             </div>
           </GuideAccordionCard>
-            </section>
-          );
-        }
+        </section>
+      )}
 
-        if (secId === 'ariston') {
-          return (
-            <section
-              key="ariston"
-              ref={getSectionRef('ariston')}
-              className="bg-white dark:bg-slate-900/75 border border-rose-200 dark:border-rose-500/25 rounded-2xl p-4 sm:p-5 space-y-3"
-            >
-              <div
-                {...getHeaderHoldProps('ariston', visibleSectionIds)}
-                className="flex items-center gap-2.5 sm:gap-3 border-b border-slate-200 dark:border-slate-800 pb-3 select-none"
-              >
-                <span
-                  role="presentation"
-                  data-section-grip="true"
-                  onClick={(e) => e.stopPropagation()}
-                  title="Trascina per riordinare la sezione"
-                  aria-label="Trascina per riordinare Ariston NET"
-                  className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                >
-                  <GripVertical className="w-4 h-4" />
-                </span>
+      {showAriston && (
+        <section className="bg-white dark:bg-slate-900/75 border border-rose-200 dark:border-rose-500/25 rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
                 <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 flex items-center justify-center text-rose-700 dark:text-rose-300 shrink-0">
                   <Power className="w-4 h-4" />
                 </div>
@@ -768,31 +585,12 @@ export function InfoGuideView() {
               </ul>
             </GuideAccordionCard>
           </div>
-            </section>
-          );
-        }
+        </section>
+      )}
 
-        if (secId === 'edistribuzione') {
-          return (
-            <section
-              key="edistribuzione"
-              ref={getSectionRef('edistribuzione')}
-              className="bg-white dark:bg-slate-900/75 border border-sky-200 dark:border-sky-500/25 rounded-2xl p-4 sm:p-5 space-y-3"
-            >
-              <div
-                {...getHeaderHoldProps('edistribuzione', visibleSectionIds)}
-                className="flex items-center gap-2.5 sm:gap-3 border-b border-slate-200 dark:border-slate-800 pb-3 select-none"
-              >
-                <span
-                  role="presentation"
-                  data-section-grip="true"
-                  onClick={(e) => e.stopPropagation()}
-                  title="Trascina per riordinare la sezione"
-                  aria-label="Trascina per riordinare e-distribuzione"
-                  className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                >
-                  <GripVertical className="w-4 h-4" />
-                </span>
+      {showEdist && (
+        <section className="bg-white dark:bg-slate-900/75 border border-sky-200 dark:border-sky-500/25 rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
                 <div className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/30 flex items-center justify-center text-sky-700 dark:text-sky-300 shrink-0">
                   <Zap className="w-4 h-4" />
                 </div>
@@ -995,12 +793,8 @@ export function InfoGuideView() {
               </div>
             </div>
           </GuideAccordionCard>
-            </section>
-          );
-        }
-
-        return null;
-      })}
+        </section>
+      )}
 
       {!hasAnySection && (
         <div className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-2">
@@ -1013,15 +807,6 @@ export function InfoGuideView() {
           </p>
         </div>
       )}
-
-      <SectionDragOverlay
-        dragState={dragState}
-        visibleIds={visibleSectionIds}
-        sectionMetaMap={sectionMetaMap}
-        initialIndex={dragInitialIndexRef.current}
-        slotPitch={dragSlotPitch}
-        getDragSlotRef={getDragSlotRef}
-      />
     </div>
   );
 }

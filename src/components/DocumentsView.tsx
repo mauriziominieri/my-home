@@ -184,6 +184,11 @@ import {
 } from '../utils/pdfItalianExtractor';
 import { getResearchRoomLabel } from '../utils/researchHelpers';
 import {
+  computeReminderLifecycle,
+  formatIsoToItDate,
+  REMINDER_CATEGORY_META,
+} from '../utils/remindersStore';
+import {
   formatElectricityBillDisplay,
   formatGsePaymentDisplay,
   formatTariBillDisplay,
@@ -222,7 +227,11 @@ interface DocumentsViewProps {
   onUpdateDocument: (
     id: string,
     doc: Omit<HomeDocumentRecord, 'id'>,
-    options?: { extractedText?: string; carData?: ParsedCarStructuredData }
+    options?: {
+      extractedText?: string;
+      carData?: ParsedCarStructuredData;
+      explicitReminderLinkChange?: boolean;
+    }
   ) => Promise<void>;
   onDeleteDocument: (id: string) => Promise<void>;
   onSaveRecurringConfig?: (next: RecurringDocumentsConfig) => Promise<void>;
@@ -927,6 +936,9 @@ export function DocumentsView({
   const [linkedDocType, setLinkedDocType] = useState<ArticleAttachmentType>('manuale');
   const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [productPickerQuery, setProductPickerQuery] = useState('');
+  const [linkedReminderId, setLinkedReminderId] = useState('');
+  const [reminderPickerOpen, setReminderPickerOpen] = useState(false);
+  const [reminderPickerQuery, setReminderPickerQuery] = useState('');
   const [linkSectionOpen, setLinkSectionOpen] = useState(false);
   const [removeCurrentAttachment, setRemoveCurrentAttachment] = useState(false);
   const [issueDate, setIssueDate] = useState('');
@@ -976,6 +988,7 @@ export function DocumentsView({
   const smartImportInputRef = useRef<HTMLInputElement | null>(null);
   const billAttachInputRef = useRef<HTMLInputElement | null>(null);
   const manuallyTrimmedFileRef = useRef<File | null>(null);
+  const reminderPickerSectionRef = useRef<HTMLDivElement | null>(null);
   const prewarmedDownloadRef = useRef<{
     key: string;
     blob: Blob;
@@ -1643,6 +1656,9 @@ export function DocumentsView({
     setLinkedDocType('manuale');
     setProductPickerOpen(false);
     setProductPickerQuery('');
+    setLinkedReminderId('');
+    setReminderPickerOpen(false);
+    setReminderPickerQuery('');
     setLinkSectionOpen(false);
     setRemoveCurrentAttachment(false);
     setIssueDate('');
@@ -1861,7 +1877,10 @@ export function DocumentsView({
     setShowForm(true);
   }
 
-  function openEditForm(doc: HomeDocumentRecord) {
+  function openEditForm(
+    doc: HomeDocumentRecord,
+    opts?: { openReminderPicker?: boolean }
+  ) {
     setEditingDoc(doc);
     setTitle(doc.title);
     const normCat = normalizeDocumentCategory(doc.category);
@@ -1888,6 +1907,10 @@ export function DocumentsView({
     }
     setProductPickerOpen(false);
     setProductPickerQuery('');
+    const existingLinkedRem = linkedReminderByDocId.get(doc.id);
+    setLinkedReminderId(doc.linkedReminderId || existingLinkedRem?.id || '');
+    setReminderPickerOpen(Boolean(opts?.openReminderPicker));
+    setReminderPickerQuery('');
     setLinkSectionOpen(Boolean((doc.cloudUrl || '').trim()));
     setRemoveCurrentAttachment(false);
     setIssueDate(doc.issueDate || '');
@@ -1913,6 +1936,14 @@ export function DocumentsView({
     setPendingFile(null);
     manuallyTrimmedFileRef.current = null;
     setShowForm(true);
+    if (opts?.openReminderPicker) {
+      setTimeout(() => {
+        reminderPickerSectionRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      }, 120);
+    }
   }
 
   async function handleFormFileSelected(
@@ -2422,7 +2453,7 @@ export function DocumentsView({
         attachmentKey,
         pinned,
         notes: notes.trim() || undefined,
-        linkedReminderId: isCedolinoSubmit ? undefined : editingDoc?.linkedReminderId,
+        linkedReminderId: isCedolinoSubmit ? undefined : linkedReminderId.trim() || undefined,
         encrypted:
           Boolean(
             attachmentKey &&
@@ -2437,20 +2468,26 @@ export function DocumentsView({
         extractedCarSummaryList.length > 0
           ? ` Dati estratti: ${extractedCarSummaryList.slice(0, 4).join(', ')}.`
           : '';
+      const explicitRemTitle = payload.linkedReminderId
+        ? reminders.find((r) => r.id === payload.linkedReminderId)?.title
+        : undefined;
       const syncSuffix =
         isCarSynced && (payload.expiryDate || parsedCarDataForSync?.revisioneExpiry || parsedCarDataForSync?.lpgTankExpiry)
           ? ` Sincronizzato automaticamente con Macchina e Promemoria.${carDetailPreview}`
           : isCarSynced
             ? ` Sincronizzato automaticamente con Macchina.${carDetailPreview}`
-            : payload.expiryDate
-              ? ' Scadenza sincronizzata con Promemoria.'
-              : '';
+            : explicitRemTitle
+              ? ` Collegato al promemoria "${explicitRemTitle}".`
+              : payload.expiryDate
+                ? ' Scadenza sincronizzata con Promemoria.'
+                : '';
 
       const docActionOptions =
-        extractedCarPdfText || parsedCarDataForSync
+        extractedCarPdfText || parsedCarDataForSync || editingDoc
           ? {
               ...(extractedCarPdfText ? { extractedText: extractedCarPdfText } : {}),
               ...(parsedCarDataForSync ? { carData: parsedCarDataForSync } : {}),
+              ...(editingDoc ? { explicitReminderLinkChange: true } : {}),
             }
           : undefined;
 
@@ -6707,6 +6744,21 @@ export function DocumentsView({
                       </button>
                     )}
 
+                    {!readOnly &&
+                      editable &&
+                      !isCedolinoDocument(doc) &&
+                      !linkedReminderByDocId.has(doc.id) && (
+                        <button
+                          type="button"
+                          onClick={() => openEditForm(doc, { openReminderPicker: true })}
+                          title="Collega a promemoria"
+                          aria-label="Collega a promemoria"
+                          className="p-2 text-slate-400 hover:text-amber-600 dark:hover:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10 rounded-lg transition-colors"
+                        >
+                          <Bell className="w-4 h-4" />
+                        </button>
+                      )}
+
                     {!readOnly && editable && (
                       <button
                         type="button"
@@ -7029,6 +7081,19 @@ export function DocumentsView({
                             <Star className={`w-3.5 h-3.5 ${doc.pinned ? 'fill-amber-500' : ''}`} />
                           </button>
                         )}
+                        {editable &&
+                          !isCedolinoDocument(doc) &&
+                          !linkedReminderByDocId.has(doc.id) && (
+                            <button
+                              type="button"
+                              onClick={() => openEditForm(doc, { openReminderPicker: true })}
+                              title="Collega a promemoria"
+                              aria-label="Collega a promemoria"
+                              className="p-1.5 text-slate-400 hover:text-amber-600 dark:hover:text-amber-300 rounded-lg transition-colors"
+                            >
+                              <Bell className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         {editable && (
                           <button
                             type="button"
@@ -8525,6 +8590,37 @@ export function DocumentsView({
           })
           .slice(0, 8);
 
+        const nowFormDt = new Date();
+        const formTodayIso = `${nowFormDt.getFullYear()}-${String(nowFormDt.getMonth() + 1).padStart(2, '0')}-${String(nowFormDt.getDate()).padStart(2, '0')}`;
+        const linkedReminderObj =
+          !isCedolinoForm && linkedReminderId
+            ? reminders.find((r) => r.id === linkedReminderId)
+            : undefined;
+        const qRem = reminderPickerQuery.trim().toLowerCase();
+        const sortedRemindersForPicker = [...reminders]
+          .map((rem) => ({
+            rem,
+            lifecycle: computeReminderLifecycle(rem, formTodayIso, carProfile?.currentKm),
+          }))
+          .sort((a, b) => {
+            if (Boolean(a.rem.completed) !== Boolean(b.rem.completed)) {
+              return a.rem.completed ? 1 : -1;
+            }
+            if (Boolean(a.rem.isQuick) !== Boolean(b.rem.isQuick)) {
+              return a.rem.isQuick ? 1 : -1;
+            }
+            return a.lifecycle.dueDateIso.localeCompare(b.lifecycle.dueDateIso);
+          });
+        const filteredPickerReminders = sortedRemindersForPicker
+          .filter(({ rem }) => {
+            if (!qRem) return true;
+            const catMeta = REMINDER_CATEGORY_META[rem.category];
+            return [rem.title, catMeta?.label, catMeta?.shortLabel, rem.vehiclePlate, rem.notes]
+              .filter(Boolean)
+              .some((f) => String(f).toLowerCase().includes(qRem));
+          })
+          .slice(0, 10);
+
         const formCedolinoHolder: CedolinoHolder | null = isCedolinoForm
           ? parseCedolinoHolderFromRef(preservedInternalRef) ??
             getCedolinoHolder({
@@ -9504,6 +9600,190 @@ export function DocumentsView({
                     </div>
                   </div>
                 )}
+                {/* 5. PROMEMORIA COLLEGATO (OPZIONALE & RICERCABILE) */}
+                {!isCedolinoForm && (
+                  <div ref={reminderPickerSectionRef} className="space-y-1.5">
+                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Promemoria collegato
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+                      {linkedReminderObj ? (
+                        (() => {
+                          const catMeta = REMINDER_CATEGORY_META[linkedReminderObj.category];
+                          const lc = computeReminderLifecycle(
+                            linkedReminderObj,
+                            formTodayIso,
+                            carProfile?.currentKm
+                          );
+                          const statusTxt = linkedReminderObj.completed
+                            ? 'Completato'
+                            : linkedReminderObj.isQuick
+                              ? `Rapido · ${formatIsoToItDate(lc.dueDateIso)}`
+                              : `Scad. ${formatIsoToItDate(lc.dueDateIso)}`;
+                          return (
+                            <div className="p-3.5 space-y-3">
+                              <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-xl bg-amber-500/12 flex items-center justify-center shrink-0">
+                                  <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                    {linkedReminderObj.title}
+                                  </div>
+                                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                                    {[
+                                      catMeta?.shortLabel || linkedReminderObj.category,
+                                      statusTxt,
+                                      linkedReminderObj.vehiclePlate || '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  Visibile negli allegati del promemoria
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setReminderPickerOpen((prev) => !prev)}
+                                    className="min-h-[44px] md:min-h-[36px] px-3.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  >
+                                    Cambia
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setLinkedReminderId('');
+                                      if (/^ART:/i.test(preservedInternalRef)) {
+                                        setPreservedInternalRef('');
+                                      }
+                                      setReminderPickerOpen(false);
+                                      setReminderPickerQuery('');
+                                    }}
+                                    className="min-h-[44px] md:min-h-[36px] px-3 text-xs font-semibold rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+                                  >
+                                    Scollega
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setReminderPickerOpen((prev) => !prev)}
+                          className="w-full min-h-[50px] px-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                        >
+                          <div className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-200 font-medium">
+                            <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                            <span>Collega a un promemoria</span>
+                          </div>
+                          <span className="text-xs font-semibold text-brand-700 dark:text-brand-300">
+                            {reminderPickerOpen ? 'Chiudi' : 'Scegli'}
+                          </span>
+                        </button>
+                      )}
+
+                      {reminderPickerOpen && (
+                        <div className="p-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-2">
+                          {reminders.length === 0 ? (
+                            <div className="px-3 py-3 text-xs text-slate-500 dark:text-slate-400">
+                              Nessun promemoria disponibile. Creane uno prima nella pagina Promemoria.
+                            </div>
+                          ) : (
+                            <>
+                              <div className="relative">
+                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  type="text"
+                                  value={reminderPickerQuery}
+                                  onChange={(e) => setReminderPickerQuery(e.target.value)}
+                                  placeholder={`Cerca tra ${reminders.length} promemoria (titolo, categoria, note)...`}
+                                  className="w-full min-h-[44px] md:min-h-[36px] pl-8 pr-8 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                                />
+                                {reminderPickerQuery && (
+                                  <button
+                                    type="button"
+                                    aria-label="Svuota ricerca promemoria"
+                                    onClick={() => setReminderPickerQuery('')}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                              <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                                {filteredPickerReminders.length === 0 ? (
+                                  <div className="px-3 py-3 text-xs text-slate-500">
+                                    Nessun promemoria trovato per &ldquo;{reminderPickerQuery}&rdquo;.
+                                  </div>
+                                ) : (
+                                  filteredPickerReminders.map(({ rem, lifecycle }) => {
+                                    const catMeta = REMINDER_CATEGORY_META[rem.category];
+                                    const sub = [
+                                      catMeta?.shortLabel || rem.category,
+                                      rem.completed
+                                        ? 'Completato'
+                                        : rem.isQuick
+                                          ? `Rapido · ${formatIsoToItDate(lifecycle.dueDateIso)}`
+                                          : `Scad. ${formatIsoToItDate(lifecycle.dueDateIso)}`,
+                                      rem.vehiclePlate || '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ');
+                                    return (
+                                      <button
+                                        key={rem.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setLinkedReminderId(rem.id);
+                                          if (/^ART:/i.test(preservedInternalRef)) {
+                                            setPreservedInternalRef('');
+                                          }
+                                          setReminderPickerOpen(false);
+                                          setReminderPickerQuery('');
+                                        }}
+                                        className={`w-full min-h-[48px] px-3 py-2 text-left flex items-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors ${
+                                          linkedReminderId === rem.id
+                                            ? 'bg-amber-50/70 dark:bg-amber-500/10'
+                                            : ''
+                                        }`}
+                                      >
+                                        <div className="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0">
+                                          <Bell className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                        </div>
+                                        <div className="min-w-0 flex-1">
+                                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                            {rem.title}
+                                          </div>
+                                          {sub && (
+                                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                                              {sub}
+                                            </div>
+                                          )}
+                                        </div>
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                              {reminders.length > 10 && !qRem && (
+                                <p className="text-[11px] text-slate-400 dark:text-slate-500 px-1">
+                                  Mostrati i primi 10 di {reminders.length} promemoria: digita per filtrare.
+                                </p>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Sticky Footer */}
@@ -9795,6 +10075,24 @@ export function DocumentsView({
                       >
                         <Bell className="w-4 h-4 shrink-0" />
                         <span>Apri in Promemoria</span>
+                      </button>
+                    )}
+
+                    {!readOnly && editable && !isCedolinoDocument(doc) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileActionTarget(null);
+                          openEditForm(doc, { openReminderPicker: true });
+                        }}
+                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10"
+                      >
+                        <Bell className="w-4 h-4 shrink-0" />
+                        <span>
+                          {linkedReminderByDocId.has(doc.id)
+                            ? 'Cambia / scollega promemoria'
+                            : 'Collega a promemoria'}
+                        </span>
                       </button>
                     )}
 

@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Download,
   Droplets,
   ExternalLink,
@@ -254,6 +255,45 @@ export function BillsView({
     }
     return 'list';
   });
+
+  const [collapsedUtilitySections, setCollapsedUtilitySections] = useState<
+    Record<'luce' | 'acqua' | 'tari' | 'gse', boolean>
+  >(() => {
+    const base = { luce: false, acqua: false, tari: false, gse: false };
+    try {
+      const raw = window.localStorage.getItem('myhome_bills_collapsed_sections_v1');
+      if (!raw) return base;
+      const parsed = JSON.parse(raw) as Partial<Record<'luce' | 'acqua' | 'tari' | 'gse', boolean>>;
+      return {
+        luce: Boolean(parsed.luce),
+        acqua: Boolean(parsed.acqua),
+        tari: Boolean(parsed.tari),
+        gse: Boolean(parsed.gse),
+      };
+    } catch {
+      return base;
+    }
+  });
+
+  const setUtilitySectionCollapsed = (
+    kind: 'luce' | 'acqua' | 'tari' | 'gse',
+    collapsed: boolean
+  ) => {
+    setCollapsedUtilitySections((prev) => {
+      if (prev[kind] === collapsed) return prev;
+      const next = { ...prev, [kind]: collapsed };
+      try {
+        window.localStorage.setItem('myhome_bills_collapsed_sections_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const toggleUtilitySection = (kind: 'luce' | 'acqua' | 'tari' | 'gse') => {
+    setUtilitySectionCollapsed(kind, !collapsedUtilitySections[kind]);
+  };
 
   useEffect(() => {
     try {
@@ -1598,6 +1638,7 @@ export function BillsView({
     dragState: groupedDragState,
     dragInitialIndexRef: groupedDragInitialIndexRef,
     dragSlotPitch: groupedDragSlotPitch,
+    suppressClickRef: groupedSuppressClickRef,
     setVisibleIds: setGroupedVisibleIds,
     getSectionRef: getGroupedSectionRef,
     getDragSlotRef: getGroupedDragSlotRef,
@@ -1614,25 +1655,6 @@ export function BillsView({
           octopusContractToManage
       ),
     [offerSummaries, octopusContractToManage]
-  );
-
-  type LuceSectionId = 'luce_kpis' | 'luce_list' | 'octopus_contract' | 'luce_guide';
-  const DEFAULT_LUCE_SECTION_ORDER = useMemo<readonly LuceSectionId[]>(
-    () => ['luce_kpis', 'luce_list', 'octopus_contract', 'luce_guide'],
-    []
-  );
-  const {
-    sectionOrder: luceSectionOrder,
-    dragState: luceDragState,
-    dragInitialIndexRef: luceDragInitialIndexRef,
-    dragSlotPitch: luceDragSlotPitch,
-    setVisibleIds: setLuceVisibleIds,
-    getSectionRef: getLuceSectionRef,
-    getDragSlotRef: getLuceDragSlotRef,
-    getHeaderHoldProps: getLuceHeaderHoldProps,
-  } = useReorderableSections<LuceSectionId>(
-    'myhome_bills_luce_order_v1',
-    DEFAULT_LUCE_SECTION_ORDER
   );
 
   const visibleGroupedBuckets = useMemo(() => {
@@ -1662,20 +1684,6 @@ export function BillsView({
     setGroupedVisibleIds(visibleGroupedKinds);
   }, [visibleGroupedKinds, setGroupedVisibleIds]);
 
-  const visibleLuceSections = useMemo<LuceSectionId[]>(
-    () =>
-      luceSectionOrder.filter((id) => {
-        if (id === 'luce_kpis') return filteredBills.length > 0;
-        if (id === 'octopus_contract') return hasOctopusSection;
-        return true;
-      }),
-    [luceSectionOrder, filteredBills.length, hasOctopusSection]
-  );
-
-  useEffect(() => {
-    setLuceVisibleIds(visibleLuceSections);
-  }, [visibleLuceSections, setLuceVisibleIds]);
-
   const groupedDragMetaMap = useMemo<Record<GroupedUtilityId, DragOverlaySectionMeta>>(
     () => ({
       luce: {
@@ -1700,33 +1708,6 @@ export function BillsView({
       },
     }),
     []
-  );
-
-  const luceDragMetaMap = useMemo<Record<LuceSectionId, DragOverlaySectionMeta>>(
-    () => ({
-      luce_kpis: {
-        title: 'Riepilogo Luce (KPI)',
-        icon: <Zap className="w-4 h-4" />,
-        iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-      },
-      luce_list: {
-        title: 'Storico Bollette Luce',
-        count: filteredBills.length,
-        icon: <Receipt className="w-4 h-4" />,
-        iconSurfaceClass: 'bg-brand-500/10 text-brand-600 dark:text-brand-400',
-      },
-      octopus_contract: {
-        title: 'Contratto Octopus Energy',
-        icon: <FileCheck2 className="w-4 h-4" />,
-        iconSurfaceClass: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
-      },
-      luce_guide: {
-        title: 'Guida Bolletta & Sync Gmail',
-        icon: <HelpCircle className="w-4 h-4" />,
-        iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-      },
-    }),
-    [filteredBills.length]
   );
 
   return (
@@ -2072,6 +2053,11 @@ export function BillsView({
               const bucketTotal = bucket.items.reduce((sum, i) => sum + i.amount, 0);
               const isGroupedBucket = groupAllBills && bucket.kind !== 'all';
               const isBucketDragged = isGroupedBucket && groupedDragState?.sectionId === bucket.kind;
+              const isBucketCollapsed =
+                isGroupedBucket &&
+                !normalizedQuery &&
+                Boolean(collapsedUtilitySections[bucket.kind as GroupedUtilityId]);
+              const bucketContentId = `bills-grouped-section-${bucket.kind}`;
               return (
                 <section
                   key={bucket.kind}
@@ -2082,11 +2068,26 @@ export function BillsView({
                 >
                   <div
                     {...(isGroupedBucket ? getGroupedHeaderHoldProps(bucket.kind, visibleGroupedKinds) : {})}
-                    className={`px-4 py-3 bg-slate-50/80 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 ${
-                      isGroupedBucket ? 'select-none' : ''
+                    onClick={
+                      isGroupedBucket
+                        ? () => {
+                            if (groupedSuppressClickRef.current) {
+                              groupedSuppressClickRef.current = false;
+                              return;
+                            }
+                            toggleUtilitySection(bucket.kind as GroupedUtilityId);
+                          }
+                        : undefined
+                    }
+                    className={`px-3.5 py-3 md:px-4 md:py-3 bg-slate-50/80 dark:bg-slate-950/50 flex items-center justify-between gap-2 ${
+                      !isBucketCollapsed ? 'border-b border-slate-200 dark:border-slate-800' : ''
+                    } ${
+                      isGroupedBucket
+                        ? 'cursor-pointer hover:bg-slate-100/80 dark:hover:bg-slate-900/60 transition-colors select-none [-webkit-touch-callout:none]'
+                        : ''
                     }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
                       {isGroupedBucket && visibleGroupedKinds.length > 1 && (
                         <span
                           role="presentation"
@@ -2119,7 +2120,7 @@ export function BillsView({
                       </h3>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
                       {bucket.kind !== 'all' && (
                         <span className="font-mono text-xs sm:text-sm font-bold tabular-nums text-slate-800 dark:text-slate-200">
                           {bucket.kind === 'gse' ? '+' : ''}
@@ -2129,15 +2130,49 @@ export function BillsView({
                       {bucket.targetTab && (
                         <button
                           type="button"
-                          onClick={() => setUtilityTab(bucket.targetTab)}
-                          className="min-h-[32px] px-2 text-xs font-semibold text-brand-700 dark:text-brand-300 hover:underline whitespace-nowrap"
+                          data-no-section-drag="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setUtilitySectionCollapsed(bucket.kind as GroupedUtilityId, false);
+                            setUtilityTab(bucket.targetTab);
+                          }}
+                          className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] sm:text-xs font-semibold text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-500/15 rounded-lg transition-colors whitespace-nowrap"
+                          title={`Visualizza solo la sezione ${bucket.label}`}
                         >
-                          Apri scheda
+                          <span className="sm:hidden">Solo</span>
+                          <span className="hidden sm:inline">Solo questa sezione</span>
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                        </button>
+                      )}
+                      {isGroupedBucket && (
+                        <button
+                          type="button"
+                          data-no-section-drag="true"
+                          aria-expanded={!isBucketCollapsed}
+                          aria-controls={bucketContentId}
+                          aria-label={
+                            isBucketCollapsed
+                              ? `Espandi sezione ${bucket.label}`
+                              : `Chiudi sezione ${bucket.label}`
+                          }
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleUtilitySection(bucket.kind as GroupedUtilityId);
+                          }}
+                          className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
+                        >
+                          {isBucketCollapsed ? (
+                            <ChevronRight className="w-4 h-4" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4" />
+                          )}
                         </button>
                       )}
                     </div>
                   </div>
 
+                  {!isBucketCollapsed && (
+                  <div id={bucketContentId}>
                   {/* Mobile Touch List (<768px) */}
                   <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
                     {bucket.items.map((item) => (
@@ -2324,6 +2359,8 @@ export function BillsView({
                       </div>
                     ))}
                   </div>
+                  </div>
+                  )}
                 </section>
               );
             })
@@ -3927,38 +3964,9 @@ export function BillsView({
       {/* ==================== TAB: ELETTRICITA ==================== */}
       {utilityTab === 'luce' && (
         <div className="space-y-4">
-          {visibleLuceSections.map((luceSecId) => {
-            const isLuceDragged = luceDragState?.sectionId === luceSecId;
-            const reorderLuceCls = `transition-[transform,opacity] duration-200 ${
-              isLuceDragged ? 'opacity-40 scale-[0.985]' : ''
-            }`;
-
-            if (luceSecId === 'luce_kpis' && filteredBills.length > 0) {
-              return (
-                <section
-                  key="luce_kpis"
-                  ref={getLuceSectionRef('luce_kpis')}
-                  className={`space-y-2 ${reorderLuceCls}`}
-                >
-                  {visibleLuceSections.length > 1 && (
-                    <div
-                      {...getLuceHeaderHoldProps('luce_kpis', visibleLuceSections)}
-                      className="flex items-center gap-1.5 px-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none"
-                    >
-                      <span
-                        role="presentation"
-                        data-section-grip="true"
-                        onClick={(e) => e.stopPropagation()}
-                        title="Trascina per riordinare la sezione"
-                        aria-label="Trascina per riordinare Riepilogo Luce"
-                        className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                      >
-                        <GripVertical className="w-4 h-4" />
-                      </span>
-                      <span>Riepilogo Luce</span>
-                    </div>
-                  )}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          {filteredBills.length > 0 && (
+            <section className="space-y-2">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
                     <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
                       <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                         Totale Pagato
@@ -4007,38 +4015,16 @@ export function BillsView({
                       </div>
                     </div>
                   </div>
-                </section>
-              );
-            }
+            </section>
+          )}
 
-            if (luceSecId === 'luce_list') {
-              return (
-                <section
-                  key="luce_list"
-                  ref={getLuceSectionRef('luce_list')}
-                  className={`space-y-3 ${reorderLuceCls}`}
-                >
-                  {/* Filter Bar Luce */}
-                  {bills.length > 0 ? (
-                    <div
-                      {...getLuceHeaderHoldProps('luce_list', visibleLuceSections)}
-                      className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-between gap-2 select-none"
-                    >
-                      <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        {visibleLuceSections.length > 1 && (
-                          <span
-                            role="presentation"
-                            data-section-grip="true"
-                            onClick={(e) => e.stopPropagation()}
-                            title="Trascina per riordinare la sezione"
-                            aria-label="Trascina per riordinare Storico Luce"
-                            className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                          >
-                            <GripVertical className="w-4 h-4" />
-                          </span>
-                        )}
-                        <span>
-                          Storico Luce · {filteredBills.length}{' '}
+          <section className="space-y-3">
+            {/* Filter Bar Luce */}
+            {bills.length > 0 ? (
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-between gap-2">
+                <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  <span>
+                    Storico Luce · {filteredBills.length}{' '}
                           {filteredBills.length === 1 ? 'fattura' : 'fatture'}
                           {selectedBillYear !== 'all' ? ` · ${selectedBillYear}` : ''}
                           {selectedBillSupplier !== 'all' ? ` · ${selectedBillSupplier}` : ''}
@@ -4581,50 +4567,26 @@ export function BillsView({
               Nessuna bolletta luce presente per i filtri selezionati.
             </div>
           )}
-                </section>
-              );
-            }
+          </section>
 
-            if (luceSecId === 'octopus_contract' && hasOctopusSection) {
-              return (
-                <section
-                  key="octopus_contract"
-                  ref={getLuceSectionRef('octopus_contract')}
-                  className={`bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 ${reorderLuceCls}`}
-                >
-                  <div
-                    {...getLuceHeaderHoldProps('octopus_contract', visibleLuceSections)}
-                    className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 select-none"
-                  >
-                    <div className="min-w-0 flex items-start gap-2">
-                      {visibleLuceSections.length > 1 && (
-                        <span
-                          role="presentation"
-                          data-section-grip="true"
-                          onClick={(e) => e.stopPropagation()}
-                          title="Trascina per riordinare la sezione"
-                          aria-label="Trascina per riordinare Contratto Octopus Energy"
-                          className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                        >
-                          <GripVertical className="w-4 h-4" />
-                        </span>
-                      )}
-                      <div className="min-w-0 space-y-1">
-                        <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                          Contratto sottoscritto · Avvio 2027 ·{' '}
-                          {offerSummaries.some((o) => o.supplier.toLowerCase().includes('octopus'))
-                            ? 'Fornitura attiva'
-                            : 'In attivazione'}
-                        </div>
-                        <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                          Octopus Energy — Octopus Fissa 24M
-                        </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          Cod. <span className="font-mono text-slate-700 dark:text-slate-300">OCTOFIX24v09</span> · 100% rinnovabile · 0 € penali di recesso.
-                          {octopusContractRecords.length > 0 && ' Il file salvato è il contratto ufficiale.'}
-                        </p>
-                      </div>
-                    </div>
+          {hasOctopusSection && (
+            <section className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                    Contratto sottoscritto · Avvio 2027 ·{' '}
+                    {offerSummaries.some((o) => o.supplier.toLowerCase().includes('octopus'))
+                      ? 'Fornitura attiva'
+                      : 'In attivazione'}
+                  </div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    Octopus Energy — Octopus Fissa 24M
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Cod. <span className="font-mono text-slate-700 dark:text-slate-300">OCTOFIX24v09</span> · 100% rinnovabile · 0 € penali di recesso.
+                    {octopusContractRecords.length > 0 && ' Il file salvato è il contratto ufficiale.'}
+                  </p>
+                </div>
 
                 {octopusContractToManage && !readOnly && (
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -4837,38 +4799,14 @@ export function BillsView({
                   </div>
                 </details>
               )}
-                </section>
-              );
-            }
+            </section>
+          )}
 
-            return (
-              <details
-                key="luce_guide"
-                ref={getLuceSectionRef('luce_guide') as unknown as React.RefObject<HTMLDetailsElement>}
-                className={`bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs ${reorderLuceCls}`}
-              >
-                <summary
-                  {...getLuceHeaderHoldProps('luce_guide', visibleLuceSections)}
-                  className="cursor-pointer font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2 select-none"
-                >
-                  {visibleLuceSections.length > 1 && (
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                      }}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Guida Bolletta"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-2 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                  )}
-                  <HelpCircle className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                  <span>La tua bolletta luce in parole semplici &amp; sync Gmail</span>
-                </summary>
+          <details className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs">
+            <summary className="cursor-pointer font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2 select-none">
+              <HelpCircle className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+              <span>La tua bolletta luce in parole semplici &amp; sync Gmail</span>
+            </summary>
                 <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                     <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
@@ -4904,8 +4842,6 @@ export function BillsView({
                   </p>
                 </div>
               </details>
-            );
-          })}
         </div>
       )}
 
@@ -5647,15 +5583,6 @@ export function BillsView({
         initialIndex={groupedDragInitialIndexRef.current}
         slotPitch={groupedDragSlotPitch}
         getDragSlotRef={getGroupedDragSlotRef}
-      />
-
-      <SectionDragOverlay
-        dragState={luceDragState}
-        visibleIds={visibleLuceSections}
-        sectionMetaMap={luceDragMetaMap}
-        initialIndex={luceDragInitialIndexRef.current}
-        slotPitch={luceDragSlotPitch}
-        getDragSlotRef={getLuceDragSlotRef}
       />
     </div>
   );

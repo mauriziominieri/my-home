@@ -4,6 +4,7 @@ import {
   HomeDocumentRecord,
   HomeReminderRecord,
   ReminderCategory,
+  ReminderLink,
   ReminderNotificationConfig,
 } from '../types/home';
 import { parseArticleDocumentRef } from './carGroceryStore';
@@ -208,6 +209,66 @@ export function formatReminderPaidEur(amount?: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })} €`;
+}
+
+export function normalizeReminderLinkUrl(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  const hasExplicitScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+  if (hasExplicitScheme && !/^https?:\/\//i.test(trimmed)) {
+    return null;
+  }
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname || (!parsed.hostname.includes('.') && parsed.hostname !== 'localhost')) {
+      return null;
+    }
+    const href = parsed.toString();
+    return href.length <= 500 ? href : null;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeReminderLinks(raw: unknown): ReminderLink[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: ReminderLink[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as { url?: unknown; label?: unknown };
+    if (typeof rec.url !== 'string') continue;
+    const cleanUrl = normalizeReminderLinkUrl(rec.url);
+    if (!cleanUrl || seen.has(cleanUrl)) continue;
+    seen.add(cleanUrl);
+    const cleanLabel =
+      typeof rec.label === 'string' && rec.label.trim()
+        ? rec.label.trim().slice(0, 80)
+        : undefined;
+    out.push(cleanLabel ? { label: cleanLabel, url: cleanUrl } : { url: cleanUrl });
+    if (out.length >= 12) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function formatReminderLinkDisplay(link: ReminderLink): {
+  title: string;
+  hostname: string;
+} {
+  let hostname = link.url;
+  try {
+    hostname = new URL(link.url).hostname.replace(/^www\./i, '');
+  } catch {
+    // keep raw url fallback
+  }
+  const cleanLabel = link.label?.trim();
+  return {
+    title: cleanLabel || hostname,
+    hostname,
+  };
 }
 
 export function getLinkedDocumentsForReminder(
@@ -665,6 +726,7 @@ export function articleToReminder(article: HomeArticleRecord): HomeReminderRecor
           parsed.quietanzaFileSize > 0
             ? Math.round(parsed.quietanzaFileSize)
             : undefined,
+        links: sanitizeReminderLinks(parsed.links),
         capacityPct:
           typeof parsed.capacityPct === 'number' && Number.isFinite(parsed.capacityPct)
             ? Math.min(100, Math.max(0, Math.round(parsed.capacityPct * 10) / 10))
@@ -744,11 +806,23 @@ export function reminderToArticlePayload(
       reminder.quietanzaFileSize > 0
         ? Math.round(reminder.quietanzaFileSize)
         : undefined,
+    links: sanitizeReminderLinks(reminder.links),
     sourceDocId: reminder.sourceDocId?.trim() || undefined,
     sourceCarDeadlineKey: reminder.sourceCarDeadlineKey || undefined,
     sourceCarLogId: reminder.sourceCarLogId?.trim() || undefined,
   };
-  const serialized = JSON.stringify(normalizedReminder).slice(0, 12_000);
+  let serialized = JSON.stringify(normalizedReminder);
+  if (serialized.length > 12_000 && normalizedReminder.links && normalizedReminder.links.length > 0) {
+    const trimmedLinks = [...normalizedReminder.links];
+    while (trimmedLinks.length > 0 && serialized.length > 12_000) {
+      trimmedLinks.pop();
+      serialized = JSON.stringify({
+        ...normalizedReminder,
+        links: trimmedLinks.length > 0 ? trimmedLinks : undefined,
+      });
+    }
+  }
+  serialized = serialized.slice(0, 12_000);
   const cleanNotes = reminder.notes?.trim().slice(0, 240);
   return {
     name: reminder.title.trim().slice(0, 80) || 'Promemoria',

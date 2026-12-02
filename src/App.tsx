@@ -6187,7 +6187,11 @@ export default function App() {
   async function handleUpdateDocument(
     id: string,
     docItem: Omit<HomeDocumentRecord, 'id'>,
-    options?: { extractedText?: string; carData?: ParsedCarStructuredData }
+    options?: {
+      extractedText?: string;
+      carData?: ParsedCarStructuredData;
+      explicitReminderLinkChange?: boolean;
+    }
   ) {
     const prevArt = latestHomeArticlesRef.current.find((a) => a.id === id);
     const prevDoc = prevArt ? articleToHomeDocument(prevArt) : undefined;
@@ -6203,6 +6207,7 @@ export default function App() {
       todayIso,
       extractedText: options?.extractedText,
       carData: options?.carData,
+      explicitReminderLinkChange: options?.explicitReminderLinkChange,
     });
     let preAllocatedRemId: string | undefined;
     if (syncPlan.reminderUpsert && !syncPlan.reminderUpsert.id) {

@@ -12,16 +12,14 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Download,
   Euro,
   ExternalLink,
   Eye,
   FileText,
   Gauge,
-  GripVertical,
-  Image as ImageIcon,
   Landmark,
   LayoutGrid,
+  Link2,
   List,
   Loader2,
   Mail,
@@ -34,7 +32,6 @@ import {
   Repeat,
   RotateCcw,
   Search,
-  Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -50,6 +47,7 @@ import {
   HomeDocumentRecord,
   HomeReminderRecord,
   ReminderCategory,
+  ReminderLink,
   ReminderNotificationConfig,
 } from '../types/home';
 import { auth } from '../firebase';
@@ -66,10 +64,10 @@ import {
 import {
   addDaysToIso,
   addDurationToDate,
-  buildDailyReminderDigestText,
   computeLocalTargetMs,
   computeReminderLifecycle,
   formatIsoToItDate,
+  formatReminderLinkDisplay,
   formatReminderPaidEur,
   formatTimeHHMM,
   getAvailableReminderPresets,
@@ -78,6 +76,7 @@ import {
   getReminderRenewButtonMeta,
   isCarInsuranceReminder,
   normalizeReminderDateIso,
+  normalizeReminderLinkUrl,
   normalizeTimeHHMM,
   REMINDER_CATEGORY_META,
   REMINDER_PRESET_GROUPS,
@@ -85,6 +84,7 @@ import {
   ReminderLifecycleInfo,
   ReminderPresetGroup,
   ReminderTemplatePreset,
+  sanitizeReminderLinks,
 } from '../utils/remindersStore';
 import { extractPdfTextFromBytes } from '../utils/billImporter';
 import { inferCarDocumentSlot, parseCarDocumentText } from '../utils/carInsuranceParser';
@@ -95,10 +95,9 @@ import {
 } from '../utils/crossModuleSync';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
+import { PendingAttachmentCard, ReminderAttachmentsPanel } from './ReminderAttachmentsPanel';
 import { RemindersMobileView } from './RemindersMobileView';
-import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SwipeableSheet } from './SwipeableSheet';
-import { useReorderableSections } from '../hooks/useReorderableSections';
 
 interface RemindersViewProps {
   reminders: HomeReminderRecord[];
@@ -109,8 +108,8 @@ interface RemindersViewProps {
   todayIso: string;
   ownerUid?: string | null;
   readOnly?: boolean;
-  isGmailConnected: boolean;
-  sendingEmail: boolean;
+  isGmailConnected?: boolean;
+  sendingEmail?: boolean;
   onSignIn?: () => void;
   onOpenCar?: () => void;
   onOpenDocuments?: () => void;
@@ -128,10 +127,10 @@ interface RemindersViewProps {
   onUnlinkLinkedDocument?: (reminderId: string, docId: string) => Promise<void>;
   onDeleteLinkedDocument?: (docId: string) => Promise<void>;
   onSaveNotifyConfig: (cfg: ReminderNotificationConfig) => Promise<void>;
-  onSendDailyDigestEmail: (
+  onSendDailyDigestEmail?: (
     dueItems: { reminder: HomeReminderRecord; lifecycle: ReminderLifecycleInfo }[]
   ) => Promise<void>;
-  onMarkNotifiedToday: (reminderIds: string[]) => Promise<void>;
+  onMarkNotifiedToday?: (reminderIds: string[]) => Promise<void>;
 }
 
 function buildWhatsAppUrl(phoneRaw: string | undefined, text: string): string {
@@ -140,24 +139,36 @@ function buildWhatsAppUrl(phoneRaw: string | undefined, text: string): string {
   return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 
-type RemindersDesktopSectionId =
-  | 'callmebot_banner'
-  | 'triggered_banner'
-  | 'daily_digest'
-  | 'quick_creator'
-  | 'kpis'
-  | 'presets'
-  | 'reminders_list';
-
-const DEFAULT_REMINDERS_DESKTOP_SECTIONS: readonly RemindersDesktopSectionId[] = [
-  'callmebot_banner',
-  'triggered_banner',
-  'daily_digest',
-  'quick_creator',
-  'kpis',
-  'presets',
-  'reminders_list',
-];
+type PendingConfirmAction =
+  | {
+      kind: 'renew';
+      item: HomeReminderRecord;
+      onAfterConfirm?: () => void;
+    }
+  | {
+      kind: 'toggle_complete';
+      item: HomeReminderRecord;
+      onAfterConfirm?: () => void;
+    }
+  | {
+      kind: 'complete_quick_today';
+      item: HomeReminderRecord;
+      onAfterConfirm?: () => void;
+    }
+  | {
+      kind: 'snooze_1h';
+      item: HomeReminderRecord;
+      onAfterConfirm?: () => void;
+    }
+  | {
+      kind: 'unlink_quietanza';
+      item: HomeReminderRecord;
+    }
+  | {
+      kind: 'unlink_doc';
+      item: HomeReminderRecord;
+      doc: HomeDocumentRecord;
+    };
 
 function toLocalIsoDate(dt: Date): string {
   const y = dt.getFullYear();
@@ -527,8 +538,6 @@ export function RemindersView({
   allDocuments = [],
   todayIso,
   readOnly = false,
-  isGmailConnected,
-  sendingEmail,
   onSignIn,
   onOpenCar,
   onOpenDocuments,
@@ -539,8 +548,6 @@ export function RemindersView({
   onUnlinkLinkedDocument,
   onDeleteLinkedDocument,
   onSaveNotifyConfig,
-  onSendDailyDigestEmail,
-  onMarkNotifiedToday,
 }: RemindersViewProps) {
   const [filterCategory, setFilterCategory] = useState<
     'all' | ReminderCategory | 'in_scadenza' | 'rapidi' | 'completati'
@@ -587,6 +594,14 @@ export function RemindersView({
   const [saving, setSaving] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<HomeReminderRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [pendingConfirmAction, setPendingConfirmAction] =
+    useState<PendingConfirmAction | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState(false);
+  const [quickLinkTargetId, setQuickLinkTargetId] = useState<string | null>(null);
+  const [quickLinkUrl, setQuickLinkUrl] = useState('');
+  const [quickLinkLabel, setQuickLinkLabel] = useState('');
+  const [quickLinkError, setQuickLinkError] = useState<string | null>(null);
+  const [savingQuickLink, setSavingQuickLink] = useState(false);
   const [mobileActionTarget, setMobileActionTarget] = useState<EnrichedReminderEntry | null>(null);
 
   const [renewInsuranceTarget, setRenewInsuranceTarget] = useState<HomeReminderRecord | null>(null);
@@ -647,7 +662,6 @@ export function RemindersView({
   const qFocusedInputKindRef = useRef<'title' | 'notes' | null>(null);
 
   const [savingCfg, setSavingCfg] = useState(false);
-  const [sendingWhatsappBot, setSendingWhatsappBot] = useState(false);
   const [verifyingWhatsappBot, setVerifyingWhatsappBot] = useState(false);
 
   // Form states
@@ -679,6 +693,10 @@ export function RemindersView({
   const [fCapacityPct, setFCapacityPct] = useState('');
   const [fCapacityCheckedDate, setFCapacityCheckedDate] = useState('');
   const [fNotes, setFNotes] = useState('');
+  const [fLinks, setFLinks] = useState<ReminderLink[]>([]);
+  const [fLinkUrlInput, setFLinkUrlInput] = useState('');
+  const [fLinkLabelInput, setFLinkLabelInput] = useState('');
+  const [fLinkError, setFLinkError] = useState<string | null>(null);
   const [fPendingFiles, setFPendingFiles] = useState<File[]>([]);
 
   const enrichedReminders = useMemo<EnrichedReminderEntry[]>(() => {
@@ -783,6 +801,7 @@ export function RemindersView({
           catLabel,
           reminder.isQuick ? 'promemoria rapido' : '',
           reminder.repeatDaily ? 'ripeti ogni giorno giornaliero' : '',
+          ...(reminder.links || []).flatMap((l) => [l.label, l.url]),
           formatIsoToItDate(lifecycle.dueDateIso),
           lifecycle.remainingHumanLabel,
         ]
@@ -800,10 +819,10 @@ export function RemindersView({
     [reminders]
   );
 
-  const digestPayload = useMemo(() => {
-    const items = dueTodayItems.length > 0 ? dueTodayItems : warningItems;
-    return buildDailyReminderDigestText(items, carProfile);
-  }, [dueTodayItems, warningItems, carProfile]);
+  const quickLinkTarget = useMemo(
+    () => (quickLinkTargetId ? reminders.find((r) => r.id === quickLinkTargetId) || null : null),
+    [quickLinkTargetId, reminders]
+  );
 
   const isMortgageForm = !fIsQuick && (fCategory === 'casa_mutuo' || fPresetKey === 'mortgage_30y');
   const isBatteryForm =
@@ -882,6 +901,10 @@ export function RemindersView({
     setFCapacityPct(built.capacityPct !== undefined ? String(built.capacityPct) : '');
     setFCapacityCheckedDate(built.capacityCheckedDate || '');
     setFNotes(built.notes || '');
+    setFLinks(built.links || []);
+    setFLinkUrlInput('');
+    setFLinkLabelInput('');
+    setFLinkError(null);
     setFPendingFiles([]);
   }
 
@@ -916,6 +939,10 @@ export function RemindersView({
       setFCapacityPct('');
       setFCapacityCheckedDate('');
       setFNotes('');
+      setFLinks([]);
+      setFLinkUrlInput('');
+      setFLinkLabelInput('');
+      setFLinkError(null);
       setFPendingFiles([]);
     }
     setShowForm(true);
@@ -967,6 +994,10 @@ export function RemindersView({
     );
     setFCapacityCheckedDate(item.capacityCheckedDate || fallbackCapDate || '');
     setFNotes(item.notes || '');
+    setFLinks(item.links ? [...item.links] : []);
+    setFLinkUrlInput('');
+    setFLinkLabelInput('');
+    setFLinkError(null);
     setFPendingFiles([]);
     setShowForm(true);
   }
@@ -1112,7 +1143,10 @@ export function RemindersView({
     }
   }
 
-  async function handleCompleteQuickToday(item: HomeReminderRecord) {
+  async function handleCompleteQuickToday(
+    item: HomeReminderRecord,
+    onAfterConfirm?: () => void
+  ) {
     if (readOnly) return;
     const { id, ...rest } = item;
     const tomorrowIso = addDaysToIso(todayIso, 1);
@@ -1126,6 +1160,7 @@ export function RemindersView({
       renewalCount: (item.renewalCount || 0) + 1,
     });
     setNowMs(Date.now());
+    onAfterConfirm?.();
     setNotice({
       tone: 'ok',
       text: `"${item.title}" segnato fatto per oggi. Prossimo avviso domani (${formatIsoToItDate(
@@ -1134,7 +1169,22 @@ export function RemindersView({
     });
   }
 
-  async function handleSnoozeQuickOneHour(item: HomeReminderRecord) {
+  function requestCompleteQuickToday(
+    item: HomeReminderRecord,
+    onAfterConfirm?: () => void
+  ) {
+    if (readOnly) return;
+    setPendingConfirmAction({
+      kind: 'complete_quick_today',
+      item,
+      onAfterConfirm,
+    });
+  }
+
+  async function handleSnoozeQuickOneHour(
+    item: HomeReminderRecord,
+    onAfterConfirm?: () => void
+  ) {
     if (readOnly) return;
     const { id, ...rest } = item;
     const nextDt = new Date(Date.now() + 3_600_000);
@@ -1150,9 +1200,22 @@ export function RemindersView({
     });
     notifiedQuickSessionRef.current.delete(id);
     setNowMs(Date.now());
+    onAfterConfirm?.();
     setNotice({
       tone: 'info',
       text: `"${item.title}" rimandato di 1 ora (alle ${nextTime}).`,
+    });
+  }
+
+  function requestSnoozeQuickOneHour(
+    item: HomeReminderRecord,
+    onAfterConfirm?: () => void
+  ) {
+    if (readOnly) return;
+    setPendingConfirmAction({
+      kind: 'snooze_1h',
+      item,
+      onAfterConfirm,
     });
   }
 
@@ -1488,9 +1551,124 @@ export function RemindersView({
     }
   }
 
+  function requestUnlinkLinkedDoc(item: HomeReminderRecord, targetDoc: HomeDocumentRecord) {
+    if (readOnly || !onUnlinkLinkedDocument) return;
+    setPendingConfirmAction({
+      kind: 'unlink_doc',
+      item,
+      doc: targetDoc,
+    });
+  }
+
+  function requestUnlinkQuietanza(target: HomeReminderRecord) {
+    if (readOnly) return;
+    setPendingConfirmAction({
+      kind: 'unlink_quietanza',
+      item: target,
+    });
+  }
+
+  function handleAddModalLink() {
+    const cleanUrl = normalizeReminderLinkUrl(fLinkUrlInput);
+    if (!cleanUrl) {
+      setFLinkError('Inserisci un URL valido (es. https://www.amazon.it o www.esempio.it)');
+      return;
+    }
+    if (fLinks.length >= 12) {
+      setFLinkError('Puoi aggiungere fino a 12 link per promemoria.');
+      return;
+    }
+    if (fLinks.some((l) => l.url === cleanUrl)) {
+      setFLinkError('Questo link è già presente nella scheda.');
+      return;
+    }
+    const cleanLabel = fLinkLabelInput.trim().slice(0, 80);
+    setFLinks((prev) => [
+      ...prev,
+      cleanLabel ? { label: cleanLabel, url: cleanUrl } : { url: cleanUrl },
+    ]);
+    setFLinkUrlInput('');
+    setFLinkLabelInput('');
+    setFLinkError(null);
+  }
+
+  function openQuickLinkModal(item: HomeReminderRecord) {
+    setQuickLinkTargetId(item.id);
+    setQuickLinkUrl('');
+    setQuickLinkLabel('');
+    setQuickLinkError(null);
+  }
+
+  async function handleSaveQuickModalLink(e: React.FormEvent) {
+    e.preventDefault();
+    if (!quickLinkTarget || readOnly) return;
+    const cleanUrl = normalizeReminderLinkUrl(quickLinkUrl);
+    if (!cleanUrl) {
+      setQuickLinkError('Inserisci un URL valido (es. https://www.amazon.it o portale.it)');
+      return;
+    }
+    const currentLinks = quickLinkTarget.links || [];
+    if (currentLinks.length >= 12) {
+      setQuickLinkError('Hai raggiunto il limite massimo di 12 link.');
+      return;
+    }
+    if (currentLinks.some((l) => l.url === cleanUrl)) {
+      setQuickLinkError('Questo link è già presente su questo promemoria.');
+      return;
+    }
+    const cleanLabel = quickLinkLabel.trim().slice(0, 80);
+    const nextLinks = sanitizeReminderLinks([
+      ...currentLinks,
+      cleanLabel ? { label: cleanLabel, url: cleanUrl } : { url: cleanUrl },
+    ]);
+    setSavingQuickLink(true);
+    try {
+      const { id, ...rest } = quickLinkTarget;
+      await onUpdateReminder(id, { ...rest, links: nextLinks });
+      setQuickLinkUrl('');
+      setQuickLinkLabel('');
+      setQuickLinkError(null);
+      setNotice({
+        tone: 'ok',
+        text: `Link aggiunto a "${quickLinkTarget.title}".`,
+      });
+    } finally {
+      setSavingQuickLink(false);
+    }
+  }
+
+  async function handleRemoveQuickModalLink(urlToRemove: string) {
+    if (!quickLinkTarget || readOnly) return;
+    const nextLinks = (quickLinkTarget.links || []).filter((l) => l.url !== urlToRemove);
+    setSavingQuickLink(true);
+    try {
+      const { id, ...rest } = quickLinkTarget;
+      await onUpdateReminder(id, {
+        ...rest,
+        links: nextLinks.length > 0 ? nextLinks : undefined,
+      });
+    } finally {
+      setSavingQuickLink(false);
+    }
+  }
+
   async function handleSubmitForm(e: React.FormEvent) {
     e.preventDefault();
     if (!fTitle.trim() || readOnly) return;
+    let nextLinksList = [...fLinks];
+    if (fLinkUrlInput.trim()) {
+      const pendingUrl = normalizeReminderLinkUrl(fLinkUrlInput);
+      if (!pendingUrl) {
+        setFLinkError('Correggi o svuota il campo URL prima di salvare.');
+        return;
+      }
+      if (!nextLinksList.some((l) => l.url === pendingUrl) && nextLinksList.length < 12) {
+        const cleanLabel = fLinkLabelInput.trim().slice(0, 80);
+        nextLinksList.push(cleanLabel ? { label: cleanLabel, url: pendingUrl } : { url: pendingUrl });
+      }
+    }
+    const sanitizedLinks = sanitizeReminderLinks(nextLinksList);
+
     const normStart = normalizeReminderDateIso(fStartDate) || todayIso;
     const normAlertStart = normalizeReminderDateIso(fAlertStartDate) || todayIso;
     const normDueTime = normalizeTimeHHMM(fDueTime) || undefined;
@@ -1544,6 +1722,7 @@ export function RemindersView({
           quietanzaFileName: existing?.quietanzaFileName,
           quietanzaFileMime: existing?.quietanzaFileMime,
           quietanzaFileSize: existing?.quietanzaFileSize,
+          links: sanitizedLinks,
           notes: fNotes.trim() || undefined,
         }
       : {
@@ -1579,6 +1758,7 @@ export function RemindersView({
           quietanzaFileName: existing?.quietanzaFileName,
           quietanzaFileMime: existing?.quietanzaFileMime,
           quietanzaFileSize: existing?.quietanzaFileSize,
+          links: sanitizedLinks,
           capacityPct: isBatteryForm
             ? (() => {
                 const clean = fCapacityPct.trim().replace(',', '.');
@@ -1863,13 +2043,17 @@ export function RemindersView({
     setRenewQuietanzaFile(null);
   }
 
-  function openRenewOrCycle(item: HomeReminderRecord) {
+  function openRenewOrCycle(item: HomeReminderRecord, onAfterConfirm?: () => void) {
     if (readOnly) return;
     if (isCarInsuranceReminder(item)) {
       openRenewInsuranceDialog(item);
       return;
     }
-    void handleRenewCycle(item);
+    setPendingConfirmAction({
+      kind: 'renew',
+      item,
+      onAfterConfirm,
+    });
   }
 
   async function confirmRenewCarInsurance(e?: React.FormEvent) {
@@ -1961,7 +2145,7 @@ export function RemindersView({
     }
   }
 
-  async function handleRenewCycle(item: HomeReminderRecord) {
+  async function handleRenewCycle(item: HomeReminderRecord, onAfterConfirm?: () => void) {
     if (readOnly) return;
     const { id, ...rest } = item;
     const renewMeta = getReminderRenewButtonMeta(item);
@@ -1976,6 +2160,7 @@ export function RemindersView({
       capacityCheckedDate: undefined,
       renewalCount: (item.renewalCount || 0) + 1,
     });
+    onAfterConfirm?.();
     setNotice({
       tone: 'ok',
       text: `"${item.title}": ${renewMeta.actionPastLabel} oggi (${formatIsoToItDate(
@@ -1984,7 +2169,7 @@ export function RemindersView({
     });
   }
 
-  async function handleToggleCompleted(item: HomeReminderRecord) {
+  async function handleToggleCompleted(item: HomeReminderRecord, onAfterConfirm?: () => void) {
     if (readOnly) return;
     const { id, ...rest } = item;
     const nextDone = !item.completed;
@@ -1993,12 +2178,46 @@ export function RemindersView({
       completed: nextDone,
       completedDate: nextDone ? todayIso : undefined,
     });
+    onAfterConfirm?.();
     setNotice({
       tone: 'ok',
       text: nextDone
         ? `"${item.title}" segnato come completato: gli avvisi sono stati fermati.`
         : `"${item.title}" riaperto.`,
     });
+  }
+
+  function requestToggleCompleted(item: HomeReminderRecord, onAfterConfirm?: () => void) {
+    if (readOnly) return;
+    setPendingConfirmAction({
+      kind: 'toggle_complete',
+      item,
+      onAfterConfirm,
+    });
+  }
+
+  async function executeConfirmedAction() {
+    if (!pendingConfirmAction || readOnly) return;
+    setConfirmingAction(true);
+    try {
+      const action = pendingConfirmAction;
+      if (action.kind === 'renew') {
+        await handleRenewCycle(action.item, action.onAfterConfirm);
+      } else if (action.kind === 'toggle_complete') {
+        await handleToggleCompleted(action.item, action.onAfterConfirm);
+      } else if (action.kind === 'complete_quick_today') {
+        await handleCompleteQuickToday(action.item, action.onAfterConfirm);
+      } else if (action.kind === 'snooze_1h') {
+        await handleSnoozeQuickOneHour(action.item, action.onAfterConfirm);
+      } else if (action.kind === 'unlink_quietanza') {
+        await handleUnlinkQuietanza(action.item);
+      } else if (action.kind === 'unlink_doc') {
+        await handleUnlinkLinkedDoc(action.item, action.doc);
+      }
+      setPendingConfirmAction(null);
+    } finally {
+      setConfirmingAction(false);
+    }
   }
 
   async function confirmDelete() {
@@ -2009,26 +2228,6 @@ export function RemindersView({
       setPendingDelete(null);
     } finally {
       setDeleting(false);
-    }
-  }
-
-  async function handleSendEmailNow() {
-    const targets = dueTodayItems.length > 0 ? dueTodayItems : warningItems;
-    if (targets.length === 0) return;
-    setNotice(null);
-    try {
-      await onSendDailyDigestEmail(targets);
-      setNotice({
-        tone: 'ok',
-        text: `Email promemoria inviata a ${notifyConfig.defaultEmail} per ${targets.length} ${
-          targets.length === 1 ? 'scadenza' : 'scadenze'
-        } e segnata per oggi.`,
-      });
-    } catch (err) {
-      setNotice({
-        tone: 'err',
-        text: err instanceof Error ? err.message : 'Errore invio email tramite Gmail.',
-      });
     }
   }
 
@@ -2169,45 +2368,6 @@ export function RemindersView({
     });
   }
 
-  async function handleSendCallMeBotWhatsapp() {
-    const phoneDigits = notifyConfig.whatsappPhone.replace(/[^\d]/g, '');
-    const apiKey = (notifyConfig.callmebotApiKey || '').trim();
-    const targets = dueTodayItems.length > 0 ? dueTodayItems : warningItems;
-    if (!phoneDigits || !apiKey || targets.length === 0) return;
-    setSendingWhatsappBot(true);
-    setNotice(null);
-    try {
-      const result = await callCallMeBotEndpoint({
-        phoneRaw: phoneDigits,
-        apiKeyRaw: apiKey,
-        mode: 'send',
-        text: digestPayload.body.slice(0, 1400),
-      });
-      if (!result.usedFallbackNoCors) {
-        await persistCallMeBotCheckResult(result);
-      }
-      if (result.ok) {
-        await onMarkNotifiedToday(targets.map((t) => t.reminder.id));
-        setNotice({
-          tone: 'ok',
-          text: `${result.message} Avvisi segnati per oggi.`,
-        });
-      } else {
-        setNotice({
-          tone: 'err',
-          text: result.message,
-        });
-      }
-    } catch (err) {
-      setNotice({
-        tone: 'err',
-        text: err instanceof Error ? err.message : 'Impossibile contattare CallMeBot WhatsApp.',
-      });
-    } finally {
-      setSendingWhatsappBot(false);
-    }
-  }
-
   async function handleVerifyWhatsappBot(overridePhone?: string, overrideKey?: string) {
     const rawPhone = overridePhone !== undefined ? overridePhone : notifyConfig.whatsappPhone;
     const rawKey = overrideKey !== undefined ? overrideKey : notifyConfig.callmebotApiKey || '';
@@ -2328,91 +2488,6 @@ export function RemindersView({
     { id: 'completati', label: 'Completati', count: completedCount },
   ];
 
-  const {
-    sectionOrder: desktopSectionOrder,
-    dragState: desktopDragState,
-    dragInitialIndexRef: desktopDragInitialIndexRef,
-    dragSlotPitch: desktopDragSlotPitch,
-    setVisibleIds: setVisibleDesktopIds,
-    getSectionRef,
-    getDragSlotRef,
-    getHeaderHoldProps,
-  } = useReorderableSections<RemindersDesktopSectionId>(
-    'myhome_reminders_section_order_v1',
-    DEFAULT_REMINDERS_DESKTOP_SECTIONS
-  );
-
-  const visibleDesktopSections = desktopSectionOrder.filter((secId) => {
-    switch (secId) {
-      case 'callmebot_banner':
-        return (
-          notifyConfig.whatsappBotStatus === 'paused' ||
-          notifyConfig.whatsappBotStatus === 'error'
-        );
-      case 'triggered_banner':
-        return triggeredQuickItems.length > 0;
-      case 'daily_digest':
-        return warningItems.length > 0;
-      case 'quick_creator':
-        return !readOnly;
-      case 'kpis':
-        return true;
-      case 'presets':
-        return !readOnly && availablePresets.length > 0;
-      case 'reminders_list':
-        return true;
-    }
-  });
-
-  useEffect(() => {
-    setVisibleDesktopIds(visibleDesktopSections);
-  }, [visibleDesktopSections, setVisibleDesktopIds]);
-
-  const desktopSectionMetaMap: Record<RemindersDesktopSectionId, DragOverlaySectionMeta> = {
-    callmebot_banner: {
-      title: 'Stato Bot WhatsApp',
-      subtitle: 'Avviso CallMeBot',
-      icon: <ShieldAlert className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
-    },
-    triggered_banner: {
-      title: 'Promemoria rapidi attivi',
-      count: triggeredQuickItems.length,
-      icon: <Zap className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    },
-    daily_digest: {
-      title: 'Notifiche & Avvisi di oggi',
-      count: warningItems.length,
-      icon: <BellRing className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    },
-    quick_creator: {
-      title: 'Promemoria rapido',
-      subtitle: 'Creazione istantanea',
-      icon: <Zap className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-brand-500/10 text-brand-600 dark:text-brand-400',
-    },
-    kpis: {
-      title: 'Riepilogo Scadenze & Odometro',
-      subtitle: `${activeCount} attivi · ${warningItems.length} in finestra`,
-      icon: <Gauge className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-    presets: {
-      title: 'Modelli scadenze pronti',
-      count: availablePresets.length,
-      icon: <Sparkles className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-brand-500/10 text-brand-600 dark:text-brand-400',
-    },
-    reminders_list: {
-      title: 'Elenco Promemoria',
-      count: filteredItems.length,
-      icon: <Bell className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-  };
-
   return (
     <div>
       {/* DEDICATED ONE-HAND SMARTPHONE VIEW (< 768px) */}
@@ -2420,9 +2495,7 @@ export function RemindersView({
         reminders={reminders}
         enrichedReminders={enrichedReminders}
         warningItems={warningItems}
-        dueTodayItems={dueTodayItems}
         triggeredQuickItems={triggeredQuickItems}
-        digestBody={digestPayload.body}
         notifyConfig={notifyConfig}
         carProfile={carProfile}
         carDocuments={carDocuments}
@@ -2432,9 +2505,6 @@ export function RemindersView({
         downloadingAttachmentKey={downloadingAttachmentKey}
         todayIso={todayIso}
         readOnly={readOnly}
-        isGmailConnected={isGmailConnected}
-        sendingEmail={sendingEmail}
-        sendingWhatsappBot={sendingWhatsappBot}
         verifyingWhatsappBot={verifyingWhatsappBot}
         savingCfg={savingCfg}
         notice={notice}
@@ -2446,22 +2516,27 @@ export function RemindersView({
         onOpenDocuments={onOpenDocuments}
         onOpenNewForm={openNewForm}
         onOpenEditForm={openEditForm}
+        onOpenQuickLinkModal={openQuickLinkModal}
         onOpenActionsSheet={(entry) => setMobileActionTarget(entry)}
         onAddQuickReminder={handleAddQuickReminderDirect}
         onQuickAddPreset={handleQuickAddPreset}
         onOpenAmazonReturnModal={openAmazonReturnModal}
-        onCompleteQuickToday={handleCompleteQuickToday}
-        onSnoozeQuickOneHour={handleSnoozeQuickOneHour}
-        onRenewCycle={handleRenewCycle}
+        onCompleteQuickToday={async (item, onAfterConfirm) =>
+          requestCompleteQuickToday(item, onAfterConfirm)
+        }
+        onSnoozeQuickOneHour={async (item, onAfterConfirm) =>
+          requestSnoozeQuickOneHour(item, onAfterConfirm)
+        }
+        onRenewCycle={async (item, onAfterConfirm) => openRenewOrCycle(item, onAfterConfirm)}
         onRequestRenewCarInsurance={openRenewInsuranceDialog}
         onAttachQuietanza={handleAttachQuietanza}
         onPreviewQuietanza={handlePreviewQuietanza}
-        onUnlinkQuietanza={handleUnlinkQuietanza}
+        onUnlinkQuietanza={requestUnlinkQuietanza}
         onRequestDeleteQuietanza={(item) => setPendingDeleteQuietanza(item)}
         onAttachDocument={handleAttachReminderDocument}
         onPreviewLinkedDoc={handlePreviewLinkedDocument}
         onDownloadAttachment={handleDownloadReminderAttachment}
-        onUnlinkLinkedDoc={onUnlinkLinkedDocument ? handleUnlinkLinkedDoc : undefined}
+        onUnlinkLinkedDoc={onUnlinkLinkedDocument ? requestUnlinkLinkedDoc : undefined}
         onRequestDeleteLinkedDoc={(item, linkedDoc) =>
           setPendingDeleteLinkedDoc({
             doc: linkedDoc,
@@ -2469,13 +2544,12 @@ export function RemindersView({
             reminderTitle: item.title,
           })
         }
-        onToggleCompleted={handleToggleCompleted}
+        onToggleCompleted={async (item, onAfterConfirm) =>
+          requestToggleCompleted(item, onAfterConfirm)
+        }
         onRestoreReminderSnapshot={handleRestoreReminderSnapshot}
-        onSendEmailNow={handleSendEmailNow}
-        onSendCallMeBotWhatsapp={handleSendCallMeBotWhatsapp}
         onVerifyWhatsappBot={() => handleVerifyWhatsappBot()}
         onClearWhatsappBotAlert={handleClearWhatsappBotAlert}
-        onMarkNotifiedToday={onMarkNotifiedToday}
       />
 
       {/* DESKTOP VIEW (>= 768px) */}
@@ -2540,44 +2614,23 @@ export function RemindersView({
         </div>
       )}
 
-      {/* ==================== SEZIONI DESKTOP RIORDINABILI ==================== */}
-      {visibleDesktopSections.map((secId) => {
-        switch (secId) {
-          case 'callmebot_banner':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                role="alert"
-                className={`rounded-2xl border border-rose-300 dark:border-rose-500/45 bg-rose-50/95 dark:bg-rose-950/35 p-4 space-y-3 transition-all ${
-                  desktopDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-                  <div className="space-y-1.5 min-w-0">
-                    <div
-                      {...getHeaderHoldProps(secId, visibleDesktopSections)}
-                      className="flex items-start sm:items-center gap-2 text-xs font-bold text-rose-900 dark:text-rose-100 select-none"
-                    >
-                      <span
-                        role="presentation"
-                        data-section-grip="true"
-                        onClick={(e) => e.stopPropagation()}
-                        title="Trascina per riordinare la sezione"
-                        aria-label="Trascina per riordinare Avviso Bot WhatsApp"
-                        className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-rose-400 hover:text-rose-700 dark:text-rose-300/70 dark:hover:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-900/50 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                      >
-                        <GripVertical className="w-4 h-4" />
-                      </span>
-                      <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
-                      <span>
-                        {notifyConfig.whatsappBotStatus === 'paused'
-                          ? `Bot WhatsApp CallMeBot in pausa (HTTP ${notifyConfig.whatsappBotLastErrorHttp || 208})`
-                          : 'Problema invio notifiche WhatsApp (CallMeBot)'}
-                      </span>
-                    </div>
+      {/* ==================== STATO BOT WHATSAPP ==================== */}
+      {(notifyConfig.whatsappBotStatus === 'paused' ||
+        notifyConfig.whatsappBotStatus === 'error') && (
+        <section
+          role="alert"
+          className="rounded-2xl border border-rose-300 dark:border-rose-500/45 bg-rose-50/95 dark:bg-rose-950/35 p-4 space-y-3"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-start sm:items-center gap-2 text-xs font-bold text-rose-900 dark:text-rose-100">
+                <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
+                <span>
+                  {notifyConfig.whatsappBotStatus === 'paused'
+                    ? `Bot WhatsApp CallMeBot in pausa (HTTP ${notifyConfig.whatsappBotLastErrorHttp || 208})`
+                    : 'Problema invio notifiche WhatsApp (CallMeBot)'}
+                </span>
+              </div>
               <p className="text-xs text-rose-800/95 dark:text-rose-200/90 leading-relaxed">
                 {notifyConfig.whatsappBotStatus === 'paused'
                   ? `CallMeBot ha sospeso temporaneamente l'invio verso il tuo numero (${notifyConfig.whatsappBotResumePhone || '+34 644 99 26 98'}). Prima invia "resume" nella chat WhatsApp del bot, poi verifica qui sotto per riattivare e togliere l'avviso.`
@@ -2639,45 +2692,26 @@ export function RemindersView({
               )}
             </div>
           </div>
-              </section>
-            );
+        </section>
+      )}
 
-          case 'triggered_banner':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                role="status"
-                className={`rounded-2xl border border-amber-300 dark:border-amber-500/45 bg-amber-50/90 dark:bg-amber-950/30 p-4 space-y-3 transition-all ${
-                  desktopDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps(secId, visibleDesktopSections)}
-                  className="flex items-center justify-between gap-2 select-none"
-                >
-                  <div className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-100">
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Promemoria rapidi attivi"
-                      className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-amber-500 hover:text-amber-700 dark:text-amber-300/70 dark:hover:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                    <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span>
-                      {triggeredQuickItems.length}{' '}
-                      {triggeredQuickItems.length === 1
-                        ? 'promemoria rapido attivo adesso'
-                        : 'promemoria rapidi attivi adesso'}
-                    </span>
-                  </div>
-                </div>
+      {/* ==================== PROMEMORIA RAPIDI ATTIVI ==================== */}
+      {triggeredQuickItems.length > 0 && (
+        <section
+          role="status"
+          className="rounded-2xl border border-amber-300 dark:border-amber-500/45 bg-amber-50/90 dark:bg-amber-950/30 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-100">
+              <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                {triggeredQuickItems.length}{' '}
+                {triggeredQuickItems.length === 1
+                  ? 'promemoria rapido attivo adesso'
+                  : 'promemoria rapidi attivi adesso'}
+              </span>
+            </div>
+          </div>
           <div className="divide-y divide-amber-200/80 dark:divide-amber-500/20">
             {triggeredQuickItems.map(({ reminder, lifecycle }) => (
               <div
@@ -2698,7 +2732,7 @@ export function RemindersView({
                     {reminder.repeatDaily ? (
                       <button
                         type="button"
-                        onClick={() => void handleCompleteQuickToday(reminder)}
+                        onClick={() => requestCompleteQuickToday(reminder)}
                         className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors"
                       >
                         <Check className="w-3.5 h-3.5" />
@@ -2707,7 +2741,7 @@ export function RemindersView({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => void handleToggleCompleted(reminder)}
+                        onClick={() => requestToggleCompleted(reminder)}
                         className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -2716,7 +2750,7 @@ export function RemindersView({
                     )}
                     <button
                       type="button"
-                      onClick={() => void handleSnoozeQuickOneHour(reminder)}
+                      onClick={() => requestSnoozeQuickOneHour(reminder)}
                       className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
                     >
                       <Clock className="w-3.5 h-3.5" />
@@ -2727,170 +2761,33 @@ export function RemindersView({
               </div>
             ))}
           </div>
-              </section>
-            );
+        </section>
+      )}
 
-          case 'daily_digest':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`rounded-2xl border p-4 space-y-3 transition-all ${
-                  dueTodayItems.length > 0
-                    ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300 dark:border-amber-500/40'
-                    : 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-500/35'
-                } ${
-                  desktopDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="space-y-1">
-                    <div
-                      {...getHeaderHoldProps(secId, visibleDesktopSections)}
-                      className="flex items-start sm:items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100 select-none"
-                    >
-                      <span
-                        role="presentation"
-                        data-section-grip="true"
-                        onClick={(e) => e.stopPropagation()}
-                        title="Trascina per riordinare la sezione"
-                        aria-label="Trascina per riordinare Notifiche di oggi"
-                        className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                      >
-                        <GripVertical className="w-4 h-4" />
-                      </span>
-                      <BellRing
-                        className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${
-                          dueTodayItems.length > 0
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-emerald-600 dark:text-emerald-400'
-                        }`}
-                      />
+      {/* ==================== PROMEMORIA RAPIDO ==================== */}
+      {!readOnly && (
+        <section>
+          <form
+            onSubmit={handleSubmitQuickReminder}
+            className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Zap className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Promemoria rapido
+                </h2>
+              </div>
+              <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                 <span>
-                  {dueTodayItems.length > 0
-                    ? `${dueTodayItems.length} ${
-                        dueTodayItems.length === 1 ? 'promemoria richiede' : 'promemoria richiedono'
-                      } la notifica di oggi (${formatIsoToItDate(todayIso)})`
-                    : `Avviso di oggi gestito per ${warningItems.length} promemoria`}
+                  {qAlertStartDate === todayIso
+                    ? 'Parte oggi'
+                    : `Dal ${formatIsoToItDate(qAlertStartDate)}`}
+                  {qDueTime ? ` · ${qDueTime}` : ''}
+                  {qRepeatDaily ? ' · ogni giorno' : ' · singolo'}
                 </span>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                {warningItems
-                  .map((w) => `${w.reminder.title} (${w.lifecycle.remainingHumanLabel})`)
-                  .join(' · ')}
-              </p>
             </div>
-
-            {!readOnly && (
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={sendingEmail}
-                  onClick={() => void handleSendEmailNow()}
-                  className="min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-slate-950 rounded-xl transition-colors disabled:opacity-50 whitespace-nowrap"
-                >
-                  <Mail className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {sendingEmail
-                      ? 'Invio...'
-                      : isGmailConnected
-                        ? 'Email Gmail'
-                        : 'Connetti Gmail'}
-                  </span>
-                </button>
-
-                <a
-                  href={buildWhatsAppUrl(notifyConfig.whatsappPhone, digestPayload.body)}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => {
-                    if (dueTodayItems.length > 0) {
-                      void onMarkNotifiedToday(dueTodayItems.map((d) => d.reminder.id));
-                    }
-                  }}
-                  className="min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors whitespace-nowrap"
-                >
-                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>WhatsApp</span>
-                </a>
-
-                {notifyConfig.callmebotApiKey &&
-                  notifyConfig.whatsappPhone &&
-                  dueTodayItems.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={sendingWhatsappBot}
-                      onClick={() => void handleSendCallMeBotWhatsapp()}
-                      className="min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-500/20 hover:bg-emerald-200 rounded-xl border border-emerald-300 dark:border-emerald-500/35 whitespace-nowrap"
-                    >
-                      <Send className="w-3.5 h-3.5 shrink-0" />
-                      <span>{sendingWhatsappBot ? 'Invio...' : 'Bot WA'}</span>
-                    </button>
-                  )}
-
-                {dueTodayItems.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void onMarkNotifiedToday(dueTodayItems.map((d) => d.reminder.id))}
-                    className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap"
-                  >
-                    <Check className="w-3.5 h-3.5 shrink-0" />
-                    <span>Segna avvisati oggi</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-              </section>
-            );
-
-          case 'quick_creator':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`transition-all ${
-                  desktopDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <form
-                  onSubmit={handleSubmitQuickReminder}
-                  className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3"
-                >
-                  <div
-                    {...getHeaderHoldProps(secId, visibleDesktopSections)}
-                    className="flex flex-wrap items-center justify-between gap-2 select-none"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        role="presentation"
-                        data-section-grip="true"
-                        onClick={(e) => e.stopPropagation()}
-                        title="Trascina per riordinare la sezione"
-                        aria-label="Trascina per riordinare Promemoria rapido"
-                        className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                      >
-                        <GripVertical className="w-4 h-4" />
-                      </span>
-                      <Zap className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0" />
-                      <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        Promemoria rapido
-                      </h2>
-                    </div>
-                    <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                      <span>
-                        {qAlertStartDate === todayIso
-                          ? 'Parte oggi'
-                          : `Dal ${formatIsoToItDate(qAlertStartDate)}`}
-                        {qDueTime ? ` · ${qDueTime}` : ''}
-                        {qRepeatDaily ? ' · ogni giorno' : ' · singolo'}
-                      </span>
-                    </div>
-                  </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
             <input
@@ -3085,135 +2982,92 @@ export function RemindersView({
               </button>
             </div>
           </div>
-                </form>
-              </section>
-            );
+          </form>
+        </section>
+      )}
 
-          case 'kpis':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`space-y-2 transition-all ${
-                  desktopDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps(secId, visibleDesktopSections)}
-                  className="flex items-center gap-1.5 px-0.5 select-none"
-                >
-                  <span
-                    role="presentation"
-                    data-section-grip="true"
-                    onClick={(e) => e.stopPropagation()}
-                    title="Trascina per riordinare la sezione"
-                    aria-label="Trascina per riordinare Riepilogo Scadenze"
-                    className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                  >
-                    <GripVertical className="w-4 h-4" />
-                  </span>
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Riepilogo scadenze &amp; odometro
-                  </h2>
-                </div>
-
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Promemoria attivi
-          </div>
-          <div className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-            {activeCount}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-            {lifeOnlyCount} solo barra vita
-          </div>
+      {/* ==================== RIEPILOGO SCADENZE & ODOMETRO ==================== */}
+      <section className="space-y-2">
+        <div className="flex items-center gap-1.5 px-0.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Riepilogo scadenze &amp; odometro
+          </h2>
         </div>
 
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            In finestra avviso
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Promemoria attivi
+            </div>
+            <div className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+              {activeCount}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+              {lifeOnlyCount} nessun avviso
+            </div>
           </div>
-          <div className="text-xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-300 mt-0.5">
-            {warningItems.length}
+
+          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              In finestra avviso
+            </div>
+            <div className="text-xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-300 mt-0.5">
+              {warningItems.length}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
+              {dueTodayItems.length} da notificare oggi
+            </div>
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
-            {dueTodayItems.length} da notificare oggi
+
+          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Odometro collegato
+            </div>
+            <div className="text-xl font-bold font-mono tabular-nums text-sky-700 dark:text-sky-300 mt-0.5">
+              {(carProfile.currentKm || 150000).toLocaleString('it-IT')} km
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+              {carProfile.brand} · {carProfile.plate}
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Completati
+            </div>
+            <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
+              {completedCount}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+              Archivio senza avvisi
+            </div>
           </div>
         </div>
+      </section>
 
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Odometro collegato
-          </div>
-          <div className="text-xl font-bold font-mono tabular-nums text-sky-700 dark:text-sky-300 mt-0.5">
-            {(carProfile.currentKm || 150000).toLocaleString('it-IT')} km
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-            {carProfile.brand} · {carProfile.plate}
-          </div>
-        </div>
+      {/* ==================== MODELLI SCADENZE PRONTI ==================== */}
+      {!readOnly && availablePresets.length > 0 && (() => {
+        const stripPresets = getFeaturedReminderPresets(availablePresets, 6);
+        const presentGroups = REMINDER_PRESET_GROUPS.filter((grp) =>
+          availablePresets.some((p) => p.group === grp)
+        );
+        const normalizedPresetQuery = presetSearch.trim().toLowerCase();
+        const filteredCatalogPresets = availablePresets.filter((p) => {
+          if (presetGroupFilter !== 'all' && p.group !== presetGroupFilter) return false;
+          if (normalizedPresetQuery) {
+            const hay = `${p.label} ${p.description} ${p.group} ${p.intervalBadge}`.toLowerCase();
+            if (!hay.includes(normalizedPresetQuery)) return false;
+          }
+          return true;
+        });
 
-        <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Completati
-          </div>
-          <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
-            {completedCount}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-            Archivio senza avvisi
-          </div>
-        </div>
-                </div>
-              </section>
-            );
-
-          case 'presets': {
-            const stripPresets = getFeaturedReminderPresets(availablePresets, 6);
-            const presentGroups = REMINDER_PRESET_GROUPS.filter((grp) =>
-              availablePresets.some((p) => p.group === grp)
-            );
-            const normalizedPresetQuery = presetSearch.trim().toLowerCase();
-            const filteredCatalogPresets = availablePresets.filter((p) => {
-              if (presetGroupFilter !== 'all' && p.group !== presetGroupFilter) return false;
-              if (normalizedPresetQuery) {
-                const hay = `${p.label} ${p.description} ${p.group} ${p.intervalBadge}`.toLowerCase();
-                if (!hay.includes(normalizedPresetQuery)) return false;
-              }
-              return true;
-            });
-
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`space-y-2.5 transition-all ${
-                  desktopDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps(secId, visibleDesktopSections)}
-                  className="flex flex-wrap items-center justify-between gap-2 px-0.5 select-none"
-                >
-                  <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Modelli scadenze"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                    <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
-                    <span>Modelli scadenze · apri anteprima e conferma</span>
-                  </h2>
+        return (
+          <section className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+              <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
+                <span>Modelli scadenze · apri anteprima e conferma</span>
+              </h2>
               {availablePresets.length > stripPresets.length && (
                 <button
                   type="button"
@@ -3321,38 +3175,15 @@ export function RemindersView({
                 )}
               </div>
             )}
-              </section>
-            );
-          }
+          </section>
+        );
+      })()}
 
-          case 'reminders_list':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`space-y-4 transition-all ${
-                  desktopDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                {/* ==================== SWIPEABLE TABS + SEARCH + DESKTOP SWITCHER ==================== */}
-                <div
-                  {...getHeaderHoldProps(secId, visibleDesktopSections)}
-                  className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 select-none"
-                >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Elenco promemoria"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                    <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5 md:p-1 md:rounded-xl md:bg-slate-100/90 md:dark:bg-slate-900 md:border md:border-slate-200/80 md:dark:border-slate-800">
+      {/* ==================== ELENCO PROMEMORIA ==================== */}
+      <section className="space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-1 px-1 py-0.5 md:p-1 md:rounded-xl md:bg-slate-100/90 md:dark:bg-slate-900 md:border md:border-slate-200/80 md:dark:border-slate-800">
                       {filterTabs.map((tab) => {
                         const active = filterCategory === tab.id;
             return (
@@ -3512,6 +3343,7 @@ export function RemindersView({
                   const isUploadingAny = isUploadingQ || isUploadingDoc;
                   const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
                   const isInsuranceRem = isCarInsuranceReminder(reminder);
+                  const reminderLinks = reminder.links || [];
                   const canQuickAttachDoc =
                     !readOnly &&
                     !reminder.isQuick &&
@@ -3535,531 +3367,444 @@ export function RemindersView({
                     (isCarRem && Boolean(onOpenCar)) ||
                     ((totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
                       Boolean(onOpenDocuments));
+                  const showUtilityRow =
+                    showAttachmentsTrigger || !readOnly || reminderLinks.length > 0;
 
                   return (
                     <div
                       key={reminder.id}
-                      className={`px-4 py-3.5 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/35 ${
+                      className={`px-4 py-4 transition-colors hover:bg-slate-50/75 dark:hover:bg-slate-800/35 space-y-3 ${
                         reminder.completed ? 'opacity-75' : ''
                       }`}
                     >
-                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                      <div className="min-w-0 lg:flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          <span className="font-semibold text-slate-700 dark:text-slate-300">
-                            {reminder.isQuick ? 'Rapido' : catMeta.shortLabel}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          {reminder.isQuick ? (
-                            <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
-                              {reminder.repeatDaily ? (
-                                <>
-                                  <Repeat className="w-3 h-3" />
-                                  Ogni giorno
-                                </>
-                              ) : (
-                                <>
-                                  <Zap className="w-3 h-3" />
-                                  Avviso singolo
-                                </>
-                              )}
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div className="min-w-0 lg:flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="font-semibold text-slate-700 dark:text-slate-300">
+                              {reminder.isQuick ? 'Rapido' : catMeta.shortLabel}
                             </span>
-                          ) : reminder.notifyEnabled ? (
-                            <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
-                              <Bell className="w-3 h-3" />
-                              Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths}m` : ''}
-                              {reminder.leadMonths > 0 && reminder.leadDays > 0 ? ' ' : ''}
-                              {reminder.leadDays > 0 ? `${reminder.leadDays}g` : ''} prima
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300">
-                              <BellOff className="w-3 h-3" />
-                              Solo barra vita
-                            </span>
-                          )}
-                          {(reminder.renewalCount || 0) > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-mono tabular-nums">
-                                {renewMeta.counterWord} {reminder.renewalCount}x
-                              </span>
-                            </>
-                          )}
-                          {reminder.notifyEnabled &&
-                            (reminder.notifyEmail || reminder.notifyWhatsapp) && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="inline-flex items-center gap-1.5">
-                                  {reminder.notifyEmail && (
-                                    <span className="inline-flex items-center gap-0.5">
-                                      <Mail className="w-3 h-3 text-sky-600 dark:text-sky-400" />
-                                      Email
-                                    </span>
-                                  )}
-                                  {reminder.notifyWhatsapp && (
-                                    <span className="inline-flex items-center gap-0.5">
-                                      <MessageCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                      WA
-                                    </span>
-                                  )}
-                                </span>
-                              </>
-                            )}
-                        </div>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                          {reminder.title}
-                        </h3>
-                        {hasMetaRow && (
-                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                            {reminder.bankName && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                                <Landmark className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" />
-                                <span className="max-w-[160px] truncate">{reminder.bankName}</span>
-                              </span>
-                            )}
-                            {typeof reminder.paidPriceEur === 'number' && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
-                                <Euro className="w-3 h-3 shrink-0" />
-                                <span>{paidLabel} {formatReminderPaidEur(reminder.paidPriceEur)}</span>
-                              </span>
-                            )}
-                            {reminder.lastRenewalDate && (
-                              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                                Rinnovo {formatIsoToItDate(reminder.lastRenewalDate)}
-                              </span>
-                            )}
-                            {isCarRem && onOpenCar && (
-                              <button
-                                type="button"
-                                onClick={onOpenCar}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/30 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 transition-colors"
-                              >
-                                <Car className="w-3 h-3 shrink-0" />
-                                <span>Auto {reminder.vehiclePlate || carProfile.plate}</span>
-                              </button>
-                            )}
-                            {(totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
-                              onOpenDocuments && (
-                                <button
-                                  type="button"
-                                  onClick={onOpenDocuments}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-                                >
-                                  <FileText className="w-3 h-3 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                                  <span>Vedi in Documenti</span>
-                                </button>
-                              )}
-                          </div>
-                        )}
-                        {reminder.notes && (
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {reminder.notes}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap sm:flex-nowrap items-center gap-4 lg:gap-5 shrink-0">
-                        {capPct !== undefined && capMeta && (
-                          <div className="flex items-center gap-2 shrink-0 pr-1">
-                            <BatteryCellVisual percent={capPct} size="sm" />
-                            <div className="leading-tight tabular-nums">
-                              <div className="flex items-baseline gap-1.5">
-                                <span className={`font-mono font-bold text-sm ${capMeta.textClass}`}>
-                                  {capPct}%
-                                </span>
-                                <span className={`text-[11px] font-semibold ${capMeta.textClass}`}>
-                                  {capMeta.shortLabel}
-                                </span>
-                              </div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                                Capacità{capDate ? ` · ${formatIsoToItDate(capDate)}` : ''}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {lifecycle.kmProgressPct !== undefined && reminder.intervalKm && (
-                          <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
-                            <Gauge className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                            <span>
-                              {lifecycle.kmElapsed?.toLocaleString('it-IT')}/
-                              {reminder.intervalKm.toLocaleString('it-IT')} km
-                            </span>
-                          </div>
-                        )}
-
-                        <div className="w-56 space-y-1 tabular-nums">
-                          <div className="flex items-center justify-between text-[11px] gap-2">
-                            <span className={`font-semibold truncate ${remainingColor}`}>
-                              {lifecycle.remainingHumanLabel}
-                            </span>
-                            <span className="font-mono text-slate-500 dark:text-slate-400 shrink-0">
-                              {pctRounded.toFixed(0)}%
-                            </span>
-                          </div>
-                          <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                            <div
-                              className={`h-full transition-all duration-300 ${barColor}`}
-                              style={{
-                                width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%`,
-                              }}
-                            />
-                          </div>
-                          <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                            <span>{formatIsoToItDate(lifecycle.startDateIso)}</span>
-                            <span>
-                              {reminder.isQuick
-                                ? `Dal ${formatIsoToItDate(lifecycle.alertStartIso || lifecycle.dueDateIso)}`
-                                : `→ ${formatIsoToItDate(lifecycle.dueDateIso)}`}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-end gap-1.5 shrink-0">
-                        {showAttachmentsTrigger && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOpenAttachmentsIds((prev) => ({
-                                ...prev,
-                                [reminder.id]: !isAttachOpen,
-                              }))
-                            }
-                            title={`Allegati (${totalAttachmentCount})`}
-                            className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] rounded-lg border transition-colors whitespace-nowrap ${
-                              totalAttachmentCount > 0
-                                ? isAttachOpen
-                                  ? 'font-semibold text-emerald-900 bg-emerald-100 border-emerald-400 dark:text-emerald-100 dark:bg-emerald-500/30 dark:border-emerald-400/80 shadow-sm shadow-emerald-500/20'
-                                  : 'font-semibold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border-emerald-300 dark:text-emerald-200 dark:hover:text-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 dark:border-emerald-400/60'
-                                : 'font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-400 dark:hover:text-slate-200 dark:bg-slate-800/70 dark:hover:bg-slate-800 border-transparent'
-                            }`}
-                          >
-                            <Paperclip
-                              className={`w-3 h-3 ${
-                                totalAttachmentCount > 0
-                                  ? 'text-emerald-600 dark:text-emerald-300'
-                                  : 'text-slate-500 dark:text-slate-400'
-                              }`}
-                            />
-                            <span>Allegati ({totalAttachmentCount})</span>
-                          </button>
-                        )}
-                        {!readOnly && (canQuickAttachDoc || isInsuranceRem) && (
-                          <button
-                            type="button"
-                            disabled={isUploadingAny}
-                            onClick={() => {
-                              if (isInsuranceRem && !qMeta) {
-                                quietanzaTargetRef.current = reminder;
-                                quietanzaInputRef.current?.click();
-                              } else {
-                                linkedDocTargetRef.current = reminder;
-                                linkedDocInputRef.current?.click();
-                              }
-                            }}
-                            title={isInsuranceRem && !qMeta ? 'Allega quietanza' : 'Allega file'}
-                            aria-label={isInsuranceRem && !qMeta ? 'Allega quietanza' : 'Allega file'}
-                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
-                          >
-                            {isUploadingAny ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <Upload className="w-3 h-3" />
-                            )}
-                            <span>{isUploadingAny ? 'Carico...' : 'Allega'}</span>
-                          </button>
-                        )}
-
-                        {!readOnly && (
-                          <div className="flex items-center gap-1 pl-1 border-l border-slate-200 dark:border-slate-800">
-                            {reminder.isQuick && reminder.repeatDaily && !reminder.completed && (
-                              <button
-                                type="button"
-                                onClick={() => void handleCompleteQuickToday(reminder)}
-                                title="Segna fatto oggi e ripeti domani"
-                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                              >
-                                <Check className="w-3 h-3" />
-                                <span>Fatto oggi</span>
-                              </button>
-                            )}
-                            {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
-                              <button
-                                type="button"
-                                onClick={() => void handleSnoozeQuickOneHour(reminder)}
-                                title="Rimanda di 1 ora"
-                                className="min-h-[34px] inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                              >
-                                <Clock className="w-3 h-3" />
-                                <span>+1h</span>
-                              </button>
-                            )}
-                            {reminder.renewable && (
-                              <button
-                                type="button"
-                                onClick={() => openRenewOrCycle(reminder)}
-                                title={renewMeta.tooltip}
-                                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                              >
-                                <RefreshCw className="w-3 h-3" />
-                                <span>{renewMeta.desktopListLabel}</span>
-                              </button>
-                            )}
-                            {(!reminder.renewable || reminder.completed) && (
-                              <button
-                                type="button"
-                                onClick={() => void handleToggleCompleted(reminder)}
-                                className={`min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                                  reminder.completed
-                                    ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
-                                    : reminder.isQuick && reminder.repeatDaily
-                                      ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
-                                      : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
-                                }`}
-                              >
-                                {reminder.completed ? (
+                            <span aria-hidden="true">·</span>
+                            {reminder.isQuick ? (
+                              <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
+                                {reminder.repeatDaily ? (
                                   <>
-                                    <RotateCcw className="w-3 h-3" />
-                                    <span>Riapri</span>
+                                    <Repeat className="w-3 h-3" />
+                                    Ogni giorno
                                   </>
                                 ) : (
                                   <>
-                                    <CheckCircle2 className="w-3 h-3" />
-                                    <span>{reminder.isQuick && reminder.repeatDaily ? 'Stop' : 'Completa'}</span>
+                                    <Zap className="w-3 h-3" />
+                                    Avviso singolo
                                   </>
                                 )}
-                              </button>
+                              </span>
+                            ) : reminder.notifyEnabled ? (
+                              <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
+                                <Bell className="w-3 h-3" />
+                                Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths}m` : ''}
+                                {reminder.leadMonths > 0 && reminder.leadDays > 0 ? ' ' : ''}
+                                {reminder.leadDays > 0 ? `${reminder.leadDays}g` : ''} prima
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300">
+                                <BellOff className="w-3 h-3" />
+                                Nessun avviso
+                              </span>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => openEditForm(reminder)}
-                              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
-                              aria-label="Modifica promemoria"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPendingDelete(reminder)}
-                              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
-                              aria-label="Elimina promemoria"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {(reminder.renewalCount || 0) > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums">
+                                  {renewMeta.counterWord} {reminder.renewalCount}x
+                                </span>
+                              </>
+                            )}
+                            {reminder.notifyEnabled &&
+                              (reminder.notifyEmail || reminder.notifyWhatsapp) && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="inline-flex items-center gap-1.5">
+                                    {reminder.notifyEmail && (
+                                      <span className="inline-flex items-center gap-0.5">
+                                        <Mail className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+                                        Email
+                                      </span>
+                                    )}
+                                    {reminder.notifyWhatsapp && (
+                                      <span className="inline-flex items-center gap-0.5">
+                                        <MessageCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                        WA
+                                      </span>
+                                    )}
+                                  </span>
+                                </>
+                              )}
                           </div>
-                        )}
-                      </div>
-                      </div>
 
-                      {isAttachOpen && (
-                        <div className="mt-2.5 pt-2.5 border-t border-slate-200 dark:border-slate-800/70 space-y-2">
-                          {totalAttachmentCount > 0 ? (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
-                              {qMeta && (() => {
-                                const isImg = qMeta.fileMime?.startsWith('image/');
-                                const qDlKey = `quietanza-${reminder.id}`;
-                                const isDownloadingQ = downloadingAttachmentKey === qDlKey;
-                                return (
-                                  <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800">
-                                    <div className="min-w-0 flex items-center gap-1.5">
-                                      {isImg ? (
-                                        <ImageIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
-                                      ) : (
-                                        <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                                      )}
-                                      <div className="min-w-0">
-                                        <button
-                                          type="button"
-                                          onClick={() => handlePreviewQuietanza(reminder)}
-                                          className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
-                                          title={`Apri: ${qMeta.fileName}`}
-                                        >
-                                          {qMeta.fileName}
-                                        </button>
-                                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                          <span className="px-1.5 py-0.5 rounded border font-medium bg-sky-50 border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-sky-300">
-                                            Quietanza
-                                          </span>
-                                          {qMeta.fileSize ? (
-                                            <span>{formatFileSize(qMeta.fileSize)}</span>
-                                          ) : null}
-                                        </div>
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center justify-end gap-1 shrink-0">
-                                      <button
-                                        type="button"
-                                        onClick={() => handlePreviewQuietanza(reminder)}
-                                        title="Apri anteprima"
-                                        aria-label={`Apri ${qMeta.fileName}`}
-                                        className="p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors"
-                                      >
-                                        <ExternalLink className="w-3.5 h-3.5" />
-                                      </button>
-                                      {qMeta.attachmentKey && (
-                                        <button
-                                          type="button"
-                                          disabled={isDownloadingQ}
-                                          onClick={() => void handleDownloadReminderAttachment(reminder)}
-                                          title="Scarica allegato"
-                                          aria-label={`Scarica ${qMeta.fileName}`}
-                                          className="p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                        >
-                                          {isDownloadingQ ? (
-                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                          ) : (
-                                            <Download className="w-3.5 h-3.5" />
-                                          )}
-                                        </button>
-                                      )}
-                                      {!readOnly && (
-                                        <>
-                                          <button
-                                            type="button"
-                                            disabled={isUploadingQ}
-                                            onClick={() => {
-                                              quietanzaTargetRef.current = reminder;
-                                              quietanzaInputRef.current?.click();
-                                            }}
-                                            title="Sostituisci quietanza"
-                                            aria-label="Sostituisci quietanza"
-                                            className="p-1 inline-flex items-center justify-center text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                          >
-                                            {isUploadingQ ? (
-                                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                            ) : (
-                                              <Upload className="w-3.5 h-3.5" />
-                                            )}
-                                          </button>
-                                          <button
-                                            type="button"
-                                            disabled={isUploadingQ || deletingQuietanza}
-                                            onClick={() => void handleUnlinkQuietanza(reminder)}
-                                            title="Scollega dal promemoria (mantiene il file in Documenti)"
-                                            aria-label="Scollega quietanza"
-                                            className="p-1 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                          >
-                                            <Unlink className="w-3.5 h-3.5" />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            disabled={isUploadingQ}
-                                            onClick={() => setPendingDeleteQuietanza(reminder)}
-                                            title="Rimuovi allegato"
-                                            aria-label="Rimuovi quietanza"
-                                            className="p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                          >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                          </button>
-                                        </>
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              })()}
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {reminder.title}
+                          </h3>
 
-                              {linkedDocs.map((doc) => {
-                                const docDisplayName = resolveDocumentDisplayFileName(
-                                  doc.title,
-                                  doc.fileName
-                                );
-                                const isImg = doc.fileMime?.startsWith('image/');
-                                const isDownloadingDoc = downloadingAttachmentKey === doc.id;
-                                return (
-                                  <div
-                                    key={doc.id}
-                                    className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800"
+                          {hasMetaRow && (
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                              {reminder.bankName && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">
+                                  <Landmark className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
+                                  <span className="max-w-[180px] truncate">{reminder.bankName}</span>
+                                </span>
+                              )}
+                              {typeof reminder.paidPriceEur === 'number' && (
+                                <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
+                                  <Euro className="w-3 h-3 shrink-0" />
+                                  <span>
+                                    {paidLabel} {formatReminderPaidEur(reminder.paidPriceEur)}
+                                  </span>
+                                </span>
+                              )}
+                              {reminder.lastRenewalDate && (
+                                <span className="font-mono text-slate-500 dark:text-slate-400">
+                                  Rinnovo {formatIsoToItDate(reminder.lastRenewalDate)}
+                                </span>
+                              )}
+                              {isCarRem && onOpenCar && (
+                                <button
+                                  type="button"
+                                  onClick={onOpenCar}
+                                  className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-300 hover:underline underline-offset-2"
+                                >
+                                  <Car className="w-3 h-3 shrink-0" />
+                                  <span>Auto {reminder.vehiclePlate || carProfile.plate}</span>
+                                </button>
+                              )}
+                              {(totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
+                                onOpenDocuments && (
+                                  <button
+                                    type="button"
+                                    onClick={onOpenDocuments}
+                                    className="inline-flex items-center gap-1 font-semibold text-indigo-700 dark:text-indigo-300 hover:underline underline-offset-2"
                                   >
-                                    <div className="min-w-0 flex items-center gap-1.5">
-                                      {isImg ? (
-                                        <ImageIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
-                                      ) : (
-                                        <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                                      )}
-                                      <div className="min-w-0">
-                                        <button
-                                          type="button"
-                                          onClick={() => handlePreviewLinkedDocument(reminder, doc)}
-                                          className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
-                                          title={`Apri: ${docDisplayName}`}
-                                        >
-                                          {docDisplayName}
-                                        </button>
-                                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                          <span className="px-1.5 py-0.5 rounded border font-medium bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-500/15 dark:border-indigo-500/35 dark:text-indigo-300">
-                                            {doc.category || 'Documento'}
-                                          </span>
-                                          {doc.fileSize ? (
-                                            <span>{formatFileSize(doc.fileSize)}</span>
-                                          ) : null}
-                                        </div>
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center justify-end gap-1 shrink-0">
-                                      <button
-                                        type="button"
-                                        onClick={() => handlePreviewLinkedDocument(reminder, doc)}
-                                        title="Apri anteprima"
-                                        aria-label={`Apri ${docDisplayName}`}
-                                        className="p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors"
-                                      >
-                                        <ExternalLink className="w-3.5 h-3.5" />
-                                      </button>
-                                      {doc.attachmentKey && (
-                                        <button
-                                          type="button"
-                                          disabled={isDownloadingDoc}
-                                          onClick={() => void handleDownloadReminderAttachment(reminder, doc)}
-                                          title="Scarica allegato"
-                                          aria-label={`Scarica ${docDisplayName}`}
-                                          className="p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                        >
-                                          {isDownloadingDoc ? (
-                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                          ) : (
-                                            <Download className="w-3.5 h-3.5" />
-                                          )}
-                                        </button>
-                                      )}
-                                      {!readOnly && onUnlinkLinkedDocument && (
-                                        <button
-                                          type="button"
-                                          disabled={deletingLinkedDoc}
-                                          onClick={() => void handleUnlinkLinkedDoc(reminder, doc)}
-                                          title="Scollega dal promemoria (mantiene il file in Documenti)"
-                                          aria-label={`Scollega ${docDisplayName}`}
-                                          className="p-1 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                        >
-                                          <Unlink className="w-3.5 h-3.5" />
-                                        </button>
-                                      )}
-                                      {!readOnly && onDeleteLinkedDocument && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setPendingDeleteLinkedDoc({
-                                              doc,
-                                              reminderId: reminder.id,
-                                              reminderTitle: reminder.title,
-                                            })
-                                          }
-                                          title="Rimuovi allegato"
-                                          aria-label={`Rimuovi ${docDisplayName}`}
-                                          className="p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded transition-colors"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
+                                    <FileText className="w-3 h-3 shrink-0" />
+                                    <span>Vedi in Documenti</span>
+                                  </button>
+                                )}
+                            </div>
+                          )}
+
+                          {reminder.notes && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {reminder.notes}
+                            </p>
+                          )}
+
+                          {reminderLinks.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {reminderLinks.map((lnk) => {
+                                const disp = formatReminderLinkDisplay(lnk);
+                                return (
+                                  <a
+                                    key={lnk.url}
+                                    href={lnk.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={lnk.url}
+                                    className="inline-flex items-center gap-1.5 max-w-[230px] px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-500/45 hover:bg-sky-50/70 dark:hover:bg-sky-500/10 text-[11px] font-medium text-sky-700 dark:text-sky-300 transition-colors"
+                                  >
+                                    <Link2 className="w-3 h-3 shrink-0" />
+                                    <span className="truncate">{disp.title}</span>
+                                    <ExternalLink className="w-2.5 h-2.5 opacity-70 shrink-0" />
+                                  </a>
                                 );
                               })}
                             </div>
-                          ) : (
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              Nessun file allegato. Usa &quot;Allega&quot; per collegare un PDF o una foto.
-                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap lg:flex-nowrap items-center justify-between lg:justify-end gap-4 shrink-0">
+                          {capPct !== undefined && capMeta && (
+                            <div className="flex items-center gap-2 shrink-0 pr-1">
+                              <BatteryCellVisual percent={capPct} size="sm" />
+                              <div className="leading-tight tabular-nums">
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className={`font-mono font-bold text-sm ${capMeta.textClass}`}>
+                                    {capPct}%
+                                  </span>
+                                  <span className={`text-[11px] font-semibold ${capMeta.textClass}`}>
+                                    {capMeta.shortLabel}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                                  Capacità{capDate ? ` · ${formatIsoToItDate(capDate)}` : ''}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {lifecycle.kmProgressPct !== undefined && reminder.intervalKm && (
+                            <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                              <Gauge className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                              <span>
+                                {lifecycle.kmElapsed?.toLocaleString('it-IT')}/
+                                {reminder.intervalKm.toLocaleString('it-IT')} km
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="w-56 space-y-1 tabular-nums">
+                            <div className="flex items-center justify-between text-[11px] gap-2">
+                              <span className={`font-semibold truncate ${remainingColor}`}>
+                                {lifecycle.remainingHumanLabel}
+                              </span>
+                              <span className="font-mono text-slate-500 dark:text-slate-400 shrink-0">
+                                {pctRounded.toFixed(0)}%
+                              </span>
+                            </div>
+                            <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full transition-all duration-300 ${barColor}`}
+                                style={{
+                                  width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%`,
+                                }}
+                              />
+                            </div>
+                            <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                              <span>{formatIsoToItDate(lifecycle.startDateIso)}</span>
+                              <span>
+                                {reminder.isQuick
+                                  ? `Dal ${formatIsoToItDate(lifecycle.alertStartIso || lifecycle.dueDateIso)}`
+                                  : `→ ${formatIsoToItDate(lifecycle.dueDateIso)}`}
+                              </span>
+                            </div>
+                          </div>
+
+                          {!readOnly && (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {reminder.isQuick && reminder.repeatDaily && !reminder.completed && (
+                                <button
+                                  type="button"
+                                  onClick={() => requestCompleteQuickToday(reminder)}
+                                  title="Segna fatto oggi e ripeti domani"
+                                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors whitespace-nowrap shrink-0"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Fatto oggi</span>
+                                </button>
+                              )}
+                              {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
+                                <button
+                                  type="button"
+                                  onClick={() => requestSnoozeQuickOneHour(reminder)}
+                                  title="Rimanda di 1 ora"
+                                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap shrink-0"
+                                >
+                                  <Clock className="w-3.5 h-3.5" />
+                                  <span>+1h</span>
+                                </button>
+                              )}
+                              {reminder.renewable && (
+                                <button
+                                  type="button"
+                                  onClick={() => openRenewOrCycle(reminder)}
+                                  title={renewMeta.tooltip}
+                                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors whitespace-nowrap shrink-0"
+                                >
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                  <span>{renewMeta.desktopListLabel}</span>
+                                </button>
+                              )}
+                              {(!reminder.renewable || reminder.completed) && (
+                                <button
+                                  type="button"
+                                  onClick={() => requestToggleCompleted(reminder)}
+                                  className={`min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 ${
+                                    reminder.completed
+                                      ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                      : reminder.isQuick && reminder.repeatDaily
+                                        ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                        : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
+                                  }`}
+                                >
+                                  {reminder.completed ? (
+                                    <>
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                      <span>Riapri</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      <span>{reminder.isQuick && reminder.repeatDaily ? 'Stop' : 'Completa'}</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openEditForm(reminder)}
+                                className="w-9 h-9 flex items-center justify-center text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                                aria-label="Modifica promemoria"
+                                title="Modifica"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDelete(reminder)}
+                                className="w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 rounded-xl transition-colors"
+                                aria-label="Elimina promemoria"
+                                title="Elimina"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {showUtilityRow && (
+                        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {showAttachmentsTrigger && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpenAttachmentsIds((prev) => ({
+                                      ...prev,
+                                      [reminder.id]: !isAttachOpen,
+                                    }))
+                                  }
+                                  title={`Allegati (${totalAttachmentCount})`}
+                                  className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] rounded-lg border transition-colors whitespace-nowrap ${
+                                    totalAttachmentCount > 0
+                                      ? isAttachOpen
+                                        ? 'font-semibold text-emerald-900 bg-emerald-100 border-emerald-400 dark:text-emerald-100 dark:bg-emerald-500/30 dark:border-emerald-400/80 shadow-sm shadow-emerald-500/20'
+                                        : 'font-semibold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border-emerald-300 dark:text-emerald-200 dark:hover:text-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 dark:border-emerald-400/60'
+                                      : 'font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-400 dark:hover:text-slate-200 dark:bg-slate-800/70 dark:hover:bg-slate-800 border-transparent'
+                                  }`}
+                                >
+                                  <Paperclip
+                                    className={`w-3.5 h-3.5 ${
+                                      totalAttachmentCount > 0
+                                        ? 'text-emerald-600 dark:text-emerald-300'
+                                        : 'text-slate-500 dark:text-slate-400'
+                                    }`}
+                                  />
+                                  <span>Allegati ({totalAttachmentCount})</span>
+                                  {isAttachOpen ? (
+                                    <ChevronUp className="w-3 h-3 opacity-80" />
+                                  ) : (
+                                    <ChevronDown className="w-3 h-3 opacity-80" />
+                                  )}
+                                </button>
+                              )}
+
+                              {!readOnly && (canQuickAttachDoc || isInsuranceRem) && (
+                                <button
+                                  type="button"
+                                  disabled={isUploadingAny}
+                                  onClick={() => {
+                                    if (isInsuranceRem && !qMeta) {
+                                      quietanzaTargetRef.current = reminder;
+                                      quietanzaInputRef.current?.click();
+                                    } else {
+                                      linkedDocTargetRef.current = reminder;
+                                      linkedDocInputRef.current?.click();
+                                    }
+                                  }}
+                                  title={isInsuranceRem && !qMeta ? 'Allega quietanza' : 'Allega file'}
+                                  aria-label={isInsuranceRem && !qMeta ? 'Allega quietanza' : 'Allega file'}
+                                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  {isUploadingAny ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Upload className="w-3 h-3" />
+                                  )}
+                                  <span>
+                                    {isUploadingAny
+                                      ? 'Carico...'
+                                      : isInsuranceRem && !qMeta
+                                        ? 'Allega quietanza'
+                                        : 'Allega'}
+                                  </span>
+                                </button>
+                              )}
+
+                              {!readOnly && (
+                                <button
+                                  type="button"
+                                  onClick={() => openQuickLinkModal(reminder)}
+                                  title="Aggiungi o gestisci link esterni"
+                                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:text-sky-700 bg-slate-100/85 hover:bg-sky-50 border border-slate-200/80 hover:border-sky-200 dark:text-slate-300 dark:hover:text-sky-300 dark:bg-slate-800/75 dark:hover:bg-sky-500/15 dark:border-slate-700/80 dark:hover:border-sky-500/35 rounded-lg transition-colors whitespace-nowrap"
+                                >
+                                  <Link2 className="w-3 h-3" />
+                                  <span>
+                                    {reminderLinks.length > 0
+                                      ? `Link (${reminderLinks.length})`
+                                      : '+ Link'}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isAttachOpen && (
+                            <ReminderAttachmentsPanel
+                              reminderId={reminder.id}
+                              qMeta={qMeta}
+                              linkedDocs={linkedDocs}
+                              readOnly={readOnly}
+                              isInsuranceRem={isInsuranceRem}
+                              isUploadingQ={isUploadingQ}
+                              isUploadingAny={isUploadingAny}
+                              deletingQuietanza={deletingQuietanza}
+                              deletingLinkedDoc={deletingLinkedDoc}
+                              downloadingAttachmentKey={downloadingAttachmentKey}
+                              layout="desktop"
+                              onPreviewQuietanza={() => handlePreviewQuietanza(reminder)}
+                              onDownloadQuietanza={
+                                qMeta?.attachmentKey
+                                  ? () => void handleDownloadReminderAttachment(reminder)
+                                  : undefined
+                              }
+                              onReplaceQuietanza={() => {
+                                quietanzaTargetRef.current = reminder;
+                                quietanzaInputRef.current?.click();
+                              }}
+                              onUnlinkQuietanza={() => requestUnlinkQuietanza(reminder)}
+                              onDeleteQuietanza={() => setPendingDeleteQuietanza(reminder)}
+                              onPreviewLinkedDoc={(doc) => handlePreviewLinkedDocument(reminder, doc)}
+                              onDownloadLinkedDoc={(doc) =>
+                                void handleDownloadReminderAttachment(reminder, doc)
+                              }
+                              onUnlinkLinkedDoc={
+                                onUnlinkLinkedDocument
+                                  ? (doc) => requestUnlinkLinkedDoc(reminder, doc)
+                                  : undefined
+                              }
+                              onDeleteLinkedDoc={
+                                onDeleteLinkedDocument
+                                  ? (doc) =>
+                                      setPendingDeleteLinkedDoc({
+                                        doc,
+                                        reminderId: reminder.id,
+                                        reminderTitle: reminder.title,
+                                      })
+                                  : undefined
+                              }
+                              onAddAttachment={
+                                !readOnly && (canQuickAttachDoc || isInsuranceRem)
+                                  ? () => {
+                                      if (isInsuranceRem && !qMeta) {
+                                        quietanzaTargetRef.current = reminder;
+                                        quietanzaInputRef.current?.click();
+                                      } else {
+                                        linkedDocTargetRef.current = reminder;
+                                        linkedDocInputRef.current?.click();
+                                      }
+                                    }
+                                  : undefined
+                              }
+                            />
                           )}
                         </div>
                       )}
@@ -4104,138 +3849,242 @@ export function RemindersView({
                         ? 'border-amber-300 dark:border-amber-500/45'
                         : 'border-slate-200 dark:border-slate-800';
 
+                  const qMeta = resolveReminderQuietanza(reminder, carDocuments);
+                  const isUploadingQ = uploadingQuietanzaId === reminder.id;
+                  const rawLinkedDocs = getLinkedDocumentsForReminder(
+                    allDocuments,
+                    reminder.id,
+                    reminder.quietanzaDocId,
+                    reminder.sourceDocId
+                  );
+                  const linkedDocs = qMeta?.linkedDoc?.id
+                    ? rawLinkedDocs.filter((d) => d.id !== qMeta.linkedDoc!.id)
+                    : rawLinkedDocs;
+                  const totalAttachmentCount = (qMeta ? 1 : 0) + linkedDocs.length;
+                  const isAttachOpen = Boolean(openAttachmentsIds[reminder.id]);
+                  const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
+                  const isInsuranceRem = isCarInsuranceReminder(reminder);
+                  const isUploadingDoc = uploadingDocReminderId === reminder.id;
+                  const isUploadingAny = isUploadingQ || isUploadingDoc;
+                  const reminderLinks = reminder.links || [];
+                  const canQuickAttachDoc =
+                    !readOnly &&
+                    !reminder.isQuick &&
+                    (reminder.category === 'casa_mutuo' ||
+                      reminder.category === 'auto_manutenzione' ||
+                      reminder.category === 'auto_pagamento' ||
+                      reminder.category === 'reso_garanzia' ||
+                      totalAttachmentCount > 0);
+                  const showAttachmentsBar =
+                    totalAttachmentCount > 0 || canQuickAttachDoc || (!readOnly && isInsuranceRem);
+                  const showCrossLinks =
+                    (isCarRem && Boolean(onOpenCar)) ||
+                    ((totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
+                      Boolean(onOpenDocuments));
+                  const hasMetaRow =
+                    Boolean(reminder.bankName) ||
+                    typeof reminder.paidPriceEur === 'number' ||
+                    Boolean(reminder.lastRenewalDate) ||
+                    showCrossLinks;
+
                   return (
                     <article
                       key={reminder.id}
-                      className={`bg-white dark:bg-slate-900/80 border ${cardBorder} rounded-2xl p-4 space-y-3`}
+                      className={`bg-white dark:bg-slate-900/80 border ${cardBorder} rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5`}
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                            <span className="font-semibold text-slate-700 dark:text-slate-300">
-                              {reminder.isQuick ? 'Rapido' : catMeta.shortLabel}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            {reminder.isQuick ? (
-                              <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300 font-medium">
-                                {reminder.repeatDaily ? (
-                                  <>
-                                    <Repeat className="w-3 h-3" />
-                                    Ogni giorno
-                                  </>
-                                ) : (
-                                  <>
-                                    <Zap className="w-3 h-3" />
-                                    Avviso singolo
-                                  </>
-                                )}
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="space-y-1 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                                {reminder.isQuick ? 'Rapido' : catMeta.shortLabel}
                               </span>
-                            ) : reminder.notifyEnabled ? (
-                              <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300 font-medium">
-                                <Bell className="w-3 h-3" />
-                                Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths} mesi` : ''}{' '}
-                                {reminder.leadDays > 0 ? `${reminder.leadDays} gg` : ''} prima
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300 font-medium">
-                                <BellOff className="w-3 h-3" />
-                                Solo barra vita (no notifiche)
-                              </span>
-                            )}
-                            {(reminder.renewalCount || 0) > 0 && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums">
-                                  {renewMeta.counterWord} {reminder.renewalCount}x
+                              <span aria-hidden="true">·</span>
+                              {reminder.isQuick ? (
+                                <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300 font-medium">
+                                  {reminder.repeatDaily ? (
+                                    <>
+                                      <Repeat className="w-3 h-3" />
+                                      Ogni giorno
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Zap className="w-3 h-3" />
+                                      Avviso singolo
+                                    </>
+                                  )}
                                 </span>
-                              </>
+                              ) : reminder.notifyEnabled ? (
+                                <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300 font-medium">
+                                  <Bell className="w-3 h-3" />
+                                  Avviso {reminder.leadMonths > 0 ? `${reminder.leadMonths} mesi` : ''}{' '}
+                                  {reminder.leadDays > 0 ? `${reminder.leadDays} gg` : ''} prima
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300 font-medium">
+                                  <BellOff className="w-3 h-3" />
+                                  Nessun avviso
+                                </span>
+                              )}
+                              {(reminder.renewalCount || 0) > 0 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums">
+                                    {renewMeta.counterWord} {reminder.renewalCount}x
+                                  </span>
+                                </>
+                              )}
+                            </div>
+
+                            <h3 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                              {reminder.title}
+                            </h3>
+
+                            {hasMetaRow && (
+                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300 pt-0.5">
+                                {reminder.bankName && (
+                                  <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">
+                                    <Landmark className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
+                                    <span className="max-w-[160px] truncate">{reminder.bankName}</span>
+                                  </span>
+                                )}
+                                {typeof reminder.paidPriceEur === 'number' && (
+                                  <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
+                                    <Euro className="w-3 h-3 shrink-0" />
+                                    <span>
+                                      {reminder.category === 'casa_mutuo'
+                                        ? 'Importo'
+                                        : isInsuranceRem
+                                          ? 'Pagata'
+                                          : 'Pagato'}{' '}
+                                      {formatReminderPaidEur(reminder.paidPriceEur)}
+                                    </span>
+                                  </span>
+                                )}
+                                {reminder.lastRenewalDate && (
+                                  <span className="font-mono text-slate-500 dark:text-slate-400">
+                                    Rinnovo {formatIsoToItDate(reminder.lastRenewalDate)}
+                                  </span>
+                                )}
+                                {isCarRem && onOpenCar && (
+                                  <button
+                                    type="button"
+                                    onClick={onOpenCar}
+                                    className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-300 hover:underline underline-offset-2"
+                                  >
+                                    <Car className="w-3 h-3 shrink-0" />
+                                    <span>
+                                      {reminder.vehiclePlate
+                                        ? `Auto ${reminder.vehiclePlate}`
+                                        : 'Auto'}
+                                    </span>
+                                  </button>
+                                )}
+                                {(totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
+                                  onOpenDocuments && (
+                                    <button
+                                      type="button"
+                                      onClick={onOpenDocuments}
+                                      className="inline-flex items-center gap-1 font-semibold text-indigo-700 dark:text-indigo-300 hover:underline underline-offset-2"
+                                    >
+                                      <FileText className="w-3 h-3 shrink-0" />
+                                      <span>Documenti</span>
+                                    </button>
+                                  )}
+                              </div>
                             )}
                           </div>
-                          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                            {reminder.title}
-                          </h3>
-                          {(reminder.bankName ||
-                            typeof reminder.paidPriceEur === 'number' ||
-                            reminder.lastRenewalDate) && (
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                              {reminder.bankName && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                                  <Landmark className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" />
-                                  <span className="max-w-[160px] truncate">{reminder.bankName}</span>
-                                </span>
-                              )}
-                              {typeof reminder.paidPriceEur === 'number' && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono tabular-nums">
-                                  <Euro className="w-3 h-3 shrink-0" />
-                                  <span>
-                                    {reminder.category === 'casa_mutuo'
-                                      ? 'Importo'
-                                      : isCarInsuranceReminder(reminder)
-                                        ? 'Pagata'
-                                        : 'Pagato'}{' '}
-                                    {formatReminderPaidEur(reminder.paidPriceEur)}
-                                  </span>
-                                </span>
-                              )}
-                              {reminder.lastRenewalDate && (
-                                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                                  Rinnovo {formatIsoToItDate(reminder.lastRenewalDate)}
-                                </span>
-                              )}
+
+                          {!readOnly && (
+                            <div className="flex items-center gap-1 shrink-0 -mr-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditForm(reminder)}
+                                className="w-9 h-9 flex items-center justify-center text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                                aria-label="Modifica promemoria"
+                                title="Modifica"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDelete(reminder)}
+                                className="w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 rounded-xl transition-colors"
+                                aria-label="Elimina promemoria"
+                                title="Elimina"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           )}
                         </div>
 
-                        {!readOnly && (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => openEditForm(reminder)}
-                              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
-                              aria-label="Modifica promemoria"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPendingDelete(reminder)}
-                              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
-                              aria-label="Elimina promemoria"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      {capPct !== undefined && capMeta ? (
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-4 pt-1">
-                          <div className="flex items-center gap-3 sm:pr-4 sm:border-r sm:border-slate-200 dark:sm:border-slate-800 shrink-0">
-                            <BatteryCellVisual percent={capPct} size="md" />
-                            <div className="tabular-nums space-y-0.5">
-                              <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                                Capacità residua
-                              </div>
-                              <div className="flex items-baseline gap-2">
-                                <span className={`text-xl font-bold font-mono leading-none ${capMeta.textClass}`}>
-                                  {capPct}%
-                                </span>
-                                <span className={`text-[11px] font-semibold ${capMeta.textClass}`}>
-                                  {capMeta.statusLabel}
-                                </span>
-                              </div>
-                              {capDate && (
-                                <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                                  Misurata il {formatIsoToItDate(capDate)}
+                        {capPct !== undefined && capMeta ? (
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-4 pt-1">
+                            <div className="flex items-center gap-3 sm:pr-4 sm:border-r sm:border-slate-200 dark:sm:border-slate-800 shrink-0">
+                              <BatteryCellVisual percent={capPct} size="md" />
+                              <div className="tabular-nums space-y-0.5">
+                                <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                  Capacità residua
                                 </div>
-                              )}
+                                <div className="flex items-baseline gap-2">
+                                  <span className={`text-xl font-bold font-mono leading-none ${capMeta.textClass}`}>
+                                    {capPct}%
+                                  </span>
+                                  <span className={`text-[11px] font-semibold ${capMeta.textClass}`}>
+                                    {capMeta.statusLabel}
+                                  </span>
+                                </div>
+                                {capDate && (
+                                  <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                                    Misurata il {formatIsoToItDate(capDate)}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex-1 min-w-0 space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between text-xs tabular-nums gap-x-2 gap-y-0.5">
+                                <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
+                                  Vita: <strong className="font-mono">{pctRounded.toFixed(1).replace('.', ',')}%</strong>
+                                </span>
+                                <span
+                                  className={`font-semibold text-right whitespace-nowrap ${
+                                    reminder.completed
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : lifecycle.isOverdue
+                                        ? 'text-rose-600 dark:text-rose-300'
+                                        : lifecycle.isInWarningWindow
+                                          ? 'text-amber-700 dark:text-amber-300'
+                                          : 'text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {lifecycle.remainingHumanLabel}
+                                </span>
+                              </div>
+
+                              <div className="h-2.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                  className={`h-full transition-all duration-300 ${barColor}`}
+                                  style={{
+                                    width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%`,
+                                  }}
+                                />
+                              </div>
+
+                              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                                <span>{formatIsoToItDate(lifecycle.startDateIso)}</span>
+                                <span>{lifecycle.durationLabel}</span>
+                                <span>{formatIsoToItDate(lifecycle.dueDateIso)}</span>
+                              </div>
                             </div>
                           </div>
-
-                          <div className="flex-1 min-w-0 space-y-1.5">
+                        ) : (
+                          <div className="space-y-1.5">
                             <div className="flex flex-wrap items-center justify-between text-xs tabular-nums gap-x-2 gap-y-0.5">
                               <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
-                                Vita: <strong className="font-mono">{pctRounded.toFixed(1).replace('.', ',')}%</strong>
+                                Vita trascorsa:{' '}
+                                <strong className="font-mono">{pctRounded.toFixed(1).replace('.', ',')}%</strong>
                               </span>
                               <span
                                 className={`font-semibold text-right whitespace-nowrap ${
@@ -4262,449 +4111,234 @@ export function RemindersView({
                             </div>
 
                             <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                              <span>{formatIsoToItDate(lifecycle.startDateIso)}</span>
+                              <span>
+                                {reminder.isQuick
+                                  ? `Creato: ${formatIsoToItDate(lifecycle.startDateIso)}`
+                                  : `Inizio: ${formatIsoToItDate(lifecycle.startDateIso)}`}
+                              </span>
                               <span>{lifecycle.durationLabel}</span>
-                              <span>{formatIsoToItDate(lifecycle.dueDateIso)}</span>
+                              <span>
+                                {reminder.isQuick
+                                  ? `Parte: ${formatIsoToItDate(lifecycle.alertStartIso || lifecycle.dueDateIso)}`
+                                  : `Scadenza: ${formatIsoToItDate(lifecycle.dueDateIso)}`}
+                              </span>
                             </div>
                           </div>
-                        </div>
-                      ) : (
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center justify-between text-xs tabular-nums gap-x-2 gap-y-0.5">
-                            <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
-                              Vita trascorsa:{' '}
-                              <strong className="font-mono">{pctRounded.toFixed(1).replace('.', ',')}%</strong>
-                            </span>
-                            <span
-                              className={`font-semibold text-right whitespace-nowrap ${
-                                reminder.completed
-                                  ? 'text-emerald-700 dark:text-emerald-300'
-                                  : lifecycle.isOverdue
-                                    ? 'text-rose-600 dark:text-rose-300'
-                                    : lifecycle.isInWarningWindow
-                                      ? 'text-amber-700 dark:text-amber-300'
-                                      : 'text-slate-600 dark:text-slate-300'
-                              }`}
-                            >
-                              {lifecycle.remainingHumanLabel}
-                            </span>
-                          </div>
+                        )}
 
-                          <div className="h-3 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                            <div
-                              className={`h-full transition-all duration-300 ${barColor}`}
-                              style={{
-                                width: `${Math.max(pctRounded > 0 ? 2 : 0, Math.min(100, pctRounded))}%`,
-                              }}
-                            />
+                        {lifecycle.kmProgressPct !== undefined && reminder.intervalKm && (
+                          <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1">
+                            <div className="flex items-center justify-between text-[11px] tabular-nums">
+                              <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300">
+                                <Gauge className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                                Percorrenza olio/intervento:
+                              </span>
+                              <span className="font-mono text-slate-900 dark:text-slate-100">
+                                {lifecycle.kmElapsed?.toLocaleString('it-IT')} /{' '}
+                                {reminder.intervalKm.toLocaleString('it-IT')} km
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full ${lifecycle.kmProgressPct >= 90 ? 'bg-rose-500' : 'bg-sky-500'}`}
+                                style={{ width: `${Math.min(100, lifecycle.kmProgressPct)}%` }}
+                              />
+                            </div>
                           </div>
+                        )}
 
-                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                            <span>
-                              {reminder.isQuick
-                                ? `Creato: ${formatIsoToItDate(lifecycle.startDateIso)}`
-                                : `Inizio: ${formatIsoToItDate(lifecycle.startDateIso)}`}
-                            </span>
-                            <span>{lifecycle.durationLabel}</span>
-                            <span>
-                              {reminder.isQuick
-                                ? `Parte: ${formatIsoToItDate(lifecycle.alertStartIso || lifecycle.dueDateIso)}`
-                                : `Scadenza: ${formatIsoToItDate(lifecycle.dueDateIso)}`}
-                            </span>
+                        {reminder.notes && (
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                            {reminder.notes}
+                          </p>
+                        )}
+
+                        {reminderLinks.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {reminderLinks.map((lnk) => {
+                              const disp = formatReminderLinkDisplay(lnk);
+                              return (
+                                <a
+                                  key={lnk.url}
+                                  href={lnk.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={lnk.url}
+                                  className="inline-flex items-center gap-1.5 max-w-full px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-500/45 hover:bg-sky-50/70 dark:hover:bg-sky-500/10 text-[11px] font-medium text-sky-700 dark:text-sky-300 transition-colors"
+                                >
+                                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate">{disp.title}</span>
+                                  <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
+                                </a>
+                              );
+                            })}
                           </div>
-                        </div>
-                      )}
+                        )}
 
-                      {lifecycle.kmProgressPct !== undefined && reminder.intervalKm && (
-                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1">
-                          <div className="flex items-center justify-between text-[11px] tabular-nums">
-                            <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300">
-                              <Gauge className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                              Percorrenza olio/intervento:
-                            </span>
-                            <span className="font-mono text-slate-900 dark:text-slate-100">
-                              {lifecycle.kmElapsed?.toLocaleString('it-IT')} /{' '}
-                              {reminder.intervalKm.toLocaleString('it-IT')} km
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                            <div
-                              className={`h-full ${lifecycle.kmProgressPct >= 90 ? 'bg-rose-500' : 'bg-sky-500'}`}
-                              style={{ width: `${Math.min(100, lifecycle.kmProgressPct)}%` }}
-                            />
-                          </div>
-                        </div>
-                      )}
+                        {(showAttachmentsBar || !readOnly) && (
+                          <div className="border-t border-slate-100 dark:border-slate-800/80 pt-2.5 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {showAttachmentsBar && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setOpenAttachmentsIds((prev) => ({
+                                        ...prev,
+                                        [reminder.id]: !isAttachOpen,
+                                      }))
+                                    }
+                                    title={`Allegati (${totalAttachmentCount})`}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-colors ${
+                                      totalAttachmentCount > 0
+                                        ? isAttachOpen
+                                          ? 'font-semibold text-emerald-900 bg-emerald-100 border-emerald-400 dark:text-emerald-100 dark:bg-emerald-500/30 dark:border-emerald-400/80'
+                                          : 'font-semibold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border-emerald-300 dark:text-emerald-200 dark:hover:text-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 dark:border-emerald-400/60'
+                                        : 'font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                                    }`}
+                                  >
+                                    <Paperclip
+                                      className={`w-3.5 h-3.5 ${
+                                        totalAttachmentCount > 0
+                                          ? 'text-emerald-600 dark:text-emerald-300'
+                                          : 'text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    />
+                                    <span>Allegati ({totalAttachmentCount})</span>
+                                    {isAttachOpen ? (
+                                      <ChevronUp
+                                        className={`w-3 h-3 ${
+                                          totalAttachmentCount > 0
+                                            ? 'text-emerald-600 dark:text-emerald-300'
+                                            : 'text-slate-500 dark:text-slate-400'
+                                        }`}
+                                      />
+                                    ) : (
+                                      <ChevronDown
+                                        className={`w-3 h-3 ${
+                                          totalAttachmentCount > 0
+                                            ? 'text-emerald-600 dark:text-emerald-300'
+                                            : 'text-slate-500 dark:text-slate-400'
+                                        }`}
+                                      />
+                                    )}
+                                  </button>
+                                )}
 
-                      {reminder.notes && (
-                        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                          {reminder.notes}
-                        </p>
-                      )}
+                                {!readOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openQuickLinkModal(reminder)}
+                                    title="Aggiungi o gestisci link esterni"
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium whitespace-nowrap text-slate-600 hover:text-sky-700 bg-slate-100/85 hover:bg-sky-50 border border-slate-200/80 hover:border-sky-200 dark:text-slate-300 dark:hover:text-sky-300 dark:bg-slate-800/75 dark:hover:bg-sky-500/15 dark:border-slate-700/80 dark:hover:border-sky-500/35 rounded-lg transition-colors"
+                                  >
+                                    <Link2 className="w-3 h-3" />
+                                    <span>
+                                      {reminderLinks.length > 0
+                                        ? `Link (${reminderLinks.length})`
+                                        : '+ Link'}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
 
-                      {(() => {
-                        const qMeta = resolveReminderQuietanza(reminder, carDocuments);
-                        const isUploadingQ = uploadingQuietanzaId === reminder.id;
-                        const rawLinkedDocs = getLinkedDocumentsForReminder(
-                          allDocuments,
-                          reminder.id,
-                          reminder.quietanzaDocId,
-                          reminder.sourceDocId
-                        );
-                        const linkedDocs = qMeta?.linkedDoc?.id
-                          ? rawLinkedDocs.filter((d) => d.id !== qMeta.linkedDoc!.id)
-                          : rawLinkedDocs;
-                        const totalAttachmentCount = (qMeta ? 1 : 0) + linkedDocs.length;
-                        const isAttachOpen = Boolean(openAttachmentsIds[reminder.id]);
-                        const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
-                        const isInsuranceRem = isCarInsuranceReminder(reminder);
-                        const isUploadingDoc = uploadingDocReminderId === reminder.id;
-                        const isUploadingAny = isUploadingQ || isUploadingDoc;
-                        const canQuickAttachDoc =
-                          !readOnly &&
-                          !reminder.isQuick &&
-                          (reminder.category === 'casa_mutuo' ||
-                            reminder.category === 'auto_manutenzione' ||
-                            reminder.category === 'auto_pagamento' ||
-                            reminder.category === 'reso_garanzia' ||
-                            totalAttachmentCount > 0);
-                        const showAttachmentsBar =
-                          totalAttachmentCount > 0 || canQuickAttachDoc || (!readOnly && isInsuranceRem);
-                        const showCrossLinks =
-                          (isCarRem && Boolean(onOpenCar)) ||
-                          ((totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
-                            Boolean(onOpenDocuments));
-                        if (!showAttachmentsBar && !showCrossLinks) {
-                          return null;
-                        }
-                        return (
-                          <div className="border-t border-slate-200 dark:border-slate-800/70 pt-2.5 space-y-2">
-                            {showAttachmentsBar && (
-                              <div className="flex flex-wrap items-center justify-between gap-2">
+                              {!readOnly && (canQuickAttachDoc || isInsuranceRem) && (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setOpenAttachmentsIds((prev) => ({
-                                      ...prev,
-                                      [reminder.id]: !isAttachOpen,
-                                    }))
-                                  }
-                                  title={`Allegati (${totalAttachmentCount})`}
-                                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] transition-colors ${
-                                    totalAttachmentCount > 0
-                                      ? isAttachOpen
-                                        ? 'font-semibold text-emerald-900 bg-emerald-100 border-emerald-400 dark:text-emerald-100 dark:bg-emerald-500/30 dark:border-emerald-400/80'
-                                        : 'font-semibold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border-emerald-300 dark:text-emerald-200 dark:hover:text-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 dark:border-emerald-400/60'
-                                      : 'font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                                  }`}
+                                  disabled={isUploadingAny}
+                                  onClick={() => {
+                                    if (isInsuranceRem && !qMeta) {
+                                      quietanzaTargetRef.current = reminder;
+                                      quietanzaInputRef.current?.click();
+                                    } else {
+                                      linkedDocTargetRef.current = reminder;
+                                      linkedDocInputRef.current?.click();
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg transition-colors disabled:opacity-50"
                                 >
-                                  <Paperclip
-                                    className={`w-3.5 h-3.5 ${
-                                      totalAttachmentCount > 0
-                                        ? 'text-emerald-600 dark:text-emerald-300'
-                                        : 'text-slate-500 dark:text-slate-400'
-                                    }`}
-                                  />
-                                  <span>Allegati ({totalAttachmentCount})</span>
-                                  {isAttachOpen ? (
-                                    <ChevronUp
-                                      className={`w-3 h-3 ${
-                                        totalAttachmentCount > 0
-                                          ? 'text-emerald-600 dark:text-emerald-300'
-                                          : 'text-slate-500 dark:text-slate-400'
-                                      }`}
-                                    />
+                                  {isUploadingAny ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
                                   ) : (
-                                    <ChevronDown
-                                      className={`w-3 h-3 ${
-                                        totalAttachmentCount > 0
-                                          ? 'text-emerald-600 dark:text-emerald-300'
-                                          : 'text-slate-500 dark:text-slate-400'
-                                      }`}
-                                    />
+                                    <Upload className="w-3 h-3" />
                                   )}
+                                  <span>
+                                    {isUploadingAny
+                                      ? 'Carico...'
+                                      : isInsuranceRem && !qMeta
+                                        ? 'Allega quietanza'
+                                        : 'Allega file'}
+                                  </span>
                                 </button>
-
-                                {!readOnly && (canQuickAttachDoc || isInsuranceRem) && (
-                                  <button
-                                    type="button"
-                                    disabled={isUploadingAny}
-                                    onClick={() => {
-                                      if (isInsuranceRem && !qMeta) {
-                                        quietanzaTargetRef.current = reminder;
-                                        quietanzaInputRef.current?.click();
-                                      } else {
-                                        linkedDocTargetRef.current = reminder;
-                                        linkedDocInputRef.current?.click();
-                                      }
-                                    }}
-                                    className="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-md transition-colors disabled:opacity-50"
-                                  >
-                                    {isUploadingAny ? (
-                                      <Loader2 className="w-3 h-3 animate-spin" />
-                                    ) : (
-                                      <Upload className="w-3 h-3" />
-                                    )}
-                                    <span>
-                                      {isUploadingAny
-                                        ? 'Carico...'
-                                        : isInsuranceRem && !qMeta
-                                          ? 'Allega quietanza'
-                                          : 'Allega file'}
-                                    </span>
-                                  </button>
-                                )}
-                              </div>
-                            )}
+                              )}
+                            </div>
 
                             {isAttachOpen && (
-                              <div className="space-y-1.5">
-                                {qMeta && (() => {
-                                  const isImg = qMeta.fileMime?.startsWith('image/');
-                                  const qDlKey = `quietanza-${reminder.id}`;
-                                  const isDownloadingQ = downloadingAttachmentKey === qDlKey;
-                                  return (
-                                    <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800">
-                                      <div className="min-w-0 flex items-center gap-1.5">
-                                        {isImg ? (
-                                          <ImageIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
-                                        ) : (
-                                          <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                                        )}
-                                        <div className="min-w-0">
-                                          <button
-                                            type="button"
-                                            onClick={() => handlePreviewQuietanza(reminder)}
-                                            className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
-                                            title={`Apri: ${qMeta.fileName}`}
-                                          >
-                                            {qMeta.fileName}
-                                          </button>
-                                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                            <span className="px-1.5 py-0.5 rounded border font-medium bg-sky-50 border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-sky-300">
-                                              Quietanza
-                                            </span>
-                                            {qMeta.fileSize ? (
-                                              <span>{formatFileSize(qMeta.fileSize)}</span>
-                                            ) : null}
-                                          </div>
-                                        </div>
-                                      </div>
-
-                                      <div className="flex items-center justify-end gap-1 shrink-0">
-                                        <button
-                                          type="button"
-                                          onClick={() => handlePreviewQuietanza(reminder)}
-                                          title="Apri anteprima"
-                                          aria-label={`Apri ${qMeta.fileName}`}
-                                          className="p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors"
-                                        >
-                                          <ExternalLink className="w-3.5 h-3.5" />
-                                        </button>
-                                        {qMeta.attachmentKey && (
-                                          <button
-                                            type="button"
-                                            disabled={isDownloadingQ}
-                                            onClick={() => void handleDownloadReminderAttachment(reminder)}
-                                            title="Scarica allegato"
-                                            aria-label={`Scarica ${qMeta.fileName}`}
-                                            className="p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                          >
-                                            {isDownloadingQ ? (
-                                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                            ) : (
-                                              <Download className="w-3.5 h-3.5" />
-                                            )}
-                                          </button>
-                                        )}
-                                        {!readOnly && (
-                                          <>
-                                            <button
-                                              type="button"
-                                              disabled={isUploadingQ}
-                                              onClick={() => {
-                                                quietanzaTargetRef.current = reminder;
-                                                quietanzaInputRef.current?.click();
-                                              }}
-                                              title="Sostituisci quietanza"
-                                              aria-label="Sostituisci quietanza"
-                                              className="p-1 inline-flex items-center justify-center text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                            >
-                                              {isUploadingQ ? (
-                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                              ) : (
-                                                <Upload className="w-3.5 h-3.5" />
-                                              )}
-                                            </button>
-                                            <button
-                                              type="button"
-                                              disabled={isUploadingQ || deletingQuietanza}
-                                              onClick={() => void handleUnlinkQuietanza(reminder)}
-                                              title="Scollega dal promemoria (mantiene il file in Documenti)"
-                                              aria-label="Scollega quietanza"
-                                              className="p-1 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                            >
-                                              <Unlink className="w-3.5 h-3.5" />
-                                            </button>
-                                            <button
-                                              type="button"
-                                              disabled={isUploadingQ}
-                                              onClick={() => setPendingDeleteQuietanza(reminder)}
-                                              title="Rimuovi allegato"
-                                              aria-label="Rimuovi quietanza"
-                                              className="p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                            >
-                                              <Trash2 className="w-3.5 h-3.5" />
-                                            </button>
-                                          </>
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })()}
-
-                                {linkedDocs.map((doc) => {
-                                  const docDisplayName = resolveDocumentDisplayFileName(
-                                    doc.title,
-                                    doc.fileName
-                                  );
-                                  const isImg = doc.fileMime?.startsWith('image/');
-                                  const isDownloadingDoc = downloadingAttachmentKey === doc.id;
-                                  return (
-                                    <div
-                                      key={doc.id}
-                                      className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800"
-                                    >
-                                      <div className="min-w-0 flex items-center gap-1.5">
-                                        {isImg ? (
-                                          <ImageIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
-                                        ) : (
-                                          <FileText className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                                        )}
-                                        <div className="min-w-0">
-                                          <button
-                                            type="button"
-                                            onClick={() => handlePreviewLinkedDocument(reminder, doc)}
-                                            className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
-                                            title={`Apri: ${docDisplayName}`}
-                                          >
-                                            {docDisplayName}
-                                          </button>
-                                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                            <span className="px-1.5 py-0.5 rounded border font-medium bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-500/15 dark:border-indigo-500/35 dark:text-indigo-300">
-                                              {doc.category || 'Documento'}
-                                            </span>
-                                            {doc.fileSize ? (
-                                              <span>{formatFileSize(doc.fileSize)}</span>
-                                            ) : null}
-                                          </div>
-                                        </div>
-                                      </div>
-
-                                      <div className="flex items-center justify-end gap-1 shrink-0">
-                                        <button
-                                          type="button"
-                                          onClick={() => handlePreviewLinkedDocument(reminder, doc)}
-                                          title="Apri anteprima"
-                                          aria-label={`Apri ${docDisplayName}`}
-                                          className="p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded transition-colors"
-                                        >
-                                          <ExternalLink className="w-3.5 h-3.5" />
-                                        </button>
-                                        {doc.attachmentKey && (
-                                          <button
-                                            type="button"
-                                            disabled={isDownloadingDoc}
-                                            onClick={() => void handleDownloadReminderAttachment(reminder, doc)}
-                                            title="Scarica allegato"
-                                            aria-label={`Scarica ${docDisplayName}`}
-                                            className="p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                          >
-                                            {isDownloadingDoc ? (
-                                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                            ) : (
-                                              <Download className="w-3.5 h-3.5" />
-                                            )}
-                                          </button>
-                                        )}
-                                        {!readOnly && onUnlinkLinkedDocument && (
-                                          <button
-                                            type="button"
-                                            disabled={deletingLinkedDoc}
-                                            onClick={() => void handleUnlinkLinkedDoc(reminder, doc)}
-                                            title="Scollega dal promemoria (mantiene il file in Documenti)"
-                                            aria-label={`Scollega ${docDisplayName}`}
-                                            className="p-1 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50"
-                                          >
-                                            <Unlink className="w-3.5 h-3.5" />
-                                          </button>
-                                        )}
-                                        {!readOnly && onDeleteLinkedDocument && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setPendingDeleteLinkedDoc({
-                                                doc,
-                                                reminderId: reminder.id,
-                                                reminderTitle: reminder.title,
-                                              })
-                                            }
-                                            title="Rimuovi allegato"
-                                            aria-label={`Rimuovi ${docDisplayName}`}
-                                            className="p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded transition-colors"
-                                          >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-
-                                {totalAttachmentCount === 0 && (
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                    Nessun file allegato. Usa &quot;Allega file&quot; qui sopra per caricare un PDF o una foto.
-                                  </p>
-                                )}
-                              </div>
-                            )}
-
-                            {showCrossLinks && (
-                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                                {isCarRem && onOpenCar && (
-                                  <button
-                                    type="button"
-                                    onClick={onOpenCar}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/30 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 transition-colors"
-                                  >
-                                    <Car className="w-3 h-3 shrink-0" />
-                                    <span>
-                                      {reminder.vehiclePlate
-                                        ? `Auto ${reminder.vehiclePlate}`
-                                        : 'Apri in Macchina'}
-                                    </span>
-                                  </button>
-                                )}
-                                {(totalAttachmentCount > 0 || Boolean(reminder.sourceDocId)) &&
-                                  onOpenDocuments && (
-                                    <button
-                                      type="button"
-                                      onClick={onOpenDocuments}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-                                    >
-                                      <FileText className="w-3 h-3 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                                      <span>Vedi in Documenti</span>
-                                    </button>
-                                  )}
-                              </div>
+                              <ReminderAttachmentsPanel
+                                reminderId={reminder.id}
+                                qMeta={qMeta}
+                                linkedDocs={linkedDocs}
+                                readOnly={readOnly}
+                                isInsuranceRem={isInsuranceRem}
+                                isUploadingQ={isUploadingQ}
+                                isUploadingAny={isUploadingAny}
+                                deletingQuietanza={deletingQuietanza}
+                                deletingLinkedDoc={deletingLinkedDoc}
+                                downloadingAttachmentKey={downloadingAttachmentKey}
+                                layout="desktop"
+                                onPreviewQuietanza={() => handlePreviewQuietanza(reminder)}
+                                onDownloadQuietanza={
+                                  qMeta?.attachmentKey
+                                    ? () => void handleDownloadReminderAttachment(reminder)
+                                    : undefined
+                                }
+                                onReplaceQuietanza={() => {
+                                  quietanzaTargetRef.current = reminder;
+                                  quietanzaInputRef.current?.click();
+                                }}
+                                onUnlinkQuietanza={() => requestUnlinkQuietanza(reminder)}
+                                onDeleteQuietanza={() => setPendingDeleteQuietanza(reminder)}
+                                onPreviewLinkedDoc={(doc) => handlePreviewLinkedDocument(reminder, doc)}
+                                onDownloadLinkedDoc={(doc) =>
+                                  void handleDownloadReminderAttachment(reminder, doc)
+                                }
+                                onUnlinkLinkedDoc={
+                                  onUnlinkLinkedDocument
+                                    ? (doc) => requestUnlinkLinkedDoc(reminder, doc)
+                                    : undefined
+                                }
+                                onDeleteLinkedDoc={
+                                  onDeleteLinkedDocument
+                                    ? (doc) =>
+                                        setPendingDeleteLinkedDoc({
+                                          doc,
+                                          reminderId: reminder.id,
+                                          reminderTitle: reminder.title,
+                                        })
+                                    : undefined
+                                }
+                                onAddAttachment={
+                                  !readOnly && (canQuickAttachDoc || isInsuranceRem)
+                                    ? () => {
+                                        if (isInsuranceRem && !qMeta) {
+                                          quietanzaTargetRef.current = reminder;
+                                          quietanzaInputRef.current?.click();
+                                        } else {
+                                          linkedDocTargetRef.current = reminder;
+                                          linkedDocInputRef.current?.click();
+                                        }
+                                      }
+                                    : undefined
+                                }
+                              />
                             )}
                           </div>
-                        );
-                      })()}
+                        )}
+                      </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px]">
-                        <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                          {reminder.notifyEnabled && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200 dark:border-slate-800 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400">
+                          {reminder.notifyEnabled ? (
                             <>
                               {reminder.notifyEmail && (
                                 <span className="inline-flex items-center gap-1">
@@ -4724,6 +4358,8 @@ export function RemindersView({
                                 </span>
                               )}
                             </>
+                          ) : (
+                            <span>Nessun avviso</span>
                           )}
                         </div>
 
@@ -4732,20 +4368,20 @@ export function RemindersView({
                             {reminder.isQuick && reminder.repeatDaily && !reminder.completed && (
                               <button
                                 type="button"
-                                onClick={() => void handleCompleteQuickToday(reminder)}
-                                className="min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                                onClick={() => requestCompleteQuickToday(reminder)}
+                                className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors whitespace-nowrap"
                               >
-                                <Check className="w-3 h-3" />
+                                <Check className="w-3.5 h-3.5" />
                                 Fatto oggi
                               </button>
                             )}
                             {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
                               <button
                                 type="button"
-                                onClick={() => void handleSnoozeQuickOneHour(reminder)}
-                                className="min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap"
+                                onClick={() => requestSnoozeQuickOneHour(reminder)}
+                                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap"
                               >
-                                <Clock className="w-3 h-3" />
+                                <Clock className="w-3.5 h-3.5" />
                                 +1 ora
                               </button>
                             )}
@@ -4754,32 +4390,32 @@ export function RemindersView({
                                 type="button"
                                 onClick={() => openRenewOrCycle(reminder)}
                                 title={renewMeta.tooltip}
-                                className="min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                                className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-white dark:text-slate-950 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl transition-colors whitespace-nowrap"
                               >
-                                <RefreshCw className="w-3 h-3" />
+                                <RefreshCw className="w-3.5 h-3.5" />
                                 <span>{renewMeta.gridLabel}</span>
                               </button>
                             )}
                             {(!reminder.renewable || reminder.completed) && (
                               <button
                                 type="button"
-                                onClick={() => void handleToggleCompleted(reminder)}
-                                className={`min-h-[42px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                                onClick={() => requestToggleCompleted(reminder)}
+                                className={`min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 font-semibold rounded-xl transition-colors whitespace-nowrap ${
                                   reminder.completed
-                                    ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200'
+                                    ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
                                     : reminder.isQuick && reminder.repeatDaily
-                                      ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200'
+                                      ? 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
                                       : 'text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300'
                                 }`}
                               >
                                 {reminder.completed ? (
                                   <>
-                                    <RotateCcw className="w-3 h-3" />
+                                    <RotateCcw className="w-3.5 h-3.5" />
                                     Riapri
                                   </>
                                 ) : (
                                   <>
-                                    <CheckCircle2 className="w-3 h-3" />
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
                                     {reminder.isQuick && reminder.repeatDaily
                                       ? 'Ferma ripetizione'
                                       : 'Segna completato'}
@@ -4798,10 +4434,7 @@ export function RemindersView({
           </div>
         </>
       )}
-              </section>
-            );
-        }
-      })}
+      </section>
 
       </div>
 
@@ -4810,6 +4443,8 @@ export function RemindersView({
         (showForm && !readOnly) ||
         (showAmazonReturnModal && !readOnly) ||
         pendingDelete ||
+        (pendingConfirmAction && !readOnly) ||
+        (quickLinkTarget && !readOnly) ||
         (renewInsuranceTarget && !readOnly) ||
         (pendingDeleteQuietanza && !readOnly) ||
         (pendingDeleteLinkedDoc && !readOnly)) &&
@@ -4893,7 +4528,7 @@ export function RemindersView({
                     onClick={() => {
                       const target = mobileActionTarget.reminder;
                       setMobileActionTarget(null);
-                      void handleCompleteQuickToday(target);
+                      requestCompleteQuickToday(target);
                     }}
                     className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 text-white text-sm font-semibold"
                   >
@@ -4910,7 +4545,7 @@ export function RemindersView({
                     onClick={() => {
                       const target = mobileActionTarget.reminder;
                       setMobileActionTarget(null);
-                      void handleSnoozeQuickOneHour(target);
+                      requestSnoozeQuickOneHour(target);
                     }}
                     className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
                   >
@@ -4931,6 +4566,45 @@ export function RemindersView({
                 >
                   <RefreshCw className="w-4 h-4 shrink-0" />
                   <span>{getReminderRenewButtonMeta(mobileActionTarget.reminder).sheetLabel}</span>
+                </button>
+              )}
+
+              {(mobileActionTarget.reminder.links || []).map((lnk) => {
+                const disp = formatReminderLinkDisplay(lnk);
+                return (
+                  <a
+                    key={lnk.url}
+                    href={lnk.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMobileActionTarget(null)}
+                    className="w-full min-h-[48px] flex items-center justify-between gap-3 px-4 rounded-2xl bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 text-sm font-semibold"
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <Link2 className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{disp.title}</span>
+                    </span>
+                    <ExternalLink className="w-4 h-4 opacity-75 shrink-0" />
+                  </a>
+                );
+              })}
+
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = mobileActionTarget.reminder;
+                    setMobileActionTarget(null);
+                    openQuickLinkModal(target);
+                  }}
+                  className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
+                >
+                  <Link2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span>
+                    {(mobileActionTarget.reminder.links?.length || 0) > 0
+                      ? `Gestisci link (${mobileActionTarget.reminder.links?.length})`
+                      : 'Aggiungi link web'}
+                  </span>
                 </button>
               )}
 
@@ -5005,7 +4679,7 @@ export function RemindersView({
                               type="button"
                               onClick={() => {
                                 setMobileActionTarget(null);
-                                void handleUnlinkLinkedDoc(target, doc);
+                                requestUnlinkLinkedDoc(target, doc);
                               }}
                               title="Scollega dal promemoria (mantiene il file in Documenti)"
                               className="min-h-[48px] px-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-amber-500/15 text-slate-700 dark:text-slate-200 hover:text-amber-700 dark:hover:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
@@ -5068,7 +4742,7 @@ export function RemindersView({
                   onClick={() => {
                     const target = mobileActionTarget.reminder;
                     setMobileActionTarget(null);
-                    void handleToggleCompleted(target);
+                    requestToggleCompleted(target);
                   }}
                   className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
                 >
@@ -5413,7 +5087,7 @@ export function RemindersView({
                             subtitle={
                               fNotifyEnabled
                                 ? 'Notifiche attive nella finestra'
-                                : 'Solo barra vita, nessuna notifica'
+                                : 'Nessun avviso'
                             }
                             icon={<Bell className="w-4 h-4" />}
                             accent="brand"
@@ -5663,8 +5337,110 @@ export function RemindersView({
                   />
                 </label>
 
+                <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-700 dark:text-slate-300 font-semibold flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                      <span>Link utili ({fLinks.length})</span>
+                    </span>
+                    <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                      Portale, tracciamento, ordine...
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <input
+                      type="url"
+                      placeholder="https://..."
+                      value={fLinkUrlInput}
+                      onChange={(e) => {
+                        setFLinkUrlInput(e.target.value);
+                        if (fLinkError) setFLinkError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddModalLink();
+                        }
+                      }}
+                      className="sm:col-span-6 w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+                    />
+                    <input
+                      type="text"
+                      maxLength={80}
+                      placeholder="Etichetta (opz., es. Portale assicurazione)"
+                      value={fLinkLabelInput}
+                      onChange={(e) => setFLinkLabelInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddModalLink();
+                        }
+                      }}
+                      className="sm:col-span-4 w-full h-11 md:h-9 px-3 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddModalLink}
+                      className="sm:col-span-2 min-h-[44px] md:min-h-[36px] px-3 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-200 bg-sky-50 hover:bg-sky-100 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 border border-sky-200 dark:border-sky-500/35 rounded-xl inline-flex items-center justify-center gap-1 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Aggiungi</span>
+                    </button>
+                  </div>
+
+                  {fLinkError && (
+                    <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                      {fLinkError}
+                    </p>
+                  )}
+
+                  {fLinks.length > 0 && (
+                    <div className="space-y-1.5">
+                      {fLinks.map((lnk) => {
+                        const disp = formatReminderLinkDisplay(lnk);
+                        return (
+                          <div
+                            key={lnk.url}
+                            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 px-3 py-2 flex items-center justify-between gap-2.5"
+                          >
+                            <a
+                              href={lnk.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-w-0 flex-1 flex items-center gap-2.5 group"
+                            >
+                              <div className="w-8 h-8 rounded-lg bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
+                                <Link2 className="w-3.5 h-3.5" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-300 truncate transition-colors">
+                                  {disp.title}
+                                </div>
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                  {disp.hostname}
+                                </div>
+                              </div>
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFLinks((prev) => prev.filter((item) => item.url !== lnk.url))
+                              }
+                              aria-label={`Rimuovi ${disp.title}`}
+                              className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-rose-500/15 transition-colors shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
                 {!fIsQuick && onUploadLinkedDocument && (
-                  <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+                  <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border font-semibold text-xs text-emerald-800 bg-emerald-50 border-emerald-300 dark:text-emerald-200 dark:bg-emerald-500/20 dark:border-emerald-400/60">
                         <Paperclip className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-300 shrink-0" />
@@ -5702,7 +5478,7 @@ export function RemindersView({
                             }
                           }
                         }}
-                        className="inline-flex items-center gap-1.5 min-h-[38px] md:min-h-0 px-2.5 py-1.5 text-xs md:text-[11px] font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg md:rounded-md transition-colors disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 min-h-[38px] md:min-h-0 px-2.5 py-1.5 text-xs md:text-[11px] font-medium whitespace-nowrap text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 dark:text-sky-300 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 dark:border-sky-500/30 rounded-lg transition-colors disabled:opacity-50"
                       >
                         {editingId && uploadingDocReminderId === editingId ? (
                           <Loader2 className="w-3.5 h-3.5 md:w-3 md:h-3 animate-spin shrink-0" />
@@ -5722,46 +5498,19 @@ export function RemindersView({
                     </div>
 
                     {!editingId ? (
-                      <div className="space-y-1.5">
-                        {fPendingFiles.map((file, idx) => {
-                          const isImg = file.type.startsWith('image/');
-                          return (
-                            <div
+                      fPendingFiles.length > 0 ? (
+                        <div className="space-y-2">
+                          {fPendingFiles.map((file, idx) => (
+                            <PendingAttachmentCard
                               key={`${file.name}-${file.size}-${idx}`}
-                              className="flex items-center justify-between gap-2 rounded-lg md:rounded-md min-h-[44px] md:min-h-0 px-2.5 py-2 md:px-2 md:py-1.5 text-xs md:text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800"
-                            >
-                              <div className="min-w-0 flex items-center gap-2 md:gap-1.5">
-                                {isImg ? (
-                                  <ImageIcon className="w-4 h-4 md:w-3.5 md:h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
-                                ) : (
-                                  <FileText className="w-4 h-4 md:w-3.5 md:h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                                )}
-                                <div className="min-w-0">
-                                  <div className="text-slate-800 dark:text-slate-200 font-medium truncate">
-                                    {file.name}
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                    <span className="px-1.5 py-0.5 rounded border font-medium bg-sky-50 border-sky-200 text-sky-700 dark:bg-sky-500/15 dark:border-sky-500/35 dark:text-sky-300">
-                                      In coda
-                                    </span>
-                                    <span>{formatFileSize(file.size)}</span>
-                                  </div>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setFPendingFiles((prev) => prev.filter((_, i) => i !== idx))
-                                }
-                                aria-label={`Rimuovi ${file.name}`}
-                                className="w-9 h-9 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center rounded-lg md:rounded text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 transition-colors"
-                              >
-                                <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
+                              file={file}
+                              onRemove={() =>
+                                setFPendingFiles((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                            />
+                          ))}
+                        </div>
+                      ) : null
                     ) : (
                       (() => {
                         const editedItem = reminders.find((r) => r.id === editingId);
@@ -5777,104 +5526,40 @@ export function RemindersView({
                           ? rawLinkedDocs.filter((d) => d.id !== editedQ.linkedDoc!.id)
                           : rawLinkedDocs;
                         return (
-                          <div className="space-y-1.5">
-                            {linkedDocs.map((doc) => {
-                              const docDisplayName = resolveDocumentDisplayFileName(
-                                doc.title,
-                                doc.fileName
-                              );
-                              const isImg = doc.fileMime?.startsWith('image/');
-                              const isDownloadingDoc = downloadingAttachmentKey === doc.id;
-                              return (
-                                <div
-                                  key={doc.id}
-                                  className="flex items-center justify-between gap-2 rounded-lg md:rounded-md min-h-[44px] md:min-h-0 px-2.5 py-2 md:px-2 md:py-1.5 text-xs md:text-[11px] border bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800"
-                                >
-                                  <div className="min-w-0 flex items-center gap-2 md:gap-1.5">
-                                    {isImg ? (
-                                      <ImageIcon className="w-4 h-4 md:w-3.5 md:h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
-                                    ) : (
-                                      <FileText className="w-4 h-4 md:w-3.5 md:h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                                    )}
-                                    <div className="min-w-0">
-                                      <button
-                                        type="button"
-                                        onClick={() => handlePreviewLinkedDocument(editedItem, doc)}
-                                        className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
-                                        title={`Apri: ${docDisplayName}`}
-                                      >
-                                        {docDisplayName}
-                                      </button>
-                                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                        <span className="px-1.5 py-0.5 rounded border font-medium bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-500/15 dark:border-indigo-500/35 dark:text-indigo-300">
-                                          {doc.category || 'Documento'}
-                                        </span>
-                                        {doc.fileSize ? (
-                                          <span>{formatFileSize(doc.fileSize)}</span>
-                                        ) : null}
-                                      </div>
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center justify-end gap-1 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => handlePreviewLinkedDocument(editedItem, doc)}
-                                      title="Apri anteprima"
-                                      aria-label={`Apri ${docDisplayName}`}
-                                      className="w-9 h-9 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg md:rounded transition-colors"
-                                    >
-                                      <ExternalLink className="w-4 h-4 md:w-3.5 md:h-3.5" />
-                                    </button>
-                                    {doc.attachmentKey && (
-                                      <button
-                                        type="button"
-                                        disabled={isDownloadingDoc}
-                                        onClick={() => void handleDownloadReminderAttachment(editedItem, doc)}
-                                        title="Scarica allegato"
-                                        aria-label={`Scarica ${docDisplayName}`}
-                                        className="w-9 h-9 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded-lg md:rounded transition-colors disabled:opacity-50"
-                                      >
-                                        {isDownloadingDoc ? (
-                                          <Loader2 className="w-4 h-4 md:w-3.5 md:h-3.5 animate-spin" />
-                                        ) : (
-                                          <Download className="w-4 h-4 md:w-3.5 md:h-3.5" />
-                                        )}
-                                      </button>
-                                    )}
-                                    {onUnlinkLinkedDocument && (
-                                      <button
-                                        type="button"
-                                        disabled={deletingLinkedDoc}
-                                        onClick={() => void handleUnlinkLinkedDoc(editedItem, doc)}
-                                        title="Scollega dal promemoria (mantiene il file in Documenti)"
-                                        aria-label={`Scollega ${docDisplayName}`}
-                                        className="w-9 h-9 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center text-amber-600 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded-lg md:rounded transition-colors disabled:opacity-50"
-                                      >
-                                        <Unlink className="w-4 h-4 md:w-3.5 md:h-3.5" />
-                                      </button>
-                                    )}
-                                    {onDeleteLinkedDocument && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setPendingDeleteLinkedDoc({
-                                            doc,
-                                            reminderId: editedItem.id,
-                                            reminderTitle: editedItem.title,
-                                          })
-                                        }
-                                        title="Rimuovi allegato"
-                                        aria-label={`Rimuovi ${docDisplayName}`}
-                                        className="w-9 h-9 md:w-auto md:h-auto md:p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg md:rounded transition-colors"
-                                      >
-                                        <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
+                          <ReminderAttachmentsPanel
+                            reminderId={editedItem.id}
+                            qMeta={null}
+                            linkedDocs={linkedDocs}
+                            readOnly={readOnly}
+                            isUploadingAny={uploadingDocReminderId === editedItem.id}
+                            deletingLinkedDoc={deletingLinkedDoc}
+                            downloadingAttachmentKey={downloadingAttachmentKey}
+                            layout="responsive"
+                            onPreviewQuietanza={() => handlePreviewQuietanza(editedItem)}
+                            onPreviewLinkedDoc={(doc) => handlePreviewLinkedDocument(editedItem, doc)}
+                            onDownloadLinkedDoc={(doc) =>
+                              void handleDownloadReminderAttachment(editedItem, doc)
+                            }
+                            onUnlinkLinkedDoc={
+                              onUnlinkLinkedDocument
+                                ? (doc) => requestUnlinkLinkedDoc(editedItem, doc)
+                                : undefined
+                            }
+                            onDeleteLinkedDoc={
+                              onDeleteLinkedDocument
+                                ? (doc) =>
+                                    setPendingDeleteLinkedDoc({
+                                      doc,
+                                      reminderId: editedItem.id,
+                                      reminderTitle: editedItem.title,
+                                    })
+                                : undefined
+                            }
+                            onAddAttachment={() => {
+                              linkedDocTargetRef.current = editedItem;
+                              linkedDocInputRef.current?.click();
+                            }}
+                          />
                         );
                       })()
                     )}
@@ -6377,6 +6062,280 @@ export function RemindersView({
         );
       })()}
 
+      {/* ==================== MODAL / BOTTOM SHEET: CONFERMA OPERAZIONE PROMEMORIA ==================== */}
+      {pendingConfirmAction && !readOnly && (() => {
+        const { item } = pendingConfirmAction;
+        let title = 'Confermare operazione?';
+        let message = '';
+        let confirmLabel = 'Conferma';
+        let tone: 'emerald' | 'sky' | 'amber' = 'emerald';
+
+        if (pendingConfirmAction.kind === 'renew') {
+          const meta = getReminderRenewButtonMeta(item);
+          title = `${meta.sheetLabel}?`;
+          message = `Vuoi confermare "${item.title}"? Il nuovo ciclo ripartirà da oggi (${formatIsoToItDate(
+            todayIso
+          )}).`;
+          confirmLabel = `Sì, ${meta.desktopListLabel.toLowerCase()}`;
+          tone = 'emerald';
+        } else if (pendingConfirmAction.kind === 'toggle_complete') {
+          if (item.completed) {
+            title = 'Riaprire questo promemoria?';
+            message = `"${item.title}" tornerà attivo nella lista dei promemoria.`;
+            confirmLabel = 'Sì, riapri';
+            tone = 'sky';
+          } else if (item.isQuick && item.repeatDaily) {
+            title = 'Fermare la ripetizione giornaliera?';
+            message = `"${item.title}" verrà segnato come completato e non genererà più avvisi giornalieri.`;
+            confirmLabel = 'Sì, ferma ripetizione';
+            tone = 'amber';
+          } else {
+            title = 'Segnare come completato?';
+            message = `"${item.title}" verrà archiviato come completato e gli avvisi verranno fermati.`;
+            confirmLabel = 'Sì, completa';
+            tone = 'sky';
+          }
+        } else if (pendingConfirmAction.kind === 'complete_quick_today') {
+          const tomorrowIso = addDaysToIso(todayIso, 1);
+          title = 'Segnare fatto per oggi?';
+          message = `"${item.title}" verrà spostato al prossimo avviso di domani (${formatIsoToItDate(
+            tomorrowIso
+          )}).`;
+          confirmLabel = 'Sì, fatto oggi';
+          tone = 'emerald';
+        } else if (pendingConfirmAction.kind === 'snooze_1h') {
+          title = 'Rimandare di 1 ora?';
+          message = `"${item.title}" ti avviserà di nuovo tra 60 minuti.`;
+          confirmLabel = 'Sì, rimanda +1h';
+          tone = 'amber';
+        } else if (pendingConfirmAction.kind === 'unlink_quietanza') {
+          title = 'Scollegare la quietanza?';
+          message = `La quietanza verrà scollegata da "${item.title}", ma il file resterà comunque salvato in Documenti.`;
+          confirmLabel = 'Sì, scollega';
+          tone = 'amber';
+        } else if (pendingConfirmAction.kind === 'unlink_doc') {
+          const docName = resolveDocumentDisplayFileName(
+            pendingConfirmAction.doc.title,
+            pendingConfirmAction.doc.fileName,
+            'Documento'
+          );
+          title = 'Scollegare il documento?';
+          message = `"${docName}" verrà scollegato da "${item.title}", ma resterà salvato in Documenti.`;
+          confirmLabel = 'Sì, scollega';
+          tone = 'amber';
+        }
+
+        const iconBgClass =
+          tone === 'emerald'
+            ? 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+            : tone === 'amber'
+              ? 'bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
+              : 'bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300';
+
+        const confirmBtnClass =
+          tone === 'emerald'
+            ? 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-400 dark:hover:bg-emerald-300 text-white dark:text-slate-950'
+            : tone === 'amber'
+              ? 'bg-amber-600 hover:bg-amber-500 text-white'
+              : 'bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 text-white dark:text-slate-950';
+
+        return (
+          <SwipeableSheet
+            mobileBreakpoint="md"
+            disabled={confirmingAction}
+            onDismiss={() => setPendingConfirmAction(null)}
+            backdropClassName="fixed inset-0 z-[95] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+            sheetClassName="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 animate-sheet-slide-up"
+            ariaLabel={title}
+          >
+            <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
+            <div className="flex items-start gap-3">
+              <div className={`p-2.5 rounded-xl shrink-0 ${iconBgClass}`}>
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {title}
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {message}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={confirmingAction}
+                onClick={() => setPendingConfirmAction(null)}
+                className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                disabled={confirmingAction}
+                onClick={() => void executeConfirmedAction()}
+                className={`flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50 inline-flex items-center justify-center gap-1.5 ${confirmBtnClass}`}
+              >
+                {confirmingAction && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                <span>{confirmingAction ? 'Attendere...' : confirmLabel}</span>
+              </button>
+            </div>
+          </SwipeableSheet>
+        );
+      })()}
+
+      {/* ==================== MODAL / BOTTOM SHEET: LINK RAPIDI SCHEDA ==================== */}
+      {quickLinkTarget && !readOnly && (
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="md"
+          disabled={savingQuickLink}
+          onSubmit={handleSaveQuickModalLink}
+          onDismiss={() => {
+            if (!savingQuickLink) setQuickLinkTargetId(null);
+          }}
+          backdropClassName="fixed inset-0 z-[90] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-lg bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl flex flex-col max-h-[min(90dvh,100%)] overflow-hidden animate-sheet-slide-up"
+          ariaLabel={`Link utili per ${quickLinkTarget.title}`}
+        >
+          <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
+
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 rounded-xl bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 shrink-0">
+                <Link2 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                  Link utili
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {quickLinkTarget.title}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={savingQuickLink}
+              aria-label="Chiudi link"
+              onClick={() => setQuickLinkTargetId(null)}
+              className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-4 overflow-y-auto text-xs">
+            {(quickLinkTarget.links || []).length > 0 && (
+              <div className="space-y-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                  Link salvati ({quickLinkTarget.links?.length})
+                </span>
+                <div className="space-y-1.5">
+                  {(quickLinkTarget.links || []).map((lnk) => {
+                    const disp = formatReminderLinkDisplay(lnk);
+                    return (
+                      <div
+                        key={lnk.url}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2.5 flex items-center justify-between gap-2.5"
+                      >
+                        <a
+                          href={lnk.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-w-0 flex-1 flex items-center gap-2.5 group"
+                        >
+                          <div className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
+                            <ExternalLink className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-300 truncate">
+                              {disp.title}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {lnk.url}
+                            </div>
+                          </div>
+                        </a>
+                        <button
+                          type="button"
+                          disabled={savingQuickLink}
+                          onClick={() => void handleRemoveQuickModalLink(lnk.url)}
+                          aria-label={`Elimina ${disp.title}`}
+                          className="w-9 h-9 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-rose-500/15 transition-colors shrink-0 disabled:opacity-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <label className="block space-y-1">
+                <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                  Indirizzo web (URL) *
+                </span>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  placeholder="https://www.esempio.it/pratica"
+                  value={quickLinkUrl}
+                  onChange={(e) => {
+                    setQuickLinkUrl(e.target.value);
+                    if (quickLinkError) setQuickLinkError(null);
+                  }}
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                  Titolo / Etichetta (opz.)
+                </span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  placeholder="Es. Portale pagamenti, Ordine Amazon..."
+                  value={quickLinkLabel}
+                  onChange={(e) => setQuickLinkLabel(e.target.value)}
+                  className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                />
+              </label>
+
+              {quickLinkError && (
+                <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                  {quickLinkError}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:pb-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 bg-white dark:bg-slate-900 shrink-0">
+            <button
+              type="button"
+              disabled={savingQuickLink}
+              onClick={() => setQuickLinkTargetId(null)}
+              className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
+            >
+              Chiudi
+            </button>
+            <button
+              type="submit"
+              disabled={savingQuickLink || !quickLinkUrl.trim()}
+              className="flex-1 sm:flex-initial min-h-[48px] md:min-h-[40px] px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+            >
+              {savingQuickLink && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{savingQuickLink ? 'Salvataggio...' : 'Aggiungi link'}</span>
+            </button>
+          </div>
+        </SwipeableSheet>
+      )}
+
       {/* ==================== MODAL / BOTTOM SHEET: ELIMINA PROMEMORIA ==================== */}
       {pendingDelete && (
         <SwipeableSheet
@@ -6488,14 +6447,6 @@ export function RemindersView({
       />
 
       <DocumentPreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
-      <SectionDragOverlay
-        dragState={desktopDragState}
-        visibleIds={visibleDesktopSections}
-        sectionMetaMap={desktopSectionMetaMap}
-        initialIndex={desktopDragInitialIndexRef.current}
-        slotPitch={desktopDragSlotPitch}
-        getDragSlotRef={getDragSlotRef}
-      />
     </div>
   );
 }

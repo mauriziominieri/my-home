@@ -867,6 +867,7 @@ export function buildSyncPlanFromDocument(params: {
   todayIso: string;
   extractedText?: string;
   carData?: ParsedCarStructuredData;
+  explicitReminderLinkChange?: boolean;
 }): DocumentCrossSyncPlan {
   const {
     docId,
@@ -879,6 +880,7 @@ export function buildSyncPlanFromDocument(params: {
     todayIso,
     extractedText,
     carData,
+    explicitReminderLinkChange = false,
   } = params;
   const fullDoc: HomeDocumentRecord = { id: docId, ...doc };
   const plate = (carProfile.plate || 'EA218ES').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'EA218ES';
@@ -1012,9 +1014,41 @@ export function buildSyncPlanFromDocument(params: {
   }
 
   let reminderUpsert: { id?: string; payload: Omit<HomeReminderRecord, 'id'> } | undefined;
+  const unlinkReminderUpserts: Array<{ id: string; payload: Omit<HomeReminderRecord, 'id'> }> = [];
+  const wasExplicitlyUnlinked = Boolean(
+    explicitReminderLinkChange &&
+      !doc.linkedReminderId &&
+      (prevDoc?.linkedReminderId ||
+        existingReminders.some((r) => r.sourceDocId === docId || r.quietanzaDocId === docId))
+  );
 
-  if (!isCedolino) {
-    // Sync to Promemoria only for expiring / renewable documents
+  if (explicitReminderLinkChange) {
+    for (const rem of existingReminders) {
+      if (rem.id === doc.linkedReminderId) continue;
+      if (rem.sourceDocId === docId || rem.quietanzaDocId === docId) {
+        const { id: oldRemId, ...oldRemRest } = rem;
+        unlinkReminderUpserts.push({
+          id: oldRemId,
+          payload: {
+            ...oldRemRest,
+            ...(rem.sourceDocId === docId ? { sourceDocId: undefined } : {}),
+            ...(rem.quietanzaDocId === docId
+              ? {
+                  quietanzaDocId: undefined,
+                  quietanzaFileKey: undefined,
+                  quietanzaFileName: undefined,
+                  quietanzaFileMime: undefined,
+                  quietanzaFileSize: undefined,
+                }
+              : {}),
+          },
+        });
+      }
+    }
+  }
+
+  if (!isCedolino && !wasExplicitlyUnlinked) {
+    // Sync to Promemoria only for expiring / renewable documents (or explicit manual link)
     const rule = inferReminderRuleForDocument({ ...fullDoc, ...enrichedDoc }, plate);
     let matchedReminder: HomeReminderRecord | undefined =
       (doc.linkedReminderId
@@ -1201,6 +1235,16 @@ export function buildSyncPlanFromDocument(params: {
         },
       }));
     }
+  }
+
+  if (unlinkReminderUpserts.length > 0) {
+    const merged = [...(extraReminderUpserts || [])];
+    for (const u of unlinkReminderUpserts) {
+      if (reminderUpsert?.id === u.id) continue;
+      if (merged.some((existing) => existing.id === u.id)) continue;
+      merged.push(u);
+    }
+    extraReminderUpserts = merged;
   }
 
   return {

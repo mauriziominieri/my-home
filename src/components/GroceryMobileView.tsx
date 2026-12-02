@@ -8,7 +8,6 @@ import {
   Check,
   ChevronDown,
   Copy,
-  GripVertical,
   History,
   Layers,
   LayoutGrid,
@@ -28,7 +27,6 @@ import {
 } from '../utils/carGroceryStore';
 import { runSmartGrocerySearch } from '../utils/grocerySmartSearch';
 import { triggerHaptic } from '../utils/haptics';
-import { useReorderableSections } from '../hooks/useReorderableSections';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import type {
   GroceryPriceFilterMode,
@@ -37,7 +35,6 @@ import type {
   RecentRemovedGroceryEntry,
 } from './GroceryView';
 import { GroceryProductArt } from './GroceryProductArt';
-import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SortState } from './SortableHeader';
 import { SwipeableSheet } from './SwipeableSheet';
 
@@ -648,55 +645,6 @@ export function GroceryMobileView({
   const groupedNotInListProducts = useMemo(
     () => (isGroupedActive ? groupProductsByCategory(notInListProducts) : []),
     [isGroupedActive, notInListProducts, categoryGroupDesc]
-  );
-
-  type GroceryMobileSectionId = 'to_buy' | 'not_in_list';
-  const DEFAULT_GROCERY_MOBILE_SECTION_ORDER = useMemo<readonly GroceryMobileSectionId[]>(
-    () => ['to_buy', 'not_in_list'],
-    []
-  );
-  const {
-    sectionOrder: grocerySectionOrder,
-    dragState: groceryDragState,
-    dragInitialIndexRef: groceryDragInitialIndexRef,
-    dragSlotPitch: groceryDragSlotPitch,
-    setVisibleIds: setGroceryVisibleIds,
-    getSectionRef: getGrocerySectionRef,
-    getDragSlotRef: getGroceryDragSlotRef,
-    getHeaderHoldProps: getGroceryHeaderHoldProps,
-  } = useReorderableSections<GroceryMobileSectionId>(
-    'myhome_grocery_mobile_section_order_v1',
-    DEFAULT_GROCERY_MOBILE_SECTION_ORDER
-  );
-
-  const visibleGrocerySections = useMemo<GroceryMobileSectionId[]>(
-    () =>
-      grocerySectionOrder.filter((id) =>
-        id === 'to_buy' ? true : !onlyShoppingList
-      ),
-    [grocerySectionOrder, onlyShoppingList]
-  );
-
-  useEffect(() => {
-    setGroceryVisibleIds(visibleGrocerySections);
-  }, [visibleGrocerySections, setGroceryVisibleIds]);
-
-  const groceryDragMetaMap = useMemo<Record<GroceryMobileSectionId, DragOverlaySectionMeta>>(
-    () => ({
-      to_buy: {
-        title: 'Da comprare',
-        count: toBuyTotalCount,
-        icon: <Check className="w-4 h-4" />,
-        iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-      },
-      not_in_list: {
-        title: 'Non da comprare',
-        count: notInListProducts.length,
-        icon: <Layers className="w-4 h-4" />,
-        iconSurfaceClass: 'bg-slate-500/10 text-slate-600 dark:text-slate-300',
-      },
-    }),
-    [toBuyTotalCount, notInListProducts.length]
   );
 
   // Freeze "Più comprati · aggiungi al volo" item positions while Search drawer stays open
@@ -2337,47 +2285,12 @@ export function GroceryMobileView({
 
       {/* ==================== REORDERABLE SECTIONS ==================== */}
       <div className="space-y-4">
-        {visibleGrocerySections.map((secId, secIndex) => {
-          const isBeingDragged = groceryDragState?.sectionId === secId;
-          const reorderCls = `transition-[transform,opacity] duration-200 ${
-            isBeingDragged ? 'opacity-40 scale-[0.985]' : ''
-          }`;
-
-          const separatorNode =
-            secIndex > 0 ? (
-              <div className="h-px bg-slate-300 dark:bg-slate-700/80 mb-3" role="separator" />
-            ) : null;
-
-          if (secId === 'to_buy') {
-            return (
-              <section
-                key={secId}
-                ref={getGrocerySectionRef(secId)}
-                className={`space-y-2 ${reorderCls}`}
-              >
-                {separatorNode}
-                <div
-                  {...getGroceryHeaderHoldProps('to_buy', visibleGrocerySections)}
-                  className="min-h-[34px] flex items-center justify-between gap-2 px-0.5 select-none"
-                >
-                  <div className="flex items-center gap-1 min-w-0">
-                    {visibleGrocerySections.length > 1 && (
-                      <span
-                        role="presentation"
-                        data-section-grip="true"
-                        onClick={(e) => e.stopPropagation()}
-                        title="Trascina per riordinare la sezione"
-                        aria-label="Trascina per riordinare Da comprare"
-                        className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                      >
-                        <GripVertical className="w-4 h-4" />
-                      </span>
-                    )}
-                    <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 truncate tabular-nums">
-                      Da comprare ({toBuyTotalCount})
-                    </h2>
-                  </div>
-                </div>
+        <section className="space-y-2">
+          <div className="min-h-[34px] flex items-center justify-between gap-2 px-0.5">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 truncate tabular-nums">
+              Da comprare ({toBuyTotalCount})
+            </h2>
+          </div>
 
                 {toBuyTotalCount === 0 ? (
                   <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 px-4 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -2550,37 +2463,16 @@ export function GroceryMobileView({
                       ))}
                   </div>
                 )}
-              </section>
-            );
-          }
+        </section>
 
-          return (
-            <section
-              key={secId}
-              ref={getGrocerySectionRef(secId)}
-              className={`space-y-2 ${reorderCls}`}
-            >
-              {separatorNode}
-              <div
-                {...getGroceryHeaderHoldProps('not_in_list', visibleGrocerySections)}
-                className="min-h-[34px] flex items-center justify-between gap-2 px-0.5 select-none"
-              >
-                <div className="flex items-center gap-1 min-w-0">
-                  <span
-                    role="presentation"
-                    data-section-grip="true"
-                    onClick={(e) => e.stopPropagation()}
-                    title="Trascina per riordinare la sezione"
-                    aria-label="Trascina per riordinare Non da comprare"
-                    className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                  >
-                    <GripVertical className="w-4 h-4" />
-                  </span>
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                    Non da comprare ({notInListProducts.length})
-                  </h2>
-                </div>
-              </div>
+        {!onlyShoppingList && (
+          <section className="space-y-2">
+            <div className="h-px bg-slate-300 dark:bg-slate-700/80 mb-3" role="separator" />
+            <div className="min-h-[34px] flex items-center justify-between gap-2 px-0.5">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                Non da comprare ({notInListProducts.length})
+              </h2>
+            </div>
 
               {notInListProducts.length === 0 ? (
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
@@ -2632,19 +2524,9 @@ export function GroceryMobileView({
                   {notInListProducts.map((item) => renderListProductRow(item, false))}
                 </div>
               )}
-            </section>
-          );
-        })}
+          </section>
+        )}
       </div>
-
-      <SectionDragOverlay
-        dragState={groceryDragState}
-        visibleIds={visibleGrocerySections}
-        sectionMetaMap={groceryDragMetaMap}
-        initialIndex={groceryDragInitialIndexRef.current}
-        slotPitch={groceryDragSlotPitch}
-        getDragSlotRef={getGroceryDragSlotRef}
-      />
 
       {typeof document !== 'undefined' ? createPortal(searchBarPortalNode, document.body) : searchBarPortalNode}
       {pickerPortalNode &&

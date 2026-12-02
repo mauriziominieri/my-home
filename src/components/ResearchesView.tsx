@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Copy,
   Download,
@@ -127,14 +128,6 @@ interface InspectedDocumentLink {
   updatedDate?: string;
   excluded?: boolean;
 }
-
-type ResearchesSectionId = 'extra_family' | 'quick_add' | 'catalog';
-
-const DEFAULT_RESEARCHES_SECTIONS: readonly ResearchesSectionId[] = [
-  'extra_family',
-  'quick_add',
-  'catalog',
-];
 
 type ResearchRoomOrderKey = ResearchRoomId | 'none';
 
@@ -1611,6 +1604,27 @@ export function ResearchesView({
   const [expandedSpecsIds, setExpandedSpecsIds] = useState<Record<string, boolean>>({});
   const [expandedColorsIds, setExpandedColorsIds] = useState<Record<string, boolean>>({});
   const [openAttachmentsIds, setOpenAttachmentsIds] = useState<Record<string, boolean>>({});
+  const [collapsedRooms, setCollapsedRooms] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem('myhome_researches_collapsed_rooms_v1');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, boolean>;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+  const toggleRoomCollapsed = (roomKey: ResearchRoomOrderKey) => {
+    setCollapsedRooms((prev) => {
+      const next = { ...prev, [roomKey]: !prev[roomKey] };
+      try {
+        window.localStorage.setItem('myhome_researches_collapsed_rooms_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [cardAttachType, setCardAttachType] = useState<Record<string, ArticleAttachmentType>>({});
   const [cardLinkDrawerOpen, setCardLinkDrawerOpen] = useState<Record<string, boolean>>({});
   const [cardAttachLinkUrl, setCardAttachLinkUrl] = useState<Record<string, string>>({});
@@ -5880,51 +5894,11 @@ export function ResearchesView({
   }
 
   const {
-    sectionOrder: researchesSectionOrder,
-    dragState: researchesDragState,
-    dragInitialIndexRef: researchesDragInitialIndexRef,
-    dragSlotPitch: researchesDragSlotPitch,
-    setVisibleIds: setVisibleResearchesIds,
-    getSectionRef,
-    getDragSlotRef,
-    getHeaderHoldProps,
-  } = useReorderableSections<ResearchesSectionId>(
-    'myhome_researches_section_order_v1',
-    DEFAULT_RESEARCHES_SECTIONS
-  );
-
-  const visibleResearchesSections = researchesSectionOrder;
-
-  useEffect(() => {
-    setVisibleResearchesIds(visibleResearchesSections);
-  }, [visibleResearchesSections, setVisibleResearchesIds]);
-
-  const researchesSectionMetaMap: Record<ResearchesSectionId, DragOverlaySectionMeta> = {
-    extra_family: {
-      title: 'Assicurazione Extra Family',
-      count: `${extraFamilyCount}/${allResearches.length}`,
-      icon: <ShieldCheck className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-    },
-    quick_add: {
-      title: 'Aggiungi o aggiorna da link',
-      subtitle: 'Importazione URL prodotto',
-      icon: <Link2 className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-    catalog: {
-      title: 'Catalogo & Lista Prodotti',
-      count: filteredResearches.length,
-      icon: <ShoppingBag className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
-    },
-  };
-
-  const {
     sectionOrder: roomSectionOrder,
     dragState: roomDragState,
     dragInitialIndexRef: roomDragInitialIndexRef,
     dragSlotPitch: roomDragSlotPitch,
+    suppressClickRef: roomSuppressClickRef,
     setVisibleIds: setVisibleRoomIds,
     getSectionRef: getRoomSectionRef,
     getDragSlotRef: getRoomDragSlotRef,
@@ -6002,42 +5976,17 @@ export function ResearchesView({
         ]}
       />
 
-      {/* ==================== SEZIONI PRINCIPALI RIORDINABILI ==================== */}
-      {visibleResearchesSections.map((secId) => {
-        switch (secId) {
-          case 'extra_family':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`rounded-2xl sm:rounded-xl border border-emerald-200 bg-emerald-50/75 dark:border-emerald-500/35 dark:bg-emerald-950/20 px-4 py-3.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all ${
-                  researchesDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps(secId, visibleResearchesSections)}
-                  className="flex items-start gap-2.5 min-w-0 select-none"
-                >
-                  <span
-                    role="presentation"
-                    data-section-grip="true"
-                    onClick={(e) => e.stopPropagation()}
-                    title="Trascina per riordinare la sezione"
-                    aria-label="Trascina per riordinare Assicurazione Extra Family"
-                    className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-emerald-700/60 hover:text-emerald-900 dark:text-emerald-300/60 dark:hover:text-emerald-200 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                  >
-                    <GripVertical className="w-4 h-4" />
-                  </span>
-                  <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/35 flex items-center justify-center shrink-0 mt-0.5">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-xs sm:text-sm font-semibold text-emerald-900 dark:text-emerald-200">
-                        {EXTRA_FAMILY_COVERAGE_INFO.title}
-                      </h3>
+      {/* ==================== ASSICURAZIONE EXTRA FAMILY ==================== */}
+      <section className="rounded-2xl sm:rounded-xl border border-emerald-200 bg-emerald-50/75 dark:border-emerald-500/35 dark:bg-emerald-950/20 px-4 py-3.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/35 flex items-center justify-center shrink-0 mt-0.5">
+            <ShieldCheck className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-xs sm:text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+                {EXTRA_FAMILY_COVERAGE_INFO.title}
+              </h3>
               <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300/80 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-500/40 tabular-nums">
                 {extraFamilyCount} / {allResearches.length}{' '}
                 {extraFamilyCount === 1 ? 'prodotto assicurato' : 'prodotti assicurati'}
@@ -6065,44 +6014,21 @@ export function ResearchesView({
               : `Solo Extra Family (${extraFamilyCount})`}
           </span>
         </button>
-              </section>
-            );
+      </section>
 
-          case 'quick_add':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`relative overflow-hidden bg-gradient-to-br from-sky-50/90 via-white to-indigo-50/55 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/35 border-2 border-sky-300/85 dark:border-sky-500/40 rounded-2xl p-4 sm:p-6 space-y-4 shadow-md shadow-sky-950/5 dark:shadow-xl dark:shadow-black/30 transition-all ${
-                  researchesDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div
-                  className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500"
-                  aria-hidden="true"
-                />
+      {/* ==================== AGGIUNGI O AGGIORNA DA LINK ==================== */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-sky-50/90 via-white to-indigo-50/55 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/35 border-2 border-sky-300/85 dark:border-sky-500/40 rounded-2xl p-4 sm:p-6 space-y-4 shadow-md shadow-sky-950/5 dark:shadow-xl dark:shadow-black/30">
+        <div
+          className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500"
+          aria-hidden="true"
+        />
 
-                <form onSubmit={handleQuickAddSubmit} className="space-y-3.5">
-                  <div
-                    {...getHeaderHoldProps(secId, visibleResearchesSections)}
-                    className="flex items-start gap-1.5 justify-between select-none"
-                  >
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Aggiungi da link"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 mt-0.5 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-sky-100/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                    <label
-                      htmlFor="research-url-input"
-                      className="flex-1 flex items-start gap-3 cursor-pointer min-w-0"
-                    >
+        <form onSubmit={handleQuickAddSubmit} className="space-y-3.5">
+          <div className="flex items-start gap-1.5 justify-between">
+            <label
+              htmlFor="research-url-input"
+              className="flex-1 flex items-start gap-3 cursor-pointer min-w-0"
+            >
               <span className="w-9 h-9 rounded-xl bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950 flex items-center justify-center shrink-0 shadow-sm shadow-sky-600/25">
                 {matchedExistingForInput ? (
                   <RefreshCw className="w-4 h-4" />
@@ -6751,22 +6677,11 @@ export function ResearchesView({
             </div>
           </form>
         )}
-              </section>
-            );
+      </section>
 
-          case 'catalog':
-            return (
-              <div
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`space-y-4 sm:space-y-6 transition-all ${
-                  researchesDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                {/* Summary Header, Rooms Bar, Filters & View Mode Switcher */}
-                {(() => {
+      <div className="space-y-4 sm:space-y-6">
+        {/* Summary Header, Rooms Bar, Filters & View Mode Switcher */}
+        {(() => {
         const toggleRoomFilter = (roomKey: 'none' | ResearchRoomId) => {
           setSelectedRooms((prev) =>
             prev.includes(roomKey)
@@ -6882,21 +6797,8 @@ export function ResearchesView({
               }`}
             >
               {/* Row 1: Summary Title + Page Totals + View Switcher & Copy List */}
-              <div
-                {...getHeaderHoldProps('catalog', visibleResearchesSections)}
-                className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 min-w-0 select-none"
-              >
+              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 min-w-0">
                 <div className="flex items-start gap-2 min-w-0 md:shrink-0">
-                  <span
-                    role="presentation"
-                    data-section-grip="true"
-                    onClick={(e) => e.stopPropagation()}
-                    title="Trascina per riordinare la sezione"
-                    aria-label="Trascina per riordinare Lista Prodotti"
-                    className="inline-flex items-center justify-center w-8 h-8 -ml-1 mt-0.5 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                  >
-                    <GripVertical className="w-4 h-4" />
-                  </span>
                   <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
                     <span>Spazio personale</span>
@@ -10228,80 +10130,127 @@ export function ResearchesView({
                   : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4 items-stretch';
 
               if (groupByRoom) {
+                const autoExpandRooms =
+                  Boolean(searchText.trim()) || selectedRooms.length > 0;
                 return (
-                  <div className="space-y-6">
-                    {orderedGroupedRooms.map((group) => (
-                      <section
-                        key={group.key}
-                        ref={getRoomSectionRef(group.key)}
-                        className={`space-y-3 transition-all ${
-                          roomDragState?.sectionId === group.key
-                            ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
-                            : ''
-                        }`}
-                      >
-                        <div
-                          {...getRoomHeaderHoldProps(group.key, visibleRoomIds)}
-                          className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800/80 select-none"
+                  <div className="space-y-4">
+                    {orderedGroupedRooms.map((group) => {
+                      const isRoomCollapsed =
+                        !autoExpandRooms && Boolean(collapsedRooms[group.key]);
+                      const roomContentId = `researches-room-section-${group.key}`;
+                      return (
+                        <section
+                          key={group.key}
+                          ref={getRoomSectionRef(group.key)}
+                          className={`bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden transition-all ${
+                            roomDragState?.sectionId === group.key
+                              ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
+                              : ''
+                          }`}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            {visibleRoomIds.length > 1 && (
-                              <span
-                                role="presentation"
-                                data-section-grip="true"
-                                onClick={(e) => e.stopPropagation()}
-                                title="Trascina per riordinare la stanza"
-                                aria-label={`Trascina per riordinare ${group.label}`}
-                                className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                              >
-                                <GripVertical className="w-4 h-4" />
-                              </span>
-                            )}
-                            <Home className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                            <h4 className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {group.label}
-                            </h4>
-                            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
-                              · {group.items.length}{' '}
-                              {group.items.length === 1 ? 'articolo' : 'articoli'}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
-                            <span className="text-slate-600 dark:text-slate-400">
-                              Valore:{' '}
-                              <strong className="font-mono text-slate-900 dark:text-slate-100">
-                                {formatEuroIt(group.listTotal)}
-                              </strong>
-                            </span>
-                            {group.paidCount > 0 && (
-                              <span className="text-slate-600 dark:text-slate-400">
-                                Pagato:{' '}
-                                <strong className="font-mono text-emerald-600 dark:text-emerald-400">
-                                  {formatEuroIt(group.paidTotal)}
-                                </strong>{' '}
-                                <span className="text-slate-500">
-                                  ({group.paidCount}/{group.items.length})
+                          <div
+                            {...getRoomHeaderHoldProps(group.key, visibleRoomIds)}
+                            onClick={() => {
+                              if (roomSuppressClickRef.current) {
+                                roomSuppressClickRef.current = false;
+                                return;
+                              }
+                              toggleRoomCollapsed(group.key);
+                            }}
+                            className={`px-3.5 py-3 md:px-4 md:py-3.5 bg-slate-50/80 dark:bg-slate-950/50 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-slate-100/75 dark:hover:bg-slate-900/60 transition-colors select-none [-webkit-touch-callout:none] ${
+                              !isRoomCollapsed
+                                ? 'border-b border-slate-200 dark:border-slate-800'
+                                : ''
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              {visibleRoomIds.length > 1 && (
+                                <span
+                                  role="presentation"
+                                  data-section-grip="true"
+                                  onClick={(e) => e.stopPropagation()}
+                                  title="Trascina per riordinare la stanza"
+                                  aria-label={`Trascina per riordinare ${group.label}`}
+                                  className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
+                                >
+                                  <GripVertical className="w-4 h-4" />
                                 </span>
+                              )}
+                              <Home className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                              <h4 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {group.label}
+                              </h4>
+                              <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                                ({group.items.length})
                               </span>
-                            )}
-                            {selectedRooms.length === 0 && (
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs tabular-nums">
+                              <span className="text-slate-600 dark:text-slate-400">
+                                Valore:{' '}
+                                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                                  {formatEuroIt(group.listTotal)}
+                                </strong>
+                              </span>
+                              {group.paidCount > 0 && (
+                                <span className="hidden sm:inline text-slate-600 dark:text-slate-400">
+                                  Pagato:{' '}
+                                  <strong className="font-mono text-emerald-600 dark:text-emerald-400">
+                                    {formatEuroIt(group.paidTotal)}
+                                  </strong>{' '}
+                                  <span className="text-slate-500">
+                                    ({group.paidCount}/{group.items.length})
+                                  </span>
+                                </span>
+                              )}
+                              {selectedRooms.length === 0 && (
+                                <button
+                                  type="button"
+                                  data-no-section-drag="true"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedRooms([group.key]);
+                                  }}
+                                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-sky-700 hover:text-sky-900 bg-white hover:bg-sky-50 border border-slate-300 dark:text-sky-300 dark:hover:text-sky-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700 rounded-lg transition-colors whitespace-nowrap"
+                                >
+                                  <span className="sm:hidden">Solo</span>
+                                  <span className="hidden sm:inline">Solo questa stanza</span>
+                                  <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => setSelectedRooms([group.key])}
-                                className="min-h-[38px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 text-xs sm:text-[11px] font-medium text-sky-700 hover:text-sky-900 bg-white hover:bg-slate-100 border border-slate-300 dark:text-sky-300 dark:hover:text-sky-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-800 rounded-lg transition-colors whitespace-nowrap"
+                                data-no-section-drag="true"
+                                aria-expanded={!isRoomCollapsed}
+                                aria-controls={roomContentId}
+                                aria-label={
+                                  isRoomCollapsed
+                                    ? `Espandi stanza ${group.label}`
+                                    : `Chiudi stanza ${group.label}`
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleRoomCollapsed(group.key);
+                                }}
+                                className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
                               >
-                                Filtra stanza
+                                {isRoomCollapsed ? (
+                                  <ChevronRight className="w-4 h-4" />
+                                ) : (
+                                  <ChevronDown className="w-4 h-4" />
+                                )}
                               </button>
-                            )}
+                            </div>
                           </div>
-                        </div>
 
-                        <div className={listOrGridClass}>
-                          {group.items.map((item) => renderResearchCard(item))}
-                        </div>
-                      </section>
-                    ))}
+                          {!isRoomCollapsed && (
+                            <div id={roomContentId} className={`p-3.5 sm:p-4 ${listOrGridClass}`}>
+                              {group.items.map((item) => renderResearchCard(item))}
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })}
                   </div>
                 );
               }
@@ -10315,10 +10264,7 @@ export function ResearchesView({
           </>
         );
       })()}
-              </div>
-            );
-        }
-      })}
+      </div>
 
       {shareItem && (
         <ShareSheetModal
@@ -10881,14 +10827,6 @@ export function ResearchesView({
             )} → ${formatFileSize(result.newSize)}.`
           );
         }}
-      />
-      <SectionDragOverlay
-        dragState={researchesDragState}
-        visibleIds={visibleResearchesSections}
-        sectionMetaMap={researchesSectionMetaMap}
-        initialIndex={researchesDragInitialIndexRef.current}
-        slotPitch={researchesDragSlotPitch}
-        getDragSlotRef={getDragSlotRef}
       />
       <SectionDragOverlay
         dragState={roomDragState}

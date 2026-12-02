@@ -517,6 +517,11 @@ export type ReminderCategory =
   | 'casa_mutuo'
   | 'altro';
 
+export interface ReminderLink {
+  label?: string;
+  url: string;
+}
+
 export interface HomeReminderRecord {
   id: string;
   title: string;
@@ -555,6 +560,7 @@ export interface HomeReminderRecord {
   quietanzaFileName?: string;
   quietanzaFileMime?: string;
   quietanzaFileSize?: number;
+  links?: ReminderLink[];
   capacityPct?: number; // 0-100 (es. stato capacità batteria auto)
   capacityCheckedDate?: string; // YYYY-MM-DD
   notes?: string;

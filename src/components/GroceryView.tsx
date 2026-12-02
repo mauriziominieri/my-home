@@ -11,7 +11,6 @@ import {
   CloudUpload,
   Copy,
   Euro,
-  GripVertical,
   History,
   Pencil,
   Plus,
@@ -66,9 +65,7 @@ import {
   GroceryPhotoPreviewTarget,
 } from './GroceryPhotoLightbox';
 import { GroceryProductArt } from './GroceryProductArt';
-import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SwipeableSheet } from './SwipeableSheet';
-import { useReorderableSections } from '../hooks/useReorderableSections';
 
 export interface RecentRemovedGroceryEntry {
   entryId: string;
@@ -123,15 +120,6 @@ const MAX_RECENT_REMOVED = 15;
 interface LocalShoppingListStorage extends GroceryShoppingListCloudState {
   seededFromLegacy?: boolean;
 }
-
-type GroceryDesktopSectionId = 'kpis' | 'quick_add' | 'quick_items' | 'catalog_table';
-
-const DEFAULT_GROCERY_DESKTOP_SECTIONS: readonly GroceryDesktopSectionId[] = [
-  'kpis',
-  'quick_add',
-  'quick_items',
-  'catalog_table',
-];
 
 function readLocalShoppingList(): LocalShoppingListStorage {
   if (typeof window === 'undefined') {
@@ -2238,64 +2226,6 @@ export function GroceryView({
     }
   }
 
-  const {
-    sectionOrder: desktopSectionOrder,
-    dragState: desktopDragState,
-    dragInitialIndexRef: desktopDragInitialIndexRef,
-    dragSlotPitch: desktopDragSlotPitch,
-    setVisibleIds: setVisibleDesktopIds,
-    getSectionRef,
-    getDragSlotRef,
-    getHeaderHoldProps,
-  } = useReorderableSections<GroceryDesktopSectionId>(
-    'myhome_grocery_section_order_v1',
-    DEFAULT_GROCERY_DESKTOP_SECTIONS
-  );
-
-  const visibleDesktopSections = desktopSectionOrder.filter((secId) => {
-    switch (secId) {
-      case 'kpis':
-        return true;
-      case 'quick_add':
-        return !readOnly;
-      case 'quick_items':
-        return filteredQuickItems.length > 0;
-      case 'catalog_table':
-        return true;
-    }
-  });
-
-  useEffect(() => {
-    setVisibleDesktopIds(visibleDesktopSections);
-  }, [visibleDesktopSections, setVisibleDesktopIds]);
-
-  const desktopSectionMetaMap: Record<GroceryDesktopSectionId, DragOverlaySectionMeta> = {
-    kpis: {
-      title: 'Confronto Supermercati',
-      subtitle: "IN'S · MD · CONAD · Ottimale",
-      icon: <Store className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-    },
-    quick_add: {
-      title: 'Aggiunta rapida in lista',
-      subtitle: 'Sync live & suggerimenti',
-      icon: <Plus className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-    },
-    quick_items: {
-      title: 'Voci rapide da comprare',
-      count: filteredQuickItems.length,
-      icon: <CheckCircle2 className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-    },
-    catalog_table: {
-      title: 'Catalogo & Confronto Prezzi',
-      count: filteredProducts.length,
-      icon: <ShoppingBasket className="w-4 h-4" />,
-      iconSurfaceClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    },
-  };
-
   return (
     <div className="space-y-4 sm:space-y-5 pb-4">
       {/* ==================== MOBILE BRING!-STYLE EXPERIENCE (< 768px) ==================== */}
@@ -2503,38 +2433,13 @@ export function GroceryView({
         ]}
       />
 
-      {/* ==================== SEZIONI DESKTOP RIORDINABILI ==================== */}
-      {visibleDesktopSections.map((secId) => {
-        switch (secId) {
-          case 'kpis':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`space-y-2 transition-all ${
-                  desktopDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps(secId, visibleDesktopSections)}
-                  className="flex items-center gap-1.5 px-0.5 select-none"
-                >
-                  <span
-                    role="presentation"
-                    data-section-grip="true"
-                    onClick={(e) => e.stopPropagation()}
-                    title="Trascina per riordinare la sezione"
-                    aria-label="Trascina per riordinare Confronto Supermercati"
-                    className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                  >
-                    <GripVertical className="w-4 h-4" />
-                  </span>
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Confronto carrello supermercati
-                  </h2>
-                </div>
+      {/* ==================== SEZIONI DESKTOP ==================== */}
+      <section className="space-y-2">
+        <div className="flex items-center gap-1.5 px-0.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Confronto carrello supermercati
+          </h2>
+        </div>
 
                 {/* KPI Confronto Carrello 3 Supermercati — tocca un negozio per entrare in modalità spesa */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
@@ -2630,38 +2535,15 @@ export function GroceryView({
           </div>
         </button>
                 </div>
-              </section>
-            );
+      </section>
 
-          case 'quick_add':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`bg-white dark:bg-slate-900/90 border border-emerald-200/90 dark:border-emerald-500/30 rounded-2xl p-3 sm:p-3.5 space-y-2.5 transition-all ${
-                  desktopDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps(secId, visibleDesktopSections)}
-                  className="flex items-center gap-1.5 select-none"
-                >
-                  <span
-                    role="presentation"
-                    data-section-grip="true"
-                    onClick={(e) => e.stopPropagation()}
-                    title="Trascina per riordinare la sezione"
-                    aria-label="Trascina per riordinare Aggiunta rapida"
-                    className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                  >
-                    <GripVertical className="w-4 h-4" />
-                  </span>
-                  <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                    Aggiunta rapida alla lista
-                  </span>
-                </div>
+      {!readOnly && (
+        <section className="bg-white dark:bg-slate-900/90 border border-emerald-200/90 dark:border-emerald-500/30 rounded-2xl p-3 sm:p-3.5 space-y-2.5">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+              Aggiunta rapida alla lista
+            </span>
+          </div>
                 <form onSubmit={handleQuickAddSubmit} className="flex flex-col sm:flex-row gap-2">
                   <div className="relative flex-1 min-w-0">
                     <Plus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -2899,36 +2781,65 @@ export function GroceryView({
               )}
             </div>
           </div>
-                </section>
-              );
+        </section>
+      )}
 
-          case 'catalog_table':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`space-y-4 transition-all ${
-                  desktopDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 rounded-2xl opacity-60 scale-[0.99]'
-                    : ''
-                }`}
+      {filteredQuickItems.length > 0 && (
+        <section className="bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-3 sm:p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+            <span>Voci rapide da comprare ({filteredQuickItems.length}) · solo in lista</span>
+            {!readOnly && (
+              <span className="font-normal normal-case text-emerald-700/80 dark:text-emerald-300/80">
+                Tocca per segnare preso
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+            {filteredQuickItems.map((qItem) => (
+              <div
+                key={qItem.id}
+                className="min-h-[44px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900/90 border border-emerald-200/80 dark:border-emerald-500/30 flex items-center justify-between gap-2"
               >
-                {/* Search & Mobile-First Filter Controls */}
-                <div className="space-y-2.5">
-                  <div
-                    {...getHeaderHoldProps(secId, visibleDesktopSections)}
-                    className="flex flex-col lg:flex-row lg:items-center gap-2.5 select-none"
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => {
+                    if (!readOnly) removeQuickItem(qItem.id);
+                  }}
+                  className={`flex-1 min-w-0 min-h-[36px] flex items-center gap-2 text-left ${
+                    readOnly ? 'cursor-default' : 'active:scale-[0.98]'
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {qItem.name}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {qItem.category}
+                    </div>
+                  </div>
+                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => openNewFormWithPrefill(qItem.name, qItem.id)}
+                    title="Aggiungi i prezzi e salva nel catalogo"
+                    className="min-h-[34px] px-2 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/15 rounded-lg whitespace-nowrap shrink-0"
                   >
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Catalogo Prodotti"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
+                    + Prezzi
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="space-y-4">
+        {/* Search & Mobile-First Filter Controls */}
+        <div className="space-y-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
                     {/* Quick Shopping List Toggle + No-Price Shortcut + Search */}
                     <button
             type="button"
@@ -3495,86 +3406,7 @@ export function GroceryView({
           </table>
         </div>
       </div>
-              </section>
-            );
-
-          case 'quick_items':
-            return (
-              <section
-                key={secId}
-                ref={getSectionRef(secId)}
-                className={`bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-3 sm:p-3.5 space-y-2 transition-all ${
-                  desktopDragState?.sectionId === secId
-                    ? 'ring-2 ring-brand-500/70 opacity-60 scale-[0.99]'
-                    : ''
-                }`}
-              >
-                <div
-                  {...getHeaderHoldProps(secId, visibleDesktopSections)}
-                  className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 select-none"
-                >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Voci rapide da comprare"
-                      className="inline-flex items-center justify-center w-7 h-7 -ml-1 rounded-lg text-emerald-600/70 hover:text-emerald-800 dark:text-emerald-400/70 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50 cursor-grab active:cursor-grabbing touch-none shrink-0"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
-                    <span>Voci rapide da comprare ({filteredQuickItems.length}) · solo in lista</span>
-                  </div>
-                  {!readOnly && (
-                    <span className="font-normal normal-case text-emerald-700/80 dark:text-emerald-300/80">
-                      Tocca per segnare preso
-                    </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
-                  {filteredQuickItems.map((qItem) => (
-                    <div
-                      key={qItem.id}
-                      className="min-h-[44px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900/90 border border-emerald-200/80 dark:border-emerald-500/30 flex items-center justify-between gap-2"
-                    >
-                      <button
-                        type="button"
-                        disabled={readOnly}
-                        onClick={() => {
-                          if (!readOnly) removeQuickItem(qItem.id);
-                        }}
-                        className={`flex-1 min-w-0 min-h-[36px] flex items-center gap-2 text-left ${
-                          readOnly ? 'cursor-default' : 'active:scale-[0.98]'
-                        }`}
-                      >
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {qItem.name}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {qItem.category}
-                          </div>
-                        </div>
-                      </button>
-                      {!readOnly && (
-                        <button
-                          type="button"
-                          onClick={() => openNewFormWithPrefill(qItem.name, qItem.id)}
-                          title="Aggiungi i prezzi e salva nel catalogo"
-                          className="min-h-[34px] px-2 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/15 rounded-lg whitespace-nowrap shrink-0"
-                        >
-                          + Prezzi
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </section>
-            );
-        }
-      })}
+      </section>
       </div>
 
       {/* ==================== BOTTOM SHEET / MODAL: AGGIUNGI O MODIFICA PRODOTTO ==================== */}
@@ -4329,14 +4161,6 @@ export function GroceryView({
             </div>
         </SwipeableSheet>
       )}
-      <SectionDragOverlay
-        dragState={desktopDragState}
-        visibleIds={visibleDesktopSections}
-        sectionMetaMap={desktopSectionMetaMap}
-        initialIndex={desktopDragInitialIndexRef.current}
-        slotPitch={desktopDragSlotPitch}
-        getDragSlotRef={getDragSlotRef}
-      />
     </div>
   );
 }
