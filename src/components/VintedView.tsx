@@ -2,7 +2,9 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  CheckCircle2,
   Euro,
+  FileSpreadsheet,
   Loader2,
   PackageCheck,
   Pencil,
@@ -11,6 +13,7 @@ import {
   Tag,
   Trash2,
   TrendingUp,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -18,7 +21,13 @@ import {
   VintedSaleRecord,
   VintedSaleStatus,
 } from '../types/home';
-import { VINTED_CATEGORIES, VINTED_STATUS_META } from '../utils/vintedStore';
+import {
+  parseVintedSalesCsv,
+  VINTED_CATEGORIES,
+  VINTED_STATUS_META,
+  VintedCsvParseResult,
+  vintedSaleDedupeKey,
+} from '../utils/vintedStore';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SwipeableSheet } from './SwipeableSheet';
 
@@ -27,6 +36,7 @@ interface VintedViewProps {
   readOnly?: boolean;
   onSignIn?: () => void;
   onAddSale: (sale: Omit<VintedSaleRecord, 'id'>) => Promise<void>;
+  onBatchAddSales?: (sales: Omit<VintedSaleRecord, 'id'>[]) => Promise<number>;
   onUpdateSale: (id: string, sale: Omit<VintedSaleRecord, 'id'>) => Promise<void>;
   onDeleteSale: (id: string) => Promise<void>;
 }
@@ -65,6 +75,7 @@ export function VintedView({
   readOnly = false,
   onSignIn,
   onAddSale,
+  onBatchAddSales,
   onUpdateSale,
   onDeleteSale,
 }: VintedViewProps) {
@@ -80,6 +91,12 @@ export function VintedView({
   const [advancingId, setAdvancingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<VintedSaleRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [showCsvImport, setShowCsvImport] = useState(false);
+  const [csvFileName, setCsvFileName] = useState('');
+  const [csvParsed, setCsvParsed] = useState<VintedCsvParseResult | null>(null);
+  const [csvError, setCsvError] = useState<string | null>(null);
+  const [csvImporting, setCsvImporting] = useState(false);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
 
   // Form states
   const [title, setTitle] = useState('');
@@ -326,6 +343,78 @@ export function VintedView({
     }
   }
 
+  const csvPreviewSummary = useMemo(() => {
+    if (!csvParsed) return null;
+    const existingKeys = new Set(sales.map((s) => vintedSaleDedupeKey(s)));
+    const uniqueToAdd: Omit<VintedSaleRecord, 'id'>[] = [];
+    let duplicateCount = 0;
+    for (const item of csvParsed.sales) {
+      const key = vintedSaleDedupeKey(item);
+      if (existingKeys.has(key)) {
+        duplicateCount += 1;
+        continue;
+      }
+      existingKeys.add(key);
+      uniqueToAdd.push(item);
+    }
+    return {
+      ...csvParsed,
+      uniqueToAdd,
+      duplicateCount,
+    };
+  }, [csvParsed, sales]);
+
+  function openCsvImportModal() {
+    setCsvFileName('');
+    setCsvParsed(null);
+    setCsvError(null);
+    setShowCsvImport(true);
+  }
+
+  function closeCsvImportModal() {
+    if (csvImporting) return;
+    setShowCsvImport(false);
+  }
+
+  async function handleCsvFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCsvFileName(file.name);
+    setCsvError(null);
+    try {
+      const text = await file.text();
+      const parsed = parseVintedSalesCsv(text);
+      if (parsed.sales.length === 0) {
+        setCsvParsed(null);
+        setCsvError(
+          'Nessun articolo venduto o in corso trovato nel CSV. Verifica le colonne PRODOTTO e STATO.'
+        );
+        return;
+      }
+      setCsvParsed(parsed);
+    } catch {
+      setCsvParsed(null);
+      setCsvError('Impossibile leggere il file CSV selezionato.');
+    }
+  }
+
+  async function handleConfirmCsvImport() {
+    if (!onBatchAddSales || !csvPreviewSummary || csvPreviewSummary.uniqueToAdd.length === 0) return;
+    setCsvImporting(true);
+    setCsvError(null);
+    try {
+      const added = await onBatchAddSales(csvPreviewSummary.uniqueToAdd);
+      setShowCsvImport(false);
+      setImportNotice(
+        `Importazione completata: ${added} ${added === 1 ? 'articolo aggiunto' : 'articoli aggiunti'} nello storico Vinted.`
+      );
+    } catch {
+      setCsvError('Errore durante il salvataggio delle vendite importate.');
+    } finally {
+      setCsvImporting(false);
+    }
+  }
+
   return (
     <div className="space-y-4 sm:space-y-5 pb-8 sm:pb-4">
       {/* Header */}
@@ -341,16 +430,45 @@ export function VintedView({
         </div>
 
         {!readOnly && (
-          <button
-            type="button"
-            onClick={openNewForm}
-            className="w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl transition-colors shrink-0 whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Aggiungi vendita Vinted</span>
-          </button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+            {onBatchAddSales && (
+              <button
+                type="button"
+                onClick={openCsvImportModal}
+                className="w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors shrink-0 whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span>Importa CSV</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openNewForm}
+              className="w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl transition-colors shrink-0 whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Aggiungi vendita Vinted</span>
+            </button>
+          </div>
         )}
       </div>
+
+      {importNotice && (
+        <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/35 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span className="truncate">{importNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setImportNotice(null)}
+            className="p-1 text-emerald-700 dark:text-emerald-300 hover:opacity-80 shrink-0"
+            aria-label="Chiudi avviso"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <AccessUnlockBanner
         isSignedIn={!readOnly}
@@ -612,16 +730,28 @@ export function VintedView({
               </button>
             ) : (
               !readOnly && (
-                <div className="space-y-2">
-                  <p>Registra il primo articolo venduto su Vinted per calcolare incassi e profitto netto.</p>
-                  <button
-                    type="button"
-                    onClick={openNewForm}
-                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Aggiungi vendita Vinted</span>
-                  </button>
+                <div className="space-y-2.5">
+                  <p>Registra il primo articolo venduto su Vinted o importa un file CSV per calcolare incassi e profitto netto.</p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {onBatchAddSales && (
+                      <button
+                        type="button"
+                        onClick={openCsvImportModal}
+                        className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+                      >
+                        <FileSpreadsheet className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                        <span>Importa CSV</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={openNewForm}
+                      className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Aggiungi vendita Vinted</span>
+                    </button>
+                  </div>
                 </div>
               )
             )}
@@ -781,7 +911,7 @@ export function VintedView({
                 <input
                   type="text"
                   required
-                  maxLength={80}
+                  maxLength={140}
                   placeholder="Es. Giacca Zara / Scarpe Nike Air..."
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
@@ -1029,6 +1159,134 @@ export function VintedView({
                 {deleting ? 'Eliminazione...' : 'Elimina'}
               </button>
             </div>
+        </SwipeableSheet>
+      )}
+
+      {/* Modal / Bottom Sheet Importa CSV */}
+      {showCsvImport && !readOnly && onBatchAddSales && (
+        <SwipeableSheet
+          mobileBreakpoint="sm"
+          disabled={csvImporting}
+          onDismiss={closeCsvImportModal}
+          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          ariaLabel="Importa vendite Vinted da CSV"
+        >
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden" />
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+              <span>Importa vendite da Excel / CSV</span>
+            </h3>
+            <button
+              type="button"
+              onClick={closeCsvImportModal}
+              className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
+              aria-label="Chiudi importazione CSV"
+            >
+              <X className="w-5 h-5 sm:w-4 sm:h-4" />
+            </button>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-4 text-xs">
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+              Carica il file <span className="font-mono font-semibold">.csv</span> esportato dal foglio Excel Vinted: vengono importati gli articoli con stato{' '}
+              <strong>VENDUTO</strong> e <strong>IN CORSO</strong>, evitando automaticamente eventuali duplicati già presenti.
+            </p>
+
+            <label className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 hover:border-teal-500 cursor-pointer transition-colors">
+              <Upload className="w-6 h-6 text-teal-600 dark:text-teal-400" />
+              <span className="font-semibold text-slate-800 dark:text-slate-200 text-center">
+                {csvFileName || 'Seleziona file CSV dal dispositivo'}
+              </span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Formato supportato: CSV UTF-8 con colonne PRODOTTO, DATA, STATO, VENDITA...
+              </span>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => void handleCsvFileSelected(e)}
+                className="sr-only"
+              />
+            </label>
+
+            {csvError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-500/40 text-rose-700 dark:text-rose-300">
+                {csvError}
+              </div>
+            )}
+
+            {csvPreviewSummary && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-3.5 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2 tabular-nums">
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Venduti</div>
+                    <div className="font-bold text-slate-900 dark:text-slate-100">
+                      {csvPreviewSummary.soldCount}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">In corso</div>
+                    <div className="font-bold text-sky-700 dark:text-sky-300">
+                      {csvPreviewSummary.inProgressCount}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Nuovi da aggiungere</div>
+                    <div className="font-bold text-emerald-700 dark:text-emerald-300">
+                      {csvPreviewSummary.uniqueToAdd.length}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Già presenti / Non venduti</div>
+                    <div className="font-semibold text-slate-700 dark:text-slate-300">
+                      {csvPreviewSummary.duplicateCount} / {csvPreviewSummary.unsoldSkippedCount}
+                    </div>
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] tabular-nums">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    Incasso CSV: <strong className="text-slate-800 dark:text-slate-200">{formatEur(csvPreviewSummary.totalRevenueEur)}</strong>
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    Profitto+Rec.: <strong className="text-emerald-700 dark:text-emerald-300">{formatEur(csvPreviewSummary.totalNetEur)}</strong>
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={csvImporting}
+              onClick={closeCsvImportModal}
+              className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+            >
+              Annulla
+            </button>
+            <button
+              type="button"
+              disabled={
+                csvImporting ||
+                !csvPreviewSummary ||
+                csvPreviewSummary.uniqueToAdd.length === 0
+              }
+              onClick={() => void handleConfirmCsvImport()}
+              className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-teal-600 hover:bg-teal-700 dark:bg-teal-400 dark:hover:bg-teal-300 rounded-xl disabled:opacity-50"
+            >
+              {csvImporting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Importazione...</span>
+                </>
+              ) : (
+                <span>
+                  Importa {csvPreviewSummary ? csvPreviewSummary.uniqueToAdd.length : 0} articoli
+                </span>
+              )}
+            </button>
+          </div>
         </SwipeableSheet>
       )}
     </div>

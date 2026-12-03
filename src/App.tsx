@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   BellRing,
   BookOpen,
+  Briefcase,
   Car,
   CheckCircle2,
   Clock,
@@ -117,7 +118,13 @@ import {
   VintedSaleRecord,
   VmcDayRecord,
   WaterBillRecord,
+  WorkCareerProfile,
+  WorkHolderId,
+  WorkLockableProfileField,
+  WorkPayslipEntry,
+  WorkProfileFieldLock,
 } from './types/home';
+import { useVaultCryptoState } from './hooks/useVaultCryptoState';
 import { diffResearchSpecs, diffVariantOptionLists } from './utils/researchDiff';
 import {
   formatFileSize,
@@ -376,6 +383,7 @@ function diffHomeArticleFields(
   const isSpesaRecord = next.room === '__spesa__' || docId.startsWith('spesa_');
   const isReminderRecord = next.room === '__promemoria__' || docId.startsWith('rem_');
   const isVintedRecord = next.room === '__vinted__' || docId.startsWith('vinted_');
+  const isLavoroRecord = next.room === '__lavoro__' || docId.startsWith('lavoro_');
 
   if (prev.name.trim() !== next.name.trim()) {
     changedFields.push('name');
@@ -499,9 +507,16 @@ function diffHomeArticleFields(
     changedFields.push('manualFileKey');
     changedDetails.push(next.manualFileName ? `Manuale: ${truncateDetailVal(next.manualFileName, 24)}` : 'Manuale aggiornato');
   }
-  if (isSpesaRecord && (prev.manualExtractText || '').trim() !== (next.manualExtractText || '').trim()) {
-    changedFields.push('manualExtractText');
-    changedDetails.push(next.manualExtractText?.trim() ? 'Foto prodotto aggiornata' : 'Foto prodotto rimossa');
+  if ((prev.manualExtractText || '').trim() !== (next.manualExtractText || '').trim()) {
+    if (isSpesaRecord) {
+      changedFields.push('manualExtractText');
+      changedDetails.push(next.manualExtractText?.trim() ? 'Foto prodotto aggiornata' : 'Foto prodotto rimossa');
+    } else if (isLavoroRecord) {
+      changedFields.push('manualExtractText');
+      changedDetails.push(
+        docId.startsWith('lavoro_profile_') ? 'Profilo lavoro/pensione aggiornato' : 'Dati cedolino aggiornati'
+      );
+    }
   }
 
   return { changedFields, changedDetails };
@@ -590,12 +605,16 @@ import {
 } from './utils/vaultCrypto';
 import {
   articleToRecurringConfig,
+  extractMonthAndYearFromDoc,
+  getCedolinoHolder,
+  isCedolinoDocument,
   RECURRING_DOCS_CONFIG_DOC_ID,
   recurringConfigToArticlePayload,
   RecurringDocumentsConfig,
 } from './utils/recurringDocuments';
 import {
   derivePlantParamsFromBills,
+  extractPdfTextAndMetadataFromBytes,
   extractPdfTextFromBytes,
   extractPodCodeFromText,
 } from './utils/billImporter';
@@ -657,8 +676,13 @@ import {
 import {
   articleToVintedSale,
   SYSTEM_ROOM_VINTED,
+  vintedSaleDedupeKey,
   vintedSaleToArticlePayload,
 } from './utils/vintedStore';
+import {
+  getMissingVintedSeedSales,
+  VINTED_CSV_SEED_MARKER_ID,
+} from './utils/vintedCsvSeed';
 import { resolveApiUrl } from './utils/apiBase';
 import {
   buildBrowserTelemetryArticlePayload,
@@ -677,7 +701,21 @@ import { CarView } from './components/CarView';
 import { GroceryView } from './components/GroceryView';
 import { DocumentsView } from './components/DocumentsView';
 import { RemindersView } from './components/RemindersView';
+import {
+  articleToWorkPayslip,
+  articleToWorkProfile,
+  buildWorkPayslipDocId,
+  computeLockedProfileFromPayslips,
+  CURRENT_PAYSLIP_DEEP_VERSION,
+  getWorkProfileDocId,
+  isWorkPayslipArticle,
+  parsePayslipFinancialsFromText,
+  SYSTEM_ROOM_LAVORO,
+  workPayslipToArticlePayload,
+  workProfileToArticlePayload,
+} from './utils/workCareerStore';
 import { VintedView } from './components/VintedView';
+import { WorkCareerView } from './components/WorkCareerView';
 import { ClimateAutopilotInput } from './components/ClimateAutopilotCard';
 import { InfoGuideView } from './components/InfoGuideView';
 import { SettingsView } from './components/SettingsView';
@@ -765,6 +803,7 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }
   { id: 'macchina', label: 'Macchina', icon: Car },
   { id: 'promemoria', label: 'Promemoria', icon: BellRing },
   { id: 'vinted', label: 'Vinted', icon: Tag },
+  { id: 'lavoro', label: 'Lavoro', icon: Briefcase },
   { id: 'spesa', label: 'Spesa', icon: ShoppingCart },
   { id: 'info', label: 'Info Utili', icon: BookOpen },
   { id: 'impostazioni', label: 'Impostazioni', icon: Settings },
@@ -999,6 +1038,7 @@ function mapRawHomeArticles(docs: RawDocEntry[]): HomeArticleRecord[] {
     .filter(
       (d) =>
         d.id !== 'grocery_seed_v1_done' &&
+        d.id !== VINTED_CSV_SEED_MARKER_ID &&
         d.id !== APP_SETTINGS_DOC_ID &&
         d.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
         Boolean(d.data?.name)
@@ -1225,6 +1265,7 @@ export default function App() {
     getSavedSpesaActorName(null)
   );
   const [homeArticlesLoaded, setHomeArticlesLoaded] = useState(false);
+  const [homeArticlesServerSynced, setHomeArticlesServerSynced] = useState(false);
   const [readingsLoading, setReadingsLoading] = useState(true);
   const [firestoreFallbackNotice, setFirestoreFallbackNotice] = useState<string | null>(null);
   const [migratingDb, setMigratingDb] = useState(false);
@@ -1232,6 +1273,7 @@ export default function App() {
   const [migrationDismissed, setMigrationDismissed] = useState(false);
   const clearingBillArchiveRef = useRef(false);
   const carPolicySeededRef = useRef(false);
+  const vintedCsvSeededRef = useRef(false);
   const ownerCheckedUidRef = useRef<string | null>(null);
   const autoReminderEmailAttemptedDateRef = useRef<string | null>(null);
   const skippedTrashIdsRef = useRef<Set<string>>(new Set());
@@ -1428,7 +1470,11 @@ export default function App() {
   }, [authReady, user, canEdit, appSettings.firestoreWritesDisabled, quotaPendingOpsCount]);
 
   const cloudSettingsSeededRef = useRef<string | null>(null);
+  const vaultCryptoState = useVaultCryptoState();
   const [vaultRevision, setVaultRevision] = useState(0);
+  const cedolinoAutoSyncAttemptedRef = useRef<Set<string>>(new Set());
+  const cedolinoAutoSyncInFlightRef = useRef(false);
+  const prevVaultUnlockedRef = useRef(vaultCryptoState.unlocked);
   const [detectedBillPod, setDetectedBillPod] = useState<{
     invoiceNumber: string;
     podCode: string;
@@ -1887,8 +1933,10 @@ export default function App() {
       setHomeConfig({ ownerId: '', ...DEFAULT_HOME_CONFIG });
       setHomeArticles([]);
       setHomeArticlesLoaded(false);
+      setHomeArticlesServerSynced(false);
       syncVaultE2eeContextFromArticles(null, []);
       carPolicySeededRef.current = false;
+      vintedCsvSeededRef.current = false;
       setReadingsLoading(true);
       return;
     }
@@ -2259,6 +2307,9 @@ export default function App() {
         if (!snap.empty || !snap.metadata.fromCache) {
           setHomeArticlesLoaded(true);
         }
+        if (!snap.metadata.fromCache) {
+          setHomeArticlesServerSynced(true);
+        }
         try {
           if (baseList.some((a) => a.id === MIGRATION_DONE_DOC_ID)) {
             localStorage.setItem(`myhome_migration_done_${activeUid}`, '1');
@@ -2278,7 +2329,9 @@ export default function App() {
             const cached = localStorage.getItem(`myhome_articles_cache_${activeUid}`);
             if (cached) {
               const articles = (JSON.parse(cached) as HomeArticleRecord[]).filter(
-                (article) => article.id !== 'grocery_seed_v1_done'
+                (article) =>
+                  article.id !== 'grocery_seed_v1_done' &&
+                  article.id !== VINTED_CSV_SEED_MARKER_ID
               );
               rawFallback = articles.map((a) => ({ id: a.id, data: { ...a } }));
             }
@@ -6148,11 +6201,156 @@ export default function App() {
     }
   }
 
+  async function buildDeepPayslipFromSource(
+    docRecord: HomeDocumentRecord,
+    source?: { file?: File; extractedText?: string; denseText?: string }
+  ): Promise<{ entry: Omit<WorkPayslipEntry, 'id'>; id: string } | null> {
+    let rawText = source?.extractedText || '';
+    let denseText = source?.denseText || '';
+
+    if (!rawText && source?.file) {
+      const isPdf =
+        source.file.type === 'application/pdf' || /\.pdf$/i.test(source.file.name || '');
+      if (isPdf) {
+        try {
+          const bytes = new Uint8Array(await source.file.arrayBuffer());
+          const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 6);
+          rawText = inspected.text;
+          denseText = inspected.denseText;
+        } catch {
+          rawText = '';
+        }
+      }
+    }
+
+    if (!rawText && docRecord.attachmentKey && activeUid) {
+      if (!vaultCryptoState.configured || vaultCryptoState.unlocked) {
+        try {
+          const stored = await getVaultFile(docRecord.attachmentKey, activeUid);
+          if (stored) {
+            const bytes = new Uint8Array(await stored.blob.arrayBuffer());
+            const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 6);
+            rawText = inspected.text;
+            denseText = inspected.denseText;
+          }
+        } catch {
+          rawText = '';
+        }
+      }
+    }
+
+    if (!rawText.trim() && !denseText.trim()) return null;
+
+    const fin = parsePayslipFinancialsFromText(rawText, docRecord.fileName || docRecord.title, {
+      title: docRecord.title,
+      provider: docRecord.provider,
+      notes: docRecord.notes,
+      denseText,
+    });
+    if (typeof fin.netPayEur !== 'number' || fin.netPayEur <= 0) return null;
+
+    const fallbackYM = extractMonthAndYearFromDoc(docRecord);
+    const resolvedYear = fin.year || fallbackYM.year || new Date().getFullYear();
+    const resolvedMonth = fin.month || fallbackYM.month || 1;
+    const holder: WorkHolderId = fin.holder || getCedolinoHolder(docRecord) || 'maurizio';
+
+    const existingPayslips = latestHomeArticlesRef.current
+      .filter((a) => isWorkPayslipArticle(a))
+      .map(articleToWorkPayslip)
+      .filter((x): x is WorkPayslipEntry => Boolean(x));
+
+    const existingMatch = existingPayslips.find(
+      (p) =>
+        p.sourceDocId === docRecord.id ||
+        p.id ===
+          buildWorkPayslipDocId({
+            holder,
+            year: resolvedYear,
+            month: resolvedMonth,
+            specialTag: fin.specialTag,
+          })
+    );
+
+    const entry: Omit<WorkPayslipEntry, 'id'> = {
+      holder,
+      year: resolvedYear,
+      month: resolvedMonth,
+      specialTag: fin.specialTag,
+      sourceDocId: docRecord.id,
+      deepVersion: CURRENT_PAYSLIP_DEEP_VERSION,
+      netPayEur: fin.netPayEur,
+      grossPayEur: fin.grossPayEur,
+      totalDeductionsEur: fin.totalDeductionsEur,
+      taxableInpsEur: fin.taxableInpsEur,
+      taxableIrpefEur: fin.taxableIrpefEur,
+      irpefPaidEur: fin.irpefPaidEur,
+      irpefGrossEur: fin.irpefGrossEur,
+      irpefDeductionsEur: fin.irpefDeductionsEur,
+      regionalSurtaxEur: fin.regionalSurtaxEur,
+      municipalSurtaxEur: fin.municipalSurtaxEur,
+      inpsWorkerEur: fin.inpsWorkerEur,
+      tfrMonthEur: fin.tfrMonthEur,
+      tfrFundTotalEur: fin.tfrFundTotalEur,
+      overtimeEur: fin.overtimeEur,
+      ytdGrossEur: fin.ytdGrossEur,
+      ytdInpsEur: fin.ytdInpsEur,
+      ytdIrpefEur: fin.ytdIrpefEur,
+      company:
+        fin.company && fin.company !== 'Datore di Lavoro'
+          ? fin.company
+          : docRecord.provider && docRecord.provider !== 'Datore di Lavoro'
+            ? docRecord.provider
+            : existingMatch?.company,
+      contractType: fin.contractType,
+      ccnlName: fin.ccnlName,
+      level: fin.level,
+      hireDate: fin.hireDate,
+      hireYear: fin.hireYear,
+      partTimePct: fin.partTimePct,
+      workedDays: fin.workedDays,
+      workedHours: fin.workedHours,
+      tfrDestinationDetected: fin.tfrDestinationDetected,
+      fondoPensioneName: fin.fondoPensioneName,
+      mensilitaDetected: fin.mensilitaDetected,
+      paymentDate: fin.paymentDate,
+      ibanMasked: fin.ibanMasked,
+      fixedElements: fin.fixedElements.length > 0 ? fin.fixedElements : undefined,
+      lineItems: fin.lineItems.length > 0 ? fin.lineItems : undefined,
+      leaveBalances: fin.leaveBalances,
+      notes: existingMatch?.notes,
+      parsedFromPdf: true,
+      updatedAtMs: Date.now(),
+    };
+
+    const targetId =
+      existingMatch?.id ||
+      buildWorkPayslipDocId({
+        holder,
+        year: resolvedYear,
+        month: resolvedMonth,
+        specialTag: fin.specialTag,
+      });
+
+    return { entry, id: targetId };
+  }
+
+  async function syncUploadedCedolinoToWork(
+    docRecord: HomeDocumentRecord,
+    source?: { file?: File; extractedText?: string; denseText?: string }
+  ) {
+    if (!user || !isCedolinoDocument(docRecord)) return;
+    cedolinoAutoSyncAttemptedRef.current.add(docRecord.id);
+    const built = await buildDeepPayslipFromSource(docRecord, source);
+    if (!built) return;
+    await handleUpsertWorkPayslip(built.entry, built.id, { fromPdfParser: true });
+  }
+
   async function handleAddDocument(
     docItem: Omit<HomeDocumentRecord, 'id'>,
     options?: {
       isOlderVersion?: boolean;
       extractedText?: string;
+      denseText?: string;
       carData?: ParsedCarStructuredData;
     }
   ) {
@@ -6181,6 +6379,18 @@ export default function App() {
       { isOlderVersion: options?.isOlderVersion, forcedId: docId }
     );
     await syncDocumentSideEffects(syncPlan, snap, preAllocatedRemId);
+    const finalDocRecord: HomeDocumentRecord = {
+      ...syncPlan.enrichedDoc,
+      id: createdDocId || docId,
+    };
+    if (isCedolinoDocument(finalDocRecord)) {
+      await syncUploadedCedolinoToWork(finalDocRecord, {
+        extractedText: options?.extractedText,
+        denseText: options?.denseText,
+      }).catch((err) => {
+        console.warn('Auto-sync cedolino verso Lavoro non riuscito:', err);
+      });
+    }
     return createdDocId;
   }
 
@@ -6189,6 +6399,7 @@ export default function App() {
     docItem: Omit<HomeDocumentRecord, 'id'>,
     options?: {
       extractedText?: string;
+      denseText?: string;
       carData?: ParsedCarStructuredData;
       explicitReminderLinkChange?: boolean;
     }
@@ -6216,6 +6427,48 @@ export default function App() {
     }
     await handleUpdateArticle(id, homeDocumentToArticlePayload(syncPlan.enrichedDoc));
     await syncDocumentSideEffects(syncPlan, snap, preAllocatedRemId);
+
+    const updatedDocRecord: HomeDocumentRecord = { ...syncPlan.enrichedDoc, id };
+    if (isCedolinoDocument(updatedDocRecord)) {
+      if (options?.extractedText || options?.denseText) {
+        await syncUploadedCedolinoToWork(updatedDocRecord, {
+          extractedText: options?.extractedText,
+          denseText: options?.denseText,
+        }).catch((err) => {
+          console.warn('Auto-sync aggiornamento cedolino verso Lavoro non riuscito:', err);
+        });
+      } else {
+        // Sync holder / company changes on an already-parsed payslip if doc metadata changed
+        const linkedArt = latestHomeArticlesRef.current.find((a) => {
+          if (!isWorkPayslipArticle(a)) return false;
+          const p = articleToWorkPayslip(a);
+          return p?.sourceDocId === id;
+        });
+        const linkedPay = linkedArt ? articleToWorkPayslip(linkedArt) : null;
+        if (linkedPay) {
+          const newHolder = getCedolinoHolder(updatedDocRecord);
+          const newProvider =
+            updatedDocRecord.provider && updatedDocRecord.provider !== 'Datore di Lavoro'
+              ? updatedDocRecord.provider
+              : linkedPay.company;
+          if (
+            (newHolder && newHolder !== linkedPay.holder) ||
+            (newProvider && newProvider !== linkedPay.company)
+          ) {
+            const { id: existingId, ...rest } = linkedPay;
+            await handleUpsertWorkPayslip(
+              {
+                ...rest,
+                holder: newHolder || linkedPay.holder,
+                company: newProvider,
+              },
+              existingId,
+              { fromPdfParser: true }
+            );
+          }
+        }
+      }
+    }
   }
 
   async function handleSaveRecurringDocsConfig(cfg: RecurringDocumentsConfig) {
@@ -6254,8 +6507,252 @@ export default function App() {
     await handleAddArticle(vintedSaleToArticlePayload(sale), 'vinted');
   }
 
+  async function handleBatchAddVintedSales(
+    salesToImport: Omit<VintedSaleRecord, 'id'>[],
+    options?: { writeSeedMarker?: boolean; idPrefix?: string }
+  ): Promise<number> {
+    if (!user) return 0;
+    const basePath = `users/${user.uid}/homeArticles`;
+    const existingKeys = new Set(
+      latestHomeArticlesRef.current
+        .filter((a) => a.room === SYSTEM_ROOM_VINTED)
+        .map((a) => vintedSaleDedupeKey(articleToVintedSale(a)))
+    );
+
+    const uniqueToInsert: Omit<VintedSaleRecord, 'id'>[] = [];
+    for (const sale of salesToImport) {
+      const key = vintedSaleDedupeKey(sale);
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
+      uniqueToInsert.push(sale);
+    }
+
+    const shouldWriteMarker = Boolean(options?.writeSeedMarker);
+    if (uniqueToInsert.length === 0 && !shouldWriteMarker) return 0;
+
+    const prefix = (options?.idPrefix || 'vinted_imp').replace(/[^a-zA-Z0-9_-]/g, '');
+    const addedRecords: HomeArticleRecord[] = [];
+    const ops: { docId: string; payload: Record<string, unknown>; record?: HomeArticleRecord }[] = [];
+
+    uniqueToInsert.forEach((sale, idx) => {
+      const article = vintedSaleToArticlePayload(sale);
+      const docId = `${prefix}_${Date.now()}_${String(idx + 1).padStart(3, '0')}_${Math.random()
+        .toString(36)
+        .slice(2, 6)}`;
+      const payload: Record<string, unknown> = {
+        ownerId: user.uid,
+        name: article.name.slice(0, 80),
+        brand: article.brand.slice(0, 60),
+        model: article.model.slice(0, 80),
+        category: article.category,
+        room: article.room.slice(0, 60),
+        familyWarranty: Boolean(article.familyWarranty),
+        createdAt: serverTimestamp(),
+      };
+      if (article.purchaseDate?.trim()) {
+        payload.purchaseDate = article.purchaseDate.trim().slice(0, 20);
+      }
+      if (
+        typeof article.purchasePriceEur === 'number' &&
+        Number.isFinite(article.purchasePriceEur) &&
+        article.purchasePriceEur >= 0
+      ) {
+        payload.purchasePriceEur = Math.min(
+          1000000,
+          Math.round(article.purchasePriceEur * 100) / 100
+        );
+      }
+      if (article.serialNumber?.trim()) {
+        payload.serialNumber = article.serialNumber.trim().slice(0, 80);
+      }
+      if (article.specs?.trim()) {
+        payload.specs = article.specs.trim().slice(0, 240);
+      }
+      if (article.notes?.trim()) {
+        payload.notes = article.notes.trim().slice(0, 240);
+      }
+      if (article.manualExtractText?.trim()) {
+        payload.manualExtractText = article.manualExtractText.trim().slice(0, 12_000);
+      }
+      const record: HomeArticleRecord = { ...article, id: docId };
+      addedRecords.push(record);
+      ops.push({ docId, payload, record });
+    });
+
+    if (shouldWriteMarker) {
+      ops.push({
+        docId: VINTED_CSV_SEED_MARKER_ID,
+        payload: {
+          ownerId: user.uid,
+          name: 'Vinted CSV Seed 2026-07',
+          brand: 'Vinted',
+          model: 'seed-v1',
+          category: 'altro',
+          room: SYSTEM_ROOM_VINTED,
+          familyWarranty: true,
+          createdAt: serverTimestamp(),
+        },
+      });
+    }
+
+    for (let i = 0; i < ops.length; i += 400) {
+      const chunk = ops.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        if (op.record) {
+          const artDiff = diffHomeArticleFields(undefined, op.record, op.docId);
+          setSimulatedOpDetailHint(`${basePath}/${op.docId}`, {
+            title: op.record.name.slice(0, 80),
+            actionLabel: 'Importazione Vinted CSV',
+            groupKey: 'vinted_csv_import',
+            groupSection: 'Vinted',
+            groupTitle: 'Importazione vendite Vinted',
+            changedFields: artDiff.changedFields,
+            changedDetails: artDiff.changedDetails,
+          });
+        }
+        batch.set(doc(db, basePath, op.docId), op.payload);
+      }
+      await batch.commit();
+    }
+
+    if (addedRecords.length > 0) {
+      latestHomeArticlesRef.current = [...latestHomeArticlesRef.current, ...addedRecords];
+      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+        setHomeArticles((prev) => [...prev, ...addedRecords]);
+      }
+    }
+    return addedRecords.length;
+  }
+
   async function handleUpdateVintedSale(id: string, sale: Omit<VintedSaleRecord, 'id'>) {
     await handleUpdateArticle(id, vintedSaleToArticlePayload(sale));
+  }
+
+  async function handleSaveWorkProfile(profile: WorkCareerProfile) {
+    const docId = getWorkProfileDocId(profile.holder);
+    const holderPayslips = latestHomeArticlesRef.current
+      .filter((a) => isWorkPayslipArticle(a))
+      .map(articleToWorkPayslip)
+      .filter((x): x is WorkPayslipEntry => Boolean(x));
+    const { effectiveProfile } = computeLockedProfileFromPayslips(profile, holderPayslips);
+    await handleUpdateArticle(docId, workProfileToArticlePayload(effectiveProfile));
+  }
+
+  async function handleUpsertWorkPayslip(
+    entry: Omit<WorkPayslipEntry, 'id'>,
+    existingId?: string,
+    options?: { fromPdfParser?: boolean }
+  ) {
+    const targetId =
+      existingId && /^[a-zA-Z0-9_-]+$/.test(existingId)
+        ? existingId
+        : buildWorkPayslipDocId(entry);
+    const prevArt = latestHomeArticlesRef.current.find((a) => a.id === targetId);
+    const prevPay = prevArt ? articleToWorkPayslip(prevArt) : null;
+
+    // Enforce PDF-certified immutability: manual UI edits on a PDF payslip can only modify personal notes
+    const payloadEntry: Omit<WorkPayslipEntry, 'id'> =
+      prevPay?.parsedFromPdf && !options?.fromPdfParser
+        ? (() => {
+            const { id: _ignoreId, ...certifiedRest } = prevPay;
+            return {
+              ...certifiedRest,
+              notes: entry.notes,
+              updatedAtMs: Date.now(),
+            };
+          })()
+        : entry;
+
+    await handleUpdateArticle(targetId, workPayslipToArticlePayload(payloadEntry));
+  }
+
+  async function handleBatchUpsertWorkPayslips(
+    items: { entry: Omit<WorkPayslipEntry, 'id'>; id?: string }[]
+  ): Promise<number> {
+    if (!user || items.length === 0) return 0;
+    const basePath = `users/${user.uid}/homeArticles`;
+    const addedOrUpdated: HomeArticleRecord[] = [];
+    const ops: { docId: string; payload: Record<string, unknown>; record: HomeArticleRecord }[] = [];
+
+    for (const item of items) {
+      const docId =
+        item.id && /^[a-zA-Z0-9_-]+$/.test(item.id)
+          ? item.id
+          : buildWorkPayslipDocId(item.entry);
+      const article = workPayslipToArticlePayload(item.entry);
+      const payload: Record<string, unknown> = {
+        ownerId: user.uid,
+        name: article.name.slice(0, 80),
+        brand: article.brand.slice(0, 60),
+        model: article.model.slice(0, 80),
+        category: article.category,
+        room: article.room.slice(0, 60),
+        familyWarranty: Boolean(article.familyWarranty),
+        createdAt: serverTimestamp(),
+      };
+      if (article.purchaseDate?.trim()) {
+        payload.purchaseDate = article.purchaseDate.trim().slice(0, 20);
+      }
+      if (
+        typeof article.purchasePriceEur === 'number' &&
+        Number.isFinite(article.purchasePriceEur) &&
+        article.purchasePriceEur >= 0
+      ) {
+        payload.purchasePriceEur = Math.min(
+          1000000,
+          Math.round(article.purchasePriceEur * 100) / 100
+        );
+      }
+      if (article.serialNumber?.trim()) {
+        payload.serialNumber = article.serialNumber.trim().slice(0, 80);
+      }
+      if (article.specs?.trim()) {
+        payload.specs = article.specs.trim().slice(0, 240);
+      }
+      if (article.notes?.trim()) {
+        payload.notes = article.notes.trim().slice(0, 240);
+      }
+      if (article.manualExtractText?.trim()) {
+        payload.manualExtractText = article.manualExtractText.trim().slice(0, 12_000);
+      }
+      const record: HomeArticleRecord = { ...article, id: docId };
+      addedOrUpdated.push(record);
+      ops.push({ docId, payload, record });
+    }
+
+    for (let i = 0; i < ops.length; i += 400) {
+      const chunk = ops.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        const prev = latestHomeArticlesRef.current.find((a) => a.id === op.docId);
+        const artDiff = diffHomeArticleFields(prev, op.record, op.docId);
+        setSimulatedOpDetailHint(`${basePath}/${op.docId}`, {
+          title: op.record.name.slice(0, 80),
+          actionLabel: prev ? 'Aggiornamento cedolino' : 'Analisi cedolino PDF',
+          groupKey: 'lavoro_cedolini_batch',
+          groupSection: 'Lavoro',
+          groupTitle: 'Analisi cedolini PDF',
+          changedFields: artDiff.changedFields,
+          changedDetails: artDiff.changedDetails,
+        });
+        batch.set(doc(db, basePath, op.docId), op.payload);
+      }
+      await batch.commit();
+    }
+
+    const updatedMap = new Map(addedOrUpdated.map((r) => [r.id, r]));
+    latestHomeArticlesRef.current = [
+      ...latestHomeArticlesRef.current.filter((a) => !updatedMap.has(a.id)),
+      ...addedOrUpdated,
+    ];
+    if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
+      setHomeArticles((prev) => [
+        ...prev.filter((a) => !updatedMap.has(a.id)),
+        ...addedOrUpdated,
+      ]);
+    }
+    return addedOrUpdated.length;
   }
 
   async function handleUploadLinkedDocument(
@@ -6265,6 +6762,7 @@ export default function App() {
       isOlderVersion?: boolean;
       replacesDocId?: string;
       extractedText?: string;
+      denseText?: string;
       carData?: ParsedCarStructuredData;
     }
   ): Promise<HomeDocumentRecord> {
@@ -6431,6 +6929,15 @@ export default function App() {
         );
       }
       await syncDocumentSideEffects(syncPlan, snap, preAllocatedRemId);
+      if (isCedolinoDocument(uploadedRecord)) {
+        await syncUploadedCedolinoToWork(uploadedRecord, {
+          file,
+          extractedText: options?.extractedText,
+          denseText: options?.denseText,
+        }).catch((err) => {
+          console.warn('Auto-sync cedolino PDF verso Lavoro non riuscito:', err);
+        });
+      }
       return uploadedRecord;
     } catch (error) {
       await deleteVaultFiles([attachmentKey], user.uid);
@@ -6847,6 +7354,125 @@ export default function App() {
     [homeArticles]
   );
 
+  const cedolinoDocuments = useMemo(
+    () => homeDocuments.filter((d) => isCedolinoDocument(d)),
+    [homeDocuments]
+  );
+
+  const workPayslips = useMemo<WorkPayslipEntry[]>(
+    () =>
+      homeArticles
+        .filter((a) => isWorkPayslipArticle(a))
+        .map(articleToWorkPayslip)
+        .filter((x): x is WorkPayslipEntry => Boolean(x)),
+    [homeArticles]
+  );
+
+  const workProfileResolution = useMemo<{
+    profiles: Record<WorkHolderId, WorkCareerProfile>;
+    locks: Record<WorkHolderId, Partial<Record<WorkLockableProfileField, WorkProfileFieldLock>>>;
+  }>(() => {
+    const rawMaurizio = articleToWorkProfile(
+      homeArticles.find(
+        (a) => a.room === SYSTEM_ROOM_LAVORO && a.id === getWorkProfileDocId('maurizio')
+      ),
+      'maurizio'
+    );
+    const rawRoberta = articleToWorkProfile(
+      homeArticles.find(
+        (a) => a.room === SYSTEM_ROOM_LAVORO && a.id === getWorkProfileDocId('roberta')
+      ),
+      'roberta'
+    );
+    const resM = computeLockedProfileFromPayslips(rawMaurizio, workPayslips);
+    const resR = computeLockedProfileFromPayslips(rawRoberta, workPayslips);
+    return {
+      profiles: {
+        maurizio: resM.effectiveProfile,
+        roberta: resR.effectiveProfile,
+      },
+      locks: {
+        maurizio: resM.lockedFields,
+        roberta: resR.lockedFields,
+      },
+    };
+  }, [homeArticles, workPayslips]);
+
+  const workProfiles = workProfileResolution.profiles;
+  const workProfileLocks = workProfileResolution.locks;
+
+  // Automatic catch-up & deep upgrade of Vault cedolini into Lavoro whenever Vault is unlocked
+  useEffect(() => {
+    if (vaultCryptoState.unlocked && !prevVaultUnlockedRef.current) {
+      cedolinoAutoSyncAttemptedRef.current.clear();
+    }
+    prevVaultUnlockedRef.current = vaultCryptoState.unlocked;
+  }, [vaultCryptoState.unlocked]);
+
+  useEffect(() => {
+    if (
+      !authReady ||
+      !user ||
+      !canEdit ||
+      !homeArticlesLoaded ||
+      cedolinoDocuments.length === 0 ||
+      isFirestoreQuotaExceededActive()
+    ) {
+      return;
+    }
+    if (vaultCryptoState.configured && !vaultCryptoState.unlocked) {
+      return;
+    }
+    if (cedolinoAutoSyncInFlightRef.current) return;
+
+    const payslipBySourceId = new Map<string, WorkPayslipEntry>();
+    for (const p of workPayslips) {
+      if (p.sourceDocId) payslipBySourceId.set(p.sourceDocId, p);
+    }
+
+    const candidates = cedolinoDocuments.filter((d) => {
+      if (!d.attachmentKey) return false;
+      if (cedolinoAutoSyncAttemptedRef.current.has(d.id)) return false;
+      const existing = payslipBySourceId.get(d.id);
+      if (!existing) return true;
+      return (existing.deepVersion || 0) < CURRENT_PAYSLIP_DEEP_VERSION;
+    });
+
+    if (candidates.length === 0) return;
+
+    cedolinoAutoSyncInFlightRef.current = true;
+    for (const c of candidates) {
+      cedolinoAutoSyncAttemptedRef.current.add(c.id);
+    }
+
+    void (async () => {
+      try {
+        const batchItems: { entry: Omit<WorkPayslipEntry, 'id'>; id?: string }[] = [];
+        for (const docRec of candidates) {
+          const built = await buildDeepPayslipFromSource(docRec);
+          if (built) batchItems.push(built);
+        }
+        if (batchItems.length > 0) {
+          await handleBatchUpsertWorkPayslips(batchItems);
+        }
+      } catch (err) {
+        console.warn('Sync automatico cedolini Vault → Lavoro:', err);
+      } finally {
+        cedolinoAutoSyncInFlightRef.current = false;
+      }
+    })();
+  }, [
+    authReady,
+    user,
+    canEdit,
+    homeArticlesLoaded,
+    cedolinoDocuments,
+    workPayslips,
+    vaultCryptoState.configured,
+    vaultCryptoState.unlocked,
+    vaultRevision,
+  ]);
+
   const recurringDocsConfig = useMemo(
     () => articleToRecurringConfig(homeArticles),
     [homeArticles]
@@ -6937,6 +7563,37 @@ export default function App() {
       }
     );
   }, [user, homeArticlesLoaded, homeArticles]);
+
+  // Auto-seed Vinted CSV sold items once for owner if not yet persisted
+  useEffect(() => {
+    if (
+      !user ||
+      !canEdit ||
+      !homeArticlesLoaded ||
+      !homeArticlesServerSynced ||
+      vintedCsvSeededRef.current
+    ) {
+      return;
+    }
+    if (isFirestoreWritesDisabled()) return;
+    const rawDocs = rawSnapshotsRef.current.homeArticles || [];
+    if (rawDocs.some((d) => d.id === VINTED_CSV_SEED_MARKER_ID)) {
+      vintedCsvSeededRef.current = true;
+      return;
+    }
+    vintedCsvSeededRef.current = true;
+    const existingSales = latestHomeArticlesRef.current
+      .filter((a) => a.room === SYSTEM_ROOM_VINTED)
+      .map(articleToVintedSale);
+    const missing = getMissingVintedSeedSales(existingSales);
+    void handleBatchAddVintedSales(missing, {
+      writeSeedMarker: true,
+      idPrefix: 'vinted_csv',
+    }).catch((err) => {
+      vintedCsvSeededRef.current = false;
+      console.warn('Auto-seed vendite Vinted CSV saltato:', err);
+    });
+  }, [user, canEdit, homeArticlesLoaded, homeArticlesServerSynced]);
 
   const vmcDaysMap = useMemo(() => {
     const map = new Map<string, boolean>();
@@ -7664,6 +8321,8 @@ export default function App() {
       carLogs,
       reminders,
       vintedSales,
+      workProfiles,
+      workPayslips,
       groceries: groceryProducts,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -7834,7 +8493,7 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 p-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <nav className="flex-1 p-3 pb-2 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = activeNav === item.id;
@@ -7875,10 +8534,47 @@ export default function App() {
                 );
               })}
             </nav>
-            <PWAInstallButton
-              variant="drawer"
-              containerClassName="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-800"
-            />
+            <div className="border-t border-slate-200 dark:border-slate-800 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <PWAInstallButton variant="drawer" containerClassName="px-3 pt-2.5 pb-1" />
+              <div className="px-3 pt-2 pb-0.5">
+                {user ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                        {user.displayName || 'Proprietario'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {user.email}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        void handleSignOut();
+                      }}
+                      aria-label="Esci"
+                      title="Esci"
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10 rounded-xl transition-colors shrink-0"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Esci</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      handleSignIn();
+                    }}
+                    className="w-full min-h-[44px] flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 dark:text-slate-950 dark:bg-brand-400 dark:hover:bg-brand-300 rounded-xl transition-colors"
+                  >
+                    <span>Accedi con Google</span>
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -8624,8 +9320,27 @@ export default function App() {
               readOnly={!canEdit}
               onSignIn={handleSignIn}
               onAddSale={handleAddVintedSale}
+              onBatchAddSales={(items) => handleBatchAddVintedSales(items)}
               onUpdateSale={handleUpdateVintedSale}
               onDeleteSale={handleDeleteArticle}
+            />
+          )}
+
+          {activeNav === 'lavoro' && (
+            <WorkCareerView
+              profiles={workProfiles}
+              profileLocks={workProfileLocks}
+              payslips={workPayslips}
+              cedolinoDocuments={cedolinoDocuments}
+              ownerUid={activeUid}
+              userEmail={user?.email || null}
+              readOnly={!canEdit}
+              onSignIn={handleSignIn}
+              onSaveProfile={handleSaveWorkProfile}
+              onUpsertPayslip={handleUpsertWorkPayslip}
+              onDeleteEntry={handleDeleteArticle}
+              onSaveVaultE2eeConfig={handleSaveVaultE2eeConfig}
+              onOpenDocuments={() => navigateToSection('documenti')}
             />
           )}
 
@@ -8691,6 +9406,7 @@ export default function App() {
                 groceries: groceryProducts.length,
                 reminders: reminders.length,
                 vintedSales: vintedSales.length,
+                workPayslips: workPayslips.length,
               }}
             />
           )}

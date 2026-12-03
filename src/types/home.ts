@@ -12,6 +12,7 @@ export type NavSection =
   | 'ricerche'
   | 'documenti'
   | 'macchina'
+  | 'lavoro'
   | 'promemoria'
   | 'vinted'
   | 'spesa'
@@ -623,4 +624,126 @@ export interface VintedSaleRecord {
   notes?: string;
 }
 
+export type WorkHolderId = 'maurizio' | 'roberta';
+
+export interface WorkRalHistoryItem {
+  year: number;
+  ralEur: number;
+  netAnnualEur?: number;
+  company?: string;
+  level?: string;
+  notes?: string;
+}
+
+export type WorkLockableProfileField =
+  | 'companyName'
+  | 'contractType'
+  | 'ccnlName'
+  | 'currentLevel'
+  | 'workStartYear'
+  | 'tfrDestination'
+  | 'fondoPensioneName'
+  | 'mensilitaCount';
+
+export interface WorkProfileFieldLock {
+  value: string | number;
+  sourceLabel: string;
+  sourceDocId?: string;
+}
+
+export interface WorkCareerProfile {
+  holder: WorkHolderId;
+  birthYear: number;
+  gender: 'M' | 'F';
+  workStartYear: number;
+  priorContributiveYears: number;
+  priorInpsMontanteEur: number;
+  contractType: 'indeterminato' | 'determinato' | 'pa' | 'apprendistato' | 'autonomo';
+  ccnlName?: string;
+  companyName?: string;
+  currentLevel?: string;
+  mensilitaCount: 12 | 13 | 14;
+  tfrDestination: 'azienda' | 'inps_tesoreria' | 'fondo_pensione';
+  fondoPensioneName?: string;
+  fondoPensioneBalanceEur: number;
+  fondoPensioneExtraPct: number;
+  expectedSalaryGrowthPct: number;
+  expectedPilGrowthPct: number;
+  expectedFundYieldPct: number;
+  targetRetirementAge: number;
+  ralHistory: WorkRalHistoryItem[];
+}
+
+export interface WorkPayslipFixedElement {
+  label: string;
+  amountEur: number;
+}
+
+export interface WorkPayslipLineItem {
+  code?: string;
+  description: string;
+  quantityOrBase?: string;
+  competenzeEur?: number;
+  trattenuteEur?: number;
+}
+
+export interface WorkPayslipLeaveBalance {
+  feriePrev?: number;
+  ferieMaturate?: number;
+  ferieGodute?: number;
+  ferieResiduo?: number;
+  rolPrev?: number;
+  rolMaturate?: number;
+  rolGodute?: number;
+  rolResiduo?: number;
+  exFestResiduo?: number;
+  unit?: 'ore' | 'giorni';
+}
+
+export interface WorkPayslipEntry {
+  id: string;
+  holder: WorkHolderId;
+  year: number;
+  month: number; // 1-12 (o 12 per Tredicesima / 6-7 per Quattordicesima se associata, oppure 13/14 per cedolino dedicato)
+  specialTag?: 'Tredicesima' | 'Quattordicesima' | null;
+  sourceDocId?: string;
+  deepVersion?: number;
+  netPayEur: number;
+  grossPayEur?: number;
+  totalDeductionsEur?: number;
+  taxableInpsEur?: number;
+  taxableIrpefEur?: number;
+  irpefPaidEur?: number;
+  irpefGrossEur?: number;
+  irpefDeductionsEur?: number;
+  regionalSurtaxEur?: number;
+  municipalSurtaxEur?: number;
+  inpsWorkerEur?: number;
+  tfrMonthEur?: number;
+  tfrFundTotalEur?: number;
+  overtimeEur?: number;
+  ytdGrossEur?: number;
+  ytdInpsEur?: number;
+  ytdIrpefEur?: number;
+  company?: string;
+  contractType?: WorkCareerProfile['contractType'];
+  ccnlName?: string;
+  level?: string;
+  hireDate?: string;
+  hireYear?: number;
+  partTimePct?: number;
+  workedDays?: number;
+  workedHours?: number;
+  tfrDestinationDetected?: WorkCareerProfile['tfrDestination'];
+  fondoPensioneName?: string;
+  mensilitaDetected?: 12 | 13 | 14;
+  paymentDate?: string;
+  ibanMasked?: string;
+  fixedElements?: WorkPayslipFixedElement[];
+  lineItems?: WorkPayslipLineItem[];
+  leaveBalances?: WorkPayslipLeaveBalance;
+  notes?: string;
+  parsedFromPdf?: boolean;
+  updatedAtMs?: number;
+}
 

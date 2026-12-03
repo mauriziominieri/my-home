@@ -149,9 +149,19 @@ interface PdfTextChunkItem {
   fontSize: number;
 }
 
+export interface PdfLayoutChunk {
+  str: string;
+  x: number;
+  xEnd: number;
+  y: number;
+  page: number;
+}
+
 export interface PdfExtractedInspection {
   text: string;
   denseText: string;
+  layoutText?: string;
+  layoutRows?: PdfLayoutChunk[][];
   metadataText: string;
   pdfDate: Date | null;
 }

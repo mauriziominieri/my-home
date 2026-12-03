@@ -221,6 +221,7 @@ interface DocumentsViewProps {
     options?: {
       isOlderVersion?: boolean;
       extractedText?: string;
+      denseText?: string;
       carData?: ParsedCarStructuredData;
     }
   ) => Promise<string | void>;
@@ -229,6 +230,7 @@ interface DocumentsViewProps {
     doc: Omit<HomeDocumentRecord, 'id'>,
     options?: {
       extractedText?: string;
+      denseText?: string;
       carData?: ParsedCarStructuredData;
       explicitReminderLinkChange?: boolean;
     }
@@ -242,6 +244,7 @@ interface DocumentsViewProps {
       isOlderVersion?: boolean;
       replacesDocId?: string;
       extractedText?: string;
+      denseText?: string;
       carData?: ParsedCarStructuredData;
     }
   ) => Promise<void>;
@@ -1746,7 +1749,7 @@ export function DocumentsView({
         if (isPdf) {
           try {
             const bytes = new Uint8Array(await file.arrayBuffer());
-            const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 4);
+            const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 6);
             extractedText = inspected.text;
             denseText = inspected.denseText;
             metadataText = inspected.metadataText;
@@ -1818,26 +1821,34 @@ export function DocumentsView({
             : (holderConfiguredProvider && holderConfiguredProvider !== 'Datore di Lavoro'
                 ? holderConfiguredProvider
                 : template.provider) || 'Datore di Lavoro';
-        await onAddDocument({
-          title: resolvedTitle,
-          category: 'Identità & Fisco',
-          provider: finalProvider.slice(0, 80),
-          referenceCode: buildRecurringDocumentRef('cedolino', resolvedHolder),
-          issueDate:
-            effectiveParsed.issueDate ||
-            `01/${String(finalMonth).padStart(2, '0')}/${finalYear}`,
-          expiryDate: undefined,
-          fileName: stored.fileName,
-          fileMime: stored.mimeType || (isPdf ? 'application/pdf' : 'application/octet-stream'),
-          fileSize: stored.size,
-          attachmentKey,
-          pinned: false,
-          encrypted: true,
-        });
+        await onAddDocument(
+          {
+            title: resolvedTitle,
+            category: 'Identità & Fisco',
+            provider: finalProvider.slice(0, 80),
+            referenceCode: buildRecurringDocumentRef('cedolino', resolvedHolder),
+            issueDate:
+              effectiveParsed.issueDate ||
+              `01/${String(finalMonth).padStart(2, '0')}/${finalYear}`,
+            expiryDate: undefined,
+            fileName: stored.fileName,
+            fileMime: stored.mimeType || (isPdf ? 'application/pdf' : 'application/octet-stream'),
+            fileSize: stored.size,
+            attachmentKey,
+            pinned: false,
+            encrypted: true,
+          },
+          extractedText || denseText
+            ? {
+                ...(extractedText ? { extractedText } : {}),
+                ...(denseText ? { denseText } : {}),
+              }
+            : undefined
+        );
         await reloadVaultMeta();
         const monthLabel = ITALIAN_MONTHS[finalMonth - 1];
         setStatusNotice(
-          `${resolvedTitle} cifrato (E2EE) e salvato automaticamente in Periodici → Cedolini${holderLabel ? ` · ${holderLabel}` : ''} (${finalYear} · ${monthLabel}).`
+          `${resolvedTitle} cifrato (E2EE) e salvato in Periodici → Cedolini${holderLabel ? ` · ${holderLabel}` : ''} (${finalYear} · ${monthLabel}) con aggiornamento automatico di Lavoro.`
         );
         return;
       } catch (err) {
@@ -2216,6 +2227,7 @@ export function DocumentsView({
 
       let cloudInfo = '';
       let extractedCarPdfText = '';
+      let extractedDensePdfText = '';
       let extractedCarAiData: ParsedCarStructuredData | undefined;
       const isCarCandidateForUpload =
         category === 'Auto & Veicoli' ||
@@ -2269,15 +2281,21 @@ export function DocumentsView({
           pendingFile.type === 'application/pdf' || /\.pdf$/i.test(pendingFile.name);
         const isImage = pendingFile.type.startsWith('image/');
         let scannedCarImageBase64 = '';
-        if (isPdf && isCarCandidateForUpload && !isCedolinoSubmit) {
+        if (isPdf && (isCarCandidateForUpload || isCedolinoSubmit)) {
           try {
             const bytes = new Uint8Array(await pendingFile.arrayBuffer());
-            extractedCarPdfText = (await extractPdfTextFromBytes(bytes, 10)).trim();
-            if (extractedCarPdfText.length < 60 && !isSensitiveUpload) {
+            const inspected = await extractPdfTextAndMetadataFromBytes(
+              bytes,
+              isCedolinoSubmit ? 6 : 10
+            );
+            extractedCarPdfText = inspected.text.trim();
+            extractedDensePdfText = inspected.denseText.trim();
+            if (isCarCandidateForUpload && !isCedolinoSubmit && extractedCarPdfText.length < 60 && !isSensitiveUpload) {
               scannedCarImageBase64 = (await renderPdfPagesToJpegDataUrl(bytes, 2)) || '';
             }
           } catch {
             extractedCarPdfText = '';
+            extractedDensePdfText = '';
           }
         } else if (isImage && isCarCandidateForUpload && !isSensitiveUpload) {
           try {
@@ -2483,9 +2501,10 @@ export function DocumentsView({
                 : '';
 
       const docActionOptions =
-        extractedCarPdfText || parsedCarDataForSync || editingDoc
+        extractedCarPdfText || extractedDensePdfText || parsedCarDataForSync || editingDoc
           ? {
               ...(extractedCarPdfText ? { extractedText: extractedCarPdfText } : {}),
+              ...(extractedDensePdfText ? { denseText: extractedDensePdfText } : {}),
               ...(parsedCarDataForSync ? { carData: parsedCarDataForSync } : {}),
               ...(editingDoc ? { explicitReminderLinkChange: true } : {}),
             }
@@ -3014,7 +3033,8 @@ export function DocumentsView({
     matchedProduct?: ProductResearchRecord | null,
     attachType?: ArticleAttachmentType,
     cloudUrlValue?: string,
-    extractedText?: string
+    extractedText?: string,
+    denseText?: string
   ): Promise<{
     docTitle: string;
     category: HomeDocumentCategory;
@@ -3259,9 +3279,10 @@ export function DocumentsView({
     };
 
     const syncOptions =
-      extractedText || parsedCarDataForSync
+      extractedText || denseText || parsedCarDataForSync
         ? {
             ...(extractedText ? { extractedText } : {}),
+            ...(denseText ? { denseText } : {}),
             ...(parsedCarDataForSync ? { carData: parsedCarDataForSync } : {}),
           }
         : undefined;
@@ -3573,7 +3594,8 @@ export function DocumentsView({
             matchedProduct,
             attachType,
             undefined,
-            extractedText
+            extractedText,
+            denseText
           );
 
           const importSyncTag = savedInfo.isCarSync

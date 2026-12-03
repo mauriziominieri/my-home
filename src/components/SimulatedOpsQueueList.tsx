@@ -241,6 +241,7 @@ function resolveOpGroupMeta(
         docId.startsWith('spesa_') ||
         docId.startsWith('rem_') ||
         docId.startsWith('vinted_') ||
+        docId.startsWith('lavoro_') ||
         docId.startsWith('car_') ||
         docId.startsWith('telemetry_') ||
         docId === 'app_settings_state' ||

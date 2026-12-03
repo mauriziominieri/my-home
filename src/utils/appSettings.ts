@@ -51,6 +51,7 @@ const VALID_START_SECTIONS: readonly DefaultStartSection[] = [
   'macchina',
   'promemoria',
   'vinted',
+  'lavoro',
   'spesa',
   'info',
   'impostazioni',

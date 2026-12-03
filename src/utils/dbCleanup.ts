@@ -50,6 +50,8 @@ import { RECURRING_DOCS_CONFIG_DOC_ID } from './recurringDocuments';
 import { VAULT_E2EE_CONFIG_DOC_ID } from './vaultCrypto';
 import { SYSTEM_ROOM_TELEMETRY } from './telemetrySync';
 import { SYSTEM_ROOM_VINTED } from './vintedStore';
+import { VINTED_CSV_SEED_MARKER_ID } from './vintedCsvSeed';
+import { SYSTEM_ROOM_LAVORO } from './workCareerStore';
 
 const ACTIVE_HOME_ARTICLES_SYSTEM_ROOMS = new Set<string>([
   SYSTEM_ROOM_CAR,
@@ -57,6 +59,7 @@ const ACTIVE_HOME_ARTICLES_SYSTEM_ROOMS = new Set<string>([
   SYSTEM_ROOM_GROCERY_META,
   SYSTEM_ROOM_DOCUMENTS,
   SYSTEM_ROOM_VINTED,
+  SYSTEM_ROOM_LAVORO,
   SYSTEM_ROOM_REMINDERS,
   SYSTEM_ROOM_CLIMATE_AUTO,
   SYSTEM_ROOM_TELEMETRY,
@@ -66,6 +69,7 @@ const ACTIVE_HOME_ARTICLES_SYSTEM_ROOMS = new Set<string>([
 
 const ACTIVE_HOME_ARTICLES_SPECIAL_IDS = new Set<string>([
   'grocery_seed_v1_done',
+  VINTED_CSV_SEED_MARKER_ID,
   GROCERY_SHOPPING_LIST_DOC_ID,
   CAR_PROFILE_ID,
   CAR_POLICY_ID,
@@ -127,6 +131,7 @@ function isProtectedSystemArticle(id: string, room: string): boolean {
     id.startsWith('rem_') ||
     id.startsWith('spesa_') ||
     id.startsWith('vinted_') ||
+    id.startsWith('lavoro_') ||
     id.startsWith('telemetry_')
   ) {
     return true;

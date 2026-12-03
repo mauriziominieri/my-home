@@ -243,6 +243,7 @@ interface SettingsViewProps {
     carLogs: number;
     reminders?: number;
     vintedSales?: number;
+    workPayslips?: number;
     groceries: number;
   };
 }
@@ -267,6 +268,7 @@ const START_SECTION_OPTIONS: { value: DefaultStartSection; label: string }[] = [
   { value: 'macchina', label: 'Macchina' },
   { value: 'promemoria', label: 'Promemoria' },
   { value: 'vinted', label: 'Vinted' },
+  { value: 'lavoro', label: 'Lavoro' },
   { value: 'spesa', label: 'Spesa' },
   { value: 'info', label: 'Info Utili' },
 ];

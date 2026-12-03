@@ -658,11 +658,13 @@ function describePathSectionAndTitle(
             ? 'Promemoria'
             : room === '__vinted__' || docId.startsWith('vinted_')
               ? 'Vinted'
-              : room === '__documenti__' || docId.startsWith('doc_') || docId.startsWith('resdoc_') || docId.startsWith('artdoc_')
-                ? 'Documenti'
-                : room === '__macchina__' || docId.startsWith('car_')
-                  ? 'Macchina'
-                  : 'Archivio';
+              : room === '__lavoro__' || docId.startsWith('lavoro_')
+                ? 'Lavoro'
+                : room === '__documenti__' || docId.startsWith('doc_') || docId.startsWith('resdoc_') || docId.startsWith('artdoc_')
+                  ? 'Documenti'
+                  : room === '__macchina__' || docId.startsWith('car_')
+                    ? 'Macchina'
+                    : 'Archivio';
     const title =
       docId === 'grocery_shopping_list_state'
         ? String(hintedTitle || data?.name || docId)
