@@ -280,15 +280,20 @@ export function formatCedolinoTitle(params: {
   specialTag?: 'Tredicesima' | 'Quattordicesima' | null;
   holder?: CedolinoHolder | null;
 }): string {
+  const effectiveSpecialTag: 'Tredicesima' | 'Quattordicesima' | null =
+    params.specialTag ??
+    (params.month === 13 ? 'Tredicesima' : params.month === 14 ? 'Quattordicesima' : null);
   const monthName =
     params.month && params.month >= 1 && params.month <= 12
       ? ITALIAN_MONTHS[params.month - 1]
       : null;
   let base = 'Cedolino / Busta Paga';
-  if (monthName && params.year) {
+  if (effectiveSpecialTag && params.year) {
+    base = `Cedolino ${effectiveSpecialTag} ${params.year}`;
+  } else if (effectiveSpecialTag) {
+    base = `Cedolino ${effectiveSpecialTag}`;
+  } else if (monthName && params.year) {
     base = `Cedolino ${monthName} ${params.year}`;
-  } else if (params.specialTag && params.year) {
-    base = `Cedolino ${params.specialTag} ${params.year}`;
   } else if (params.year) {
     base = `Cedolino ${params.year}`;
   } else if (monthName) {
@@ -809,10 +814,97 @@ export function parsePayslipDocumentText(
   let year: number | null = null;
   let specialTag: 'Tredicesima' | 'Quattordicesima' | null = null;
 
+  const detectSpecialTagInBodyOrHeader = (
+    text: string,
+    mode: 'anchor' | 'full' | 'filename'
+  ): 'Tredicesima' | 'Quattordicesima' | null => {
+    if (!text) return null;
+    if (mode === 'filename') {
+      if (
+        /\btredicesim[ao]\b|\b13(?:[ª°^]|ma|esim[ao]|a(?=\b|[_\-.]))|\bgratifica[_\-\s]*natalizia\b|\bmese[_\-\s]*13\b|(?:^|[^\d\/.\-])13[_\-.]20[1-3]\d(?=$|[^\d])|(?:^|[^\d\/.\-])20[1-3]\d[_\-.]13(?=$|[^\d])/i.test(
+          text
+        )
+      ) {
+        return 'Tredicesima';
+      }
+      if (
+        /\bquattordicesim[ao]\b|\b14(?:[ª°^]|ma|esim[ao]|a(?=\b|[_\-.]))|\bmese[_\-\s]*14\b|(?:^|[^\d\/.\-])14[_\-.]20[1-3]\d(?=$|[^\d])|(?:^|[^\d\/.\-])20[1-3]\d[_\-.]14(?=$|[^\d])/i.test(
+          text
+        )
+      ) {
+        return 'Quattordicesima';
+      }
+      return null;
+    }
+
+    // In anchors ("Periodo: Tredicesima 2025", "Mese: 13/2025")
+    if (mode === 'anchor') {
+      if (
+        /\btredicesim[ao]\b|\b13[\s°ª^]*(?:ma|esim[ao]|a)?\s*mensilit[aà]?\b|\b13(?:[ª°^]|ma|esim[ao])\b|\bgratifica\s+natalizia\b|\bmese\s*[:\-]?\s*13\b|(?:^|[^\d\/.\-])13\s*[\/\-.]\s*20[1-3]\d(?![\/\-.]\d|\d)|(?:^|[^\d\/.\-])20[1-3]\d\s*[\/\-.]\s*13(?![\/\-.]\d|\d)/i.test(
+          text
+        ) &&
+        !/\b(?:rate[oi]|matur\w*|accant\w*|quota|n\.?\s*mensilit)\b[^;\n]{0,20}\b(?:13|tredicesim)/i.test(
+          text
+        )
+      ) {
+        return 'Tredicesima';
+      }
+      if (
+        /\bquattordicesim[ao]\b|\b14[\s°ª^]*(?:ma|esim[ao]|a)?\s*mensilit[aà]?\b|\b14(?:[ª°^]|ma|esim[ao])\b|\bmese\s*[:\-]?\s*14\b|(?:^|[^\d\/.\-])14\s*[\/\-.]\s*20[1-3]\d(?![\/\-.]\d|\d)|(?:^|[^\d\/.\-])20[1-3]\d\s*[\/\-.]\s*14(?![\/\-.]\d|\d)/i.test(
+          text
+        ) &&
+        !/\b(?:rate[oi]|matur\w*|accant\w*|quota|n\.?\s*mensilit)\b[^;\n]{0,20}\b(?:14|quattordicesim)/i.test(
+          text
+        )
+      ) {
+        return 'Quattordicesima';
+      }
+      return null;
+    }
+
+    // Full PDF text check: look for period 13/YYYY or explicit Tredicesima/Gratifica Natalizia body lines
+    // while avoiding false positives from ordinary months containing "13 mensilita" or "rateo 13a".
+    const hasExplicitPeriod13 =
+      /\bmese\s*(?:di\s*(?:retribuzione|competenza|paga|riferimento))?\s*[:\-]?\s*13\b|(?:^|[^\d\/.\-])13\s*[\/\-.]\s*20[1-3]\d(?![\/\-.]\d|\d)|(?:^|[^\d\/.\-])20[1-3]\d\s*[\/\-.]\s*13(?![\/\-.]\d|\d)/i.test(
+        text
+      );
+    if (hasExplicitPeriod13) return 'Tredicesima';
+
+    const hasExplicitPeriod14 =
+      /\bmese\s*(?:di\s*(?:retribuzione|competenza|paga|riferimento))?\s*[:\-]?\s*14\b|(?:^|[^\d\/.\-])14\s*[\/\-.]\s*20[1-3]\d(?![\/\-.]\d|\d)|(?:^|[^\d\/.\-])20[1-3]\d\s*[\/\-.]\s*14(?![\/\-.]\d|\d)/i.test(
+        text
+      );
+    if (hasExplicitPeriod14) return 'Quattordicesima';
+
+    const hasOrdinaryMonthlySalaryLine =
+      /(?:^|\n|\s)(?:[0-2]\s+){0,2}[a-z]?\d{3,5}\s+(?:stipendio|retribuzione\s+ordinaria|paga\s+base|ore\s+ordinarie)\b/i.test(
+        text
+      ) || /\b(?:retribuzione\s+ordinaria|stipendio\s+tabellare\s+ordinario)\b/i.test(text);
+
+    const hasStrongTredicesimaLineOrHeader =
+      /(?:^|\n)[^\n]{0,40}\b(?:tredicesim[ao]|13[\s°ª^]*(?:ma|esim[ao])\s*mensilit[aà]?|13[ª°^]\s*mensilit[aà]?|gratifica\s+natalizia)\b[^\n]{0,40}(?:\n|$)/i.test(
+        text.replace(/\b(?:rate[oi]|accanton\w*|matur\w*|quota)\b[^\n]{0,50}/gi, ' ')
+      );
+
+    if (hasStrongTredicesimaLineOrHeader && !hasOrdinaryMonthlySalaryLine) {
+      return 'Tredicesima';
+    }
+
+    const hasStrongQuattordicesimaLineOrHeader =
+      /(?:^|\n)[^\n]{0,40}\b(?:quattordicesim[ao]|14[\s°ª^]*(?:ma|esim[ao])\s*mensilit[aà]?|14[ª°^]\s*mensilit[aà]?)\b[^\n]{0,40}(?:\n|$)/i.test(
+        text.replace(/\b(?:rate[oi]|accanton\w*|matur\w*|quota)\b[^\n]{0,50}/gi, ' ')
+      );
+    if (hasStrongQuattordicesimaLineOrHeader && !hasOrdinaryMonthlySalaryLine) {
+      return 'Quattordicesima';
+    }
+
+    return null;
+  };
+
   const extractMonthYearFromSegment = (
     seg: string,
     allowExtended: boolean
-  ): { m: number | null; y: number | null } => {
+  ): { m: number | null; y: number | null; tag?: 'Tredicesima' | 'Quattordicesima' } => {
     const cleanSeg = seg.replace(/[_]+/g, ' ');
 
     // 1. "Febbraio 2026", "Febbraio2026", "Feb '26", "Febbraio 26", "Feb-2026"
@@ -839,6 +931,40 @@ export function parsePayslipDocumentText(
       const m = italianMonthTokenToNumber(yearName[2]);
       const y = normalizeYearToken(yearName[1]);
       if (m && y) return { m, y };
+    }
+
+    // 2B. "Tredicesima 2025", "13/2025", "2025/13", "Quattordicesima 2025", "14/2025"
+    const specialNameYear = cleanSeg.match(
+      /(?:^|[^a-z0-9])(tredicesim[ao]|quattordicesim[ao]|gratifica\s+natalizia)\s*(?:[\/.\-\s'’]|del|anno)*\s*(20[1-3]\d|[1-3]\d)(?=$|[^0-9])/i
+    );
+    if (specialNameYear) {
+      const y = normalizeYearToken(specialNameYear[2]);
+      if (y) {
+        const is14 = /quattordicesim/i.test(specialNameYear[1]);
+        return { m: is14 ? 6 : 12, y, tag: is14 ? 'Quattordicesima' : 'Tredicesima' };
+      }
+    }
+    const specialMmYyyy = cleanSeg.match(
+      /(?:^|[^\d\/.\-])(13|14)\s*[\/\-.]\s*(20[1-3]\d)(?![\/\-.]\d|\d)/
+    );
+    if (specialMmYyyy) {
+      const code = Number(specialMmYyyy[1]);
+      return {
+        m: code === 14 ? 6 : 12,
+        y: Number(specialMmYyyy[2]),
+        tag: code === 14 ? 'Quattordicesima' : 'Tredicesima',
+      };
+    }
+    const specialYyyyMm = cleanSeg.match(
+      /(?:^|[^\d\/.\-])(20[1-3]\d)\s*[\/\-.]\s*(13|14)(?![\/\-.]\d|\d)/
+    );
+    if (specialYyyyMm) {
+      const code = Number(specialYyyyMm[2]);
+      return {
+        m: code === 14 ? 6 : 12,
+        y: Number(specialYyyyMm[1]),
+        tag: code === 14 ? 'Quattordicesima' : 'Tredicesima',
+      };
     }
 
     // 3. Explicit standalone "02/2026", "02-2026", "02.2026" (must NOT be part of DD/MM/YYYY)
@@ -911,12 +1037,11 @@ export function parsePayslipDocumentText(
       let anchorMatch: RegExpExecArray | null;
       while ((anchorMatch = anchorRx.exec(variant)) !== null) {
         const windowStr = variant.slice(anchorMatch.index, anchorMatch.index + 260);
-        if (/tredicesima|13[aª°]?\s*mensilit/i.test(windowStr)) {
-          specialTag = specialTag || 'Tredicesima';
-        } else if (/quattordicesima|14[aª°]?\s*mensilit/i.test(windowStr)) {
-          specialTag = specialTag || 'Quattordicesima';
-        }
+        const anchorSpecial = detectSpecialTagInBodyOrHeader(windowStr, 'anchor');
+        if (anchorSpecial) specialTag = specialTag || anchorSpecial;
+
         const found = extractMonthYearFromSegment(windowStr, true);
+        if (found.tag) specialTag = specialTag || found.tag;
         if (found.m && found.y) {
           month = found.m;
           year = found.y;
@@ -950,12 +1075,10 @@ export function parsePayslipDocumentText(
       if (month && year) break;
       const slices = [variant.slice(0, 2600), variant];
       for (const slice of slices) {
-        if (/tredicesima|13[aª°]?\s*mensilit/i.test(slice)) {
-          specialTag = specialTag || 'Tredicesima';
-        } else if (/quattordicesima|14[aª°]?\s*mensilit/i.test(slice)) {
-          specialTag = specialTag || 'Quattordicesima';
-        }
+        const sliceSpecial = detectSpecialTagInBodyOrHeader(slice, 'full');
+        if (sliceSpecial) specialTag = specialTag || sliceSpecial;
         const foundText = extractMonthYearFromSegment(slice, false);
+        if (foundText.tag) specialTag = specialTag || foundText.tag;
         if (foundText.m && foundText.y) {
           month = foundText.m;
           year = foundText.y;
@@ -968,12 +1091,34 @@ export function parsePayslipDocumentText(
   // Priority 3: MonthName / YYYYMM / MMYY in fileName and PDF metadata
   if (!month || !year) {
     for (const source of [normFile, normMeta].filter(Boolean)) {
-      if (/tredicesima|13[aª°]?/i.test(source)) specialTag = specialTag || 'Tredicesima';
-      else if (/quattordicesima|14[aª°]?/i.test(source)) specialTag = specialTag || 'Quattordicesima';
+      const fnSpecial = detectSpecialTagInBodyOrHeader(source, 'filename');
+      if (fnSpecial) specialTag = specialTag || fnSpecial;
       const foundFile = extractMonthYearFromSegment(source, true);
+      if (foundFile.tag) specialTag = specialTag || foundFile.tag;
       if (foundFile.m && foundFile.y) {
         month = foundFile.m;
         year = foundFile.y;
+        break;
+      }
+    }
+  }
+
+  // Even when month + year were matched from "Dicembre 2025" in Priority 1, still inspect the full document
+  // and filename/metadata for explicit Tredicesima / Quattordicesima signals so 13ª payslips are never mislabeled.
+  if (!specialTag) {
+    for (const variant of maskedVariants) {
+      const foundBodySpecial = detectSpecialTagInBodyOrHeader(variant, 'full');
+      if (foundBodySpecial) {
+        specialTag = foundBodySpecial;
+        break;
+      }
+    }
+  }
+  if (!specialTag) {
+    for (const source of [normFile, normMeta].filter(Boolean)) {
+      const foundMetaSpecial = detectSpecialTagInBodyOrHeader(source, 'filename');
+      if (foundMetaSpecial) {
+        specialTag = foundMetaSpecial;
         break;
       }
     }
@@ -1013,6 +1158,12 @@ export function parsePayslipDocumentText(
       new RegExp(`(?:^|[^a-z])(${ITALIAN_MONTH_NAME_PATTERN})(?=$|[^a-z])`, 'i')
     );
     if (mm) month = italianMonthTokenToNumber(mm[1]);
+  }
+
+  if (!month && specialTag === 'Tredicesima') {
+    month = 12;
+  } else if (!month && specialTag === 'Quattordicesima') {
+    month = 6;
   }
 
   // Priority 6: PDF CreationDate / ModDate or File timestamp fallback (e.g. pure scanned PDF without text layer)
@@ -1665,17 +1816,33 @@ export function matchRecurringTemplateIdForDocument(
 function extractYearAndMonthFromCandidateText(raw?: string): {
   year: number | null;
   month: number | null;
+  specialTag: 'Tredicesima' | 'Quattordicesima' | null;
 } {
   const norm = (raw || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
-  if (!norm) return { year: null, month: null };
+  if (!norm) return { year: null, month: null, specialTag: null };
 
   let year: number | null = null;
   const ym = norm.match(/\b(20[1-9]\d)\b/);
   if (ym) year = Number(ym[1]);
+
+  let specialTag: 'Tredicesima' | 'Quattordicesima' | null = null;
+  if (
+    /\btredicesim[ao]\b|\b13[\s°ª^]*(?:ma|esim[ao]|a)?\s*mensilit[aà]?\b|\b13(?:[ª°^]|ma|esim[ao])\b|\bgratifica\s+natalizia\b|\bmese\s*13\b|(?:^|[^\d])13\s*[\/\-_.]\s*(20[1-9]\d)(?:$|[^\d])|(?:^|[^\d])(20[1-9]\d)\s*[\/\-_.]\s*13(?:$|[^\d])/.test(
+      norm
+    )
+  ) {
+    specialTag = 'Tredicesima';
+  } else if (
+    /\bquattordicesim[ao]\b|\b14[\s°ª^]*(?:ma|esim[ao]|a)?\s*mensilit[aà]?\b|\b14(?:[ª°^]|ma|esim[ao])\b|\bmese\s*14\b|(?:^|[^\d])14\s*[\/\-_.]\s*(20[1-9]\d)(?:$|[^\d])|(?:^|[^\d])(20[1-9]\d)\s*[\/\-_.]\s*14(?:$|[^\d])/.test(
+      norm
+    )
+  ) {
+    specialTag = 'Quattordicesima';
+  }
 
   let month: number | null = null;
   for (let i = 0; i < ITALIAN_MONTHS.length; i++) {
@@ -1688,32 +1855,51 @@ function extractYearAndMonthFromCandidateText(raw?: string): {
   }
 
   if (month === null) {
-    // Support numeric MM/YYYY, MM-YYYY, MM_YYYY, YYYY-MM, YYYY/MM, YYYY_MM
-    const mY = norm.match(/(?:^|[^\d])(0?[1-9]|1[0-2])\s*[/\-_.]\s*(20[1-9]\d)(?:$|[^\d])/);
-    const yM = norm.match(/(?:^|[^\d])(20[1-9]\d)\s*[/\-_.]\s*(0?[1-9]|1[0-2])(?:$|[^\d])/);
+    // Support numeric MM/YYYY, MM-YYYY, MM_YYYY, YYYY-MM, YYYY/MM, YYYY_MM (including 13/14 mensilita)
+    const mY = norm.match(/(?:^|[^\d])(0?[1-9]|1[0-4])\s*[/\-_.]\s*(20[1-9]\d)(?:$|[^\d])/);
+    const yM = norm.match(/(?:^|[^\d])(20[1-9]\d)\s*[/\-_.]\s*(0?[1-9]|1[0-4])(?:$|[^\d])/);
     if (mY) {
-      month = Number(mY[1]);
+      const mVal = Number(mY[1]);
+      if (mVal === 13) {
+        month = 12;
+        specialTag = specialTag || 'Tredicesima';
+      } else if (mVal === 14) {
+        month = 6;
+        specialTag = specialTag || 'Quattordicesima';
+      } else {
+        month = mVal;
+      }
       if (!year) year = Number(mY[2]);
     } else if (yM) {
       if (!year) year = Number(yM[1]);
-      month = Number(yM[2]);
+      const mVal = Number(yM[2]);
+      if (mVal === 13) {
+        month = 12;
+        specialTag = specialTag || 'Tredicesima';
+      } else if (mVal === 14) {
+        month = 6;
+        specialTag = specialTag || 'Quattordicesima';
+      } else {
+        month = mVal;
+      }
     }
   }
 
   if (month === null) {
-    if (/\btredicesim[ao]\b|\b13[\s°ª]*mensilita\b|\b13esim[ao]\b/.test(norm)) {
+    if (specialTag === 'Tredicesima') {
       month = 12;
-    } else if (/\bquattordicesim[ao]\b|\b14[\s°ª]*mensilita\b|\b14esim[ao]\b/.test(norm)) {
+    } else if (specialTag === 'Quattordicesima') {
       month = 6;
     }
   }
 
-  return { year, month };
+  return { year, month, specialTag };
 }
 
 export function extractMonthAndYearFromDoc(doc: HomeDocumentRecord): {
   year: number | null;
   month: number | null;
+  specialTag: 'Tredicesima' | 'Quattordicesima' | null;
   sortMs: number;
 } {
   const dateParts = parseItalianDateParts(doc.issueDate);
@@ -1726,6 +1912,8 @@ export function extractMonthAndYearFromDoc(doc: HomeDocumentRecord): {
 
   const textYear = fromTitle.year ?? fromFile.year ?? fromNotes.year ?? null;
   const textMonth = fromTitle.month ?? fromFile.month ?? fromNotes.month ?? null;
+  const textSpecialTag =
+    fromTitle.specialTag ?? fromFile.specialTag ?? fromNotes.specialTag ?? null;
 
   // For cedolini and annual fiscal declarations (CU / 730), the competence period in title/filename
   // always takes priority over an upload/signature date in the following year (e.g. CU 2025 signed 10/03/2026).
@@ -1750,14 +1938,19 @@ export function extractMonthAndYearFromDoc(doc: HomeDocumentRecord): {
         issueMs
           ? issueMs
           : new Date(resolvedYear, resolvedMonth - 1, 1).getTime();
-      return { year: resolvedYear, month: resolvedMonth, sortMs: matchingIssueMs };
+      return {
+        year: resolvedYear,
+        month: resolvedMonth,
+        specialTag: textSpecialTag,
+        sortMs: matchingIssueMs,
+      };
     }
     if (resolvedYear) {
       const baseMs =
         dateParts && dateParts.year === resolvedYear && issueMs
           ? issueMs
           : issueMs ?? new Date(resolvedYear, 11, 31).getTime();
-      return { year: resolvedYear, month: null, sortMs: baseMs };
+      return { year: resolvedYear, month: null, specialTag: textSpecialTag, sortMs: baseMs };
     }
   }
 
@@ -1767,7 +1960,7 @@ export function extractMonthAndYearFromDoc(doc: HomeDocumentRecord): {
   const fallbackMs =
     issueMs ?? (year ? new Date(year, month ? month - 1 : 0, 1).getTime() : 0);
 
-  return { year, month, sortMs: fallbackMs };
+  return { year, month, specialTag: textSpecialTag, sortMs: fallbackMs };
 }
 
 function extractDocCreationMs(doc: HomeDocumentRecord): number {
@@ -1803,8 +1996,14 @@ export function buildRecurringStatusSummaries(
     const list = [...(docsByTemplate.get(template.id) || [])].sort((a, b) => {
       const ea = extractMonthAndYearFromDoc(a);
       const eb = extractMonthAndYearFromDoc(b);
-      const yma = (ea.year ?? 0) * 100 + (ea.month ?? 0);
-      const ymb = (eb.year ?? 0) * 100 + (eb.month ?? 0);
+      const weightMonth = (e: ReturnType<typeof extractMonthAndYearFromDoc>) =>
+        e.month === 13 || e.specialTag === 'Tredicesima'
+          ? 12.5
+          : e.month === 14 || e.specialTag === 'Quattordicesima'
+            ? 6.5
+            : (e.month ?? 0);
+      const yma = (ea.year ?? 0) * 100 + weightMonth(ea);
+      const ymb = (eb.year ?? 0) * 100 + weightMonth(eb);
       if (ymb !== yma) return ymb - yma;
       if (eb.sortMs !== ea.sortMs) return eb.sortMs - ea.sortMs;
       const tsDiff = extractDocCreationMs(b) - extractDocCreationMs(a);
@@ -1825,14 +2024,26 @@ export function buildRecurringStatusSummaries(
       };
     }
 
-    const { year: latestYear, month: latestMonth } = extractMonthAndYearFromDoc(latestDoc);
+    const {
+      year: latestYear,
+      month: latestMonth,
+      specialTag: latestSpecialTag,
+    } = extractMonthAndYearFromDoc(latestDoc);
 
     if (template.cadence === 'mensile') {
       const docYmIndex =
-        latestYear && latestMonth ? latestYear * 12 + latestMonth : null;
+        latestYear && latestMonth ? latestYear * 12 + Math.min(12, latestMonth) : null;
+      const shortBadge =
+        latestSpecialTag === 'Tredicesima' || latestMonth === 13
+          ? '13ª'
+          : latestSpecialTag === 'Quattordicesima' || latestMonth === 14
+            ? '14ª'
+            : latestMonth && latestMonth >= 1 && latestMonth <= 12
+              ? ITALIAN_MONTHS_SHORT[latestMonth - 1]
+              : null;
       const monthTag =
-        latestYear && latestMonth
-          ? `${ITALIAN_MONTHS_SHORT[latestMonth - 1]} ${latestYear}`
+        latestYear && shortBadge
+          ? `${shortBadge} ${latestYear}`
           : latestDoc.issueDate || (latestYear ? String(latestYear) : 'salvato');
       if (docYmIndex !== null && currentYmIndex - docYmIndex <= 1) {
         return {

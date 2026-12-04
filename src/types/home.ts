@@ -637,6 +637,7 @@ export interface WorkRalHistoryItem {
   municipalSurtaxEur?: number;
   irpefGrossEur?: number;
   irpefDeductionsEur?: number;
+  trattamentoIntegrativoEur?: number;
   tfrAccruedAziendaEur?: number;
   tfrAccruedFondoEur?: number;
   welfareBenefitEur?: number;

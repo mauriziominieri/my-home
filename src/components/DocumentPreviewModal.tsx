@@ -44,6 +44,7 @@ export interface DocumentPreviewTarget {
   sharePayload: ShareableItemPayload;
   readOnly?: boolean;
   isPayslip?: boolean;
+  documentKind?: 'payslip' | 'cu_cud';
 }
 
 interface DocumentPreviewModalProps {
@@ -565,7 +566,13 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {target.isPayslip && content?.kind === 'pdf' && pdfDoc && (
+            {(target.isPayslip ||
+              target.documentKind === 'cu_cud' ||
+              /\bcertificazione\s*unica\b|\bcu\s*20\d{2}\b|\bcud\b/i.test(
+                `${target.title || ''} ${target.fileName || ''}`
+              )) &&
+              content?.kind === 'pdf' &&
+              pdfDoc && (
               <button
                 type="button"
                 onClick={() => setInteractivePayslipOpen(true)}
@@ -794,6 +801,15 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             fileName: content.fileName,
             readOnly: target.readOnly,
           }}
+          documentKind={
+            target.documentKind ||
+            (!target.isPayslip &&
+            /\bcertificazione\s*unica\b|\bcu\s*20\d{2}\b|\bcud\b/i.test(
+              `${target.title || ''} ${target.fileName || ''}`
+            )
+              ? 'cu_cud'
+              : 'payslip')
+          }
           onClose={() => setInteractivePayslipOpen(false)}
           onRequestVaultUnlock={onRequestVaultUnlock}
         />

@@ -4,6 +4,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   AlertTriangle,
+  Award,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -22,7 +23,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { WorkPayslipEntry } from '../types/home';
+import type { WorkPayslipEntry, WorkRalHistoryItem } from '../types/home';
 import {
   getVaultFile,
   isMaskedEncryptedFileName,
@@ -55,6 +56,8 @@ export interface PayslipInteractiveTarget {
 interface PayslipInteractiveModalProps {
   target: PayslipInteractiveTarget | null;
   payslip?: WorkPayslipEntry | null;
+  cuData?: WorkRalHistoryItem | null;
+  documentKind?: 'payslip' | 'cu_cud';
   isTeacherPa?: boolean;
   onClose: () => void;
   onOpenFullBreakdown?: () => void;
@@ -434,6 +437,8 @@ const InteractivePdfPage: React.FC<InteractivePdfPageProps> = ({
 export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = ({
   target,
   payslip,
+  cuData = null,
+  documentKind,
   isTeacherPa = false,
   onClose,
   onOpenFullBreakdown,
@@ -584,11 +589,21 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
         setLoading(false);
 
         setAnalyzing(true);
+        const targetIsCu =
+          documentKind === 'cu_cud' ||
+          Boolean(cuData) ||
+          (!payslip &&
+            /\bcertificazione\s*unica\b|\bcu\s*20\d{2}\b|\bcud\b/i.test(
+              `${target.title || ''} ${target.fileName || ''}`
+            ));
         const pagesResults: PayslipPageAnnotationResult[] = [];
         for (let pNum = 1; pNum <= doc.numPages; pNum++) {
           const page = await doc.getPage(pNum);
           if (cancelled) return;
-          const res = await extractPayslipPdfAnnotationsForPage(page, pNum, payslip);
+          const res = await extractPayslipPdfAnnotationsForPage(page, pNum, payslip, {
+            documentKind: targetIsCu ? 'cu_cud' : 'payslip',
+            cuData,
+          });
           pagesResults.push(res);
         }
         if (!cancelled) {
@@ -606,7 +621,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
             setError(
               err instanceof Error
                 ? err.message
-                : 'Impossibile aprire il cedolino PDF per la guida interattiva.'
+                : 'Impossibile aprire il documento PDF per la guida interattiva.'
             );
           }
         }
@@ -622,7 +637,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
         void activeTask.destroy();
       }
     };
-  }, [target, payslip, reloadToken]);
+  }, [target, payslip, cuData, documentKind, reloadToken]);
 
   const allHotspots = useMemo(
     () => pageAnnotations.flatMap((p) => p.hotspots),
@@ -717,6 +732,26 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
       ? `${selectedIndex + 1} / ${filteredHotspots.length}`
       : `0 / ${filteredHotspots.length}`;
 
+  const isCuCud =
+    documentKind === 'cu_cud' ||
+    Boolean(cuData) ||
+    (!payslip &&
+      /\bcertificazione\s*unica\b|\bcu\s*20\d{2}\b|\bcud\b/i.test(
+        `${target.title || ''} ${target.fileName || ''}`
+      ));
+
+  const is13a =
+    !isCuCud &&
+    (payslip?.specialTag === 'Tredicesima' ||
+      payslip?.month === 13 ||
+      /\b(?:tredicesima|13[aª°])\b/i.test(target.title));
+  const is14a =
+    !isCuCud &&
+    (payslip?.specialTag === 'Quattordicesima' ||
+      payslip?.month === 14 ||
+      /\b(?:quattordicesima|14[aª°])\b/i.test(target.title));
+  const isSpecialMensilita = is13a || is14a;
+
   const modalNode = (
     <div
       role="dialog"
@@ -735,17 +770,31 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
               <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                 {target.title}
               </h2>
+              {isCuCud && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10px] font-bold shrink-0">
+                  <span>CU / CUD</span>
+                </span>
+              )}
+              {isSpecialMensilita && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold shrink-0">
+                  <Award className="w-3 h-3" />
+                  <span>{is14a ? '14ª Mensilità' : '13ª Mensilità'}</span>
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate pl-8 tabular-nums">
               {analyzing
                 ? 'Analisi coordinate voci sul PDF in corso...'
                 : allHotspots.length > 0
-                  ? `${allHotspots.length} voci spiegate sul PDF · ${
+                  ? `${allHotspots.length} ${isCuCud ? 'punti CU spiegati' : 'voci spiegate'} sul PDF · ${
                       !isMaskedEncryptedFileName(effectiveFileName)
                         ? effectiveFileName
-                        : 'Cedolino protetto E2EE'
+                        : 'Documento protetto E2EE'
                     }`
-                  : target.subtitle || 'Lettura interattiva direttamente sul cedolino PDF'}
+                  : target.subtitle ||
+                    (isCuCud
+                      ? 'Lettura interattiva direttamente sulla Certificazione Unica (CU / CUD)'
+                      : 'Lettura interattiva direttamente sul cedolino PDF')}
             </p>
           </div>
 
@@ -921,8 +970,8 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
               <Loader2 className="w-7 h-7 animate-spin text-brand-600 dark:text-brand-400" />
               <span className="text-xs font-medium">
                 {isEncryptedFile
-                  ? 'Decifratura sicura cedolino in corso...'
-                  : 'Apertura cedolino PDF in corso...'}
+                  ? `Decifratura sicura ${isCuCud ? 'CU' : 'documento'} in corso...`
+                  : `Apertura ${isCuCud ? 'CU' : 'cedolino'} PDF in corso...`}
               </span>
             </div>
           ) : lockedReason ? (
@@ -933,14 +982,14 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
               <div className="space-y-1">
                 <div className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center justify-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>Cedolino cifrato AES-256 sul database</span>
+                  <span>Documento cifrato AES-256 sul database</span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   {lockedReason === 'setup_required'
                     ? 'Attiva la cifratura automatica AES-256-GCM legata al tuo Account Google per leggere il PDF.'
                     : getVaultCryptoState().accountAutoUnlock
                       ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google.'
-                      : 'Blocco manuale attivo. Inserisci la tua Chiave Segreta per decifrare e aprire il cedolino.'}
+                      : 'Blocco manuale attivo. Inserisci la tua Chiave Segreta per decifrare e aprire il documento.'}
                 </p>
               </div>
               {onRequestVaultUnlock && (
@@ -966,7 +1015,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
             <div className="max-w-md mx-auto my-8 p-5 bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800/60 rounded-2xl text-center space-y-3">
               <AlertTriangle className="w-7 h-7 text-rose-500 mx-auto" />
               <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Cedolino guidato non disponibile
+                Lettura guidata non disponibile
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">{error}</p>
             </div>
@@ -991,6 +1040,38 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                       Apri Radiografia dati
                     </button>
                   )}
+                </div>
+              )}
+
+              {isCuCud && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="max-w-3xl mx-auto px-3.5 py-2.5 bg-sky-50/95 dark:bg-sky-950/35 border border-sky-200/90 dark:border-sky-800/60 rounded-xl flex items-start gap-2.5"
+                >
+                  <Sparkles className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                  <div className="text-[11px] sm:text-xs text-sky-950 dark:text-sky-100 leading-relaxed min-w-0">
+                    <span className="font-bold">
+                      Certificazione Unica (CU / ex CUD):
+                    </span>{' '}
+                    riassume tutto ciò che hai guadagnato nell’anno. Tocca qualsiasi punto numerato evidenziato (es.{' '}
+                    <span className="font-semibold">Punto 1 Imponibile IRPEF, Punto 4/18 RAL INPS, Punto 21 Ritenute, 361–375 Detrazioni, 806–813 TFR</span>) per leggerlo in parole semplici.
+                  </div>
+                </div>
+              )}
+
+              {isSpecialMensilita && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="max-w-3xl mx-auto px-3.5 py-2.5 bg-amber-50/95 dark:bg-amber-950/35 border border-amber-200/90 dark:border-amber-800/60 rounded-xl flex items-start gap-2.5"
+                >
+                  <Award className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="text-[11px] sm:text-xs text-amber-950 dark:text-amber-100 leading-relaxed min-w-0">
+                    <span className="font-bold">
+                      {is14a ? 'Cedolino Quattordicesima' : 'Cedolino Tredicesima (Gratifica Natalizia)'}:
+                    </span>{' '}
+                    matura in <span className="font-semibold">1/12 per ogni mese lavorato</span> ed è tassata ad IRPEF piena{' '}
+                    <span className="font-semibold">senza detrazioni lavoro dipendente (Art. 13 TUIR = 0,00 €)</span> né buoni pasto: ecco perché le trattenute IRPEF incidono di più rispetto a un mese ordinario.
+                  </div>
                 </div>
               )}
 
@@ -1023,7 +1104,7 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
             <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Voci sul Cedolino ({filteredHotspots.length})
+                  {isCuCud ? `Punti sulla CU (${filteredHotspots.length})` : `Voci sul Cedolino (${filteredHotspots.length})`}
                 </h3>
                 {filteredHotspots.length > 0 && (
                   <div className="inline-flex items-center gap-1">
@@ -1056,7 +1137,11 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cerca voce, codice o cifra (es. 2308, IRPEF)..."
+                  placeholder={
+                    isCuCud
+                      ? 'Cerca punto CU, voce o cifra (es. Punto 1, IRPEF, 361)...'
+                      : 'Cerca voce, codice o cifra (es. 2308, IRPEF)...'
+                  }
                   className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
                 />
               </div>
@@ -1289,7 +1374,9 @@ export const PayslipInteractiveModal: React.FC<PayslipInteractiveModalProps> = (
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Tutte le voci sul cedolino ({filteredHotspots.length})
+                  {isCuCud
+                    ? `Tutti i punti sulla CU (${filteredHotspots.length})`
+                    : `Tutte le voci sul cedolino (${filteredHotspots.length})`}
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Tocca una voce per evidenziarla subito sul PDF

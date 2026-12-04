@@ -924,16 +924,44 @@ export function RecurringDocumentsSection({
                   doc: HomeDocumentRecord,
                   month: number | null,
                   year: number | null,
+                  specialTag: 'Tredicesima' | 'Quattordicesima' | null,
                   holderLabel: string,
                   holderContext?: CedolinoHolder | null,
                   stripYearInGroup = false
                 ) => {
-                  const monthLabel = month ? ITALIAN_MONTHS[month - 1] : null;
+                  const isTred = specialTag === 'Tredicesima' || month === 13;
+                  const isQuatt = specialTag === 'Quattordicesima' || month === 14;
+                  const monthLabel =
+                    month && month >= 1 && month <= 12 ? ITALIAN_MONTHS[month - 1] : null;
                   let cleaned = doc.title.trim();
                   if (holderContext && holderLabel) {
                     cleaned = cleaned
                       .replace(new RegExp(`\\s*[·\\-–]\\s*${holderLabel}\\s*$`, 'i'), '')
                       .trim();
+                  }
+                  if (isTred || isQuatt) {
+                    const tagName = isTred ? 'Tredicesima' : 'Quattordicesima';
+                    const genericSpecialMatch = cleaned.match(
+                      new RegExp(
+                        `^(?:cedolino|busta\\s*paga|prospetto\\s*paga)\\s+(?:${tagName}|${monthLabel || tagName})(?:\\s+${year ?? ''})?(?:\\s*\\(${tagName}\\))?(?:\\s*[·\\-–]\\s*(.+))?$`,
+                        'i'
+                      )
+                    );
+                    if (
+                      genericSpecialMatch ||
+                      /^(?:cedolino|busta\s*paga)$/i.test(cleaned) ||
+                      (monthLabel &&
+                        new RegExp(
+                          `^(?:cedolino|busta\\s*paga)\\s+${monthLabel}(?:\\s+${year ?? ''})?$`,
+                          'i'
+                        ).test(cleaned))
+                    ) {
+                      const extra = genericSpecialMatch?.[1]?.trim();
+                      const base = !stripYearInGroup && year ? `${tagName} ${year}` : tagName;
+                      return extra && extra.toLowerCase() !== tagName.toLowerCase()
+                        ? `${base} · ${extra}`
+                        : base;
+                    }
                   }
                   if (monthLabel) {
                     const genericMatch = cleaned.match(
@@ -968,18 +996,23 @@ export function RecurringDocumentsSection({
                     {
                       label: string;
                       sortYear: number;
-                      items: { doc: HomeDocumentRecord; month: number | null; year: number | null }[];
+                      items: {
+                        doc: HomeDocumentRecord;
+                        month: number | null;
+                        year: number | null;
+                        specialTag: 'Tredicesima' | 'Quattordicesima' | null;
+                      }[];
                     }
                   >();
                   for (const doc of docsSubset) {
-                    const { year, month } = extractMonthAndYearFromDoc(doc);
+                    const { year, month, specialTag } = extractMonthAndYearFromDoc(doc);
                     const yearKey = year ? String(year) : 'altro';
                     const entry = yearMap.get(yearKey) || {
                       label: year ? String(year) : 'Senza anno',
                       sortYear: year || 0,
                       items: [],
                     };
-                    entry.items.push({ doc, month, year });
+                    entry.items.push({ doc, month, year, specialTag });
                     yearMap.set(yearKey, entry);
                   }
                   const yearGroups = Array.from(yearMap.entries()).sort(
@@ -992,8 +1025,14 @@ export function RecurringDocumentsSection({
                         const stateKey = `${tpl.id}:${scopeKey}:${yearKey}`;
                         const isYearOpen = expandedMonthlyYears[stateKey] ?? yearIdx === 0;
                         const sortedItems = [...group.items].sort((a, b) => {
-                          const ma = a.month ?? 0;
-                          const mb = b.month ?? 0;
+                          const weight = (it: typeof a) =>
+                            it.month === 13 || it.specialTag === 'Tredicesima'
+                              ? 12.5
+                              : it.month === 14 || it.specialTag === 'Quattordicesima'
+                                ? 6.5
+                                : (it.month ?? 0);
+                          const ma = weight(a);
+                          const mb = weight(b);
                           if (ma !== mb) return mb - ma;
                           const sortDiff =
                             extractMonthAndYearFromDoc(b.doc).sortMs -
@@ -1055,7 +1094,7 @@ export function RecurringDocumentsSection({
                                     : 'border-t border-slate-100 dark:border-slate-800/90'
                                 }`}
                               >
-                                {sortedItems.map(({ doc, month, year }) => {
+                                {sortedItems.map(({ doc, month, year, specialTag }) => {
                                   const localFile = doc.attachmentKey
                                     ? vaultMeta[doc.attachmentKey]
                                     : undefined;
@@ -1066,15 +1105,24 @@ export function RecurringDocumentsSection({
                                   );
                                   const isCedolino =
                                     tpl.id === 'cedolino' || isCedolinoDocument(doc);
+                                  const isTredicesima =
+                                    specialTag === 'Tredicesima' || month === 13;
+                                  const isQuattordicesima =
+                                    specialTag === 'Quattordicesima' || month === 14;
                                   const docHolder = isCedolino ? getCedolinoHolder(doc) : null;
                                   const holderLabel = formatCedolinoHolderLabel(docHolder);
-                                  const shortMonthBadge = month
-                                    ? ITALIAN_MONTHS_SHORT[month - 1]
-                                    : '--';
+                                  const shortMonthBadge = isTredicesima
+                                    ? '13ª'
+                                    : isQuattordicesima
+                                      ? '14ª'
+                                      : month && month >= 1 && month <= 12
+                                        ? ITALIAN_MONTHS_SHORT[month - 1]
+                                        : '--';
                                   const primaryLabel = formatMonthlyPrimaryLabel(
                                     doc,
                                     month,
                                     year,
+                                    specialTag,
                                     holderLabel,
                                     holderContext,
                                     Boolean(year && yearKey !== 'altro')
@@ -1099,6 +1147,11 @@ export function RecurringDocumentsSection({
                                           ? 'Link'
                                           : '';
                                   const subtitleParts = [
+                                    isTredicesima
+                                      ? '13ª mensilità'
+                                      : isQuattordicesima
+                                        ? '14ª mensilità'
+                                        : '',
                                     !holderContext && holderLabel ? holderLabel : '',
                                     providerMeta,
                                     doc.issueDate || '',
@@ -1124,7 +1177,13 @@ export function RecurringDocumentsSection({
                                         }
                                         className="min-w-0 flex-1 flex items-center gap-2.5 text-left group py-0.5"
                                       >
-                                        <span className="w-9 h-8 rounded-lg bg-brand-500/10 dark:bg-brand-400/10 text-brand-700 dark:text-brand-300 flex items-center justify-center text-[11px] font-bold shrink-0 tabular-nums">
+                                        <span
+                                          className={`w-9 h-8 rounded-lg flex items-center justify-center text-[11px] font-bold shrink-0 tabular-nums ${
+                                            isTredicesima || isQuattordicesima
+                                              ? 'bg-amber-500/15 dark:bg-amber-400/15 text-amber-700 dark:text-amber-300 border border-amber-500/25'
+                                              : 'bg-brand-500/10 dark:bg-brand-400/10 text-brand-700 dark:text-brand-300'
+                                          }`}
+                                        >
                                           {shortMonthBadge}
                                         </span>
 

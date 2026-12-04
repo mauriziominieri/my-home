@@ -2777,6 +2777,16 @@ export function DocumentsView({
         fileName: doc.fileName,
         notes: doc.notes,
       }),
+      documentKind:
+        getOfficialCareerDocKind({
+          title: doc.title,
+          provider: doc.provider,
+          referenceCode: doc.referenceCode,
+          fileName: doc.fileName,
+          notes: doc.notes,
+        }) === 'cu_cud'
+          ? 'cu_cud'
+          : undefined,
     });
   }
 
@@ -5528,6 +5538,16 @@ export function DocumentsView({
               fileName: doc.fileName,
               notes: doc.notes,
             }),
+            documentKind:
+              getOfficialCareerDocKind({
+                title: doc.title,
+                provider: doc.provider,
+                referenceCode: doc.referenceCode,
+                fileName: doc.fileName,
+                notes: doc.notes,
+              }) === 'cu_cud'
+                ? 'cu_cud'
+                : undefined,
           });
         }}
         onDownloadRawDocument={(doc) =>
@@ -8607,6 +8627,16 @@ export function DocumentsView({
                       fileName: doc.fileName,
                       notes: doc.notes,
                     }),
+                    documentKind:
+                      getOfficialCareerDocKind({
+                        title: doc.title,
+                        provider: doc.provider,
+                        referenceCode: doc.referenceCode,
+                        fileName: doc.fileName,
+                        notes: doc.notes,
+                      }) === 'cu_cud'
+                        ? 'cu_cud'
+                        : undefined,
                   });
                 }}
                 onDownloadDocument={(doc) =>
@@ -9123,6 +9153,16 @@ export function DocumentsView({
                                     fileName: editingDoc.fileName,
                                     notes: editingDoc.notes,
                                   }),
+                                  documentKind:
+                                    getOfficialCareerDocKind({
+                                      title: editingDoc.title,
+                                      provider: editingDoc.provider,
+                                      referenceCode: editingDoc.referenceCode,
+                                      fileName: editingDoc.fileName,
+                                      notes: editingDoc.notes,
+                                    }) === 'cu_cud'
+                                      ? 'cu_cud'
+                                      : undefined,
                                 })
                               }
                               className="min-h-[46px] md:min-h-[40px] px-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors"

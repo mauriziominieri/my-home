@@ -1,4 +1,4 @@
-import type { WorkPayslipEntry, WorkPayslipLineItem } from '../types/home';
+import type { WorkPayslipEntry, WorkPayslipLineItem, WorkRalHistoryItem } from '../types/home';
 import { explainPayslipLineItem } from './payslipGlossary';
 
 export type PayslipHotspotCategory =
@@ -713,6 +713,22 @@ function splitRowByGaps(
       continue;
     }
 
+    // Split right after empty Zucchetti DETRAZIONI/footer headers ("Coniuge", "Figli", "Altri", "N. gg. detr.")
+    // or right before the start of a known distinct footer field even when column gap is tight (3-16pt).
+    const prevEndsEmptyFooterLabel =
+      /(?:^|\s)(?:coniuge|figli|altri|altre|familiari|lav\.?\s*dip\.?|n\.?\s*gg\.?\s*detr\.?(?:\s*(?:mese|prog\.?))?|detr\.?\s*fam\.?(?:\s*(?:mm|progr\.?))?|detr\.?\s*per\s*oneri)$/i.test(
+        prevText.trim()
+      );
+    const spanStartsKnownFooterField =
+      /^(?:coniuge|figli|altri|imp\.?\s*(?:fisc|lorda|prev|inail|ctr)|detraz|detr\.?|lav\.?\s*dip|n\.?\s*gg\.?\s*detr|acc\.?\s*tfr|retr\.?\s*ut|tfr\s*12|ctr\.?\s*(?:prev|0[.,]50)|ferie\b|p\.?\s*\.?\s*a\.?\s*r\.?|ex[\s\-]*fest|banca\s*ore)/i.test(
+        span.str.trim()
+      );
+    if (gap >= 3 && spanStartsWithLetters && (prevEndsEmptyFooterLabel || spanStartsKnownFooterField)) {
+      groups.push(current);
+      current = [span];
+      continue;
+    }
+
     if (gap > 16 && spanStartsWithLetters) {
       groups.push(current);
       current = [span];
@@ -724,13 +740,609 @@ function splitRowByGaps(
   return groups;
 }
 
+interface CuBoxDef {
+  title: string;
+  codeLabel: string;
+  category: PayslipHotspotCategory;
+  isMoney?: boolean;
+  shortMeaning: string;
+  explanation: string | ((rawValue: string) => string);
+  formula?: string;
+}
+
+const CU_FISCAL_BOX_DEFS: Record<string, CuBoxDef> = {
+  '1': {
+    title: 'Redditi Lavoro Dipendente (Tempo Indeterminato)',
+    codeLabel: 'Punto 1 CU',
+    category: 'guadagno',
+    isMoney: true,
+    shortMeaning: 'Lo stipendio annuo su cui hai pagato le tasse IRPEF (già al netto dei contributi INPS).',
+    explanation:
+      'È l’imponibile fiscale annuo per lavoro a tempo indeterminato: rappresenta la somma degli stipendi lordi dell’anno dopo aver già tolto i contributi INPS per la pensione. È leggermente più basso della RAL.',
+    formula: 'Punto 1 ≈ RAL (Punto 4 INPS) − Contributi INPS lavoratore',
+  },
+  '2': {
+    title: 'Redditi Lavoro Dipendente (Tempo Determinato)',
+    codeLabel: 'Punto 2 CU',
+    category: 'guadagno',
+    isMoney: true,
+    shortMeaning: 'Lo stipendio annuo imponibile da contratto a tempo determinato o supplenza.',
+    explanation:
+      'Indica l’imponibile fiscale annuo per rapporti a tempo determinato (inclusi eventuali contratti scolastici a termine). È la base su cui sono state calcolate le ritenute IRPEF.',
+  },
+  '5': {
+    title: 'Giorni di Lavoro Dipendente nell’Anno',
+    codeLabel: 'Punto 5 CU',
+    category: 'contratto_info',
+    isMoney: false,
+    shortMeaning: 'Quanti giorni dell’anno hai lavorato e per cui ti spettavano gli sconti IRPEF.',
+    explanation: (rawVal) =>
+      `Indica i giorni effettivi di rapporto di lavoro nell’anno (valore: ${rawVal}, max 365/366). Su questi giorni vengono proporzionate le detrazioni da lavoro dipendente nel 730.`,
+  },
+  '8': {
+    title: 'Data Inizio Rapporto di Lavoro',
+    codeLabel: 'Punto 8 CU',
+    category: 'contratto_info',
+    isMoney: false,
+    shortMeaning: 'Il giorno in cui è iniziato il contratto di lavoro.',
+    explanation: 'Segna la data di assunzione o di inizio del rapporto certificato in questa CU.',
+  },
+  '9': {
+    title: 'Data Cessazione Rapporto di Lavoro',
+    codeLabel: 'Punto 9 CU',
+    category: 'contratto_info',
+    isMoney: false,
+    shortMeaning: 'Il giorno in cui si è concluso il contratto (vuoto se sei ancora assunto).',
+    explanation: 'Indica la data finale del rapporto di lavoro se terminato nel corso dell’anno.',
+  },
+  '21': {
+    title: 'Ritenute IRPEF Pagate nell’Anno',
+    codeLabel: 'Punto 21 CU',
+    category: 'trattenuta',
+    isMoney: true,
+    shortMeaning: 'Tutte le tasse IRPEF trattenute dal tuo stipendio da gennaio a dicembre.',
+    explanation:
+      'È l’IRPEF netta complessiva già versata allo Stato dall’azienda/ente al posto tuo durante tutto l’anno (compreso il conguaglio finale di dicembre).',
+    formula: 'IRPEF Netta (Punto 21) = IRPEF Lorda (361) − Detrazioni (374)',
+  },
+  '22': {
+    title: 'Addizionale Regionale all’IRPEF',
+    codeLabel: 'Punto 22 CU',
+    category: 'trattenuta',
+    isMoney: true,
+    shortMeaning: 'La tassa annuale dovuta alla tua Regione (sanità e trasporti locali).',
+    explanation:
+      'È l’addizionale regionale calcolata sul tuo imponibile IRPEF dell’anno certificato; viene poi trattenuta a rate mensili l’anno successivo in busta paga.',
+  },
+  '26': {
+    title: 'Acconto Addizionale Comunale',
+    codeLabel: 'Punto 26 CU',
+    category: 'trattenuta',
+    isMoney: true,
+    shortMeaning: 'Anticipo della tassa destinata al tuo Comune per l’anno certificato.',
+    explanation:
+      'Rappresenta la quota di acconto dell’addizionale comunale già trattenuta per l’anno indicato nella CU.',
+  },
+  '27': {
+    title: 'Saldo Addizionale Comunale',
+    codeLabel: 'Punto 27 CU',
+    category: 'trattenuta',
+    isMoney: true,
+    shortMeaning: 'Saldo finale della tassa destinata al tuo Comune per l’anno certificato.',
+    explanation:
+      'Sommato al Punto 26 costituisce l’intera tassa comunale dovuta per l’anno (mentre il Punto 29 è solo l’anticipo per l’anno nuovo).',
+  },
+  '29': {
+    title: 'Acconto Addizionale Comunale Anno Successivo',
+    codeLabel: 'Punto 29 CU',
+    category: 'tasse_inps',
+    isMoney: true,
+    shortMeaning: 'Anticipo (30%) delle tasse comunali calcolato per l’anno dopo.',
+    explanation:
+      'Non fa parte delle tasse dell’anno vecchio: è la quota di anticipo per l’anno successivo che paghi a piccole rate in busta paga.',
+  },
+  '361': {
+    title: 'IRPEF Lorda (Prima degli Sconti Fiscali)',
+    codeLabel: 'Punto 361 CU',
+    category: 'tasse_inps',
+    isMoney: true,
+    shortMeaning: 'Quanto sarebbe stata la tassa IRPEF pura applicando gli scaglioni, prima delle detrazioni.',
+    explanation:
+      'È l’imposta teorica calcolata per scaglioni sul reddito del Punto 1/2 prima di togliere lo sconto da lavoro dipendente e le altre detrazioni.',
+  },
+  '367': {
+    title: 'Detrazione Lavoro Dipendente (Art. 13 TUIR)',
+    codeLabel: 'Punto 367 CU',
+    category: 'guadagno',
+    isMoney: true,
+    shortMeaning: 'Lo sconto automatico sulle tasse riconosciuto a chi lavora come dipendente.',
+    explanation:
+      'È lo sconto fiscale principale che riduce l’IRPEF lorda del Punto 361 in proporzione al reddito e ai giorni lavorati (Punto 5).',
+  },
+  '374': {
+    title: 'Totale Detrazioni sulle Tasse',
+    codeLabel: 'Punto 374 CU',
+    category: 'guadagno',
+    isMoney: true,
+    shortMeaning: 'La somma di tutti gli sconti IRPEF applicati nell’anno (meno tasse pagate).',
+    explanation:
+      'Raccoglie tutte le detrazioni riconosciute dal sostituto d’imposta (lavoro dipendente, familiari a carico, oneri) che hanno abbassato l’IRPEF lorda.',
+    formula: 'IRPEF Netta (375) = IRPEF Lorda (361) − Totale Detrazioni (374)',
+  },
+  '375': {
+    title: 'Imposta Netta Annuale',
+    codeLabel: 'Punto 375 CU',
+    category: 'trattenuta',
+    isMoney: true,
+    shortMeaning: 'L’IRPEF finale dovuta dopo aver tolto tutte le detrazioni.',
+    explanation:
+      'Coincide normalmente con le Ritenute IRPEF del Punto 21: è il risultato di IRPEF Lorda (361) meno Detrazioni (374).',
+  },
+  '391': {
+    title: 'Trattamento Integrativo (Ex Bonus 100 €)',
+    codeLabel: 'Punto 391 CU',
+    category: 'guadagno',
+    isMoney: true,
+    shortMeaning: 'Bonus fiscale netto erogato in busta paga per i redditi entro le soglie di legge.',
+    explanation:
+      'Somma extra netta riconosciuta dallo Stato direttamente in busta paga durante l’anno a riduzione del carico fiscale.',
+  },
+  '441': {
+    title: 'Contributi Assistenza Sanitaria (Es. Metasalute / Fondo Est)',
+    codeLabel: 'Punto 441 CU',
+    category: 'guadagno',
+    isMoney: true,
+    shortMeaning: 'Soldi versati per la tua assicurazione sanitaria integrativa che non pagano tasse.',
+    explanation:
+      'Indica i contributi di assistenza sanitaria versati (fino a 3.615,20 €/anno esclusi dal reddito imponibile IRPEF).',
+  },
+  '449': {
+    title: 'Altri Redditi / Premi Imponibili',
+    codeLabel: 'Punto 449 CU',
+    category: 'guadagno',
+    isMoney: true,
+    shortMeaning: 'Importo relativo a premi o somme aggiuntive certificate nella sezione.',
+    explanation: 'Riepiloga somme accessorie o premi certificati dal sostituto d’imposta.',
+  },
+  '474': {
+    title: 'Welfare Aziendale & Fringe Benefit Esentasse',
+    codeLabel: 'Punto 474 CU',
+    category: 'guadagno',
+    isMoney: true,
+    shortMeaning: 'Valore di buoni spesa, benzina, bollette o welfare ricevuti senza pagarci tasse.',
+    explanation:
+      'Raccoglie i fringe benefit e il welfare aziendale erogati nell’anno entro la soglia di esenzione fiscale e contributiva.',
+  },
+  '806': {
+    title: 'TFR Accantonato al 31/12 (Quota in Azienda / Tesoreria)',
+    codeLabel: 'Punto 806 CU',
+    category: 'tfr_ferie',
+    isMoney: true,
+    shortMeaning: 'Quota di liquidazione TFR maturata nell’anno e rimasta in azienda o Tesoreria INPS.',
+    explanation:
+      'Indica il TFR maturato nel corso dell’anno (o il saldo accantonato) che resta custodito dall’azienda o dal Fondo Tesoreria INPS.',
+  },
+  '809': {
+    title: 'TFR Erogato / Accantonato Complessivo',
+    codeLabel: 'Punto 809 CU',
+    category: 'tfr_ferie',
+    isMoney: true,
+    shortMeaning: 'Totale TFR accantonato o maturato indicato nel riepilogo di fine rapporto.',
+    explanation:
+      'Mostra l’ammontare del TFR accantonato presso il datore di lavoro (punti 806–810 della sezione Trattamento di Fine Rapporto).',
+  },
+  '810': {
+    title: 'TFR Maturato nell’Anno in Azienda',
+    codeLabel: 'Punto 810 CU',
+    category: 'tfr_ferie',
+    isMoney: true,
+    shortMeaning: 'Quanto nuovo TFR si è aggiunto al tuo salvadanaio aziendale nell’anno.',
+    explanation: 'Quota di liquidazione TFR maturata sugli stipendi di quest’anno.',
+  },
+  '811': {
+    title: 'TFR Versato a Fondo Pensione Complementare',
+    codeLabel: 'Punto 811 CU',
+    category: 'tfr_ferie',
+    isMoney: true,
+    shortMeaning: 'Quota di TFR trasferita direttamente nel tuo fondo pensione integrativo.',
+    explanation:
+      'Indica il TFR destinato alla previdenza complementare (es. Fondo Cometa, Fon.Te., Fondo Espero) invece che lasciato in azienda.',
+  },
+  '812': {
+    title: 'TFR Maturato al Fondo Pensione',
+    codeLabel: 'Punto 812 CU',
+    category: 'tfr_ferie',
+    isMoney: true,
+    shortMeaning: 'Importo del TFR maturato e conferito al fondo pensione nell’anno.',
+    explanation: 'Quota di TFR destinata al tuo fondo di previdenza complementare.',
+  },
+  '813': {
+    title: 'TFR Complessivo Destinato a Previdenza Complementare',
+    codeLabel: 'Punto 813 CU',
+    category: 'tfr_ferie',
+    isMoney: true,
+    shortMeaning: 'Totale TFR versato nel fondo pensione integrativo certificato nella CU.',
+    explanation: 'Riepiloga l’importo del TFR conferito al fondo pensione.',
+  },
+  '920': {
+    title: 'Imposta Sostitutiva sulla Rivalutazione TFR',
+    codeLabel: 'Punto 920 CU',
+    category: 'tasse_inps',
+    isMoney: true,
+    shortMeaning: 'Piccola tassa (17%) applicata solo sugli interessi di rivalutazione del TFR.',
+    explanation:
+      'Ogni anno il tuo TFR accumulato cresce per legge (1,5% + 75% dell’inflazione): il Punto 920 indica la piccola tassa pagata su quella rivalutazione.',
+  },
+};
+
+const CU_INPS_BOX_DEFS: Record<string, CuBoxDef> = {
+  '4': {
+    title: 'Imponibile Previdenziale INPS (= RAL Reale)',
+    codeLabel: 'Punto 4 INPS',
+    category: 'guadagno',
+    isMoney: true,
+    shortMeaning: 'La tua vera RAL certificata all’INPS prima delle trattenute per la pensione.',
+    explanation:
+      'Nella sezione Dati Previdenziali INPS, il Punto 4 indica tutto lo stipendio lordo su cui vengono calcolati i tuoi contributi pensionistici: è il numero più preciso per conoscere la tua RAL dell’anno.',
+  },
+  '5': {
+    title: 'Contributi INPS a Carico del Lavoratore',
+    codeLabel: 'Punto 5 INPS',
+    category: 'trattenuta',
+    isMoney: true,
+    shortMeaning: 'I soldi trattenuti dal tuo lordo e versati all’INPS per la tua futura pensione.',
+    explanation:
+      'Indica i contributi previdenziali obbligatori (circa 9,19%) pagati da te durante l’anno; sottraendo questi dalla RAL ottieni circa l’Imponibile Fiscale del Punto 1.',
+  },
+  '6': {
+    title: 'Contributi INPS Lavoratore / Mesi Coperti',
+    codeLabel: 'Punto 6 INPS',
+    category: 'tasse_inps',
+    isMoney: false,
+    shortMeaning: 'Riepilogo contributi INPS trattenuti oppure mesi dell’anno coperti da contributi.',
+    explanation:
+      'A seconda del tracciato CU, questo riquadro mostra i contributi previdenziali trattenuti al lavoratore o l’indicazione dei mesi retribuiti ("Tutti" se hai lavorato l’intero anno).',
+  },
+  '18': {
+    title: 'Imponibile Pensionistico Dipendenti Pubblici (= RAL PA)',
+    codeLabel: 'Punto 18 INPS PA',
+    category: 'guadagno',
+    isMoney: true,
+    shortMeaning: 'La tua RAL annua certificata per la gestione pensionistica pubblica NoiPA / ex-INPDAP.',
+    explanation:
+      'Nella Sezione 2 Dipendenti Pubblici, il Punto 18 indica l’imponibile pensionistico annuo su cui si calcolano i contributi per la pensione statale.',
+  },
+  '20': {
+    title: 'Contributi Previdenziali a Carico Lavoratore (PA)',
+    codeLabel: 'Punto 20 INPS PA',
+    category: 'trattenuta',
+    isMoney: true,
+    shortMeaning: 'Contributi pensionistici versati nell’anno dal dipendente pubblico.',
+    explanation:
+      'Indica i contributi trattenuti sullo stipendio NoiPA destinati alla tua futura pensione INPS Gestione Dipendenti Pubblici.',
+  },
+};
+
+function isCertificazioneUnicaPage(rows: RawSpan[][]): boolean {
+  const fullNorm = normalizeText(rows.map((r) => joinSpansText(r)).join('\n'));
+  if (
+    /\bcertificazione\s*unica\b|\bmodello\s*cu\b|\bcu\s*20[1-3]\d\b|\bcud\b/.test(fullNorm) ||
+    (/dati\s*relativi\s*al\s*datore\s*di\s*lavoro/.test(fullNorm) &&
+      /dati\s*fiscali|dati\s*relativi\s*al\s*dipendente/.test(fullNorm)) ||
+    (/\bredditi\s*(?:di\s*)?lavoro\s*dipendente\b/.test(fullNorm) &&
+      /\britenute\s*irpef\b|\bimposta\s*lorda\b|\baddizionale\s*regionale\b/.test(fullNorm)) ||
+    (/\bdati\s*previdenziali\b/.test(fullNorm) && /\bimponibile\s*previdenziale\b/.test(fullNorm)) ||
+    (/\b361\b/.test(fullNorm) && /\b374\b/.test(fullNorm) && /\b375\b/.test(fullNorm)) ||
+    (/\b806\b/.test(fullNorm) && /\b807\b/.test(fullNorm) && /\b808\b/.test(fullNorm))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isCuBoxToken(str: string): string | null {
+  const clean = str.trim().replace(/[.:]$/, '');
+  if (/^\d{1,3}$/.test(clean) && Number(clean) >= 1 && Number(clean) <= 999) {
+    return clean;
+  }
+  return null;
+}
+
+function formatCuBoxValueLabel(def: CuBoxDef, rawVal: string): string {
+  const n = parseNumToken(rawVal);
+  if (def.isMoney && n !== null) {
+    if (def.category === 'trattenuta') return `-${formatEurPlain(n, 2)}`;
+    if (def.category === 'guadagno' && !/18|4\b|1\b|2\b/.test(def.codeLabel)) {
+      return `+${formatEurPlain(n, 2)}`;
+    }
+    return formatEurPlain(n, 2);
+  }
+  return rawVal.trim();
+}
+
+function extractCuPdfAnnotationsForPage(
+  rows: RawSpan[][],
+  pageNumber: number,
+  pageWidth: number,
+  pageHeight: number,
+  cuData?: WorkRalHistoryItem | null
+): PayslipPdfHotspot[] {
+  const hotspots: PayslipPdfHotspot[] = [];
+  let seq = 0;
+  let section: 'fiscal' | 'inps_s1' | 'inps_s2' | 'inail' | 'annotazioni' = 'fiscal';
+
+  const seenBoxKeys = new Set<string>();
+  const addBoxHotspot = (
+    boxCode: string,
+    def: CuBoxDef,
+    spansToWrap: RawSpan[],
+    rawValue: string
+  ) => {
+    const key = `${section}:${boxCode}:${Math.round(spansToWrap[0].top / 6)}`;
+    if (seenBoxKeys.has(key)) return;
+    seenBoxKeys.add(key);
+
+    const expl =
+      typeof def.explanation === 'function' ? def.explanation(rawValue) : def.explanation;
+    const amountLabel = formatCuBoxValueLabel(def, rawValue);
+    hotspots.push({
+      id: `p${pageNumber}-cu-${section}-${boxCode}-${++seq}`,
+      pageNumber,
+      rectPct: toRectPct(spansToWrap, pageWidth, pageHeight, 4, 2.5),
+      title: `${def.codeLabel} · ${def.title}`,
+      code: def.codeLabel,
+      category: def.category,
+      amountLabel,
+      shortMeaning: def.shortMeaning,
+      explanation: expl,
+      ...(def.formula ? { formula: def.formula } : {}),
+      rawText: `${def.codeLabel} ${rawValue}`.trim(),
+    });
+  };
+
+  for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+    const row = rows[rIdx];
+    const rowNorm = normalizeText(joinSpansText(row));
+
+    if (
+      /dati\s*previdenziali|sezione\s*1\b.*inps|inps\s*lavoratori\s*subordinati(?!\s+gestione\s+pubblica)/.test(
+        rowNorm
+      )
+    ) {
+      section = 'inps_s1';
+    } else if (
+      /sezione\s*2\b.*dipendenti\s*pubblici|inps\s*lavoratori.*gestione\s*pubblica/.test(rowNorm)
+    ) {
+      section = 'inps_s2';
+    } else if (/dati\s*assicurativi\s*inail/.test(rowNorm)) {
+      section = 'inail';
+    } else if (
+      /trattamento\s*di\s*fine\s*rapporto,\s*altre\s*indennita|\bt\.?f\.?r\.?\b.*accantonat/.test(
+        rowNorm
+      )
+    ) {
+      section = 'fiscal';
+    } else if (
+      /\bannotazioni\b/.test(rowNorm) &&
+      (rowNorm.length < 44 || /cod\.?\s*[a-z]{2}/i.test(rowNorm) || /^(?:descrizione\s+)?annotazioni/i.test(rowNorm))
+    ) {
+      section = 'annotazioni';
+    }
+
+    if (section === 'inail') continue;
+
+    // 1. High-level Identity / Summary headers
+    if (
+      /dati\s*relativi\s*al\s*datore\s*di\s*lavoro|sostituto\s*d['’]?imposta/.test(rowNorm) &&
+      rowNorm.length < 90
+    ) {
+      hotspots.push({
+        id: `p${pageNumber}-cu-hdr-${++seq}`,
+        pageNumber,
+        rectPct: toRectPct(row, pageWidth, pageHeight, 4, 2.5),
+        title: 'Dati del Datore di Lavoro (Sostituto d’Imposta)',
+        category: 'contratto_info',
+        ...(cuData?.company ? { amountLabel: cuData.company } : {}),
+        shortMeaning: 'Chi ti ha pagato lo stipendio e ha versato le tasse allo Stato al posto tuo.',
+        explanation:
+          'Qui trovi nome, codice fiscale e sede dell’azienda (o ente pubblico) che certifica i compensi e le imposte versate durante l’anno.',
+        rawText: joinSpansText(row),
+      });
+      continue;
+    }
+
+    if (/dati\s*relativi\s*al\s*dipendente|percipiente/.test(rowNorm) && rowNorm.length < 90) {
+      hotspots.push({
+        id: `p${pageNumber}-cu-hdr-${++seq}`,
+        pageNumber,
+        rectPct: toRectPct(row, pageWidth, pageHeight, 4, 2.5),
+        title: 'Dati del Lavoratore (Percipiente)',
+        category: 'contratto_info',
+        shortMeaning: 'I tuoi dati anagrafici e il tuo Codice Fiscale a cui è intestata la CU.',
+        explanation:
+          'Verifica che nome, cognome, Codice Fiscale e Comune di residenza siano corretti: servono al fisco per associare la CU alla tua dichiarazione 730.',
+        rawText: joinSpansText(row),
+      });
+      continue;
+    }
+
+    // 2. Annotazioni codes (e.g. Cod. AI, Cod. AL, Cod. ZZ)
+    if (section === 'annotazioni' || /\bcod\.?\s*[a-z]{2}\b/i.test(rowNorm)) {
+      const codMatch = rowNorm.match(/\bcod\.?\s*([a-z]{2})\b/i);
+      if (codMatch) {
+        const codeUp = codMatch[1].toUpperCase();
+        const isAi = codeUp === 'AI';
+        const rowNums = extractMoneyNumbers(joinSpansText(row));
+        hotspots.push({
+          id: `p${pageNumber}-cu-ann-${codeUp}-${++seq}`,
+          pageNumber,
+          rectPct: toRectPct(row, pageWidth, pageHeight, 4, 2.5),
+          title: isAi
+            ? 'Annotazione Cod. AI · Dettaglio Redditi & Periodo'
+            : `Annotazione CU · Codice ${codeUp}`,
+          code: `Cod. ${codeUp}`,
+          category: isAi ? 'guadagno' : 'contratto_info',
+          ...(rowNums.length > 0 ? { amountLabel: formatEurPlain(rowNums[rowNums.length - 1], 2) } : {}),
+          shortMeaning: isAi
+            ? 'Nota ufficiale che conferma l’importo del reddito da lavoro dipendente e i giorni lavorati.'
+            : 'Nota informativa obbligatoria del datore di lavoro per chiarire singole voci della CU.',
+          explanation: isAi
+            ? 'Il codice AI nelle Annotazioni specifica nel dettaglio gli emolumenti di lavoro dipendente (tempo indeterminato o determinato) già sommati nella parte fiscale.'
+            : 'Le annotazioni al fondo della CU forniscono al CAF/730 dettagli aggiuntivi su detrazioni, premi, fondo pensione o periodi particolari.',
+          rawText: joinSpansText(row),
+        });
+        continue;
+      }
+    }
+
+    const activeDefs =
+      section === 'inps_s1' || section === 'inps_s2' ? CU_INPS_BOX_DEFS : CU_FISCAL_BOX_DEFS;
+
+    // 3. Inline Box + Value pairs inside same row (e.g., "361  6.478,06  367  1.965,45" or span "4 34250,00")
+    for (let sIdx = 0; sIdx < row.length; sIdx++) {
+      const sp = row[sIdx];
+      // Case 3a: Single span containing "BOX_CODE VALUE" together
+      const combinedMatch = sp.str.trim().match(/^(\d{1,3})\s+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})$/);
+      if (combinedMatch) {
+        const bCode = combinedMatch[1];
+        const def = activeDefs[bCode];
+        if (def) {
+          const valNum = parseNumToken(combinedMatch[2]);
+          if (!def.isMoney || (valNum !== null && valNum > 0)) {
+            addBoxHotspot(bCode, def, [sp], combinedMatch[2]);
+            continue;
+          }
+        }
+      }
+
+      // Case 3b: Box span followed immediately on the right by numeric/date span
+      const bCode = isCuBoxToken(sp.str);
+      if (bCode && activeDefs[bCode] && sIdx + 1 < row.length) {
+        const def = activeDefs[bCode];
+        const nextSp = row[sIdx + 1];
+        const dx = nextSp.left - sp.right;
+        if (dx >= -2 && dx <= 95 && !isCuBoxToken(nextSp.str)) {
+          const valNum = parseNumToken(nextSp.str);
+          const isDateLike = /^\d{2}[\/\-.]\d{2}[\/\-.]\d{4}$/.test(nextSp.str.trim());
+          const isDaysLike = bCode === '5' && section === 'fiscal' && /^\d{1,3}$/.test(nextSp.str.trim());
+          if (
+            (def.isMoney && valNum !== null && valNum > 0 && /,\d{2}|\.\d{2}/.test(nextSp.str)) ||
+            (!def.isMoney && (isDateLike || isDaysLike || /[a-zA-Z0-9]/.test(nextSp.str)))
+          ) {
+            if (!(section === 'inps_s1' && bCode === '6' && /tutti/i.test(nextSp.str))) {
+              addBoxHotspot(bCode, def, [sp, nextSp], nextSp.str);
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Stacked Agenzia Entrate CU Grid: Header Row of Box Numbers -> Value Row Below (dy 1..38pt)
+    const boxSpansOnRow = row
+      .map((sp) => ({ sp, code: isCuBoxToken(sp.str) }))
+      .filter((x): x is { sp: RawSpan; code: string } => Boolean(x.code && activeDefs[x.code]));
+
+    if (boxSpansOnRow.length >= 2) {
+      let targetValueRow: RawSpan[] | null = null;
+      for (let offset = 1; offset <= 2 && rIdx + offset < rows.length; offset++) {
+        const candRow = rows[rIdx + offset];
+        const dy = candRow[0].top - row[0].bottom;
+        if (dy < 1 || dy > 38) continue;
+        const hasMoneyOrDate = candRow.some(
+          (s) =>
+            extractMoneyNumbers(s.str).length > 0 ||
+            /^\d{2}[\/\-.]\d{2}[\/\-.]\d{4}$/.test(s.str.trim()) ||
+            /^\d{1,3}$/.test(s.str.trim())
+        );
+        const candBoxes = candRow.filter((s) => isCuBoxToken(s.str) !== null).length;
+        if (hasMoneyOrDate && candBoxes < boxSpansOnRow.length) {
+          targetValueRow = candRow;
+          break;
+        }
+      }
+
+      if (targetValueRow) {
+        for (const { sp: boxSpan, code: bCode } of boxSpansOnRow) {
+          const def = activeDefs[bCode];
+          if (!def) continue;
+
+          // Find closest horizontally aligned non-box value span in targetValueRow
+          let bestVal: RawSpan | null = null;
+          let bestDist = Infinity;
+          for (const vSpan of targetValueRow) {
+            if (isCuBoxToken(vSpan.str) && !def.isMoney && bCode !== '5') continue;
+            const vNum = parseNumToken(vSpan.str);
+            const hasCents = /,\d{2}|\.\d{2}/.test(vSpan.str);
+            if (def.isMoney && (vNum === null || vNum <= 0 || !hasCents)) continue;
+            if (!def.isMoney) {
+              const trimV = vSpan.str.trim();
+              if (!trimV || trimV.length > 20) continue;
+              if (bCode === '5' && section === 'fiscal' && !/^\d{1,3}$/.test(trimV)) continue;
+              if ((bCode === '8' || bCode === '9') && !/\d{2}[\/\-. ]\d{2}/.test(trimV)) continue;
+            }
+            const dist = Math.abs(vSpan.centerX - boxSpan.centerX);
+            if (dist <= 52 && dist < bestDist) {
+              bestDist = dist;
+              bestVal = vSpan;
+            }
+          }
+
+          if (bestVal) {
+            addBoxHotspot(bCode, def, [boxSpan, bestVal], bestVal.str);
+          }
+        }
+      }
+    }
+
+    // 5. Descriptive Label + Value fallback (if CU uses textual rows without box grid)
+    const rowText = joinSpansText(row);
+    const moneyOnRow = extractMoneyNumbers(rowText);
+    if (moneyOnRow.length > 0) {
+      const descriptiveRules: Array<{ rx: RegExp; code: string; def: CuBoxDef }> = [
+        { rx: /\bredditi\s*(?:di\s*)?lavoro\s*dipendente\b/, code: '1', def: CU_FISCAL_BOX_DEFS['1'] },
+        { rx: /\bimponibile\s*(?:previdenziale|inps|pensionistico)\b/, code: '4', def: CU_INPS_BOX_DEFS['4'] },
+        { rx: /\bcontributi\s*(?:a\s*carico\s*del\s*lavoratore|previdenziali)\b/, code: '5', def: CU_INPS_BOX_DEFS['5'] },
+        { rx: /\britenute\s*irpef\b/, code: '21', def: CU_FISCAL_BOX_DEFS['21'] },
+        { rx: /\baddizionale\s*regionale\b/, code: '22', def: CU_FISCAL_BOX_DEFS['22'] },
+        { rx: /\baddizionale\s*comunale\b/, code: '27', def: CU_FISCAL_BOX_DEFS['27'] },
+        { rx: /\bimposta\s*lorda\b/, code: '361', def: CU_FISCAL_BOX_DEFS['361'] },
+        { rx: /\btotale\s*detrazioni\b/, code: '374', def: CU_FISCAL_BOX_DEFS['374'] },
+        { rx: /\btfr\s*accantonato\b/, code: '809', def: CU_FISCAL_BOX_DEFS['809'] },
+      ];
+      for (const dr of descriptiveRules) {
+        if (dr.rx.test(rowNorm)) {
+          const lastMoney = moneyOnRow[moneyOnRow.length - 1];
+          if (lastMoney > 0) {
+            addBoxHotspot(
+              dr.code,
+              dr.def,
+              row,
+              formatEurPlain(lastMoney, 2).replace(/\s*€$/, '')
+            );
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  return hotspots;
+}
+
 const NOISE_ONLY_ROW_RX =
-  /^(?:dal|al|prev|fisc|cod|descrizione|ore o giorni|compenso unitario|trattenute|competenze|presenze mese|dati fiscali|dati previdenziali|altri dati|legenda|note|detrazioni|coniuge|figli|altri|detr\.?\s*per\s*oneri|detr\.?\s*fam\.?\s*(?:mm|progr\.?)|n\.?\s*gg\.?\s*detr\.?\s*(?:mese|prog\.?)|a\.?\s*prec\.?|spett\.?|godute|saldo|giorni|settimane|fondi\s*mm|c\.?\s*ore\s*[a-z]+|data\s*(?:valu|a\.?co|fine\s*rapporto)|maturazione\s*ferie|orario\s*settimanale|centro\s*di\s*costo|n\.?ro\s*matricola|numerazione\s*unica|prov\.?\s*lavoro|cod\.?\s*inps|descr\.?\s*banca|versamento\s*in\s*c\/c|ac\s*:|ap\s*:|reg\.|com\.|totale\s*totale)$/i;
+  /^(?:dal|al|prev|fisc|cod|descrizione|ore o giorni|compenso unitario|trattenute|competenze|presenze mese|dati fiscali|dati previdenziali|altri dati|legenda|note|detrazioni|coniuge|figli|altri|altre|familiari|detr\.?\s*per\s*oneri|detr\.?\s*fam\.?\s*(?:mm|progr\.?)|n\.?\s*gg\.?\s*detr\.?\s*(?:mese|prog\.?)|a\.?\s*prec\.?|spett\.?|godute|saldo|giorni|settimane|fondi\s*mm|c\.?\s*ore\s*[a-z]+|data\s*(?:valu|a\.?co|fine\s*rapporto)|maturazione\s*ferie|orario\s*settimanale|centro\s*di\s*costo|n\.?ro\s*matricola|numerazione\s*unica|prov\.?\s*lavoro|cod\.?\s*inps|descr\.?\s*banca|versamento\s*in\s*c\/c|ac\s*:|ap\s*:|reg\.|com\.|totale\s*totale)$/i;
+
+const FOOTER_FIELD_NOISE_IN_BODY_RX =
+  /\b(?:coniuge|figli|imp\.?\s*lorda\s*(?:mese|prog)|imp\.?\s*fisc\.?\s*(?:mese|prog)|detraz\.?\s*(?:mese|prog|l\.?\s*dip)|lav\.?\s*dip\.?|n\.?\s*gg\.?\s*detr|acc\.?\s*tfr|retr\.?\s*ut\.?\s*tfr|tfr\s*12\s*ap|imp\.?\s*prev\.?|ctr\.?\s*(?:prev|0[,.]50)|imp\.?\s*inail|dati\s+fiscali|dati\s+previdenziali|altri\s+dati|versamento\s+in\s+c\/c)\b/i;
 
 export async function extractPayslipPdfAnnotationsForPage(
   page: PdfPageLike,
   pageNumber: number,
-  payslip?: WorkPayslipEntry | null
+  payslip?: WorkPayslipEntry | null,
+  options?: {
+    documentKind?: 'payslip' | 'cu_cud';
+    cuData?: WorkRalHistoryItem | null;
+  }
 ): Promise<PayslipPageAnnotationResult> {
   const viewport = page.getViewport({ scale: 1 });
   const pageWidth = Math.max(1, viewport.width);
@@ -775,6 +1387,27 @@ export async function extractPayslipPdfAnnotationsForPage(
 
   const rows = clusterSpansIntoRows(spans, 2.85);
 
+  // Route Certificazione Unica (CU / ex CUD) pages to specialized CU box annotator
+  if (
+    options?.documentKind === 'cu_cud' ||
+    (!payslip && isCertificazioneUnicaPage(rows))
+  ) {
+    const cuHotspots = extractCuPdfAnnotationsForPage(
+      rows,
+      pageNumber,
+      pageWidth,
+      pageHeight,
+      options?.cuData
+    );
+    return {
+      pageNumber,
+      width: pageWidth,
+      height: pageHeight,
+      hasTextLayer: true,
+      hotspots: cuHotspots,
+    };
+  }
+
   // Locate Zucchetti body table boundaries & "Presenze mese" X cutoff dynamically
   let bodyStartTop = -1;
   let bodyEndTop = pageHeight * 0.82;
@@ -804,9 +1437,19 @@ export async function extractPayslipPdfAnnotationsForPage(
       bodyStartTop > 0 &&
       row[0].top > bodyStartTop &&
       (/\btotale\s*totale\b/i.test(joined) ||
-        /\btotale\s+competenze\b/i.test(joined) ||
+        /^\s*totale\s+\d[\d.,]*\s+\d[\d.,]*\b/i.test(joined) ||
+        /\btotale\s+(?:competenze|trattenute)\b/i.test(joined) ||
         /\bnetto\s+(?:da|a)\s+pagare\b/i.test(joined) ||
-        /\bdati\s+fiscali\b/i.test(joined))
+        /\bdati\s+(?:fiscali|previdenziali)\b/i.test(joined) ||
+        /\bdetrazioni\b/i.test(joined) ||
+        /\b(?:coniuge|figli)\b.*\b(?:altri|imp\.?\s*lorda|detraz)\b/i.test(joined) ||
+        /\bimp\.?\s*(?:fisc|lorda|prev|inail|ctr\.?\s*tfr)\b/i.test(joined) ||
+        /\bdetraz\.?\s*(?:mese|prog|l\.?\s*dip)\b/i.test(joined) ||
+        /\b(?:acc\.?\s*tfr|retr\.?\s*ut\.?\s*tfr|tfr\s*12\s*ap)\b/i.test(joined) ||
+        /\b(?:altri\s+dati|versamento\s+in\s+c\/c)\b/i.test(joined) ||
+        /^\s*(?:ferie|p\.?\s*\.?\s*a\.?\s*r\.?|rol|ex[\s\-]*fest\.?)\b.*\b(?:a\.?\s*prec\.?|spett\.?|godute|saldo)\b/i.test(
+          joined
+        ))
     ) {
       bodyEndTop = Math.min(bodyEndTop, row[0].top - 2);
     }
@@ -874,8 +1517,13 @@ export async function extractPayslipPdfAnnotationsForPage(
     const row = rows[rIdx];
     const rowJoined = joinSpansText(row);
 
-    // Handle Zucchetti "Totale Totale 650,61 2622,61" footer totals row BEFORE splitting by column gaps
-    if (/^\s*totale\s*totale\b/i.test(rowJoined)) {
+    // Handle Zucchetti "Totale Totale 650,61 2622,61" or "Totale 650,61 2622,61" footer totals row BEFORE splitting by column gaps
+    const isFooterTotalsRow =
+      /^\s*totale\s*totale\b/i.test(rowJoined) ||
+      (bodyStartTop > 0 &&
+        row[0].top > bodyStartTop &&
+        /^\s*totale\s+\d[\d.,]*\s+\d[\d.,]*\s*$/i.test(rowJoined));
+    if (isFooterTotalsRow) {
       const bodyTotalsSpans = row.filter((s) => s.left < 572);
       const numSpans = bodyTotalsSpans.filter((s) => isNumericOnlyText(s.str));
       if (numSpans.length >= 2) {
@@ -1020,10 +1668,14 @@ export async function extractPayslipPdfAnnotationsForPage(
 
       // Match 2: Body Line Item (or matched against extracted payslip lineItems)
       const matchedLine = matchPayslipLineItem(segText, lineItems);
+      if (!matchedLine && FOOTER_FIELD_NOISE_IN_BODY_RX.test(segText)) {
+        continue;
+      }
       const hasBodyCodeAndAmount =
         inBodyZone &&
         /[a-zA-ZÀ-ü]{3,}/.test(segText) &&
-        extractMoneyNumbers(segText).length > 0;
+        extractMoneyNumbers(segText).length > 0 &&
+        !FOOTER_FIELD_NOISE_IN_BODY_RX.test(segText);
 
       if (matchedLine || hasBodyCodeAndAmount) {
         const cleanSegTitle = matchedLine

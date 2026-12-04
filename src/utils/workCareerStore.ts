@@ -25,8 +25,8 @@ import {
 } from './recurringDocuments';
 
 export const SYSTEM_ROOM_LAVORO = '__lavoro__';
-export const CURRENT_PAYSLIP_DEEP_VERSION = 7;
-export const CURRENT_OFFICIAL_CAREER_SYNC_VERSION = 2;
+export const CURRENT_PAYSLIP_DEEP_VERSION = 8;
+export const CURRENT_OFFICIAL_CAREER_SYNC_VERSION = 3;
 
 export function payslipNeedsDeepUpgrade(p: WorkPayslipEntry): boolean {
   if ((p.deepVersion || 0) < CURRENT_PAYSLIP_DEEP_VERSION) return true;
@@ -53,7 +53,27 @@ export function payslipNeedsDeepUpgrade(p: WorkPayslipEntry): boolean {
   }
   if (
     p.lineItems?.some((li) =>
-      /^(?:totale\s*totale|lav\.?\s*dip\.?|n\.?\s*gg\.?\s*detr\.)/i.test(li.description.trim())
+      /^(?:totale\s*totale|lav\.?\s*dip\.?|n\.?\s*gg\.?\s*detr\.)|\b(?:figli|coniuge|imp\.?\s*lorda|detraz\.?\s*mese|dati\s+fiscali|altri\s+dati)\b/i.test(
+        li.description.trim()
+      )
+    )
+  ) {
+    return true;
+  }
+  if (
+    !p.specialTag &&
+    p.lineItems?.some(
+      (li) =>
+        li.kind === 'competenza' &&
+        /\b(?:tredicesim[ao]|13[\s°ª^]*(?:ma|esim[ao])\s*mens|gratifica\s+natalizia)\b/i.test(
+          li.description
+        ) &&
+        !/\b(?:rate[oi]|accant|matur)\b/i.test(li.description)
+    ) &&
+    !p.lineItems?.some(
+      (li) =>
+        li.kind === 'competenza' &&
+        /\b(?:stipendio|paga\s+base|retribuzione\s+ordinaria)\b/i.test(li.description)
     )
   ) {
     return true;
@@ -186,6 +206,7 @@ export function articleToWorkProfile(
           municipalSurtaxEur: sanitizeOptionalMoney(item.municipalSurtaxEur),
           irpefGrossEur: sanitizeOptionalMoney(item.irpefGrossEur),
           irpefDeductionsEur: sanitizeOptionalMoney(item.irpefDeductionsEur),
+          trattamentoIntegrativoEur: sanitizeOptionalMoney(item.trattamentoIntegrativoEur),
           tfrAccruedAziendaEur: sanitizeOptionalMoney(item.tfrAccruedAziendaEur),
           tfrAccruedFondoEur: sanitizeOptionalMoney(item.tfrAccruedFondoEur),
           welfareBenefitEur: sanitizeOptionalMoney(item.welfareBenefitEur),
@@ -832,9 +853,11 @@ export function workPayslipToArticlePayload(
   };
 
   const titleBase =
-    entry.specialTag && month === 12
-      ? `Cedolino ${entry.specialTag} ${year}`
-      : `Cedolino ${monthLabel} ${year}${entry.specialTag ? ` (${entry.specialTag})` : ''}`;
+    entry.specialTag === 'Tredicesima' || month === 13
+      ? `Cedolino Tredicesima ${year}`
+      : entry.specialTag === 'Quattordicesima' || month === 14
+        ? `Cedolino Quattordicesima ${year}`
+        : `Cedolino ${monthLabel} ${year}${entry.specialTag ? ` (${entry.specialTag})` : ''}`;
 
   return {
     name: `${titleBase} · ${holderLabel}`.slice(0, 80),
@@ -1923,7 +1946,7 @@ function extractBodyLineItemsFromLines(lines: string[]): WorkPayslipLineItem[] {
   const seenKey = new Set<string>();
 
   const headerFooterNoiseRx =
-    /\b(?:codice\s*fiscale|partita\s*iva|p\.?\s*iva|iban|abicab|via\s+|viale\s+|piazza\s+|pagina\s+\d|totaletotale|totale\s+totale|totale\s*competenze|totale\s*trattenute|totale\s*retributivo|netto\s*(?:a\s*pagare|da\s*pagare|in\s*busta|del\s*mese|cedolino)|imponibile\s*(?:inps|irpef|previdenzial|tfr|fiscale)|imp\.?\s*(?:prev\.?|inail|fisc\.?|lorda|ctr\.?\s*tfr)|ctr\.?\s*(?:prev|0,50%)|detraz\.?\s*(?:mese|prog|l\.?\s*dip|fam)|detr\.?\s*(?:l\.?\s*dip|fam|per\s*oneri)|lav\.?\s*dip\.?\s*\d+|n\.?\s*gg\.?\s*detr\.?|retr\.?\s*ut\.?\s*tfr|acc\.?\s*tfr|tfr\s*12\s*ap|progressiv|anno\s*precedente|ferie\s+a\.?\s*p\.?|rol\s+a\.?\s*p\.?|fondo\s*tfr|data\s*assunzione|data\s*nascita|data\s*scatti|pos\.?\s*inps|inail|sede\s*lavoro|matricola|periodo\s*di\s*paga|stampa\s*:?data|libro\s*unico|minimo\s+(?:[\d.,]+\s+)?scatti|versamento\s+in\s+c\/c|numerazione\s+unica)\b|^ccnl\b|\bccnl\s*:|^(?:ferie|p\.?\s*a\.?\s*r\.?|r\.?\s*o\.?\s*l\.?|ex[\s\-]*fest\.?)\s+[\d.,\-]+(?:\s+[\d.,\-]+){1,4}$/;
+    /\b(?:codice\s*fiscale|partita\s*iva|p\.?\s*iva|iban|abicab|via\s+|viale\s+|piazza\s+|pagina\s+\d|totaletotale|totale\s+totale|totale\s*competenze|totale\s*trattenute|totale\s*retributivo|netto\s*(?:a\s*pagare|da\s*pagare|in\s*busta|del\s*mese|cedolino)|imponibile\s*(?:inps|irpef|previdenzial|tfr|fiscale)|imp\.?\s*(?:prev\.?|inail|fisc\.?|lorda|ctr\.?\s*tfr)|ctr\.?\s*(?:prev|0,50%)|detraz\.?\s*(?:mese|prog|l\.?\s*dip|fam)|detr\.?\s*(?:l\.?\s*dip|fam|per\s*oneri)|coniuge|figli|dati\s+(?:fiscali|previdenziali)|altri\s+dati|detrazioni|lav\.?\s*dip\.?\s*\d+|n\.?\s*gg\.?\s*detr\.?|retr\.?\s*ut\.?\s*tfr|acc\.?\s*tfr|tfr\s*12\s*ap|progressiv|anno\s*precedente|ferie\s+a\.?\s*p\.?|rol\s+a\.?\s*p\.?|fondo\s*tfr|data\s*assunzione|data\s*nascita|data\s*scatti|pos\.?\s*inps|inail|sede\s*lavoro|matricola|periodo\s*di\s*paga|stampa\s*:?data|libro\s*unico|minimo\s+(?:[\d.,]+\s+)?scatti|versamento\s+in\s+c\/c|numerazione\s+unica)\b|^ccnl\b|\bccnl\s*:|^(?:ferie|p\.?\s*a\.?\s*r\.?|r\.?\s*o\.?\s*l\.?|ex[\s\-]*fest\.?)\s+[\d.,\-]+(?:\s+[\d.,\-]+){1,4}$/;
 
   const deductionRx =
     /\b(?:trattenut|ritenut|contribut[oi]|f\.?\s*a\.?\s*p\.?|inps|ivs|fpld|irpef|imposta\s*netta|cod\.?\s*1001|addiz(?:\.|ionale\b)|ad\.?\s*le\b|det\.?\s*ne\b|sindacal|fondo\s*est|metasalute|fondo\s*cometa|fonte|espero|perseo|fondo\s*credito|cassa\s*unica\s*credito|opera\s*(?:di\s*)?previdenza|ex[\s\-]*inpdap|ex[\s\-]*enam|cassa|mensa|acconto|pignorament|cessione|prestito|assegno\s*nucleo\s*tratt|solidariet|conguaglio\s*(?:debito|irpef)|imposta\s*sostitutiva|arr\.?\s*mese\s*preced)/;
@@ -2003,6 +2026,14 @@ function extractBodyLineItemsFromLines(lines: string[]): WorkPayslipLineItem[] {
     const description = leftText.replace(/[:\-|]+$/, '').trim().slice(0, 72);
     if (!description || !/[a-zA-Z]{3,}/.test(description)) continue;
     if (/^\d{2}\/\d{2}\/\d{2,4}$/.test(description)) continue;
+    if (
+      !code &&
+      /\b(?:coniuge|figli|imp\.?\s*lorda|detraz\.?\s*mese|dati\s+fiscali|altri\s+dati)\b/i.test(
+        norm
+      )
+    ) {
+      continue;
+    }
 
     const parsedAmounts = moneyTokens
       .map((m) => ({
@@ -2107,6 +2138,44 @@ export function parsePayslipFinancialsFromText(
   const fixedElements = extractFixedElementsFromLines(lines);
   const lineItems = extractBodyLineItemsFromLines(lines);
   const leaveBalances = extractLeaveCountersFromLines(lines);
+
+  let resolvedSpecialTag: 'Tredicesima' | 'Quattordicesima' | null = meta.specialTag;
+  let resolvedMonth: number | null = meta.month;
+  if (resolvedMonth === 13) {
+    resolvedMonth = 12;
+    resolvedSpecialTag = resolvedSpecialTag || 'Tredicesima';
+  } else if (resolvedMonth === 14) {
+    resolvedMonth = 6;
+    resolvedSpecialTag = resolvedSpecialTag || 'Quattordicesima';
+  }
+  if (!resolvedSpecialTag) {
+    const hasOrdinarySalaryLine = lineItems.some(
+      (li) =>
+        li.kind === 'competenza' &&
+        /\b(?:stipendio|paga\s+base|retribuzione\s+ordinaria)\b/i.test(li.description)
+    );
+    const hasTredicesimaLine = lineItems.some(
+      (li) =>
+        li.kind === 'competenza' &&
+        /\b(?:tredicesim[ao]|13[\s°ª^]*(?:ma|esim[ao])?\s*mens|gratifica\s+natalizia)\b/i.test(
+          li.description
+        ) &&
+        !/\b(?:rate[oi]|accant|matur)\b/i.test(li.description)
+    );
+    const hasQuattordicesimaLine = lineItems.some(
+      (li) =>
+        li.kind === 'competenza' &&
+        /\b(?:quattordicesim[ao]|14[\s°ª^]*(?:ma|esim[ao])?\s*mens)\b/i.test(li.description) &&
+        !/\b(?:rate[oi]|accant|matur)\b/i.test(li.description)
+    );
+    if (hasTredicesimaLine && !hasOrdinarySalaryLine) {
+      resolvedSpecialTag = 'Tredicesima';
+      if (!resolvedMonth) resolvedMonth = 12;
+    } else if (hasQuattordicesimaLine && !hasOrdinarySalaryLine) {
+      resolvedSpecialTag = 'Quattordicesima';
+      if (!resolvedMonth) resolvedMonth = 6;
+    }
+  }
 
   const netPayEur =
     pickLabeledValueAdjacent(
@@ -2379,9 +2448,20 @@ export function parsePayslipFinancialsFromText(
       ? denseTicketRes
       : stdTicketRes;
 
-  const mealVouchersCount = chosenTickets.mealVouchersCount;
-  const mealVoucherUnitEur = chosenTickets.mealVoucherUnitEur;
-  const mealVouchersTotalEur = chosenTickets.mealVouchersTotalEur;
+  const isExtraMensilita =
+    resolvedSpecialTag === 'Tredicesima' || resolvedSpecialTag === 'Quattordicesima';
+  const hasExplicitMultiTicketGrant =
+    typeof chosenTickets.mealVouchersTotalEur === 'number' &&
+    chosenTickets.mealVouchersTotalEur > 15 &&
+    typeof chosenTickets.mealVouchersCount === 'number' &&
+    chosenTickets.mealVouchersCount >= 2;
+
+  const mealVouchersCount =
+    isExtraMensilita && !hasExplicitMultiTicketGrant ? undefined : chosenTickets.mealVouchersCount;
+  const mealVoucherUnitEur =
+    isExtraMensilita && !hasExplicitMultiTicketGrant ? undefined : chosenTickets.mealVoucherUnitEur;
+  const mealVouchersTotalEur =
+    isExtraMensilita && !hasExplicitMultiTicketGrant ? undefined : chosenTickets.mealVouchersTotalEur;
 
   // Keep lineItems 'ticket' rows aligned with the resolved monthly meal voucher summary
   if (typeof mealVouchersTotalEur === 'number' && mealVouchersTotalEur > 0) {
@@ -2400,6 +2480,10 @@ export function parsePayslipFinancialsFromText(
       lineItems.splice(Math.min(firstTicketIdx, lineItems.length), 0, cleanTicketItem);
     } else {
       lineItems.push(cleanTicketItem);
+    }
+  } else if (isExtraMensilita) {
+    for (let idx = lineItems.length - 1; idx >= 0; idx--) {
+      if (lineItems[idx].kind === 'ticket') lineItems.splice(idx, 1);
     }
   }
 
@@ -2486,11 +2570,11 @@ export function parsePayslipFinancialsFromText(
   const ggMatch =
     combinedText.match(
       /(?:giorni\s*lavorati|gg\.?\s*lav\.?|gg\.?\s*retrib\.?)\s*[:\-]?\s*(\d{1,2}(?:[.,]\d{1,2})?)/i
-    ) || combinedText.match(/\bSTIPENDIO\s+(\d{1,2}(?:,\d{2})?)\b/i);
+    ) || (!isExtraMensilita ? combinedText.match(/\bSTIPENDIO\s+(\d{1,2}(?:,\d{2})?)\b/i) : null);
   if (ggMatch) {
     const dNum = Number(ggMatch[1].replace(',', '.'));
     if (Number.isFinite(dNum) && dNum > 0 && dNum <= 31) workedDays = dNum;
-  } else {
+  } else if (!isExtraMensilita) {
     const prevDays = combinedText.match(/\bGiorni\b\s+(?:Settimane\s+)?(\d{1,2})\b/i);
     if (prevDays) {
       const dNum = Number(prevDays[1]);
@@ -2554,8 +2638,8 @@ export function parsePayslipFinancialsFromText(
   return {
     holder: meta.holder,
     year: meta.year,
-    month: meta.month,
-    specialTag: meta.specialTag,
+    month: resolvedMonth,
+    specialTag: resolvedSpecialTag,
     company,
     netPayEur,
     grossPayEur: cleanGross,
@@ -2626,13 +2710,15 @@ export function formatContractTypeLabel(
 }
 
 export function formatPayslipPeriodLabel(p: Pick<WorkPayslipEntry, 'year' | 'month' | 'specialTag'>): string {
+  if (p.specialTag === 'Tredicesima' || p.month === 13) {
+    return `Cedolino Tredicesima ${p.year}`;
+  }
+  if (p.specialTag === 'Quattordicesima' || p.month === 14) {
+    return `Cedolino Quattordicesima ${p.year}`;
+  }
   const mLabel =
-    p.month >= 1 && p.month <= 12
-      ? ITALIAN_MONTHS[p.month - 1]
-      : p.month === 13
-        ? 'Tredicesima'
-        : 'Quattordicesima';
-  return `Cedolino ${mLabel} ${p.year}${p.specialTag && p.month <= 12 ? ` (${p.specialTag})` : ''}`;
+    p.month >= 1 && p.month <= 12 ? ITALIAN_MONTHS[p.month - 1] : `Mese ${p.month}`;
+  return `Cedolino ${mLabel} ${p.year}${p.specialTag ? ` (${p.specialTag})` : ''}`;
 }
 
 export function computeLockedProfileFromPayslips(
@@ -3175,12 +3261,23 @@ export function computeWorkCareerAnalytics(
       ? Math.round((schoolAccessoryLinesSum > 0 ? schoolAccessoryLinesSum : p.overtimeEur ?? 0) * 100) / 100
       : 0;
 
+    const isTred = p.specialTag === 'Tredicesima' || p.month === 13;
+    const isQuatt = p.specialTag === 'Quattordicesima' || p.month === 14;
+
     return {
       key: p.id,
       year: p.year,
       month: p.month,
-      label: `${mFull} ${p.year}${tagSuffix}`,
-      shortLabel: `${mShort} ${String(p.year).slice(-2)}${p.specialTag ? '*' : ''}`,
+      label: isTred
+        ? `Tredicesima ${p.year}`
+        : isQuatt
+          ? `Quattordicesima ${p.year}`
+          : `${mFull} ${p.year}${tagSuffix}`,
+      shortLabel: isTred
+        ? `13ª ${String(p.year).slice(-2)}`
+        : isQuatt
+          ? `14ª ${String(p.year).slice(-2)}`
+          : `${mShort} ${String(p.year).slice(-2)}${p.specialTag ? '*' : ''}`,
       netPayEur: netRounded,
       grossPayEur: Math.round(grossFallback * 100) / 100,
       irpefPaidEur: irpefVal,
@@ -3275,7 +3372,8 @@ export function computeWorkCareerAnalytics(
       ytdRalCandidate = Math.round(sumGross);
     }
 
-    const hasFullYearPayslips = count >= profile.mensilitaCount || ytdRalCandidate > 0;
+    const hasAllMonthlyPayslips = count >= profile.mensilitaCount;
+    const hasFullYearPayslips = hasAllMonthlyPayslips || ytdRalCandidate > 0;
     const explicitNotes = explicit?.notes || '';
     const isExplicitCu = Boolean(
       explicit &&
@@ -3293,33 +3391,37 @@ export function computeWorkCareerAnalytics(
         explicit &&
         typeof explicit.netAnnualEur === 'number' &&
         explicit.netAnnualEur > 0 &&
-        (!hasFullYearPayslips || count === 0)
+        !hasAllMonthlyPayslips
     );
 
-    // Net annual prefers full-year cedolini, else certified CU net, else annualized partial cedolini, else IRPEF estimate
+    // Net annual prefers complete year cedolini (>= mensilitaCount), else certified CU net, else YTD cedolini, else annualized partial cedolini
     const netAnnualEur =
-      hasFullYearPayslips && count > 0 && estimatedNetAnnual > 0
+      hasAllMonthlyPayslips && count > 0 && estimatedNetAnnual > 0
         ? estimatedNetAnnual
         : cuHasExactNet && explicit?.netAnnualEur
           ? explicit.netAnnualEur
-          : count > 0 && estimatedNetAnnual > 0
+          : hasFullYearPayslips && count > 0 && estimatedNetAnnual > 0
             ? estimatedNetAnnual
-            : explicit?.netAnnualEur && explicit.netAnnualEur > 0
-              ? explicit.netAnnualEur
-              : explicit
-                ? estimateItalianNetAnnualFromRal(explicit.ralEur)
-                : 0;
+            : count > 0 && estimatedNetAnnual > 0
+              ? estimatedNetAnnual
+              : explicit?.netAnnualEur && explicit.netAnnualEur > 0
+                ? explicit.netAnnualEur
+                : explicit
+                  ? estimateItalianNetAnnualFromRal(explicit.ralEur)
+                  : 0;
 
     const netSource: WorkAnnualSeriesPoint['netSource'] =
-      hasFullYearPayslips && count > 0 && estimatedNetAnnual > 0
+      hasAllMonthlyPayslips && count > 0 && estimatedNetAnnual > 0
         ? 'cedolini'
         : cuHasExactNet
           ? 'cu_cud'
-          : count > 0 && estimatedNetAnnual > 0
+          : hasFullYearPayslips && count > 0 && estimatedNetAnnual > 0
             ? 'cedolini'
-            : explicit?.netAnnualEur && explicit.netAnnualEur > 0
-              ? 'legacy_manual'
-              : 'stima_ral';
+            : count > 0 && estimatedNetAnnual > 0
+              ? 'cedolini'
+              : explicit?.netAnnualEur && explicit.netAnnualEur > 0
+                ? 'legacy_manual'
+                : 'stima_ral';
 
     // Automatic RAL calculation priority:
     // 1) Certificazione Unica (CU) PDF
@@ -3414,7 +3516,7 @@ export function computeWorkCareerAnalytics(
       netAnnualEur,
       netSource,
       avgMonthlyNetEur:
-        hasFullYearPayslips && avgMonthNet > 0
+        hasAllMonthlyPayslips && avgMonthNet > 0
           ? avgMonthNet
           : cuHasExactNet && netAnnualEur > 0
             ? Math.round((netAnnualEur / profile.mensilitaCount) * 100) / 100
@@ -3424,21 +3526,25 @@ export function computeWorkCareerAnalytics(
                 ? Math.round((netAnnualEur / profile.mensilitaCount) * 100) / 100
                 : 0,
       totalIrpefEur:
-        hasFullYearPayslips && sumIrpef > 0
+        hasAllMonthlyPayslips && sumIrpef > 0
           ? Math.round(sumIrpef)
           : cuIrpefTotal !== undefined
             ? Math.round(cuIrpefTotal)
-            : count > 0
-              ? Math.round(sumIrpef * annualizeFactor)
-              : Math.max(0, Math.round(ralEur - netAnnualEur - ralEur * 0.0919)),
+            : hasFullYearPayslips && sumIrpef > 0
+              ? Math.round(sumIrpef)
+              : count > 0
+                ? Math.round(sumIrpef * annualizeFactor)
+                : Math.max(0, Math.round(ralEur - netAnnualEur - ralEur * 0.0919)),
       totalInpsWorkerEur:
-        hasFullYearPayslips && sumInps > 0
+        hasAllMonthlyPayslips && sumInps > 0
           ? Math.round(sumInps)
           : cuInpsWorker !== undefined
             ? Math.round(cuInpsWorker)
-            : count > 0
-              ? Math.round(sumInps * annualizeFactor)
-              : Math.round(ralEur * 0.0919),
+            : hasFullYearPayslips && sumInps > 0
+              ? Math.round(sumInps)
+              : count > 0
+                ? Math.round(sumInps * annualizeFactor)
+                : Math.round(ralEur * 0.0919),
       totalInpsEmployerEur,
       totalTfrAccruedEur,
       totalAccessoriScuolaEur: sumAccessoriScuola,
@@ -3527,7 +3633,10 @@ export function computeWorkCareerAnalytics(
 
   const latestMonthlyNetEur =
     monthlySeries.length > 0 ? monthlySeries[monthlySeries.length - 1].netPayEur : null;
-  const recent12 = monthlySeries.slice(-12);
+  const ordinaryMonthlySeries = monthlySeries.filter((m) => m.month <= 12 && !m.specialTag);
+  const recent12 = (ordinaryMonthlySeries.length > 0 ? ordinaryMonthlySeries : monthlySeries).slice(
+    -12
+  );
   const avgMonthlyNet12mEur =
     recent12.length > 0
       ? Math.round((recent12.reduce((s, m) => s + m.netPayEur, 0) / recent12.length) * 100) / 100
@@ -3944,6 +4053,7 @@ export interface ParsedOfficialCareerRalItem {
   municipalSurtaxEur?: number;
   irpefGrossEur?: number;
   irpefDeductionsEur?: number;
+  trattamentoIntegrativoEur?: number;
   tfrAccruedAziendaEur?: number;
   tfrAccruedFondoEur?: number;
   welfareBenefitEur?: number;
@@ -4318,6 +4428,16 @@ export function parseOfficialCareerDocumentText(
 
       if (section === 'inail') continue;
 
+      const getCuValueRow = (idx: number): string | null => {
+        for (let offset = 1; offset <= 2; offset++) {
+          const cand = cuLines[idx + offset];
+          if (!cand) break;
+          if (extractMoneyCandidatesFromLine(cand).length > 0) return cand;
+          if (/\d{1,3}\s+\d{1,3}\s+\d{1,3}/.test(cand)) break;
+        }
+        return cuLines[idx + 1] || null;
+      };
+
       if (section === 'inps_s1' || section === 'inps_s2') {
         const inlineImponibileS1 =
           section === 'inps_s1'
@@ -4332,7 +4452,7 @@ export function parseOfficialCareerDocumentText(
         }
         const inlineInpsS1 =
           section === 'inps_s1'
-            ? line.match(/(?:^|\s)6\s+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})(?=\s|$)/)
+            ? line.match(/(?:^|\s)(?:5|6)\s+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})(?=\s|$)/)
             : line.match(/(?:^|\s)20\s+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})(?=\s|$)/);
         if (inlineInpsS1) {
           const val = parseItalianEuroNumber(inlineInpsS1[1]);
@@ -4341,14 +4461,53 @@ export function parseOfficialCareerDocumentText(
             if (section === 'inps_s2') contractType = contractType || 'pa';
           }
         }
+        // Stacked INPS header -> values row fallback (e.g. "4 5 6" or "4 Imponibile ... 5 Contributi ...")
+        if (
+          section === 'inps_s1' &&
+          (/(?:^|\b)4\s+5\b/.test(ascii) ||
+            (/\b4\s+imponibile\b/i.test(ascii) &&
+              /\b5\s+contributi\b/i.test(ascii) &&
+              extractMoneyCandidatesFromLine(line).length === 0)) &&
+          i + 1 < cuLines.length
+        ) {
+          const vRow = getCuValueRow(i);
+          if (vRow) {
+            const vals = extractMoneyCandidatesFromLine(vRow);
+            if (vals.length >= 1 && inpsImponibileEur === undefined && vals[0] >= 1_000) {
+              inpsImponibileEur = vals[0];
+            }
+            if (vals.length >= 2 && inpsWorkerEur === undefined && vals[1] >= 50 && vals[1] <= 100_000) {
+              inpsWorkerEur = vals[1];
+            }
+          }
+        }
+        if (
+          section === 'inps_s2' &&
+          /(?:^|\b)18\s+19\s+20\b/.test(ascii) &&
+          i + 1 < cuLines.length
+        ) {
+          const vRow = getCuValueRow(i);
+          if (vRow) {
+            const vals = extractMoneyCandidatesFromLine(vRow);
+            if (vals.length >= 1 && inpsImponibileEur === undefined && vals[0] >= 1_000) {
+              inpsImponibileEur = vals[0];
+              contractType = contractType || 'pa';
+            }
+            if (vals.length >= 2 && inpsWorkerEur === undefined) {
+              const workerCand = vals.find((v, idx) => idx > 0 && v >= 50 && v <= 100_000);
+              if (workerCand !== undefined) inpsWorkerEur = workerCand;
+            }
+          }
+        }
         continue;
       }
 
       // 1..4 Redditi di lavoro dipendente (Punto 1 indeterminato / Punto 2 determinato; e.g. "COMPILAZIONE 1 2 3 4")
       if (/(?:^|\b)1\s+2\s+3\s+4(?:\b|$)/.test(ascii) && i + 1 < cuLines.length) {
-        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]).filter(
-          (v) => v >= 500 && v <= 500_000
-        );
+        const vRow = getCuValueRow(i);
+        const vals = vRow
+          ? extractMoneyCandidatesFromLine(vRow).filter((v) => v >= 500 && v <= 500_000)
+          : [];
         if (vals.length > 0 && taxableIrpefEur === undefined) {
           taxableIrpefEur = vals[0];
         }
@@ -4388,11 +4547,20 @@ export function parseOfficialCareerDocumentText(
       }
 
       // 21 22 26 27 29 (IRPEF netta, Add. Regionale, Acconto Com. anno, Saldo Com. anno, Acconto Com. successivo)
-      if (/^21\s+22\b/.test(ascii) && i + 1 < cuLines.length) {
-        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+      if (
+        (/(?:^|\b)21\s+22\b/.test(ascii) ||
+          (/\b21\s+ritenute\s+irpef\b/i.test(ascii) &&
+            /\b22\b/i.test(ascii) &&
+            extractMoneyCandidatesFromLine(line).length === 0)) &&
+        i + 1 < cuLines.length
+      ) {
+        const vRow = getCuValueRow(i);
+        const vals = vRow ? extractMoneyCandidatesFromLine(vRow) : [];
         if (vals.length >= 1 && irpefPaidEur === undefined) irpefPaidEur = vals[0];
         if (vals.length >= 2 && regionalSurtaxEur === undefined) regionalSurtaxEur = vals[1];
-        const headerBoxes = ascii.match(/\b\d{1,3}\b/g)?.map(Number) || [];
+        const headerBoxes = (ascii.match(/\b\d{1,3}\b/g)?.map(Number) || []).filter((n) =>
+          [21, 22, 26, 27, 29].includes(n)
+        );
         if (headerBoxes.length === 5 && vals.length === 5) {
           // Exact 5-column alignment: [21, 22, 26, 27, 29] -> add 26 + 27 for current fiscal year municipal surtax
           municipalSurtaxEur = Math.round((vals[2] + vals[3]) * 100) / 100;
@@ -4414,8 +4582,9 @@ export function parseOfficialCareerDocumentText(
       }
 
       // 373 374 375 376 (Totale detrazioni, Imposta netta)
-      if (/^373\s+374\s+375\b/.test(ascii) && i + 1 < cuLines.length) {
-        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+      if (/(?:^|\b)373\s+374\s+375\b/.test(ascii) && i + 1 < cuLines.length) {
+        const vRow = getCuValueRow(i);
+        const vals = vRow ? extractMoneyCandidatesFromLine(vRow) : [];
         if (vals.length === 2) {
           irpefDeductionsEur = vals[0];
           if (irpefPaidEur === undefined) irpefPaidEur = vals[1];
@@ -4429,16 +4598,18 @@ export function parseOfficialCareerDocumentText(
       }
 
       // 390 391 392 (Trattamento integrativo: 390=2 non erogato, else 391 erogato)
-      if (/^390\s+391\b/.test(ascii) && i + 1 < cuLines.length) {
-        const mVals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
-        if (mVals.length >= 1 && !/^\s*2\b/.test(cuLines[i + 1])) {
+      if (/(?:^|\b)390\s+391\b/.test(ascii) && i + 1 < cuLines.length) {
+        const vRow = getCuValueRow(i);
+        const mVals = vRow ? extractMoneyCandidatesFromLine(vRow) : [];
+        if (vRow && mVals.length >= 1 && !/^\s*2\b/.test(vRow)) {
           trattamentoIntegrativoEur = mVals[0];
         }
       }
 
       // 440 441 442 ... (Contributi assistenza sanitaria, box 441)
       if (/\b441\b.*\b442\b/.test(ascii) && i + 1 < cuLines.length) {
-        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+        const vRow = getCuValueRow(i);
+        const vals = vRow ? extractMoneyCandidatesFromLine(vRow) : [];
         if (vals.length > 0 && healthFundEur === undefined) {
           healthFundEur = vals[0];
         }
@@ -4446,23 +4617,26 @@ export function parseOfficialCareerDocumentText(
 
       // 473 474 475 ... (Benefit / Welfare esente, box 474/475)
       if (/\b474\b.*\b475\b/.test(ascii) && i + 1 < cuLines.length) {
-        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+        const vRow = getCuValueRow(i);
+        const vals = vRow ? extractMoneyCandidatesFromLine(vRow) : [];
         if (vals.length > 0 && welfareBenefitEur === undefined) {
           welfareBenefitEur = vals[0];
         }
       }
 
       // 806 807 808 809 810 (TFR accantonato in azienda / fondo Tesoreria)
-      if (/^806\s+807\s+808\s+809\s+810\b/.test(ascii) && i + 1 < cuLines.length) {
-        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+      if (/(?:^|\b)806\s+807\s+808\s+809\s+810\b/.test(ascii) && i + 1 < cuLines.length) {
+        const vRow = getCuValueRow(i);
+        const vals = vRow ? extractMoneyCandidatesFromLine(vRow) : [];
         if (vals.length > 0) {
           tfrAccruedAziendaEur = Math.round(vals.reduce((s, x) => s + x, 0) * 100) / 100;
         }
       }
 
       // 811 812 813 920 (TFR versato al fondo vs 920 Imposta sostitutiva rivalutazione TFR)
-      if (/^811\s+812\s+813\b/.test(ascii) && i + 1 < cuLines.length) {
-        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+      if (/(?:^|\b)811\s+812\s+813\b/.test(ascii) && i + 1 < cuLines.length) {
+        const vRow = getCuValueRow(i);
+        const vals = vRow ? extractMoneyCandidatesFromLine(vRow) : [];
         if (vals.length > 0) {
           const has920 = /\b920\b/.test(ascii);
           if (has920 && vals.length === 1 && vals[0] <= 250 && (tfrAccruedAziendaEur || 0) > 0) {
@@ -4558,6 +4732,7 @@ export function parseOfficialCareerDocumentText(
         ...(municipalSurtaxEur !== undefined ? { municipalSurtaxEur } : {}),
         ...(irpefGrossEur !== undefined ? { irpefGrossEur } : {}),
         ...(irpefDeductionsEur !== undefined ? { irpefDeductionsEur } : {}),
+        ...(trattamentoIntegrativoEur !== undefined ? { trattamentoIntegrativoEur } : {}),
         ...(tfrAccruedAziendaEur !== undefined ? { tfrAccruedAziendaEur } : {}),
         ...(tfrAccruedFondoEur !== undefined ? { tfrAccruedFondoEur } : {}),
         ...(welfareBenefitEur !== undefined ? { welfareBenefitEur } : {}),
@@ -4863,6 +5038,9 @@ export function applyParsedOfficialCareerDocToProfile(
           ...(r.municipalSurtaxEur !== undefined ? { municipalSurtaxEur: r.municipalSurtaxEur } : {}),
           ...(r.irpefGrossEur !== undefined ? { irpefGrossEur: r.irpefGrossEur } : {}),
           ...(r.irpefDeductionsEur !== undefined ? { irpefDeductionsEur: r.irpefDeductionsEur } : {}),
+          ...(r.trattamentoIntegrativoEur !== undefined
+            ? { trattamentoIntegrativoEur: r.trattamentoIntegrativoEur }
+            : {}),
           ...(r.tfrAccruedAziendaEur !== undefined ? { tfrAccruedAziendaEur: r.tfrAccruedAziendaEur } : {}),
           ...(r.tfrAccruedFondoEur !== undefined ? { tfrAccruedFondoEur: r.tfrAccruedFondoEur } : {}),
           ...(r.welfareBenefitEur !== undefined ? { welfareBenefitEur: r.welfareBenefitEur } : {}),

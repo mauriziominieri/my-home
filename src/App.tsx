@@ -615,10 +615,12 @@ import {
   buildRecurringDocumentRef,
   extractMonthAndYearFromDoc,
   formatCedolinoHolderLabel,
+  formatCedolinoTitle,
   getCedolinoHolder,
   getOfficialCareerDocKind,
   isCedolinoDocument,
   isOfficialCareerDocument,
+  OfficialCareerDocKind,
   parsePayslipDocumentText,
   RECURRING_DOCS_CONFIG_DOC_ID,
   recurringConfigToArticlePayload,
@@ -6278,6 +6280,7 @@ export default function App() {
     const fallbackYM = extractMonthAndYearFromDoc(docRecord);
     const resolvedYear = fin.year || fallbackYM.year || new Date().getFullYear();
     const resolvedMonth = fin.month || fallbackYM.month || 1;
+    const resolvedSpecialTag = fin.specialTag || fallbackYM.specialTag || undefined;
     const holder: WorkHolderId = fin.holder || getCedolinoHolder(docRecord) || 'maurizio';
 
     const existingPayslips = latestHomeArticlesRef.current
@@ -6293,7 +6296,7 @@ export default function App() {
             holder,
             year: resolvedYear,
             month: resolvedMonth,
-            specialTag: fin.specialTag,
+            specialTag: resolvedSpecialTag,
           })
     );
 
@@ -6311,7 +6314,7 @@ export default function App() {
       holder,
       year: resolvedYear,
       month: resolvedMonth,
-      specialTag: fin.specialTag,
+      specialTag: resolvedSpecialTag,
       sourceDocId: docRecord.id,
       deepVersion: CURRENT_PAYSLIP_DEEP_VERSION,
       netPayEur: fin.netPayEur,
@@ -7131,6 +7134,8 @@ export default function App() {
     highlights: string[];
     docTitle: string;
     syncedToWork?: boolean;
+    docKind?: OfficialCareerDocKind | 'cedolino';
+    docId?: string;
   }> {
     if (!user) throw new Error('Accedi per archiviare il documento.');
     const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
@@ -7204,6 +7209,8 @@ export default function App() {
           : ['Archiviato in Documenti (netto non estratto automaticamente per i grafici)'],
         docTitle,
         syncedToWork: Boolean(syncedPay),
+        docKind: 'cedolino',
+        docId: uploadedDoc.id,
       };
     }
 
@@ -7259,7 +7266,7 @@ export default function App() {
           ? parsedOfficial.fondoName || 'Fondo Pensione'
           : 'Datore di Lavoro / Agenzia Entrate');
 
-    await handleUploadLinkedDocument(
+    const uploadedOfficialDoc = await handleUploadLinkedDocument(
       {
         title: docTitle,
         category: 'Identità & Fisco',
@@ -7283,6 +7290,8 @@ export default function App() {
       highlights: parsedOfficial.summaryHighlights,
       docTitle,
       syncedToWork: true,
+      docKind,
+      docId: uploadedOfficialDoc.id,
     };
   }
 
@@ -7852,12 +7861,42 @@ export default function App() {
     void (async () => {
       try {
         const batchItems: { entry: Omit<WorkPayslipEntry, 'id'>; id?: string }[] = [];
+        const docTitleUpgrades: { docRec: HomeDocumentRecord; nextTitle: string }[] = [];
         for (const docRec of candidates) {
           const built = await buildDeepPayslipFromSource(docRec);
-          if (built) batchItems.push(built);
+          if (built) {
+            batchItems.push(built);
+            if (
+              (built.entry.specialTag === 'Tredicesima' ||
+                built.entry.specialTag === 'Quattordicesima') &&
+              /^cedolino\s+(?:dicembre|giugno|luglio)\s+\d{4}(?:\s*[·\-–]\s*(?:maurizio|roberta))?$/i.test(
+                (docRec.title || '').trim()
+              )
+            ) {
+              const nextTitle = formatCedolinoTitle({
+                month: built.entry.month,
+                year: built.entry.year,
+                specialTag: built.entry.specialTag,
+                holder: built.entry.holder,
+              });
+              if (nextTitle && nextTitle !== docRec.title) {
+                docTitleUpgrades.push({ docRec, nextTitle });
+              }
+            }
+          }
         }
         if (batchItems.length > 0) {
           await handleBatchUpsertWorkPayslips(batchItems);
+        }
+        for (const upg of docTitleUpgrades) {
+          const { id: docId, ...docRest } = upg.docRec;
+          await handleUpdateArticle(
+            docId,
+            homeDocumentToArticlePayload({
+              ...docRest,
+              title: upg.nextTitle,
+            })
+          );
         }
       } catch (err) {
         console.warn('Sync automatico cedolini Vault → Lavoro:', err);

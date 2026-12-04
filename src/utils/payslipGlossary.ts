@@ -158,7 +158,7 @@ export const PAYSLIP_GLOSSARY_ENTRIES: PayslipGlossaryEntry[] = [
     category: 'corpo',
     shortMeaning: 'Stipendi extra a Natale (e a volte in estate) che metti da parte mese per mese.',
     detail:
-      'Anche se l’anno ha 12 mesi, molti contratti dividono lo stipendio annuale in 13 o 14 buste paga. La 13ª arriva a dicembre per Natale; la 14ª (solo in alcuni contratti come il Commercio) arriva a giugno o luglio.',
+      'Anche se l’anno ha 12 mesi, molti contratti dividono lo stipendio annuale in 13 o 14 buste paga. La 13ª matura 1/12 per ogni mese lavorato e arriva a dicembre: su questa mensilità aggiuntiva NON si applicano le detrazioni da lavoro dipendente (Art. 13 TUIR) né i buoni pasto, per cui le tasse IRPEF pesano di più e il netto è spesso più basso di un mese normale.',
   },
   {
     id: 'trattamento_integrativo',
@@ -280,6 +280,71 @@ export const PAYSLIP_GLOSSARY_ENTRIES: PayslipGlossaryEntry[] = [
     shortMeaning: 'Il documento di marzo che riassume tutto quello che hai guadagnato nell’anno prima.',
     detail:
       'Ogni anno entro marzo l’azienda ti consegna la Certificazione Unica (CU, prima chiamata CUD). È la pagella ufficiale di quanto hai guadagnato e di quante tasse hai già pagato: serve poi per il modello 730.',
+  },
+  {
+    id: 'cu_punto_1_2',
+    term: 'CU Punto 1 e Punto 2 (Imponibile Fiscale / Redditi di Lavoro)',
+    aliases: ['Punto 1', 'Punto 2', 'Redditi lavoro dipendente', 'Cod. AI'],
+    category: 'fisco',
+    shortMeaning: 'Lo stipendio lordo su cui hai pagato le tasse IRPEF (già al netto dei contributi INPS).',
+    detail:
+      'Nella sezione "Dati Fiscali" della CU, il Punto 1 indica i redditi a tempo indeterminato e il Punto 2 quelli a tempo determinato. Attenzione: questa cifra è più bassa della RAL perché i contributi INPS per la pensione sono già stati tolti prima di calcolare le tasse.',
+    formula: 'Punto 1 ≈ RAL (Punto 4 INPS) − Contributi INPS a tuo carico',
+  },
+  {
+    id: 'cu_punto_4_inps',
+    term: 'CU Punti 4–5 / 18–20 INPS (La Tua RAL Ufficiale & Pensione)',
+    aliases: ['Punto 4', 'Punto 5 INPS', 'Punto 18', 'Punto 20', 'Imponibile previdenziale'],
+    category: 'fisco',
+    shortMeaning: 'La RAL vera certificata all’INPS (Punto 4 o 18) e i soldi messi da parte per la tua pensione.',
+    detail:
+      'Nella sezione "Dati Previdenziali INPS" della CU, il Punto 4 (lavoro privato) o Punto 18 (dipendenti pubblici NoiPA) riporta l’Imponibile Previdenziale: è la cifra più fedele alla tua RAL dell’anno. Il Punto 5/6 (o 20 nel pubblico) indica invece i contributi versati dal lavoratore.',
+  },
+  {
+    id: 'cu_punto_21_ritenute',
+    term: 'CU Punto 21 (Ritenute IRPEF Pagate allo Stato)',
+    aliases: ['Punto 21', 'Ritenute IRPEF', 'Punto 375'],
+    category: 'fisco',
+    shortMeaning: 'Il totale delle tasse IRPEF già pagate durante tutto l’anno tramite le buste paga.',
+    detail:
+      'È la somma di tutta l’IRPEF netta che l’azienda ha trattenuto dai tuoi stipendi da gennaio a dicembre (conguaglio compreso). Quando fai il 730, il fisco parte proprio da questo numero per verificare se sei a credito o a debito.',
+  },
+  {
+    id: 'cu_addizionali_22_26_27',
+    term: 'CU Punti 22, 26 e 27 (Addizionali Regionali e Comunali)',
+    aliases: ['Punto 22', 'Punto 26', 'Punto 27', 'Punto 29', 'Addizionale regionale', 'Addizionale comunale'],
+    category: 'fisco',
+    shortMeaning: 'Le tasse locali versate nell’anno alla tua Regione e al tuo Comune.',
+    detail:
+      'Il Punto 22 è l’addizionale dovuta alla Regione; i Punti 26 e 27 rappresentano acconto e saldo dell’addizionale comunale per lo stesso anno (mentre il Punto 29 è solo l’anticipo per l’anno successivo).',
+  },
+  {
+    id: 'cu_detrazioni_361_374',
+    term: 'CU Punti 361, 367 e 374 (Tassa Intera & Sconti Lavoro Dipendente)',
+    aliases: ['Punto 361', 'Punto 367', 'Punto 374', 'Imposta lorda', 'Totale detrazioni'],
+    category: 'fisco',
+    shortMeaning: 'Quanto avresti pagato di IRPEF prima degli sconti (361) e quanto hai risparmiato grazie alle detrazioni (367/374).',
+    detail:
+      'Il Punto 361 mostra l’imposta lorda calcolata a scaglioni sul Punto 1; il Punto 367/374 indica lo sconto automatico da lavoro dipendente e carichi familiari. Sottraendo 374 da 361 ottieni l’imposta netta (Punto 375 / Punto 21).',
+    formula: 'IRPEF Pagata (375) = IRPEF Lorda (361) − Detrazioni (374)',
+  },
+  {
+    id: 'cu_tfr_806_813',
+    term: 'CU Punti 806–813 (Salvadanaio TFR in Azienda o al Fondo)',
+    aliases: ['Punto 806', 'Punto 809', 'Punto 811', 'Punto 813', 'Punto 920', 'TFR accantonato'],
+    category: 'tfr_ferie',
+    shortMeaning: 'Quanta liquidazione TFR hai accumulato finora in azienda o versato al fondo pensione.',
+    detail:
+      'I Punti 806–810 riepilogano il TFR accantonato presso il datore di lavoro o Fondo Tesoreria INPS. I Punti 811–813 indicano invece il TFR versato a un fondo di previdenza complementare (mentre il 920 è solo la piccola tassa sulla rivalutazione annua).',
+  },
+  {
+    id: 'cu_benefit_441_474',
+    term: 'CU Punti 441 e 474 (Assicurazione Sanitaria & Fringe Benefit)',
+    aliases: ['Punto 441', 'Punto 474', 'Punto 475', 'Welfare CU', 'Metasalute CU'],
+    category: 'corpo',
+    shortMeaning: 'Contributi per cassa sanitaria (441) e buoni/welfare esenti da tasse (474) pagati nell’anno.',
+    detail:
+      'Il Punto 441 riepiloga i contributi di assistenza sanitaria non imponibili versati per te (es. Metasalute o Fondo Est). Il Punto 474/475 mostra il valore di eventuali fringe benefit o premi welfare esentasse ricevuti nell’anno.',
   },
 
   // ── Salvadanaio TFR, Vacanze e Permessi ──────────────────────────────────
@@ -464,11 +529,12 @@ const LINE_ITEM_EXPLAINER_RULES: Array<{ pattern: RegExp; explanation: string }>
     explanation: 'Ore lavorate in più (o di notte/festa) pagate di più rispetto alle ore normali.',
   },
   {
-    pattern: /\btredicesim|\b13[\s°ª]*mens/,
-    explanation: 'La "Tredicesima", cioè lo stipendio extra di Natale accumulato un pezzetto ogni mese.',
+    pattern: /\btredicesim|\b13[\s°ª^]*(?:ma\s+|esim[ao]\s+)?mens|\b13(?:ma|esim[ao])\b|\bgratifica\s+natalizia\b/,
+    explanation:
+      'La "Tredicesima" (13ª mensilità / gratifica natalizia), maturata 1/12 per ogni mese lavorato nell’anno. A differenza dello stipendio normale non gode delle detrazioni da lavoro dipendente.',
   },
   {
-    pattern: /\bquattordicesim|\b14[\s°ª]*mens/,
+    pattern: /\bquattordicesim|\b14[\s°ª^]*(?:ma\s+|esim[ao]\s+)?mens|\b14(?:ma|esim[ao])\b/,
     explanation: 'La "Quattordicesima", cioè lo stipendio extra estivo previsto dal contratto.',
   },
   {

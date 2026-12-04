@@ -61,6 +61,7 @@ import {
   WorkPayslipEntry,
   WorkPayslipLineItem,
   WorkProfileFieldLock,
+  WorkRalHistoryItem,
 } from '../types/home';
 import { useVaultCryptoState } from '../hooks/useVaultCryptoState';
 import { useReorderableSections } from '../hooks/useReorderableSections';
@@ -70,6 +71,7 @@ import {
   getCedolinoHolder,
   getOfficialCareerDocKind,
   ITALIAN_MONTHS,
+  OfficialCareerDocKind,
 } from '../utils/recurringDocuments';
 import {
   canEncryptVaultFilesNow,
@@ -127,6 +129,8 @@ interface WorkCareerViewProps {
     highlights: string[];
     docTitle: string;
     syncedToWork?: boolean;
+    docKind?: OfficialCareerDocKind | 'cedolino';
+    docId?: string;
   }>;
   onOpenDocuments?: () => void;
 }
@@ -202,10 +206,10 @@ export function WorkCareerView({
   const [activeHolder, setActiveHolder] = useState<WorkHolderId>('maurizio');
   const [selectedMonthlyYear, setSelectedMonthlyYear] = useState<'all' | number>('all');
   const [selectedTicketYear, setSelectedTicketYear] = useState<'all' | number>('all');
-  const [selectedBreakdownPeriod, setSelectedBreakdownPeriod] = useState<'latest' | 'all' | number>(
-    'latest'
-  );
-  const [dataTab, setDataTab] = useState<'cedolini' | 'ral'>('cedolini');
+  const [selectedBreakdownPeriod, setSelectedBreakdownPeriod] = useState<
+    'latest' | 'all' | number | `cu_${number}`
+  >('latest');
+  const [dataTab, setDataTab] = useState<'cedolini' | 'cu_docs' | 'ral'>('cedolini');
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'warn'; text: string } | null>(
     null
   );
@@ -246,6 +250,7 @@ export function WorkCareerView({
     id: string;
     label: string;
     sourceDocId?: string;
+    deleteType?: 'payslip' | 'official_doc';
   } | null>(null);
   const [alsoDeleteSourceDoc, setAlsoDeleteSourceDoc] = useState(true);
   const [pendingDeleteRalYear, setPendingDeleteRalYear] = useState<number | null>(null);
@@ -256,9 +261,11 @@ export function WorkCareerView({
   const [uploadingOfficialDocs, setUploadingOfficialDocs] = useState(false);
   const [pendingOfficialUploadFiles, setPendingOfficialUploadFiles] = useState<File[]>([]);
 
-  // Full payslip inspection modal (Radiografia Completa Cedolino)
+  // Full payslip & CU inspection modals (Radiografia Completa)
   const [inspectingPayslipId, setInspectingPayslipId] = useState<string | null>(null);
   const [interactivePayslipEntryId, setInteractivePayslipEntryId] = useState<string | null>(null);
+  const [inspectingCuDocId, setInspectingCuDocId] = useState<string | null>(null);
+  const [interactiveCuDocId, setInteractiveCuDocId] = useState<string | null>(null);
   const [inspectNoteDraft, setInspectNoteDraft] = useState('');
   const [savingInspectNote, setSavingInspectNote] = useState(false);
   const [showLineExplanations, setShowLineExplanations] = useState(true);
@@ -289,6 +296,8 @@ export function WorkCareerView({
     setSelectedBreakdownPeriod('latest');
     setInspectingPayslipId(null);
     setInteractivePayslipEntryId(null);
+    setInspectingCuDocId(null);
+    setInteractiveCuDocId(null);
     setInspectLineQuery('');
   }, [activeHolder]);
 
@@ -379,6 +388,74 @@ export function WorkCareerView({
       readOnly,
     };
   }, [interactivePayslipEntry, interactivePayslipDoc, savedProfile.companyName, readOnly]);
+  const officialDocById = useMemo(() => {
+    const map = new Map<string, HomeDocumentRecord>();
+    for (const d of officialCareerDocuments) {
+      map.set(d.id, d);
+    }
+    return map;
+  }, [officialCareerDocuments]);
+  const isRalItemFromCu = (r: WorkRalHistoryItem): boolean => {
+    if (/certificazione unica|\(cu\)|\bcud\b/i.test(r.notes || '')) return true;
+    if (typeof r.taxableIrpefEur === 'number' || typeof r.irpefPaidEur === 'number') return true;
+    if (r.sourceDocId) {
+      const linked = officialDocById.get(r.sourceDocId);
+      if (linked && getOfficialCareerDocKind(linked) === 'cu_cud') return true;
+    }
+    return false;
+  };
+  const findCuRalForDoc = (doc: HomeDocumentRecord | null | undefined): WorkRalHistoryItem | null => {
+    if (!doc) return null;
+    const direct = savedProfile.ralHistory.find((r) => r.sourceDocId === doc.id);
+    if (direct) return direct;
+    if (getOfficialCareerDocKind(doc) !== 'cu_cud') return null;
+    const cuItems = savedProfile.ralHistory.filter(isRalItemFromCu);
+    if (cuItems.length === 0) return null;
+    const yrMatches = [doc.title, doc.fileName, doc.issueDate]
+      .filter(Boolean)
+      .join(' ')
+      .match(/\b(20\d{2})\b/g)
+      ?.map(Number) || [];
+    for (const yr of yrMatches) {
+      const exact = cuItems.find((r) => r.year === yr);
+      if (exact) return exact;
+      const prev = cuItems.find((r) => r.year === yr - 1);
+      if (prev) return prev;
+    }
+    return cuItems.length === 1 ? cuItems[0] : null;
+  };
+  const inspectingCuDoc = useMemo(
+    () => (inspectingCuDocId ? officialDocById.get(inspectingCuDocId) || null : null),
+    [inspectingCuDocId, officialDocById]
+  );
+  const inspectingCuRal = useMemo(
+    () => findCuRalForDoc(inspectingCuDoc),
+    [inspectingCuDoc, savedProfile.ralHistory]
+  );
+  const interactiveCuDoc = useMemo(
+    () => (interactiveCuDocId ? officialDocById.get(interactiveCuDocId) || null : null),
+    [interactiveCuDocId, officialDocById]
+  );
+  const interactiveCuRal = useMemo(
+    () => findCuRalForDoc(interactiveCuDoc),
+    [interactiveCuDoc, savedProfile.ralHistory]
+  );
+  const interactiveCuTarget = useMemo<PayslipInteractiveTarget | null>(() => {
+    if (!interactiveCuDoc?.attachmentKey) return null;
+    return {
+      title: interactiveCuDoc.title || 'Certificazione Unica (CU)',
+      subtitle: [
+        interactiveCuRal?.company || interactiveCuDoc.provider,
+        interactiveCuRal ? `Anno redditi ${interactiveCuRal.year}` : undefined,
+        formatCedolinoHolderLabel(activeHolder),
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      attachmentKey: interactiveCuDoc.attachmentKey,
+      fileName: interactiveCuDoc.fileName || interactiveCuDoc.title,
+      readOnly,
+    };
+  }, [interactiveCuDoc, interactiveCuRal, activeHolder, readOnly]);
   const filteredGlossaryEntries = useMemo(() => {
     const q = glossaryQuery
       .trim()
@@ -461,16 +538,28 @@ export function WorkCareerView({
   }, [cedolinoDocuments, activeHolder]);
 
   const holderOfficialCareerDocs = useMemo(() => {
-    return officialCareerDocuments.filter((doc) => {
-      const h = detectPayslipHolderFromText(
-        [doc.title, doc.notes, doc.provider].filter(Boolean).join('\n'),
-        doc.fileName || ''
-      );
-      if (h === activeHolder) return true;
-      if (h === null && activeHolder === 'maurizio') return true;
-      return false;
-    });
-  }, [officialCareerDocuments, activeHolder]);
+    const otherHolder: WorkHolderId = activeHolder === 'maurizio' ? 'roberta' : 'maurizio';
+    const syncedHere = new Set(savedProfile.syncedCareerDocIds || []);
+    const syncedOther = new Set(profiles[otherHolder]?.syncedCareerDocIds || []);
+    return [...officialCareerDocuments]
+      .filter((doc) => {
+        if (syncedHere.has(doc.id)) return true;
+        if (syncedOther.has(doc.id)) return false;
+        const h = detectPayslipHolderFromText(
+          [doc.title, doc.notes, doc.provider].filter(Boolean).join('\n'),
+          doc.fileName || ''
+        );
+        if (h === activeHolder) return true;
+        if (h === null && activeHolder === 'maurizio') return true;
+        return false;
+      })
+      .sort((a, b) => (b.issueDate || '').localeCompare(a.issueDate || ''));
+  }, [
+    officialCareerDocuments,
+    activeHolder,
+    savedProfile.syncedCareerDocIds,
+    profiles,
+  ]);
 
   const payslipBySourceDocId = useMemo(() => {
     const map = new Map<string, WorkPayslipEntry>();
@@ -584,17 +673,77 @@ export function WorkCareerView({
     };
   }, [inspectingPayslip, analytics.monthlySeries, payslips]);
 
+  const cuAnnualYears = useMemo(
+    () =>
+      analytics.annualSeries
+        .filter(
+          (a) =>
+            a.ralSource === 'cu_cud' ||
+            a.netSource === 'cu_cud' ||
+            a.taxableIrpefEur !== undefined
+        )
+        .sort((a, b) => b.year - a.year),
+    [analytics.annualSeries]
+  );
+
   // Radiografia / Donut data for selected period
   const breakdownMetrics = useMemo(() => {
     const list = analytics.monthlySeries;
+
+    // Explicit Certificazione Unica year selected (either alongside monthly payslips or alone)
+    if (
+      typeof selectedBreakdownPeriod === 'string' &&
+      selectedBreakdownPeriod.startsWith('cu_')
+    ) {
+      const targetYear = Number(selectedBreakdownPeriod.slice(3));
+      const ann = cuAnnualYears.find((a) => a.year === targetYear);
+      if (ann) {
+        const grossEur =
+          ann.ralEur > 0
+            ? ann.ralEur
+            : Math.round(((ann.taxableIrpefEur || 0) + ann.totalInpsWorkerEur) * 100) / 100;
+        const netEur = ann.netAnnualEur;
+        const inpsWorkerEur =
+          ann.totalInpsWorkerEur > 0
+            ? ann.totalInpsWorkerEur
+            : Math.round(grossEur * 0.0919 * 100) / 100;
+        const irpefEur =
+          ann.totalIrpefEur > 0
+            ? ann.totalIrpefEur
+            : Math.max(0, Math.round((grossEur - netEur - inpsWorkerEur) * 100) / 100);
+        const inpsEmployerEur = Math.round(grossEur * 0.2381 * 100) / 100;
+        const tfrEur = ann.totalTfrAccruedEur;
+        return {
+          titleLabel: `Certificazione Unica ${ann.year} (Anno intero)`,
+          isCuCertified: true,
+          cuYear: ann.year,
+          cuTaxableIrpefEur: ann.taxableIrpefEur,
+          cuWelfareBenefitEur: ann.welfareBenefitEur,
+          cuHealthFundEur: ann.healthFundEur,
+          netEur,
+          irpefEur,
+          inpsWorkerEur,
+          tfrEur,
+          ticketEur: 0,
+          inpsEmployerEur,
+          grossEur,
+        };
+      }
+    }
+
     if (list.length === 0) {
       // Synthesize breakdown from latest CU (certified) or RAL estimate when no monthly payslips exist
-      if (analytics.currentRalEur > 0) {
+      if (analytics.currentRalEur > 0 || cuAnnualYears.length > 0) {
         const latestAnn =
+          cuAnnualYears[0] ||
           [...analytics.annualSeries].reverse().find((a) => a.ralEur > 0) ||
           analytics.annualSeries[analytics.annualSeries.length - 1];
-        const isCu = latestAnn?.netSource === 'cu_cud';
-        const annualGross = analytics.currentRalEur;
+        const isCu =
+          latestAnn?.netSource === 'cu_cud' || latestAnn?.ralSource === 'cu_cud';
+        const annualGross =
+          latestAnn?.ralEur && latestAnn.ralEur > 0
+            ? latestAnn.ralEur
+            : analytics.currentRalEur;
         const annualNet = latestAnn?.netAnnualEur || Math.round(annualGross * 0.7);
         const inpsWorker =
           isCu && latestAnn.totalInpsWorkerEur > 0
@@ -605,24 +754,26 @@ export function WorkCareerView({
             ? latestAnn.totalIrpefEur
             : Math.max(0, Math.round(annualGross - annualNet - inpsWorker));
         const inpsEmployer = Math.round(annualGross * 0.2381);
-        const tfr = latestAnn?.totalTfrAccruedEur || Math.round(annualGross * 0.0691);
-        const div = Math.max(1, effectiveProfile.mensilitaCount);
+        const tfr =
+          isCu
+            ? latestAnn.totalTfrAccruedEur
+            : latestAnn?.totalTfrAccruedEur || Math.round(annualGross * 0.0691);
         return {
           titleLabel: isCu
-            ? `Certificazione Unica ${latestAnn.year} · media/${div}m`
+            ? `Certificazione Unica ${latestAnn.year} (Anno intero)`
             : `Stima su RAL ${formatEur(annualGross)}/anno`,
           isCuCertified: isCu,
           cuYear: isCu ? latestAnn.year : undefined,
           cuTaxableIrpefEur: isCu ? latestAnn.taxableIrpefEur : undefined,
           cuWelfareBenefitEur: isCu ? latestAnn.welfareBenefitEur : undefined,
           cuHealthFundEur: isCu ? latestAnn.healthFundEur : undefined,
-          netEur: Math.round((annualNet / div) * 100) / 100,
-          irpefEur: Math.round((irpef / div) * 100) / 100,
-          inpsWorkerEur: Math.round((inpsWorker / div) * 100) / 100,
-          tfrEur: Math.round((tfr / div) * 100) / 100,
+          netEur: Math.round(annualNet * 100) / 100,
+          irpefEur: Math.round(irpef * 100) / 100,
+          inpsWorkerEur: Math.round(inpsWorker * 100) / 100,
+          tfrEur: Math.round(tfr * 100) / 100,
           ticketEur: 0,
-          inpsEmployerEur: Math.round((inpsEmployer / div) * 100) / 100,
-          grossEur: Math.round((annualGross / div) * 100) / 100,
+          inpsEmployerEur: Math.round(inpsEmployer * 100) / 100,
+          grossEur: Math.round(annualGross * 100) / 100,
         };
       }
       return null;
@@ -667,7 +818,7 @@ export function WorkCareerView({
       inpsEmployerEur,
       grossEur,
     };
-  }, [analytics, selectedBreakdownPeriod, effectiveProfile.mensilitaCount]);
+  }, [analytics, selectedBreakdownPeriod, cuAnnualYears]);
 
   const breakdownPieData = useMemo(() => {
     if (!breakdownMetrics) return [];
@@ -848,11 +999,15 @@ export function WorkCareerView({
     const partialWarnings: string[] = [];
     const errors: string[] = [];
     const uploadedHolders: WorkHolderId[] = [];
+    let uploadedNonPayslipCount = 0;
     try {
       for (const file of files) {
         try {
           const res = await onUploadOfficialCareerDocument(file, activeHolder);
           uploadedHolders.push(res.holder);
+          if (res.docKind && res.docKind !== 'cedolino') {
+            uploadedNonPayslipCount += 1;
+          }
           const detail =
             res.highlights.length > 0 ? ` (${res.highlights.slice(0, 3).join(' · ')})` : '';
           if (res.syncedToWork === false) {
@@ -865,6 +1020,9 @@ export function WorkCareerView({
             err instanceof Error ? err.message : `Errore durante l'analisi di "${file.name}".`
           );
         }
+      }
+      if (uploadedNonPayslipCount > 0) {
+        setDataTab('cu_docs');
       }
       let switchedToHolder: WorkHolderId | null = null;
       if (uploadedHolders.length > 0 && !uploadedHolders.includes(activeHolder)) {
@@ -1046,6 +1204,19 @@ export function WorkCareerView({
     if (!pendingDeleteId) return;
     setDeleting(true);
     try {
+      if (pendingDeleteId.deleteType === 'official_doc') {
+        if (onDeleteSourceDocument) {
+          await onDeleteSourceDocument(pendingDeleteId.id);
+        }
+        if (inspectingCuDocId === pendingDeleteId.id) setInspectingCuDocId(null);
+        if (interactiveCuDocId === pendingDeleteId.id) setInteractiveCuDocId(null);
+        setPendingDeleteId(null);
+        setNotice({
+          tone: 'info',
+          text: 'Documento rimosso da Lavoro e da Documenti.',
+        });
+        return;
+      }
       const srcDocId = pendingDeleteId.sourceDocId;
       const removeSource = Boolean(alsoDeleteSourceDoc && srcDocId && onDeleteSourceDocument);
       if (removeSource && srcDocId && onDeleteSourceDocument) {
@@ -1144,9 +1315,9 @@ export function WorkCareerView({
       },
       elenco_dati: {
         title: isTeacherPa
-          ? 'Archivio Cedolini NoiPA & Storico RAL / CU'
-          : 'Archivio Cedolini & Storico RAL / CUD',
-        subtitle: `${holderPayslips.length} buste paga · ${analytics.annualSeries.length} anni carriera`,
+          ? 'Archivio Cedolini NoiPA, CU & Storico RAL'
+          : 'Archivio Cedolini, CU/CUD & Storico RAL',
+        subtitle: `${holderPayslips.length} buste paga · ${holderOfficialCareerDocs.length} CU/INPS · ${analytics.annualSeries.length} anni carriera`,
         icon: <FileText className="w-4 h-4" />,
         iconSurfaceClass: 'bg-slate-500/15 text-slate-600 dark:text-slate-300',
       },
@@ -1285,8 +1456,20 @@ export function WorkCareerView({
               <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
                 {/* KPI 1: Stipendio Netto */}
                 <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/25 bg-emerald-50/60 dark:bg-emerald-500/5 p-3 sm:p-3.5 space-y-1">
-                  <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
-                    <span className="truncate">Netto in Banca</span>
+                  <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 gap-1">
+                    <span className="truncate">
+                      {(() => {
+                        const latestPt =
+                          analytics.monthlySeries[analytics.monthlySeries.length - 1];
+                        if (latestPt?.specialTag === 'Tredicesima' || latestPt?.month === 13) {
+                          return 'Netto (13ª)';
+                        }
+                        if (latestPt?.specialTag === 'Quattordicesima' || latestPt?.month === 14) {
+                          return 'Netto (14ª)';
+                        }
+                        return 'Netto in Banca';
+                      })()}
+                    </span>
                     <Euro className="w-3.5 h-3.5 shrink-0" />
                   </div>
                   <div className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
@@ -1317,7 +1500,7 @@ export function WorkCareerView({
                         }
                         return (
                           <>
-                            Media:{' '}
+                            Media ord.:{' '}
                             <strong className="font-mono text-slate-800 dark:text-slate-200">
                               {formatEur(analytics.avgMonthlyNet12mEur, 0)}
                             </strong>
@@ -1635,23 +1818,91 @@ export function WorkCareerView({
                 <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 sm:p-6 text-center space-y-2.5">
                   <BarChart3 className="w-7 h-7 mx-auto text-slate-400" />
                   <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Nessun cedolino analizzato per {formatCedolinoHolderLabel(activeHolder)}.
+                    {holderOfficialCareerDocs.length > 0
+                      ? `Nessun cedolino mensile caricato per ${formatCedolinoHolderLabel(activeHolder)}, ma i dati da CU / INPS sono già attivi nei grafici.`
+                      : `Nessun cedolino analizzato per ${formatCedolinoHolderLabel(activeHolder)}.`}
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                    {isTeacherPa
-                      ? 'I cedolini NoiPA vengono letti automaticamente dal PDF: caricali qui sopra o in Documenti per vedere netto, R.P.D., accessori scuola (FIS/esami/arretrati) e tasse.'
-                      : 'Le buste paga vengono lette automaticamente dai tuoi cedolini PDF: caricali nella sezione Documenti per vedere subito grafici, tasse e buoni pasto.'}
+                    {holderOfficialCareerDocs.length > 0
+                      ? 'Questo grafico mostra le singole mensilità dei cedolini (Gen–Dic + 13ª). Puoi già aprire e farti spiegare la tua Certificazione Unica (CU) qui sotto oppure caricare un cedolino PDF.'
+                      : isTeacherPa
+                        ? 'I cedolini NoiPA vengono letti automaticamente dal PDF: caricali qui sopra o in Documenti per vedere netto, R.P.D., accessori scuola (FIS/esami/arretrati) e tasse.'
+                        : 'Le buste paga vengono lette automaticamente dai tuoi cedolini PDF: caricali qui sopra o in Documenti per vedere subito grafici, tasse e buoni pasto.'}
                   </p>
-                  {onOpenDocuments && (
-                    <button
-                      type="button"
-                      onClick={onOpenDocuments}
-                      className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
-                    >
-                      <FileText className="w-3.5 h-3.5 shrink-0" />
-                      <span>Carica Cedolino in Documenti</span>
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+                    {(() => {
+                      const latestCuDoc = holderOfficialCareerDocs.find(
+                        (d) => getOfficialCareerDocKind(d) === 'cu_cud'
+                      );
+                      return (
+                        <>
+                          {latestCuDoc && !readOnly && latestCuDoc.attachmentKey && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setInteractiveCuDocId(latestCuDoc.id);
+                              }}
+                              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600/12 dark:bg-brand-400/15 border border-brand-500/35 text-brand-700 dark:text-brand-300 text-xs font-bold"
+                            >
+                              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                              <span>Spiega CU sul PDF</span>
+                            </button>
+                          )}
+                          {latestCuDoc && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setInspectingCuDocId(latestCuDoc.id);
+                              }}
+                              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/25 text-sky-700 dark:text-sky-300 text-xs font-semibold"
+                            >
+                              <Eye className="w-3.5 h-3.5 shrink-0" />
+                              <span>Vedi voci CU</span>
+                            </button>
+                          )}
+                          {holderOfficialCareerDocs.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDataTab('cu_docs');
+                                document
+                                  .getElementById('lavoro-elenco-dati')
+                                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              }}
+                              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold"
+                            >
+                              <FileText className="w-3.5 h-3.5 shrink-0" />
+                              <span>Vedi CU & Documenti ({holderOfficialCareerDocs.length})</span>
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
+                    {!readOnly && onUploadOfficialCareerDocument ? (
+                      <button
+                        type="button"
+                        disabled={uploadingOfficialDocs}
+                        onClick={triggerOfficialCareerFilePicker}
+                        className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
+                      >
+                        <FileUp className="w-3.5 h-3.5 shrink-0" />
+                        <span>Carica Cedolino PDF</span>
+                      </button>
+                    ) : (
+                      onOpenDocuments && (
+                        <button
+                          type="button"
+                          onClick={onOpenDocuments}
+                          className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
+                        >
+                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                          <span>Carica Cedolino in Documenti</span>
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="h-[260px] sm:h-[340px] w-full">
@@ -2519,23 +2770,45 @@ export function WorkCareerView({
         >
           {renderSectionHeader(
             id,
-            analytics.monthlySeries.length > 0 && (
+            (analytics.monthlySeries.length > 0 || cuAnnualYears.length > 0) && (
               <select
-                aria-label="Periodo radiografia busta paga"
-                value={selectedBreakdownPeriod}
+                aria-label="Periodo radiografia busta paga o CU"
+                value={
+                  analytics.monthlySeries.length === 0 &&
+                  cuAnnualYears.length > 0 &&
+                  !(
+                    typeof selectedBreakdownPeriod === 'string' &&
+                    selectedBreakdownPeriod.startsWith('cu_')
+                  )
+                    ? `cu_${cuAnnualYears[0].year}`
+                    : selectedBreakdownPeriod
+                }
                 onChange={(e) => {
                   const v = e.target.value;
-                  setSelectedBreakdownPeriod(
-                    v === 'latest' || v === 'all' ? v : Number(v)
-                  );
+                  if (v === 'latest' || v === 'all') {
+                    setSelectedBreakdownPeriod(v);
+                  } else if (v.startsWith('cu_')) {
+                    setSelectedBreakdownPeriod(`cu_${Number(v.slice(3))}`);
+                  } else {
+                    setSelectedBreakdownPeriod(Number(v));
+                  }
                 }}
                 className="min-h-[40px] sm:min-h-[34px] text-xs px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
               >
-                <option value="latest">Ultimo cedolino</option>
-                <option value="all">Tutti i cedolini</option>
-                {availableMonthlyYears.map((yr) => (
-                  <option key={yr} value={yr}>
-                    Anno {yr}
+                {analytics.monthlySeries.length > 0 && (
+                  <>
+                    <option value="latest">Ultimo cedolino</option>
+                    <option value="all">Tutti i cedolini</option>
+                    {availableMonthlyYears.map((yr) => (
+                      <option key={yr} value={yr}>
+                        Anno {yr}
+                      </option>
+                    ))}
+                  </>
+                )}
+                {cuAnnualYears.map((a) => (
+                  <option key={`cu_${a.year}`} value={`cu_${a.year}`}>
+                    CU {a.year} (Anno intero)
                   </option>
                 ))}
               </select>
@@ -2584,27 +2857,61 @@ export function WorkCareerView({
                           {breakdownMetrics.titleLabel}
                         </span>
                       </div>
-                      {breakdownMetrics.isCuCertified && (
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono font-medium">
-                          {typeof breakdownMetrics.cuTaxableIrpefEur === 'number' && (
-                            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                              Imp. IRPEF {formatEur(breakdownMetrics.cuTaxableIrpefEur, 0)}
-                            </span>
-                          )}
-                          {typeof breakdownMetrics.cuHealthFundEur === 'number' &&
-                            breakdownMetrics.cuHealthFundEur > 0 && (
-                              <span className="px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300">
-                                Cassa san. {formatEur(breakdownMetrics.cuHealthFundEur, 0)}
+                      {breakdownMetrics.isCuCertified && (() => {
+                        const matchedCuRal = savedProfile.ralHistory.find(
+                          (r) => r.year === breakdownMetrics.cuYear && r.sourceDocId
+                        );
+                        const matchedCuDoc = matchedCuRal?.sourceDocId
+                          ? officialDocById.get(matchedCuRal.sourceDocId)
+                          : holderOfficialCareerDocs.find(
+                              (d) =>
+                                getOfficialCareerDocKind(d) === 'cu_cud' &&
+                                (d.title.includes(String(breakdownMetrics.cuYear || '')) ||
+                                  d.title.includes(
+                                    String((breakdownMetrics.cuYear || 0) + 1)
+                                  ))
+                            );
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono font-medium">
+                            {typeof breakdownMetrics.cuTaxableIrpefEur === 'number' && (
+                              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                Imp. IRPEF {formatEur(breakdownMetrics.cuTaxableIrpefEur, 0)}
                               </span>
                             )}
-                          {typeof breakdownMetrics.cuWelfareBenefitEur === 'number' &&
-                            breakdownMetrics.cuWelfareBenefitEur > 0 && (
-                              <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                                Benefit {formatEur(breakdownMetrics.cuWelfareBenefitEur, 0)}
-                              </span>
+                            {typeof breakdownMetrics.cuHealthFundEur === 'number' &&
+                              breakdownMetrics.cuHealthFundEur > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300">
+                                  Cassa san. {formatEur(breakdownMetrics.cuHealthFundEur, 0)}
+                                </span>
+                              )}
+                            {typeof breakdownMetrics.cuWelfareBenefitEur === 'number' &&
+                              breakdownMetrics.cuWelfareBenefitEur > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                  Benefit {formatEur(breakdownMetrics.cuWelfareBenefitEur, 0)}
+                                </span>
+                              )}
+                            {matchedCuDoc && (
+                              <button
+                                type="button"
+                                onClick={() => setInspectingCuDocId(matchedCuDoc.id)}
+                                className="font-sans px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 font-semibold"
+                              >
+                                Vedi voci CU
+                              </button>
                             )}
-                        </div>
-                      )}
+                            {matchedCuDoc?.attachmentKey && !readOnly && (
+                              <button
+                                type="button"
+                                onClick={() => setInteractiveCuDocId(matchedCuDoc.id)}
+                                className="font-sans inline-flex items-center gap-1 px-2 py-0.5 rounded bg-brand-600/12 dark:bg-brand-400/15 text-brand-700 dark:text-brand-300 hover:bg-brand-600/20 font-bold"
+                              >
+                                <Sparkles className="w-2.5 h-2.5" />
+                                <span>Sul PDF</span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -2925,14 +3232,31 @@ export function WorkCareerView({
                             ? 'CU'
                             : 'Fondo';
                       return (
-                        <span
+                        <button
                           key={doc.id}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            if (k === 'cu_cud') {
+                              setInspectingCuDocId(doc.id);
+                            } else {
+                              setDataTab('cu_docs');
+                              document
+                                .getElementById('lavoro-elenco-dati')
+                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-brand-400 dark:hover:border-brand-500 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                          title={
+                            k === 'cu_cud'
+                              ? 'Apri la spiegazione e le voci della Certificazione Unica'
+                              : 'Vai al documento in Archivio'
+                          }
                         >
                           <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                           <span className="font-semibold">{tag}:</span>
                           <span className="truncate max-w-[160px]">{doc.title}</span>
-                        </span>
+                        </button>
                       );
                     })}
                   </div>
@@ -3290,17 +3614,18 @@ export function WorkCareerView({
     // elenco_dati
     return (
       <section
+        id="lavoro-elenco-dati"
         key={id}
         ref={getSectionRef(id)}
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs dark:shadow-none overflow-hidden"
       >
         {renderSectionHeader(
           id,
-          <div className="inline-flex rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 p-1 sm:p-0.5 text-xs">
+          <div className="inline-flex flex-wrap rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 p-1 sm:p-0.5 text-xs gap-0.5">
             <button
               type="button"
               onClick={() => setDataTab('cedolini')}
-              className={`min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md font-semibold transition-colors whitespace-nowrap ${
                 dataTab === 'cedolini'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -3310,8 +3635,19 @@ export function WorkCareerView({
             </button>
             <button
               type="button"
+              onClick={() => setDataTab('cu_docs')}
+              className={`min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md font-semibold transition-colors whitespace-nowrap ${
+                dataTab === 'cu_docs'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              CU & Documenti ({holderOfficialCareerDocs.length})
+            </button>
+            <button
+              type="button"
               onClick={() => setDataTab('ral')}
-              className={`min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md font-semibold transition-colors whitespace-nowrap ${
                 dataTab === 'ral'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -3329,16 +3665,42 @@ export function WorkCareerView({
                   <p className="text-xs text-slate-600 dark:text-slate-400">
                     Nessuna busta paga salvata in Lavoro per {formatCedolinoHolderLabel(activeHolder)}.
                   </p>
-                  {onOpenDocuments && (
-                    <button
-                      type="button"
-                      onClick={onOpenDocuments}
-                      className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
-                    >
-                      <FileText className="w-3.5 h-3.5 shrink-0" />
-                      <span>Carica un cedolino PDF in Documenti</span>
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {holderOfficialCareerDocs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDataTab('cu_docs')}
+                        className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/30 text-sky-700 dark:text-sky-300 text-xs font-semibold"
+                      >
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Vedi i {holderOfficialCareerDocs.length} documenti CU / INPS caricati
+                        </span>
+                      </button>
+                    )}
+                    {!readOnly && onUploadOfficialCareerDocument ? (
+                      <button
+                        type="button"
+                        disabled={uploadingOfficialDocs}
+                        onClick={triggerOfficialCareerFilePicker}
+                        className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
+                      >
+                        <FileUp className="w-3.5 h-3.5 shrink-0" />
+                        <span>Carica Cedolino / CU PDF</span>
+                      </button>
+                    ) : (
+                      onOpenDocuments && (
+                        <button
+                          type="button"
+                          onClick={onOpenDocuments}
+                          className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
+                        >
+                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                          <span>Carica un cedolino PDF in Documenti</span>
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
               ) : (
                 <>
@@ -3348,6 +3710,9 @@ export function WorkCareerView({
                       const raw = holderPayslips.find((p) => p.id === m.entryId);
                       if (!raw) return null;
                       const itemCount = raw.lineItems?.length || 0;
+                      const isTred = m.specialTag === 'Tredicesima' || m.month === 13;
+                      const isQuatt = m.specialTag === 'Quattordicesima' || m.month === 14;
+                      const isSpecialMensilita = isTred || isQuatt;
                       return (
                         <div
                           key={m.key}
@@ -3368,6 +3733,11 @@ export function WorkCareerView({
                                 <span className="font-bold text-sm text-slate-900 dark:text-slate-100">
                                   {m.label}
                                 </span>
+                                {isSpecialMensilita && (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/25">
+                                    {isTred ? '13ª Mensilità' : '14ª Mensilità'}
+                                  </span>
+                                )}
                                 {m.parsedFromPdf && (
                                   <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
                                     <Lock className="w-2.5 h-2.5" />
@@ -3422,7 +3792,9 @@ export function WorkCareerView({
                                     ? `+${formatEur(m.mealVouchersTotalEur, 0)}${
                                         m.mealVouchersCount > 0 ? ` (${m.mealVouchersCount})` : ''
                                       }`
-                                    : '—'}
+                                    : isSpecialMensilita
+                                      ? 'Escl. (13ª)'
+                                      : '—'}
                               </span>
                             </div>
                             <div className="text-right">
@@ -3525,6 +3897,9 @@ export function WorkCareerView({
                           const raw = holderPayslips.find((p) => p.id === m.entryId);
                           if (!raw) return null;
                           const itemCount = raw.lineItems?.length || 0;
+                          const isTred = m.specialTag === 'Tredicesima' || m.month === 13;
+                          const isQuatt = m.specialTag === 'Quattordicesima' || m.month === 14;
+                          const isSpecialMensilita = isTred || isQuatt;
                           return (
                             <tr
                               key={m.key}
@@ -3534,6 +3909,11 @@ export function WorkCareerView({
                               <td className="py-2 pr-3 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                                 <div className="flex items-center gap-1.5">
                                   <span>{m.label}</span>
+                                  {isSpecialMensilita && (
+                                    <span className="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/25">
+                                      {isTred ? '13ª' : '14ª'}
+                                    </span>
+                                  )}
                                   {m.parsedFromPdf && (
                                     <span
                                       title="Estratto dal Cedolino PDF · Dato certificato non modificabile"
@@ -3567,7 +3947,9 @@ export function WorkCareerView({
                                     ? `${formatEur(m.mealVouchersTotalEur, 0)}${
                                         m.mealVouchersCount > 0 ? ` (${m.mealVouchersCount})` : ''
                                       }`
-                                    : '—'}
+                                    : isSpecialMensilita
+                                      ? 'Escl.'
+                                      : '—'}
                               </td>
                               <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                                 {raw.grossPayEur !== undefined ? formatEur(raw.grossPayEur, 2) : '—'}
@@ -3644,6 +4026,218 @@ export function WorkCareerView({
                     </table>
                   </div>
                 </>
+              )
+            ) : dataTab === 'cu_docs' ? (
+              holderOfficialCareerDocs.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2.5">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Nessuna Certificazione Unica (CU/CUD), Estratto Conto INPS o Prospetto Fondo
+                    caricato per {formatCedolinoHolderLabel(activeHolder)}.
+                  </p>
+                  {!readOnly && onUploadOfficialCareerDocument ? (
+                    <button
+                      type="button"
+                      disabled={uploadingOfficialDocs}
+                      onClick={triggerOfficialCareerFilePicker}
+                      className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
+                    >
+                      <FileUp className="w-3.5 h-3.5 shrink-0" />
+                      <span>Carica PDF (CU / CUD / INPS / Fondo)</span>
+                    </button>
+                  ) : (
+                    onOpenDocuments && (
+                      <button
+                        type="button"
+                        onClick={onOpenDocuments}
+                        className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
+                      >
+                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        <span>Vai in Documenti</span>
+                      </button>
+                    )
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {holderOfficialCareerDocs.map((doc) => {
+                    const kind = getOfficialCareerDocKind(doc);
+                    const isCu = kind === 'cu_cud';
+                    const isInps = kind === 'inps_estratto';
+                    const linkedRal = isCu ? findCuRalForDoc(doc) : null;
+                    const cuTotalTax = linkedRal
+                      ? (linkedRal.irpefPaidEur ?? 0) +
+                        (linkedRal.regionalSurtaxEur ?? 0) +
+                        (linkedRal.municipalSurtaxEur ?? 0)
+                      : 0;
+                    const cuTotalTfr = linkedRal
+                      ? (linkedRal.tfrAccruedAziendaEur ?? 0) +
+                        (linkedRal.tfrAccruedFondoEur ?? 0)
+                      : 0;
+                    const kindLabel = isCu
+                      ? 'Certificazione Unica (CU/CUD)'
+                      : isInps
+                        ? 'Estratto Conto INPS'
+                        : 'Fondo Pensione';
+                    const badgeClass = isCu
+                      ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-200/80 dark:border-amber-500/30'
+                      : isInps
+                        ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-800 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-500/30'
+                        : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-500/30';
+
+                    return (
+                      <div
+                        key={doc.id}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2.5"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded border ${badgeClass}`}
+                              >
+                                <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
+                                {kindLabel}
+                              </span>
+                              {linkedRal && (
+                                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-800 dark:text-slate-200">
+                                  Redditi {linkedRal.year}
+                                </span>
+                              )}
+                              {doc.attachmentKey && (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                                  <Lock className="w-2.5 h-2.5" />
+                                  PDF
+                                </span>
+                              )}
+                            </div>
+                            <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {doc.title}
+                            </h4>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {[
+                                linkedRal?.company || doc.provider,
+                                doc.issueDate ? `Data ${doc.issueDate}` : undefined,
+                                linkedRal?.workedDays ? `${linkedRal.workedDays} gg lavorati` : undefined,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          </div>
+
+                          {isCu && linkedRal && (
+                            <div className="sm:text-right shrink-0">
+                              <div className="text-[10px] uppercase tracking-wide text-emerald-700 dark:text-emerald-300 font-semibold">
+                                Netto Annuo CU
+                              </div>
+                              <div className="text-base font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
+                                {linkedRal.netAnnualEur !== undefined
+                                  ? formatEur(linkedRal.netAnnualEur, 2)
+                                  : formatEur(linkedRal.ralEur, 0)}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {isCu && linkedRal ? (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                            <span className="px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 font-semibold">
+                              RAL {formatEur(linkedRal.ralEur, 0)}
+                            </span>
+                            {linkedRal.taxableIrpefEur !== undefined && (
+                              <span className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
+                                Imp. IRPEF {formatEur(linkedRal.taxableIrpefEur, 2)}
+                              </span>
+                            )}
+                            {cuTotalTax > 0 && (
+                              <span className="px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                                IRPEF+Addiz. {formatEur(cuTotalTax, 2)}
+                              </span>
+                            )}
+                            {linkedRal.inpsWorkerEur !== undefined && linkedRal.inpsWorkerEur > 0 && (
+                              <span className="px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                                INPS {formatEur(linkedRal.inpsWorkerEur, 2)}
+                              </span>
+                            )}
+                            {cuTotalTfr > 0 && (
+                              <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                TFR {formatEur(cuTotalTfr, 2)}
+                              </span>
+                            )}
+                            {linkedRal.irpefDeductionsEur !== undefined &&
+                              linkedRal.irpefDeductionsEur > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                  Detrazioni {formatEur(linkedRal.irpefDeductionsEur, 2)}
+                                </span>
+                              )}
+                          </div>
+                        ) : (
+                          doc.notes && (
+                            <p className="text-[11px] font-mono text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-slate-900/70 rounded-lg px-2.5 py-1.5 border border-slate-200/70 dark:border-slate-800">
+                              {doc.notes}
+                            </p>
+                          )
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {isCu && !readOnly && doc.attachmentKey && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setInteractiveCuDocId(doc.id);
+                              }}
+                              className="min-h-[42px] sm:min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg bg-brand-600/12 dark:bg-brand-400/15 border border-brand-500/35 text-brand-700 dark:text-brand-300 text-xs font-bold px-3"
+                            >
+                              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                              <span>Sul PDF</span>
+                            </button>
+                          )}
+                          {isCu && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setInspectingCuDocId(doc.id);
+                              }}
+                              className="flex-1 sm:flex-none min-h-[42px] sm:min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/25 text-sky-700 dark:text-sky-300 text-xs font-semibold px-3"
+                            >
+                              <Eye className="w-3.5 h-3.5 shrink-0" />
+                              <span>Vedi voci</span>
+                            </button>
+                          )}
+                          {onOpenDocuments && (
+                            <button
+                              type="button"
+                              onClick={onOpenDocuments}
+                              className="min-h-[42px] sm:min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold px-3"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                              <span>Documenti</span>
+                            </button>
+                          )}
+                          {!readOnly && onDeleteSourceDocument && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('warning');
+                                setPendingDeleteId({
+                                  id: doc.id,
+                                  label: doc.title,
+                                  sourceDocId: doc.id,
+                                  deleteType: 'official_doc',
+                                });
+                              }}
+                              className="min-h-[42px] min-w-[42px] sm:min-h-[34px] sm:min-w-[34px] inline-flex items-center justify-center rounded-xl sm:rounded-lg border border-rose-200/80 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 ml-auto"
+                              title="Elimina documento da Lavoro e da Documenti"
+                            >
+                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )
             ) : analytics.annualSeries.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2.5">
@@ -3762,8 +4356,51 @@ export function WorkCareerView({
                               </div>
                             )}
                         </div>
-                        {!readOnly && isDeletableManual && (
-                          <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {row.ralSource === 'cu_cud' && (() => {
+                            const matchedRalItem = savedProfile.ralHistory.find(
+                              (r) => r.year === row.year && isRalItemFromCu(r)
+                            );
+                            const cuDoc =
+                              (matchedRalItem?.sourceDocId
+                                ? officialDocById.get(matchedRalItem.sourceDocId)
+                                : undefined) ||
+                              holderOfficialCareerDocs.find(
+                                (d) =>
+                                  getOfficialCareerDocKind(d) === 'cu_cud' &&
+                                  (d.title.includes(String(row.year)) ||
+                                    d.title.includes(String(row.year + 1)))
+                              );
+                            if (!cuDoc) return null;
+                            return (
+                              <>
+                                {!readOnly && cuDoc.attachmentKey && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      triggerHaptic('selection');
+                                      setInteractiveCuDocId(cuDoc.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-brand-600/10 dark:bg-brand-400/15 text-brand-700 dark:text-brand-300 hover:bg-brand-600/20 text-[11px] font-semibold"
+                                    title="Spiega voci della CU direttamente sul PDF"
+                                  >
+                                    <Sparkles className="w-3 h-3" />
+                                    <span className="hidden sm:inline">Sul PDF</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectingCuDocId(cuDoc.id)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 text-[11px] font-semibold"
+                                  title="Vedi tutte le voci spiegate della CU"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span className="hidden sm:inline">Vedi voci</span>
+                                </button>
+                              </>
+                            );
+                          })()}
+                          {!readOnly && isDeletableManual && (
                             <button
                               type="button"
                               onClick={() => {
@@ -3775,8 +4412,8 @@ export function WorkCareerView({
                             >
                               <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </button>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -4253,6 +4890,17 @@ export function WorkCareerView({
                   {formatPayslipPeriodLabel(inspectingPayslip)} ·{' '}
                   {formatCedolinoHolderLabel(inspectingPayslip.holder)}
                 </h3>
+                {(inspectingPayslip.specialTag === 'Tredicesima' ||
+                  inspectingPayslip.specialTag === 'Quattordicesima' ||
+                  inspectingPayslip.month === 13 ||
+                  inspectingPayslip.month === 14) && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/25">
+                    <Award className="w-2.5 h-2.5" />
+                    {inspectingPayslip.specialTag === 'Quattordicesima' || inspectingPayslip.month === 14
+                      ? '14ª Mensilità'
+                      : '13ª Mensilità'}
+                  </span>
+                )}
                 {inspectingPayslip.parsedFromPdf && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/25">
                     <Lock className="w-2.5 h-2.5" />
@@ -4387,6 +5035,29 @@ export function WorkCareerView({
               </div>
             )}
 
+            {(inspectingPayslip.specialTag === 'Tredicesima' ||
+              inspectingPayslip.specialTag === 'Quattordicesima' ||
+              inspectingPayslip.month === 13 ||
+              inspectingPayslip.month === 14) && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/75 dark:bg-amber-500/10 px-3.5 py-2.5 space-y-1 text-[11px] text-amber-950 dark:text-amber-100">
+                <div className="font-bold flex items-center gap-1.5 text-amber-900 dark:text-amber-200">
+                  <Award className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>
+                    {inspectingPayslip.specialTag === 'Quattordicesima' ||
+                    inspectingPayslip.month === 14
+                      ? 'Come funziona la 14ª Mensilità'
+                      : 'Perché il cedolino della Tredicesima (13ª) è diverso dagli altri mesi'}
+                  </span>
+                </div>
+                <p className="leading-relaxed text-amber-900/90 dark:text-amber-200/90">
+                  {inspectingPayslip.specialTag === 'Quattordicesima' ||
+                  inspectingPayslip.month === 14
+                    ? 'Matura 1/12 per ogni mese lavorato nell’anno (luglio–giugno), non include Buoni Pasto né le detrazioni da lavoro dipendente (Art. 13 TUIR): per questo l’IRPEF pesa di più rispetto a un mese ordinario.'
+                    : 'Matura 1/12 per ogni mese lavorato nell’anno e arriva a dicembre senza Buoni Pasto. Soprattutto, su questa mensilità NON si applicano le detrazioni fiscali da lavoro dipendente (Art. 13 TUIR): per questo l’IRPEF trattenuta è più alta e il netto risulta spesso più basso rispetto a un mese normale.'}
+                </p>
+              </div>
+            )}
+
             {/* Economic Highlights */}
             <div
               className={`grid grid-cols-2 sm:grid-cols-3 ${
@@ -4444,6 +5115,32 @@ export function WorkCareerView({
                       : inspectingPayslip.mealVouchersTotalEur;
                   if (count >= 2 && unit && (!total || total <= 15)) {
                     total = Math.round(count * unit * 100) / 100;
+                  }
+                  const isSpecialMensilita =
+                    inspectingPayslip.specialTag === 'Tredicesima' ||
+                    inspectingPayslip.specialTag === 'Quattordicesima' ||
+                    inspectingPayslip.month === 13 ||
+                    inspectingPayslip.month === 14;
+                  if (isSpecialMensilita && !total) {
+                    const irpefPct =
+                      inspectingPayslip.grossPayEur &&
+                      inspectingPayslip.grossPayEur > 0 &&
+                      inspectingPayslip.irpefPaidEur !== undefined
+                        ? ((inspectingPayslip.irpefPaidEur / inspectingPayslip.grossPayEur) * 100).toFixed(1)
+                        : null;
+                    return (
+                      <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/60 dark:bg-amber-500/5 p-2.5">
+                        <div className="text-[10px] uppercase tracking-wide font-semibold text-amber-700 dark:text-amber-300">
+                          Detrazioni Art. 13
+                        </div>
+                        <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                          {formatEur(inspectingPayslip.irpefDeductionsEur ?? 0, 2)}
+                        </div>
+                        <div className="text-[10px] font-mono text-amber-700 dark:text-amber-300">
+                          {irpefPct ? `IRPEF ${irpefPct}% · No ticket` : 'Escluse su 13ª'}
+                        </div>
+                      </div>
+                    );
                   }
                   return (
                     <div className="rounded-xl border border-orange-200/80 dark:border-orange-500/25 bg-orange-50/60 dark:bg-orange-500/5 p-2.5">
@@ -5203,6 +5900,425 @@ export function WorkCareerView({
         </SwipeableSheet>
       )}
 
+      {/* Sheet: Radiografia Completa CU / CUD */}
+      {inspectingCuDoc && (
+        <SwipeableSheet
+          onDismiss={() => setInspectingCuDocId(null)}
+          mobileBreakpoint="sm"
+          portal
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-slate-950/60 backdrop-blur-xs"
+          sheetClassName="w-full sm:max-w-4xl max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+        >
+          <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0">
+            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+          </div>
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-start sm:items-center justify-between gap-3 shrink-0">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                  Radiografia Completa · {inspectingCuDoc.title}
+                </h3>
+                {inspectingCuRal && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/25 shrink-0">
+                    Anno redditi {inspectingCuRal.year}
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 shrink-0">
+                  <Lock className="w-2.5 h-2.5" />
+                  Dato certificato non modificabile
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                {[
+                  inspectingCuRal?.company || inspectingCuDoc.provider,
+                  formatCedolinoHolderLabel(activeHolder),
+                  inspectingCuRal?.workedDays ? `${inspectingCuRal.workedDays} giorni lavorati` : undefined,
+                  inspectingCuDoc.issueDate ? `Data doc. ${inspectingCuDoc.issueDate}` : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Chiudi radiografia CU"
+              onClick={() => setInspectingCuDocId(null)}
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {((!readOnly && inspectingCuDoc.attachmentKey) || onOpenDocuments) && (
+            <div className="px-4 sm:px-5 py-2 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Riepilogo annuale ufficiale spiegato in italiano semplice.
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!readOnly && inspectingCuDoc.attachmentKey && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      const id = inspectingCuDoc.id;
+                      setInspectingCuDocId(null);
+                      setInteractiveCuDocId(id);
+                    }}
+                    className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl sm:rounded-lg border border-brand-500/40 bg-brand-600/10 dark:bg-brand-400/15 text-[11px] font-bold text-brand-700 dark:text-brand-300 hover:bg-brand-600/18 transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Spiega sul PDF</span>
+                  </button>
+                )}
+                {onOpenDocuments && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectingCuDocId(null);
+                      onOpenDocuments();
+                    }}
+                    className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl sm:rounded-lg border border-sky-200 dark:border-sky-500/30 bg-sky-50/80 dark:bg-sky-500/10 text-[11px] font-semibold text-sky-700 dark:text-sky-300"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Apri in Documenti</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-4 text-xs">
+            {inspectingCuRal ? (() => {
+              const r = inspectingCuRal;
+              const totalIrpefAndAddiz =
+                Math.round(
+                  ((r.irpefPaidEur ?? 0) +
+                    (r.regionalSurtaxEur ?? 0) +
+                    (r.municipalSurtaxEur ?? 0)) *
+                    100
+                ) / 100;
+              const totalTfr =
+                Math.round(
+                  ((r.tfrAccruedAziendaEur ?? 0) + (r.tfrAccruedFondoEur ?? 0)) * 100
+                ) / 100;
+              const equationBase =
+                r.ralEur > 0 ? r.ralEur : r.taxableIrpefEur ?? 0;
+              const boxes: Array<{
+                box: string;
+                title: string;
+                amountLabel: string;
+                toneClass: string;
+                explanation: string;
+              }> = [
+                ...(r.ralEur > 0
+                  ? [
+                      {
+                        box: 'Punto 4 / 18 INPS',
+                        title: 'RAL / Imponibile Previdenziale INPS',
+                        amountLabel: formatEur(r.ralEur, 2),
+                        toneClass: 'text-sky-700 dark:text-sky-300',
+                        explanation:
+                          'È il tuo stipendio lordo annuo prima di togliere i contributi pensione INPS (circa 9,19%) e le tasse IRPEF. Su questa cifra si calcola la tua futura pensione.',
+                      },
+                    ]
+                  : []),
+                ...(r.taxableIrpefEur !== undefined
+                  ? [
+                      {
+                        box: 'Punto 1 / 2',
+                        title: 'Redditi di lavoro dipendente (Imponibile IRPEF)',
+                        amountLabel: formatEur(r.taxableIrpefEur, 2),
+                        toneClass: 'text-slate-900 dark:text-slate-100',
+                        explanation:
+                          'È il lordo fiscale dell’anno su cui lo Stato calcola l’IRPEF (corrisponde circa alla RAL meno i contributi INPS già pagati da te). Va nel modello 730/Redditi.',
+                      },
+                    ]
+                  : []),
+                ...(r.inpsWorkerEur !== undefined && r.inpsWorkerEur > 0
+                  ? [
+                      {
+                        box: 'Punti 5 / 6 INPS',
+                        title: 'Contributi Pensione INPS trattenuti a te',
+                        amountLabel: `-${formatEur(r.inpsWorkerEur, 2)}`,
+                        toneClass: 'text-sky-700 dark:text-sky-300',
+                        explanation:
+                          'Soldi trattenuti durante l’anno e versati all’INPS (o gestione pubblica ex-INPDAP) per costruire il tuo montante pensionistico personale.',
+                      },
+                    ]
+                  : []),
+                ...(r.irpefGrossEur !== undefined
+                  ? [
+                      {
+                        box: 'Punto 361',
+                        title: 'IRPEF Lorda (tassa prima degli sconti)',
+                        amountLabel: formatEur(r.irpefGrossEur, 2),
+                        toneClass: 'text-slate-700 dark:text-slate-300',
+                        explanation:
+                          'L’imposta calcolata a scaglioni sul tuo reddito (Punto 1/2) prima di applicare le detrazioni fiscali per lavoro dipendente o familiari.',
+                      },
+                    ]
+                  : []),
+                ...(r.irpefDeductionsEur !== undefined
+                  ? [
+                      {
+                        box: 'Punto 374',
+                        title: 'Totale Detrazioni Fiscali applicate',
+                        amountLabel: `-${formatEur(r.irpefDeductionsEur, 2)}`,
+                        toneClass: 'text-emerald-700 dark:text-emerald-300',
+                        explanation:
+                          'Lo sconto fiscale riconosciuto dallo Stato in base ai giorni lavorati e al reddito (Art. 13 TUIR). Abbassa direttamente l’IRPEF che devi pagare.',
+                      },
+                    ]
+                  : []),
+                ...(r.irpefPaidEur !== undefined
+                  ? [
+                      {
+                        box: 'Punto 21',
+                        title: 'Ritenute IRPEF pagate nell’anno',
+                        amountLabel: `-${formatEur(r.irpefPaidEur, 2)}`,
+                        toneClass: 'text-rose-600 dark:text-rose-400',
+                        explanation:
+                          'L’IRPEF netta effettivamente trattenuta dal datore di lavoro in busta paga dopo aver applicato gli sconti (Punto 361 − Punto 374).',
+                      },
+                    ]
+                  : []),
+                ...(r.regionalSurtaxEur !== undefined && r.regionalSurtaxEur > 0
+                  ? [
+                      {
+                        box: 'Punto 22',
+                        title: 'Addizionale Regionale IRPEF',
+                        amountLabel: `-${formatEur(r.regionalSurtaxEur, 2)}`,
+                        toneClass: 'text-rose-600 dark:text-rose-400',
+                        explanation:
+                          'Quota di imposta destinata alla tua Regione per finanziare sanità, trasporti e servizi regionali.',
+                      },
+                    ]
+                  : []),
+                ...(r.municipalSurtaxEur !== undefined && r.municipalSurtaxEur > 0
+                  ? [
+                      {
+                        box: 'Punti 26 / 27',
+                        title: 'Addizionale Comunale IRPEF (saldo + acconto)',
+                        amountLabel: `-${formatEur(r.municipalSurtaxEur, 2)}`,
+                        toneClass: 'text-rose-600 dark:text-rose-400',
+                        explanation:
+                          'Quota di imposta destinata al tuo Comune di residenza (trattenuta a rate nei cedolini).',
+                      },
+                    ]
+                  : []),
+                ...(r.trattamentoIntegrativoEur !== undefined && r.trattamentoIntegrativoEur > 0
+                  ? [
+                      {
+                        box: 'Punto 391',
+                        title: 'Trattamento Integrativo erogato',
+                        amountLabel: `+${formatEur(r.trattamentoIntegrativoEur, 2)}`,
+                        toneClass: 'text-emerald-700 dark:text-emerald-300',
+                        explanation:
+                          'Bonus netto in busta paga riconosciuto dallo Stato per i redditi entro le soglie di legge.',
+                      },
+                    ]
+                  : []),
+                ...(r.tfrAccruedAziendaEur !== undefined && r.tfrAccruedAziendaEur > 0
+                  ? [
+                      {
+                        box: 'Punti 806–810',
+                        title: 'TFR maturato rimasto in Azienda / Tesoreria',
+                        amountLabel: `+${formatEur(r.tfrAccruedAziendaEur, 2)}`,
+                        toneClass: 'text-amber-700 dark:text-amber-300',
+                        explanation:
+                          'Liquidazione maturata fino all’anno della CU e accantonata in azienda (o Tesoreria INPS): non è tassata finché non viene liquidata.',
+                      },
+                    ]
+                  : []),
+                ...(r.tfrAccruedFondoEur !== undefined && r.tfrAccruedFondoEur > 0
+                  ? [
+                      {
+                        box: 'Punti 811–813',
+                        title: 'TFR versato al Fondo Pensione',
+                        amountLabel: `+${formatEur(r.tfrAccruedFondoEur, 2)}`,
+                        toneClass: 'text-amber-700 dark:text-amber-300',
+                        explanation:
+                          'Quota del TFR di quest’anno trasferita direttamente nella tua posizione di previdenza complementare.',
+                      },
+                    ]
+                  : []),
+                ...(r.healthFundEur !== undefined && r.healthFundEur > 0
+                  ? [
+                      {
+                        box: 'Punto 441',
+                        title: 'Contributi Assistenza Sanitaria Integrativa',
+                        amountLabel: formatEur(r.healthFundEur, 2),
+                        toneClass: 'text-teal-700 dark:text-teal-300',
+                        explanation:
+                          'Quota di polizza sanitaria aziendale (es. Metasalute / Fondo Est) che non fa reddito tassabile fino al limite di legge.',
+                      },
+                    ]
+                  : []),
+                ...(r.welfareBenefitEur !== undefined && r.welfareBenefitEur > 0
+                  ? [
+                      {
+                        box: 'Punto 474',
+                        title: 'Fringe Benefit & Welfare Esentasse',
+                        amountLabel: formatEur(r.welfareBenefitEur, 2),
+                        toneClass: 'text-emerald-700 dark:text-emerald-300',
+                        explanation:
+                          'Buoni spesa, rimborsi bollette o premi welfare ricevuti senza pagare IRPEF né contributi.',
+                      },
+                    ]
+                  : []),
+              ];
+
+              return (
+                <>
+                  {/* Annual equation */}
+                  {equationBase > 0 && r.netAnnualEur !== undefined && (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        Conto semplice dell’anno {r.year}:
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono font-semibold tabular-nums">
+                        <span className="px-2 py-0.5 rounded bg-sky-100/80 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300">
+                          +{formatEur(equationBase, 2)} lordo
+                        </span>
+                        {r.inpsWorkerEur !== undefined && r.inpsWorkerEur > 0 && (
+                          <>
+                            <span className="text-slate-400">−</span>
+                            <span className="px-2 py-0.5 rounded bg-sky-100/80 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300">
+                              {formatEur(r.inpsWorkerEur, 2)} INPS
+                            </span>
+                          </>
+                        )}
+                        <span className="text-slate-400">−</span>
+                        <span className="px-2 py-0.5 rounded bg-rose-100/80 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300">
+                          {formatEur(totalIrpefAndAddiz, 2)} tasse
+                        </span>
+                        <span className="text-slate-400">=</span>
+                        <span className="px-2 py-0.5 rounded bg-emerald-100/80 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 font-bold">
+                          {formatEur(r.netAnnualEur, 2)} netti
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Highlight KPI Grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/25 bg-emerald-50/60 dark:bg-emerald-500/5 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wide font-semibold text-emerald-700 dark:text-emerald-300">
+                        Netto Annuo CU
+                      </div>
+                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                        {formatEur(r.netAnnualEur, 2)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-sky-200/80 dark:border-sky-500/25 bg-sky-50/60 dark:bg-sky-500/5 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wide font-semibold text-sky-700 dark:text-sky-300">
+                        RAL / Imp. INPS
+                      </div>
+                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                        {formatEur(r.ralEur, 2)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wide font-semibold text-slate-600 dark:text-slate-300">
+                        Imp. IRPEF (P. 1/2)
+                      </div>
+                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                        {formatEur(r.taxableIrpefEur, 2)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-rose-200/80 dark:border-rose-500/25 bg-rose-50/60 dark:bg-rose-500/5 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wide font-semibold text-rose-700 dark:text-rose-300">
+                        IRPEF + Addiz.
+                      </div>
+                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                        {formatEur(totalIrpefAndAddiz, 2)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-sky-200/80 dark:border-sky-500/25 bg-sky-50/60 dark:bg-sky-500/5 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wide font-semibold text-sky-700 dark:text-sky-300">
+                        INPS Lavoratore
+                      </div>
+                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                        {formatEur(r.inpsWorkerEur, 2)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/60 dark:bg-amber-500/5 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wide font-semibold text-amber-700 dark:text-amber-300">
+                        TFR (P. 806–813)
+                      </div>
+                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                        {totalTfr > 0 ? formatEur(totalTfr, 2) : '—'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Detailed plain-Italian box-by-box breakdown */}
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                    <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                        Ogni Casella della CU Spiegata ({boxes.length})
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Estratta automaticamente dal PDF
+                      </span>
+                    </div>
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {boxes.map((item) => (
+                        <div key={item.box} className="p-3 sm:px-3.5 space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 shrink-0">
+                                {item.box}
+                              </span>
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                {item.title}
+                              </span>
+                            </div>
+                            <span
+                              className={`font-mono font-bold tabular-nums shrink-0 ${item.toneClass}`}
+                            >
+                              {item.amountLabel}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                            {item.explanation}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              );
+            })() : (
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2">
+                <p className="font-semibold text-slate-700 dark:text-slate-300">
+                  Dati numerici della CU non ancora associati a questo profilo.
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Puoi comunque aprire la vista interattiva <strong>Spiega sul PDF</strong> per
+                  leggere tutte le caselle direttamente sulle pagine originali.
+                </p>
+                {inspectingCuDoc.notes && (
+                  <p className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                    {inspectingCuDoc.notes}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setInspectingCuDocId(null)}
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
+            >
+              Chiudi
+            </button>
+          </div>
+        </SwipeableSheet>
+      )}
+
       {/* Modal: Career & Pension Profile */}
       {showProfileModal && (
         <SwipeableSheet
@@ -5529,7 +6645,11 @@ export function WorkCareerView({
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   Eliminare {pendingDeleteId.label}?
                 </h3>
-                {pendingDeleteId.sourceDocId && onDeleteSourceDocument ? (
+                {pendingDeleteId.deleteType === 'official_doc' ? (
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Verrà eliminato il PDF originale da Documenti e rimosso dall’archivio di Lavoro.
+                  </p>
+                ) : pendingDeleteId.sourceDocId && onDeleteSourceDocument ? (
                   <>
                     <p className="text-xs text-slate-600 dark:text-slate-400">
                       {alsoDeleteSourceDoc
@@ -5778,12 +6898,17 @@ export function WorkCareerView({
         </SwipeableSheet>
       )}
 
-      {/* Modal: Lettura Interattiva Cedolino direttamente sul PDF */}
+      {/* Modal: Lettura Interattiva Cedolino o CU/CUD direttamente sul PDF */}
       <PayslipInteractiveModal
-        target={interactivePayslipTarget}
+        target={interactivePayslipTarget || interactiveCuTarget}
+        documentKind={interactivePayslipTarget ? 'payslip' : interactiveCuTarget ? 'cu_cud' : undefined}
         payslip={interactivePayslipEntry}
+        cuData={interactivePayslipTarget ? null : interactiveCuRal}
         isTeacherPa={isTeacherPa}
-        onClose={() => setInteractivePayslipEntryId(null)}
+        onClose={() => {
+          setInteractivePayslipEntryId(null);
+          setInteractiveCuDocId(null);
+        }}
         onOpenFullBreakdown={
           interactivePayslipEntry
             ? () => {
@@ -5791,7 +6916,13 @@ export function WorkCareerView({
                 setInteractivePayslipEntryId(null);
                 openInspectPayslipModal(entry);
               }
-            : undefined
+            : interactiveCuDoc
+              ? () => {
+                  const id = interactiveCuDoc.id;
+                  setInteractiveCuDocId(null);
+                  setInspectingCuDocId(id);
+                }
+              : undefined
         }
         onRequestVaultUnlock={
           !readOnly && onSaveVaultE2eeConfig
