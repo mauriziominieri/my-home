@@ -6292,6 +6292,12 @@ export default function App() {
       tfrMonthEur: fin.tfrMonthEur,
       tfrFundTotalEur: fin.tfrFundTotalEur,
       overtimeEur: fin.overtimeEur,
+      mealVouchersCount: fin.mealVouchersCount,
+      mealVoucherUnitEur: fin.mealVoucherUnitEur,
+      mealVouchersTotalEur: fin.mealVouchersTotalEur,
+      trattamentoIntegrativoOrUltDetrEur: fin.trattamentoIntegrativoOrUltDetrEur,
+      empHealthFundName: fin.empHealthFundName,
+      empHealthFundEur: fin.empHealthFundEur,
       ytdGrossEur: fin.ytdGrossEur,
       ytdInpsEur: fin.ytdInpsEur,
       ytdIrpefEur: fin.ytdIrpefEur,
@@ -7046,6 +7052,32 @@ export default function App() {
         existingDoc.cloudUrl || existingDoc.fileName || existingDoc.notes
       ),
     });
+  }
+
+  async function handleToggleLinkedDocumentPinned(doc: HomeDocumentRecord) {
+    if (!canEdit || !user || !/^[a-zA-Z0-9_-]+$/.test(doc.id)) return;
+    const { id: _ignoredId, ...rest } = doc;
+    await handleUpdateArticle(
+      doc.id,
+      homeDocumentToArticlePayload({
+        ...rest,
+        pinned: !doc.pinned,
+      })
+    );
+  }
+
+  async function handleRenameLinkedDocumentTitle(doc: HomeDocumentRecord, nextTitle: string) {
+    if (!canEdit || !user || !/^[a-zA-Z0-9_-]+$/.test(doc.id)) return;
+    const cleanTitle = nextTitle.trim().slice(0, 120);
+    if (!cleanTitle || cleanTitle === (doc.title || '').trim()) return;
+    const { id: _ignoredId, ...rest } = doc;
+    await handleUpdateArticle(
+      doc.id,
+      homeDocumentToArticlePayload({
+        ...rest,
+        title: cleanTitle,
+      })
+    );
   }
 
   const migrationCompleted = useMemo(() => {
@@ -9220,6 +9252,7 @@ export default function App() {
               onAddResearchDocumentLink={handleAddResearchDocumentLink}
               onUpdateResearchDocumentType={handleUpdateResearchDocumentType}
               onUpdateResearchDocument={handleUpdateDocument}
+              onRenameResearchDocument={handleRenameLinkedDocumentTitle}
               onDeleteResearchDocument={handleDeleteLinkedDocument}
             />
           )}
@@ -9243,6 +9276,8 @@ export default function App() {
               onSignIn={handleSignIn}
               onConnectGmail={handleManualGmailSync}
               onOpenCar={() => navigateToSection('macchina')}
+              onOpenResearches={() => navigateToSection('ricerche')}
+              onOpenBills={() => navigateToSection('bollette')}
               onOpenReminders={() => navigateToSection('promemoria')}
               onAddDocument={handleAddDocument}
               onUpdateDocument={handleUpdateDocument}
@@ -9308,6 +9343,8 @@ export default function App() {
               onUploadLinkedDocument={handleUploadLinkedDocument}
               onUnlinkLinkedDocument={handleUnlinkLinkedDocument}
               onDeleteLinkedDocument={handleDeleteLinkedDocument}
+              onToggleLinkedDocumentPinned={handleToggleLinkedDocumentPinned}
+              onRenameLinkedDocument={handleRenameLinkedDocumentTitle}
               onSaveNotifyConfig={handleSaveReminderNotifyConfig}
               onSendDailyDigestEmail={(items) => handleSendReminderDigestEmail(items, false)}
               onMarkNotifiedToday={handleMarkRemindersNotifiedToday}

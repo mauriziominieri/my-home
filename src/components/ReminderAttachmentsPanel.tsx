@@ -6,7 +6,9 @@ import {
   Image as ImageIcon,
   Loader2,
   Paperclip,
+  Pencil,
   ShieldCheck,
+  Star,
   Trash2,
   Unlink,
   Upload,
@@ -42,10 +44,14 @@ interface ReminderAttachmentsPanelProps {
   onReplaceQuietanza?: () => void;
   onUnlinkQuietanza?: () => void;
   onDeleteQuietanza?: () => void;
+  onToggleQuietanzaPinned?: () => void;
+  onRenameQuietanza?: () => void;
   onPreviewLinkedDoc: (doc: HomeDocumentRecord) => void;
   onDownloadLinkedDoc?: (doc: HomeDocumentRecord) => void;
   onUnlinkLinkedDoc?: (doc: HomeDocumentRecord) => void;
   onDeleteLinkedDoc?: (doc: HomeDocumentRecord) => void;
+  onToggleLinkedDocPinned?: (doc: HomeDocumentRecord) => void;
+  onRenameLinkedDoc?: (doc: HomeDocumentRecord) => void;
   onAddAttachment?: () => void;
 }
 
@@ -64,6 +70,7 @@ interface AttachmentCardViewProps {
   fileSize?: number;
   isImage: boolean;
   isQuietanza?: boolean;
+  isPinned?: boolean;
   isDownloading?: boolean;
   isReplacing?: boolean;
   unlinkDisabled?: boolean;
@@ -77,6 +84,8 @@ interface AttachmentCardViewProps {
   onReplace?: () => void;
   onUnlink?: () => void;
   onDelete?: () => void;
+  onTogglePinned?: () => void;
+  onRename?: () => void;
 }
 
 function AttachmentCardView({
@@ -86,6 +95,7 @@ function AttachmentCardView({
   fileSize,
   isImage,
   isQuietanza = false,
+  isPinned = false,
   isDownloading = false,
   isReplacing = false,
   unlinkDisabled = false,
@@ -99,6 +109,8 @@ function AttachmentCardView({
   onReplace,
   onUnlink,
   onDelete,
+  onTogglePinned,
+  onRename,
 }: AttachmentCardViewProps) {
   const guardProps = withMobileLongPressGuard
     ? {
@@ -129,7 +141,11 @@ function AttachmentCardView({
 
   const showMobileBlock = layout === 'mobile' || layout === 'responsive';
   const showDesktopBlock = layout === 'desktop' || layout === 'responsive';
-  const hasSecondaryActions = !readOnly && (Boolean(onReplace) || Boolean(onUnlink) || Boolean(onDelete));
+  const canToggleStar = !readOnly && Boolean(onTogglePinned);
+  const canRename = !readOnly && Boolean(onRename);
+  const hasSecondaryActions =
+    !readOnly &&
+    (canToggleStar || canRename || Boolean(onReplace) || Boolean(onUnlink) || Boolean(onDelete));
 
   return (
     <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 hover:border-slate-300 dark:hover:border-slate-700 transition-colors overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
@@ -152,8 +168,16 @@ function AttachmentCardView({
               {iconEl}
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2 break-words">
-                {title}
+              <div className="flex items-start gap-1.5 min-w-0">
+                {isPinned && (
+                  <Star
+                    aria-label="Documento preferito"
+                    className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0 mt-0.5"
+                  />
+                )}
+                <div className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2 break-words min-w-0">
+                  {title}
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                 <span className={categoryTextClass}>{categoryLabel}</span>
@@ -165,6 +189,14 @@ function AttachmentCardView({
                     <span className="font-mono tabular-nums">{formatFileSize(fileSize)}</span>
                   </>
                 ) : null}
+                {isPinned && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">
+                      Preferito
+                    </span>
+                  </>
+                )}
               </div>
             </div>
             <ExternalLink className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
@@ -210,6 +242,43 @@ function AttachmentCardView({
 
             {hasSecondaryActions && (
               <div className="flex items-center gap-0.5 shrink-0">
+                {canToggleStar && onTogglePinned && (
+                  <button
+                    type="button"
+                    {...guardProps}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (withMobileLongPressGuard) triggerHaptic('light');
+                      onTogglePinned();
+                    }}
+                    aria-pressed={isPinned}
+                    aria-label={isPinned ? `Rimuovi ${title} dai preferiti` : `Aggiungi ${title} ai preferiti`}
+                    title={isPinned ? 'Rimuovi dai preferiti (Documenti)' : 'Aggiungi ai preferiti (Documenti)'}
+                    className={`w-9 h-9 rounded-xl inline-flex items-center justify-center active:scale-95 transition-all ${
+                      isPinned
+                        ? 'text-amber-500 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-400'
+                        : 'text-slate-400 hover:text-amber-500 hover:bg-amber-50 dark:text-slate-500 dark:hover:text-amber-400 dark:hover:bg-amber-500/15'
+                    }`}
+                  >
+                    <Star className={`w-4 h-4 ${isPinned ? 'fill-amber-500 dark:fill-amber-400' : ''}`} />
+                  </button>
+                )}
+                {canRename && onRename && (
+                  <button
+                    type="button"
+                    {...guardProps}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (withMobileLongPressGuard) triggerHaptic('light');
+                      onRename();
+                    }}
+                    aria-label={`Modifica titolo ${title}`}
+                    title="Modifica titolo allegato"
+                    className="w-9 h-9 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:text-slate-400 dark:hover:text-sky-300 dark:hover:bg-sky-500/15 active:scale-95 transition-all"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                )}
                 {onReplace && (
                   <button
                     type="button"
@@ -289,8 +358,16 @@ function AttachmentCardView({
               {iconEl}
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-300 truncate transition-colors">
-                {title}
+              <div className="flex items-center gap-1.5 min-w-0">
+                {isPinned && (
+                  <Star
+                    aria-label="Documento preferito"
+                    className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0"
+                  />
+                )}
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-300 truncate transition-colors">
+                  {title}
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                 <span className={categoryTextClass}>{categoryLabel}</span>
@@ -302,6 +379,14 @@ function AttachmentCardView({
                     <span className="font-mono tabular-nums">{formatFileSize(fileSize)}</span>
                   </>
                 ) : null}
+                {isPinned && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">
+                      Preferito
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </button>
@@ -335,6 +420,33 @@ function AttachmentCardView({
             {hasSecondaryActions && (
               <>
                 <span className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-0.5" aria-hidden="true" />
+                {canToggleStar && onTogglePinned && (
+                  <button
+                    type="button"
+                    onClick={onTogglePinned}
+                    aria-pressed={isPinned}
+                    title={isPinned ? 'Rimuovi dai preferiti (Documenti)' : 'Aggiungi ai preferiti (Documenti)'}
+                    aria-label={isPinned ? `Rimuovi ${title} dai preferiti` : `Aggiungi ${title} ai preferiti`}
+                    className={`w-8 h-8 rounded-xl inline-flex items-center justify-center transition-colors ${
+                      isPinned
+                        ? 'text-amber-500 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-500/25'
+                        : 'text-slate-400 hover:text-amber-500 hover:bg-amber-50 dark:text-slate-500 dark:hover:text-amber-400 dark:hover:bg-amber-500/15'
+                    }`}
+                  >
+                    <Star className={`w-3.5 h-3.5 ${isPinned ? 'fill-amber-500 dark:fill-amber-400' : ''}`} />
+                  </button>
+                )}
+                {canRename && onRename && (
+                  <button
+                    type="button"
+                    onClick={onRename}
+                    title="Modifica titolo allegato"
+                    aria-label={`Modifica titolo ${title}`}
+                    className="w-8 h-8 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-sky-600 hover:bg-sky-50 dark:text-slate-500 dark:hover:text-sky-300 dark:hover:bg-sky-500/15 transition-colors"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 {onReplace && (
                   <button
                     type="button"
@@ -446,13 +558,22 @@ export function ReminderAttachmentsPanel({
   onReplaceQuietanza,
   onUnlinkQuietanza,
   onDeleteQuietanza,
+  onToggleQuietanzaPinned,
+  onRenameQuietanza,
   onPreviewLinkedDoc,
   onDownloadLinkedDoc,
   onUnlinkLinkedDoc,
   onDeleteLinkedDoc,
+  onToggleLinkedDocPinned,
+  onRenameLinkedDoc,
   onAddAttachment,
 }: ReminderAttachmentsPanelProps) {
-  const totalCount = (qMeta ? 1 : 0) + linkedDocs.length;
+  const orderedLinkedDocs = React.useMemo(() => {
+    if (linkedDocs.length <= 1) return linkedDocs;
+    return [...linkedDocs].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  }, [linkedDocs]);
+
+  const totalCount = (qMeta ? 1 : 0) + orderedLinkedDocs.length;
 
   if (totalCount === 0) {
     if (!readOnly && onAddAttachment) {
@@ -522,6 +643,7 @@ export function ReminderAttachmentsPanel({
           fileSize={qMeta.fileSize}
           isImage={Boolean(qMeta.fileMime?.startsWith('image/'))}
           isQuietanza
+          isPinned={Boolean(qMeta.linkedDoc?.pinned)}
           isDownloading={downloadingAttachmentKey === `quietanza-${reminderId}`}
           isReplacing={isUploadingQ}
           unlinkDisabled={isUploadingQ || deletingQuietanza}
@@ -535,10 +657,16 @@ export function ReminderAttachmentsPanel({
           onReplace={onReplaceQuietanza}
           onUnlink={onUnlinkQuietanza}
           onDelete={onDeleteQuietanza}
+          onTogglePinned={
+            qMeta.linkedDoc && onToggleQuietanzaPinned
+              ? onToggleQuietanzaPinned
+              : undefined
+          }
+          onRename={onRenameQuietanza}
         />
       )}
 
-      {linkedDocs.map((doc) => {
+      {orderedLinkedDocs.map((doc) => {
         const docDisplayName = resolveDocumentDisplayFileName(doc.title, doc.fileName);
         return (
           <AttachmentCardView
@@ -548,6 +676,7 @@ export function ReminderAttachmentsPanel({
             fileFormatLabel={resolveFileFormatLabel(docDisplayName, doc.fileMime)}
             fileSize={doc.fileSize}
             isImage={Boolean(doc.fileMime?.startsWith('image/'))}
+            isPinned={Boolean(doc.pinned)}
             isDownloading={downloadingAttachmentKey === doc.id}
             unlinkDisabled={deletingLinkedDoc}
             canDownload={Boolean(doc.attachmentKey && onDownloadLinkedDoc)}
@@ -558,6 +687,10 @@ export function ReminderAttachmentsPanel({
             onDownload={onDownloadLinkedDoc ? () => onDownloadLinkedDoc(doc) : undefined}
             onUnlink={onUnlinkLinkedDoc ? () => onUnlinkLinkedDoc(doc) : undefined}
             onDelete={onDeleteLinkedDoc ? () => onDeleteLinkedDoc(doc) : undefined}
+            onTogglePinned={
+              onToggleLinkedDocPinned ? () => onToggleLinkedDocPinned(doc) : undefined
+            }
+            onRename={onRenameLinkedDoc ? () => onRenameLinkedDoc(doc) : undefined}
           />
         );
       })}

@@ -679,12 +679,16 @@ export interface WorkPayslipFixedElement {
   amountEur: number;
 }
 
+export type WorkPayslipLineKind = 'competenza' | 'trattenuta' | 'ticket' | 'informativa';
+
 export interface WorkPayslipLineItem {
   code?: string;
   description: string;
   quantityOrBase?: string;
   competenzeEur?: number;
   trattenuteEur?: number;
+  kind?: WorkPayslipLineKind;
+  informativeEur?: number;
 }
 
 export interface WorkPayslipLeaveBalance {
@@ -722,6 +726,12 @@ export interface WorkPayslipEntry {
   tfrMonthEur?: number;
   tfrFundTotalEur?: number;
   overtimeEur?: number;
+  mealVouchersCount?: number;
+  mealVoucherUnitEur?: number;
+  mealVouchersTotalEur?: number;
+  trattamentoIntegrativoOrUltDetrEur?: number;
+  empHealthFundName?: string;
+  empHealthFundEur?: number;
   ytdGrossEur?: number;
   ytdInpsEur?: number;
   ytdIrpefEur?: number;

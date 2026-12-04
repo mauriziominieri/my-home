@@ -35,6 +35,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
   Unlink,
   Upload,
@@ -126,6 +127,8 @@ interface RemindersViewProps {
   ) => Promise<HomeDocumentRecord>;
   onUnlinkLinkedDocument?: (reminderId: string, docId: string) => Promise<void>;
   onDeleteLinkedDocument?: (docId: string) => Promise<void>;
+  onToggleLinkedDocumentPinned?: (doc: HomeDocumentRecord) => Promise<void>;
+  onRenameLinkedDocument?: (doc: HomeDocumentRecord, nextTitle: string) => Promise<void>;
   onSaveNotifyConfig: (cfg: ReminderNotificationConfig) => Promise<void>;
   onSendDailyDigestEmail?: (
     dueItems: { reminder: HomeReminderRecord; lifecycle: ReminderLifecycleInfo }[]
@@ -303,6 +306,7 @@ export type EnrichedReminderEntry = {
 export interface ResolvedQuietanzaInfo {
   hasQuietanza: boolean;
   linkedDoc?: HomeDocumentRecord;
+  isPinned?: boolean;
   attachmentKey?: string;
   fileName: string;
   fileMime?: string;
@@ -311,14 +315,17 @@ export interface ResolvedQuietanzaInfo {
 
 export function resolveReminderQuietanza(
   reminder: HomeReminderRecord,
-  carDocuments: HomeDocumentRecord[] = []
+  carDocuments: HomeDocumentRecord[] = [],
+  allDocuments: HomeDocumentRecord[] = []
 ): ResolvedQuietanzaInfo | null {
   const matchedDoc =
     (reminder.quietanzaDocId
-      ? carDocuments.find((d) => d.id === reminder.quietanzaDocId)
+      ? carDocuments.find((d) => d.id === reminder.quietanzaDocId) ||
+        allDocuments.find((d) => d.id === reminder.quietanzaDocId)
       : undefined) ||
     (reminder.quietanzaFileKey
-      ? carDocuments.find((d) => d.attachmentKey === reminder.quietanzaFileKey)
+      ? carDocuments.find((d) => d.attachmentKey === reminder.quietanzaFileKey) ||
+        allDocuments.find((d) => d.attachmentKey === reminder.quietanzaFileKey)
       : undefined);
 
   const attachmentKey = matchedDoc?.attachmentKey || reminder.quietanzaFileKey;
@@ -339,6 +346,7 @@ export function resolveReminderQuietanza(
   return {
     hasQuietanza: Boolean(attachmentKey || matchedDoc),
     linkedDoc: matchedDoc,
+    isPinned: Boolean(matchedDoc?.pinned),
     attachmentKey,
     fileName,
     fileMime: matchedDoc?.fileMime || reminder.quietanzaFileMime,
@@ -547,10 +555,12 @@ export function RemindersView({
   onUploadLinkedDocument,
   onUnlinkLinkedDocument,
   onDeleteLinkedDocument,
+  onToggleLinkedDocumentPinned,
+  onRenameLinkedDocument,
   onSaveNotifyConfig,
 }: RemindersViewProps) {
   const [filterCategory, setFilterCategory] = useState<
-    'all' | ReminderCategory | 'in_scadenza' | 'rapidi' | 'completati'
+    'all' | ReminderCategory | 'in_scadenza' | 'preferiti' | 'rapidi' | 'completati'
   >('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
@@ -623,6 +633,13 @@ export function RemindersView({
     reminderTitle: string;
   } | null>(null);
   const [deletingLinkedDoc, setDeletingLinkedDoc] = useState(false);
+  const [pendingRenameAttachment, setPendingRenameAttachment] = useState<{
+    reminder: HomeReminderRecord;
+    doc?: HomeDocumentRecord;
+    isQuietanza?: boolean;
+    titleInput: string;
+  } | null>(null);
+  const [renamingAttachment, setRenamingAttachment] = useState(false);
 
   const quietanzaInputRef = useRef<HTMLInputElement | null>(null);
   const quietanzaTargetRef = useRef<HomeReminderRecord | null>(null);
@@ -768,6 +785,48 @@ export function RemindersView({
     [enrichedReminders]
   );
 
+  const attachmentContextByReminderId = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        qMeta: ResolvedQuietanzaInfo | null;
+        linkedDocs: HomeDocumentRecord[];
+        hasPinnedDoc: boolean;
+        searchTerms: string;
+      }
+    >();
+    for (const r of reminders) {
+      const qMeta = resolveReminderQuietanza(r, carDocuments, allDocuments);
+      const rawLinkedDocs = getLinkedDocumentsForReminder(
+        allDocuments,
+        r.id,
+        r.quietanzaDocId,
+        r.sourceDocId
+      );
+      const linkedDocs = qMeta?.linkedDoc?.id
+        ? rawLinkedDocs.filter((d) => d.id !== qMeta.linkedDoc!.id)
+        : rawLinkedDocs;
+      const hasPinnedDoc = Boolean(qMeta?.isPinned || linkedDocs.some((d) => d.pinned));
+      const searchTerms = [
+        hasPinnedDoc ? 'preferito preferiti' : '',
+        qMeta?.fileName || '',
+        ...linkedDocs.map((d) => resolveDocumentDisplayFileName(d.title, d.fileName)),
+      ]
+        .filter(Boolean)
+        .join(' ');
+      map.set(r.id, { qMeta, linkedDocs, hasPinnedDoc, searchTerms });
+    }
+    return map;
+  }, [reminders, carDocuments, allDocuments]);
+
+  const pinnedReminderIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const [id, ctx] of attachmentContextByReminderId.entries()) {
+      if (ctx.hasPinnedDoc) set.add(id);
+    }
+    return set;
+  }, [attachmentContextByReminderId]);
+
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredItems = useMemo(() => {
@@ -776,6 +835,9 @@ export function RemindersView({
         filterCategory === 'in_scadenza' &&
         !(lifecycle.isInWarningWindow || lifecycle.isOverdue || lifecycle.isQuickTriggered)
       ) {
+        return false;
+      }
+      if (filterCategory === 'preferiti' && !pinnedReminderIds.has(reminder.id)) {
         return false;
       }
       if (filterCategory === 'rapidi' && (!reminder.isQuick || reminder.completed)) {
@@ -787,6 +849,7 @@ export function RemindersView({
       if (
         filterCategory !== 'all' &&
         filterCategory !== 'in_scadenza' &&
+        filterCategory !== 'preferiti' &&
         filterCategory !== 'rapidi' &&
         filterCategory !== 'completati' &&
         (reminder.category !== filterCategory || reminder.completed)
@@ -795,10 +858,12 @@ export function RemindersView({
       }
       if (normalizedQuery) {
         const catLabel = REMINDER_CATEGORY_META[reminder.category]?.label || '';
+        const attachTerms = attachmentContextByReminderId.get(reminder.id)?.searchTerms || '';
         const haystack = [
           reminder.title,
           reminder.notes,
           catLabel,
+          attachTerms,
           reminder.isQuick ? 'promemoria rapido' : '',
           reminder.repeatDaily ? 'ripeti ogni giorno giornaliero' : '',
           ...(reminder.links || []).flatMap((l) => [l.label, l.url]),
@@ -812,7 +877,13 @@ export function RemindersView({
       }
       return true;
     });
-  }, [enrichedReminders, filterCategory, normalizedQuery]);
+  }, [
+    enrichedReminders,
+    filterCategory,
+    normalizedQuery,
+    pinnedReminderIds,
+    attachmentContextByReminderId,
+  ]);
 
   const availablePresets = useMemo(
     () => getAvailableReminderPresets(reminders),
@@ -1478,6 +1549,66 @@ export function RemindersView({
       });
     } finally {
       setDeletingLinkedDoc(false);
+    }
+  }
+
+  async function handleToggleLinkedDocPinned(targetDoc: HomeDocumentRecord) {
+    if (readOnly || !onToggleLinkedDocumentPinned) return;
+    try {
+      await onToggleLinkedDocumentPinned(targetDoc);
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Errore nell’aggiornamento dei preferiti.',
+      });
+    }
+  }
+
+  function openRenameAttachment(
+    reminder: HomeReminderRecord,
+    opts: { doc?: HomeDocumentRecord; isQuietanza?: boolean; currentTitle: string }
+  ) {
+    if (readOnly) return;
+    setPendingRenameAttachment({
+      reminder,
+      doc: opts.doc,
+      isQuietanza: opts.isQuietanza,
+      titleInput: opts.currentTitle,
+    });
+  }
+
+  async function confirmRenameAttachment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pendingRenameAttachment || readOnly || renamingAttachment) return;
+    const cleanTitle = pendingRenameAttachment.titleInput.trim().slice(0, 120);
+    if (!cleanTitle) return;
+    setRenamingAttachment(true);
+    setNotice(null);
+    try {
+      if (pendingRenameAttachment.doc && onRenameLinkedDocument) {
+        await onRenameLinkedDocument(pendingRenameAttachment.doc, cleanTitle);
+      } else if (pendingRenameAttachment.isQuietanza) {
+        const { id: remId, ...remRest } = pendingRenameAttachment.reminder;
+        await onUpdateReminder(remId, {
+          ...remRest,
+          quietanzaFileName: cleanTitle,
+        });
+      }
+      setNotice({
+        tone: 'ok',
+        text: `Titolo allegato aggiornato in "${cleanTitle}".`,
+      });
+      setPendingRenameAttachment(null);
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Errore nella modifica del titolo dell’allegato.',
+      });
+    } finally {
+      setRenamingAttachment(false);
     }
   }
 
@@ -2476,10 +2607,14 @@ export function RemindersView({
     [reminders]
   );
   const completedCount = useMemo(() => reminders.filter((r) => r.completed).length, [reminders]);
+  const favoriteCount = pinnedReminderIds.size;
 
   const filterTabs: { id: typeof filterCategory; label: string; count?: number }[] = [
     { id: 'all', label: 'Tutti', count: reminders.length },
     { id: 'in_scadenza', label: 'In scadenza', count: warningItems.length },
+    ...(favoriteCount > 0 || filterCategory === 'preferiti'
+      ? [{ id: 'preferiti' as const, label: 'Preferiti', count: favoriteCount }]
+      : []),
     { id: 'rapidi', label: 'Rapidi', count: quickActiveCount },
     { id: 'auto_manutenzione', label: 'Manutenzione Auto' },
     { id: 'auto_pagamento', label: 'Pagamenti Auto' },
@@ -2544,6 +2679,11 @@ export function RemindersView({
             reminderTitle: item.title,
           })
         }
+        onToggleLinkedDocPinned={
+          onToggleLinkedDocumentPinned ? handleToggleLinkedDocPinned : undefined
+        }
+        onRequestRenameAttachment={openRenameAttachment}
+        pinnedReminderIds={pinnedReminderIds}
         onToggleCompleted={async (item, onAfterConfirm) =>
           requestToggleCompleted(item, onAfterConfirm)
         }
@@ -3326,16 +3466,16 @@ export function RemindersView({
                         ? 'text-amber-700 dark:text-amber-300'
                         : 'text-slate-700 dark:text-slate-300';
 
-                  const qMeta = resolveReminderQuietanza(reminder, carDocuments);
-                  const rawLinkedDocs = getLinkedDocumentsForReminder(
-                    allDocuments,
-                    reminder.id,
-                    reminder.quietanzaDocId,
-                    reminder.sourceDocId
-                  );
-                  const linkedDocs = qMeta?.linkedDoc?.id
-                    ? rawLinkedDocs.filter((d) => d.id !== qMeta.linkedDoc!.id)
-                    : rawLinkedDocs;
+                  const attachCtx = attachmentContextByReminderId.get(reminder.id);
+                  const qMeta = attachCtx?.qMeta ?? resolveReminderQuietanza(reminder, carDocuments, allDocuments);
+                  const linkedDocs =
+                    attachCtx?.linkedDocs ??
+                    getLinkedDocumentsForReminder(
+                      allDocuments,
+                      reminder.id,
+                      reminder.quietanzaDocId,
+                      reminder.sourceDocId
+                    );
                   const totalAttachmentCount = (qMeta ? 1 : 0) + linkedDocs.length;
                   const isAttachOpen = Boolean(openAttachmentsIds[reminder.id]);
                   const isUploadingQ = uploadingQuietanzaId === reminder.id;
@@ -3772,6 +3912,21 @@ export function RemindersView({
                               }}
                               onUnlinkQuietanza={() => requestUnlinkQuietanza(reminder)}
                               onDeleteQuietanza={() => setPendingDeleteQuietanza(reminder)}
+                              onToggleQuietanzaPinned={
+                                qMeta?.linkedDoc && onToggleLinkedDocumentPinned
+                                  ? () => void handleToggleLinkedDocPinned(qMeta.linkedDoc!)
+                                  : undefined
+                              }
+                              onRenameQuietanza={
+                                !readOnly && qMeta && (qMeta.linkedDoc ? Boolean(onRenameLinkedDocument) : true)
+                                  ? () =>
+                                      openRenameAttachment(reminder, {
+                                        doc: qMeta.linkedDoc,
+                                        isQuietanza: true,
+                                        currentTitle: qMeta.fileName,
+                                      })
+                                  : undefined
+                              }
                               onPreviewLinkedDoc={(doc) => handlePreviewLinkedDocument(reminder, doc)}
                               onDownloadLinkedDoc={(doc) =>
                                 void handleDownloadReminderAttachment(reminder, doc)
@@ -3788,6 +3943,23 @@ export function RemindersView({
                                         doc,
                                         reminderId: reminder.id,
                                         reminderTitle: reminder.title,
+                                      })
+                                  : undefined
+                              }
+                              onToggleLinkedDocPinned={
+                                onToggleLinkedDocumentPinned
+                                  ? (doc) => void handleToggleLinkedDocPinned(doc)
+                                  : undefined
+                              }
+                              onRenameLinkedDoc={
+                                !readOnly && onRenameLinkedDocument
+                                  ? (doc) =>
+                                      openRenameAttachment(reminder, {
+                                        doc,
+                                        currentTitle: resolveDocumentDisplayFileName(
+                                          doc.title,
+                                          doc.fileName
+                                        ),
                                       })
                                   : undefined
                               }
@@ -3849,17 +4021,17 @@ export function RemindersView({
                         ? 'border-amber-300 dark:border-amber-500/45'
                         : 'border-slate-200 dark:border-slate-800';
 
-                  const qMeta = resolveReminderQuietanza(reminder, carDocuments);
+                  const attachCtx = attachmentContextByReminderId.get(reminder.id);
+                  const qMeta = attachCtx?.qMeta ?? resolveReminderQuietanza(reminder, carDocuments, allDocuments);
                   const isUploadingQ = uploadingQuietanzaId === reminder.id;
-                  const rawLinkedDocs = getLinkedDocumentsForReminder(
-                    allDocuments,
-                    reminder.id,
-                    reminder.quietanzaDocId,
-                    reminder.sourceDocId
-                  );
-                  const linkedDocs = qMeta?.linkedDoc?.id
-                    ? rawLinkedDocs.filter((d) => d.id !== qMeta.linkedDoc!.id)
-                    : rawLinkedDocs;
+                  const linkedDocs =
+                    attachCtx?.linkedDocs ??
+                    getLinkedDocumentsForReminder(
+                      allDocuments,
+                      reminder.id,
+                      reminder.quietanzaDocId,
+                      reminder.sourceDocId
+                    );
                   const totalAttachmentCount = (qMeta ? 1 : 0) + linkedDocs.length;
                   const isAttachOpen = Boolean(openAttachmentsIds[reminder.id]);
                   const isCarRem = isCarRelatedReminder(reminder, carProfile.plate);
@@ -4298,6 +4470,21 @@ export function RemindersView({
                                 }}
                                 onUnlinkQuietanza={() => requestUnlinkQuietanza(reminder)}
                                 onDeleteQuietanza={() => setPendingDeleteQuietanza(reminder)}
+                                onToggleQuietanzaPinned={
+                                  qMeta?.linkedDoc && onToggleLinkedDocumentPinned
+                                    ? () => void handleToggleLinkedDocPinned(qMeta.linkedDoc!)
+                                    : undefined
+                                }
+                                onRenameQuietanza={
+                                  !readOnly && qMeta && (qMeta.linkedDoc ? Boolean(onRenameLinkedDocument) : true)
+                                    ? () =>
+                                        openRenameAttachment(reminder, {
+                                          doc: qMeta.linkedDoc,
+                                          isQuietanza: true,
+                                          currentTitle: qMeta.fileName,
+                                        })
+                                    : undefined
+                                }
                                 onPreviewLinkedDoc={(doc) => handlePreviewLinkedDocument(reminder, doc)}
                                 onDownloadLinkedDoc={(doc) =>
                                   void handleDownloadReminderAttachment(reminder, doc)
@@ -4314,6 +4501,23 @@ export function RemindersView({
                                           doc,
                                           reminderId: reminder.id,
                                           reminderTitle: reminder.title,
+                                        })
+                                    : undefined
+                                }
+                                onToggleLinkedDocPinned={
+                                  onToggleLinkedDocumentPinned
+                                    ? (doc) => void handleToggleLinkedDocPinned(doc)
+                                    : undefined
+                                }
+                                onRenameLinkedDoc={
+                                  !readOnly && onRenameLinkedDocument
+                                    ? (doc) =>
+                                        openRenameAttachment(reminder, {
+                                          doc,
+                                          currentTitle: resolveDocumentDisplayFileName(
+                                            doc.title,
+                                            doc.fileName
+                                          ),
                                         })
                                     : undefined
                                 }
@@ -4610,12 +4814,15 @@ export function RemindersView({
 
               {(() => {
                 const target = mobileActionTarget.reminder;
-                const qMeta = resolveReminderQuietanza(target, carDocuments);
-                const linkedDocs = getLinkedDocumentsForReminder(
+                const qMeta = resolveReminderQuietanza(target, carDocuments, allDocuments);
+                const rawLinkedDocs = getLinkedDocumentsForReminder(
                   allDocuments,
                   target.id,
                   target.quietanzaDocId,
                   target.sourceDocId
+                );
+                const linkedDocs = [...rawLinkedDocs].sort(
+                  (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
                 );
                 const isCarRem = isCarRelatedReminder(target, carProfile.plate);
                 const showQuietanzaActions = Boolean(qMeta) || (!readOnly && isCarInsuranceReminder(target));
@@ -4630,17 +4837,67 @@ export function RemindersView({
                 return (
                   <>
                     {qMeta && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileActionTarget(null);
-                          handlePreviewQuietanza(target);
-                        }}
-                        className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 text-sm font-semibold"
-                      >
-                        <Eye className="w-4 h-4 shrink-0" />
-                        <span className="truncate">Apri quietanza ({qMeta.fileName})</span>
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileActionTarget(null);
+                            handlePreviewQuietanza(target);
+                          }}
+                          className="flex-1 min-w-0 min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 text-sm font-semibold"
+                        >
+                          <Eye className="w-4 h-4 shrink-0" />
+                          {qMeta.isPinned && (
+                            <Star
+                              aria-label="Documento preferito"
+                              className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0"
+                            />
+                          )}
+                          <span className="truncate">Apri quietanza ({qMeta.fileName})</span>
+                        </button>
+                        {!readOnly && qMeta.linkedDoc && onToggleLinkedDocumentPinned && (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleLinkedDocPinned(qMeta.linkedDoc!)}
+                            aria-pressed={Boolean(qMeta.isPinned)}
+                            aria-label={
+                              qMeta.isPinned
+                                ? `Rimuovi ${qMeta.fileName} dai preferiti`
+                                : `Aggiungi ${qMeta.fileName} ai preferiti`
+                            }
+                            title={qMeta.isPinned ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}
+                            className={`min-h-[48px] w-12 rounded-2xl inline-flex items-center justify-center shrink-0 transition-colors ${
+                              qMeta.isPinned
+                                ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-500 dark:text-amber-400'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-amber-500 dark:text-slate-500 dark:hover:text-amber-400'
+                            }`}
+                          >
+                            <Star
+                              className={`w-4 h-4 ${
+                                qMeta.isPinned ? 'fill-amber-500 dark:fill-amber-400' : ''
+                              }`}
+                            />
+                          </button>
+                        )}
+                        {!readOnly && (qMeta.linkedDoc ? Boolean(onRenameLinkedDocument) : true) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMobileActionTarget(null);
+                              openRenameAttachment(target, {
+                                doc: qMeta.linkedDoc,
+                                isQuietanza: true,
+                                currentTitle: qMeta.fileName,
+                              });
+                            }}
+                            aria-label={`Modifica titolo ${qMeta.fileName}`}
+                            title="Modifica titolo allegato"
+                            className="min-h-[48px] w-12 rounded-2xl inline-flex items-center justify-center shrink-0 bg-slate-100 dark:bg-slate-800 text-slate-600 hover:text-sky-600 dark:text-slate-300 dark:hover:text-sky-300 transition-colors"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     )}
                     {showQuietanzaActions && !readOnly && (
                       <button
@@ -4672,8 +4929,55 @@ export function RemindersView({
                             className="flex-1 min-w-0 min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 text-sm font-semibold"
                           >
                             <Eye className="w-4 h-4 shrink-0" />
+                            {doc.pinned && (
+                              <Star
+                                aria-label="Documento preferito"
+                                className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0"
+                              />
+                            )}
                             <span className="truncate">Apri {docDisplayName}</span>
                           </button>
+                          {!readOnly && onToggleLinkedDocumentPinned && (
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleLinkedDocPinned(doc)}
+                              aria-pressed={Boolean(doc.pinned)}
+                              aria-label={
+                                doc.pinned
+                                  ? `Rimuovi ${docDisplayName} dai preferiti`
+                                  : `Aggiungi ${docDisplayName} ai preferiti`
+                              }
+                              title={doc.pinned ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}
+                              className={`min-h-[48px] w-12 rounded-2xl inline-flex items-center justify-center shrink-0 transition-colors ${
+                                doc.pinned
+                                  ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-500 dark:text-amber-400'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-amber-500 dark:text-slate-500 dark:hover:text-amber-400'
+                              }`}
+                            >
+                              <Star
+                                className={`w-4 h-4 ${
+                                  doc.pinned ? 'fill-amber-500 dark:fill-amber-400' : ''
+                                }`}
+                              />
+                            </button>
+                          )}
+                          {!readOnly && onRenameLinkedDocument && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMobileActionTarget(null);
+                                openRenameAttachment(target, {
+                                  doc,
+                                  currentTitle: docDisplayName,
+                                });
+                              }}
+                              aria-label={`Modifica titolo ${docDisplayName}`}
+                              title="Modifica titolo allegato"
+                              className="min-h-[48px] w-12 rounded-2xl inline-flex items-center justify-center shrink-0 bg-slate-100 dark:bg-slate-800 text-slate-600 hover:text-sky-600 dark:text-slate-300 dark:hover:text-sky-300 transition-colors"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                          )}
                           {!readOnly && onUnlinkLinkedDocument && (
                             <button
                               type="button"
@@ -5274,7 +5578,7 @@ export function RemindersView({
                       (() => {
                         const editedItem = reminders.find((r) => r.id === editingId);
                         if (!editedItem) return null;
-                        const qMeta = resolveReminderQuietanza(editedItem, carDocuments);
+                        const qMeta = resolveReminderQuietanza(editedItem, carDocuments, allDocuments);
                         if (!qMeta && !isCarInsuranceReminder(editedItem)) return null;
                         const isUploadingQ = uploadingQuietanzaId === editedItem.id;
                         return (
@@ -5290,7 +5594,30 @@ export function RemindersView({
                                   className="flex-1 min-w-0 h-11 md:h-9 px-3 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300 font-semibold inline-flex items-center gap-1.5 truncate"
                                 >
                                   <Eye className="w-3.5 h-3.5 shrink-0" />
+                                  {qMeta.isPinned && (
+                                    <Star
+                                      aria-label="Documento preferito"
+                                      className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0"
+                                    />
+                                  )}
                                   <span className="truncate">{qMeta.fileName}</span>
+                                </button>
+                              )}
+                              {qMeta && (qMeta.linkedDoc ? Boolean(onRenameLinkedDocument) : true) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openRenameAttachment(editedItem, {
+                                      doc: qMeta.linkedDoc,
+                                      isQuietanza: true,
+                                      currentTitle: qMeta.fileName,
+                                    })
+                                  }
+                                  title="Modifica titolo quietanza"
+                                  aria-label="Modifica titolo quietanza"
+                                  className="h-11 md:h-9 w-11 md:w-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-sky-500/15 text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-300 inline-flex items-center justify-center shrink-0 transition-colors"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
                                 </button>
                               )}
                               <button
@@ -5552,6 +5879,23 @@ export function RemindersView({
                                       doc,
                                       reminderId: editedItem.id,
                                       reminderTitle: editedItem.title,
+                                    })
+                                : undefined
+                            }
+                            onToggleLinkedDocPinned={
+                              onToggleLinkedDocumentPinned
+                                ? (doc) => void handleToggleLinkedDocPinned(doc)
+                                : undefined
+                            }
+                            onRenameLinkedDoc={
+                              !readOnly && onRenameLinkedDocument
+                                ? (doc) =>
+                                    openRenameAttachment(editedItem, {
+                                      doc,
+                                      currentTitle: resolveDocumentDisplayFileName(
+                                        doc.title,
+                                        doc.fileName
+                                      ),
                                     })
                                 : undefined
                             }
@@ -6378,6 +6722,76 @@ export function RemindersView({
                 {deleting ? 'Eliminazione...' : 'Elimina'}
               </button>
             </div>
+        </SwipeableSheet>
+      )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: RINOMINA ALLEGATO ==================== */}
+      {pendingRenameAttachment && !readOnly && (
+        <SwipeableSheet
+          asForm
+          mobileBreakpoint="md"
+          disabled={renamingAttachment}
+          onSubmit={(e) => void confirmRenameAttachment(e)}
+          onDismiss={() => {
+            if (!renamingAttachment) setPendingRenameAttachment(null);
+          }}
+          backdropClassName="fixed inset-0 z-[95] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl p-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:pb-5 animate-sheet-slide-up"
+          ariaLabel="Modifica titolo allegato"
+        >
+          <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 mb-1" />
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-sky-100 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 shrink-0">
+              <Pencil className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100">
+                Modifica titolo allegato
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                {pendingRenameAttachment.reminder.title}
+              </p>
+            </div>
+          </div>
+
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Titolo allegato *
+            </span>
+            <input
+              type="text"
+              autoFocus
+              required
+              maxLength={120}
+              value={pendingRenameAttachment.titleInput}
+              onChange={(e) =>
+                setPendingRenameAttachment((prev) =>
+                  prev ? { ...prev, titleInput: e.target.value } : null
+                )
+              }
+              placeholder="Es. Quietanza 2026, Certificato garanzia..."
+              className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+            />
+          </label>
+
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              disabled={renamingAttachment}
+              onClick={() => setPendingRenameAttachment(null)}
+              className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl"
+            >
+              Annulla
+            </button>
+            <button
+              type="submit"
+              disabled={renamingAttachment || !pendingRenameAttachment.titleInput.trim()}
+              className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+            >
+              {renamingAttachment && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{renamingAttachment ? 'Salvataggio...' : 'Salva titolo'}</span>
+            </button>
+          </div>
         </SwipeableSheet>
       )}
             </>

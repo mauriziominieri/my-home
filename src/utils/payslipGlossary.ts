@@ -1,3 +1,5 @@
+import type { WorkPayslipLineKind } from '../types/home';
+
 export type PayslipGlossaryCategory = 'testata' | 'corpo' | 'fisco' | 'tfr_ferie';
 
 export interface PayslipGlossaryEntry {
@@ -11,385 +13,430 @@ export interface PayslipGlossaryEntry {
 }
 
 export const PAYSLIP_GLOSSARY_CATEGORY_LABELS: Record<PayslipGlossaryCategory, string> = {
-  testata: 'Testata & Elementi Fissi',
-  corpo: 'Voci di Corpo (Competenze & Ritenute)',
-  fisco: 'INPS, IRPEF & Progressivi (YTD)',
-  tfr_ferie: 'TFR, Ferie, ROL & Ex-Festività',
+  testata: 'Parte Alta: Stipendio Base e Contratto',
+  corpo: 'Soldi che Entrano, Escono e Buoni Pasto',
+  fisco: 'Tasse, Pensione e Totali da Inizio Anno',
+  tfr_ferie: 'Salvadanaio TFR, Vacanze e Permessi',
 };
 
 export const PAYSLIP_GLOSSARY_ENTRIES: PayslipGlossaryEntry[] = [
-  // ── Testata & Elementi Fissi ──────────────────────────────────────────────
+  // ── Parte Alta: Stipendio Base e Contratto ───────────────────────────────
   {
     id: 'paga_base',
-    term: 'Paga Base / Minimo Tabellare',
-    aliases: ['Minimo contrattuale', 'Stipendio tabellare'],
+    term: 'Minimo / Paga Base',
+    aliases: ['Minimo contrattuale', 'Stipendio tabellare', 'MINIMO'],
     category: 'testata',
-    shortMeaning: 'Retribuzione minima fissata dal CCNL per il tuo livello.',
+    shortMeaning: 'La parte fissa dello stipendio decisa per legge dal tuo contratto.',
     detail:
-      'È lo stipendio lordo base stabilito dal Contratto Collettivo Nazionale (CCNL) in base alla qualifica e al livello di inquadramento. Aumenta in occasione dei rinnovi contrattuali nazionali.',
+      'Immagina lo stipendio come una torta: il "Minimo" è la fetta più grande, uguale per tutti quelli che fanno il tuo stesso lavoro al tuo stesso livello. Quando i sindacati aggiornano il contratto nazionale, questa fetta cresce.',
+  },
+  {
+    id: 'scatti',
+    term: 'Scatti di Anzianità',
+    aliases: ['Aumenti periodici di anzianità', 'SCATTI'],
+    category: 'testata',
+    shortMeaning: 'Un piccolo premio automatico che ricevi perché lavori lì da tanti anni.',
+    detail:
+      'Ogni 2 o 3 anni passati nella stessa azienda, la busta paga ti regala un aumento automatico chiamato "scatto". È un modo per premiare la tua fedeltà.',
   },
   {
     id: 'contingenza',
     term: 'Indennità di Contingenza',
     aliases: ['Ex scala mobile'],
     category: 'testata',
-    shortMeaning: 'Quota storica fissa legata al vecchio adeguamento al costo della vita.',
+    shortMeaning: 'Una vecchia aggiunta fissa che oggi è quasi sempre già dentro il Minimo.',
     detail:
-      'Voce congelata dal 1992 che serviva a compensare l’inflazione. In molti CCNL moderni è stata accorpata nella Paga Base, ma in diversi cedolini (es. Commercio o Metalmeccanico storico) compare ancora separata ed è fissa.',
+      'Tanti anni fa serviva ad aumentare gli stipendi quando aumentavano i prezzi al supermercato. Dal 1992 è rimasta fissa e in quasi tutte le buste paga moderne è già sommata dentro la Paga Base.',
   },
   {
     id: 'edr',
     term: 'E.D.R. (Elemento Distinto della Retribuzione)',
     aliases: ['Elemento distinto'],
     category: 'testata',
-    shortMeaning: 'Somma fissa di € 10,33 al mese per 13 mensilità prevista dall’accordo del 1992.',
+    shortMeaning: 'Un piccolo extra fisso di 10,33 € al mese uguale per molti lavoratori.',
     detail:
-      'Importo fisso mensile introdotto dopo l’abolizione della scala mobile. Nei contratti più recenti può essere già incluso nel minimo tabellare.',
+      'È una cifra piccola ma fissa (10,33 € per 13 mesi) nata nel 1992 per compensare il blocco dei vecchi aumenti automatici. Alcuni contratti la mostrano separata, altri la mettono già nel Minimo.',
   },
   {
     id: 'superminimo',
-    term: 'Superminimo (Assorbibile o Non Assorbibile)',
-    aliases: ['Superminimo individuale', 'Ad personam'],
+    term: 'Superminimo (Soldi extra concordati con te)',
+    aliases: ['Superminimo individuale', 'Ad personam', 'SUPERM.'],
     category: 'testata',
-    shortMeaning: 'Quota extra di stipendio negoziata individualmente oltre il minimo CCNL.',
+    shortMeaning: 'Un extra in più che hai ottenuto trattando direttamente con l’azienda.',
     detail:
-      'Se è "Assorbibile", quando il CCNL aumenta la Paga Base l’azienda può scalare l’aumento dal superminimo lasciando invariato il lordo totale. Se è "Non Assorbibile", ogni aumento del CCNL si somma interamente.',
-  },
-  {
-    id: 'scatti',
-    term: 'Scatti di Anzianità',
-    aliases: ['Aumenti periodici di anzianità'],
-    category: 'testata',
-    shortMeaning: 'Aumenti automatici legati agli anni di permanenza in azienda.',
-    detail:
-      'Scattano ogni 2 o 3 anni (in base al CCNL) fino a un tetto massimo di scatti, premiando la continuità lavorativa nello stesso contratto.',
+      'È un regalo personalizzato oltre la paga base. Attenzione alla differenza: se è "Assorbibile", quando sale la paga base l’azienda può ridurre un po’ questo extra lasciando uguale il totale. Se è "Non Assorbibile", resta tutto tuo per sempre.',
   },
   {
     id: 'terzo_elemento',
-    term: 'Terzo Elemento / Indennità Fisse',
-    aliases: ['Indennità di funzione', 'Indennità territoriale'],
+    term: 'Terzo Elemento / Altre Voci Fisse',
+    aliases: ['Indennità di funzione', 'Indennità territoriale', 'EL.RETR.'],
     category: 'testata',
-    shortMeaning: 'Voci fisse locali o legate a mansioni specifiche (es. cassa, ruolo, quadro).',
+    shortMeaning: 'Soldi fissi in più legati alla tua città o a compiti speciali.',
     detail:
-      'Comprendono eventuali quote territoriali provinciali/regionali previste dal CCNL o indennità fisse mensili per responsabilità particolari.',
+      'Alcuni lavori danno un piccolo extra ogni mese per responsabilità particolari (per esempio chi maneggia soldi o coordina altre persone) oppure per accordi validi nella tua regione.',
   },
 
-  // ── Corpo (Competenze & Trattenute) ───────────────────────────────────────
+  // ── Soldi che Entrano, Escono e Buoni Pasto ──────────────────────────────
   {
     id: 'totale_competenze',
-    term: 'Totale Competenze (Lordo del mese)',
+    term: 'Totale Competenze (Il Lordo del Mese)',
     aliases: ['Retribuzione lorda', 'Totale spettanze'],
     category: 'corpo',
-    shortMeaning: 'Somma di tutte le voci positive maturate nel mese prima di tasse e contributi.',
+    shortMeaning: 'Tutto quello che hai guadagnato nel mese PRIMA di pagare tasse e pensione.',
     detail:
-      'Include stipendio fisso, eventuali straordinari, premi, festività e indennità. Da questo totale vengono poi sottratti contributi INPS e tasse IRPEF.',
+      'È la somma di stipendio fisso, festività, eventuali straordinari o premi. Non è ancora quello che entra sul conto in banca, perché prima vanno tolte le quote per la pensione e per le tasse.',
   },
   {
     id: 'netto_busta',
-    term: 'Netto a Pagare (Netto in Busta)',
-    aliases: ['Netto del mese', 'Netto cedolino'],
+    term: 'Netto a Pagare (Quello che entra in Banca)',
+    aliases: ['Netto del mese', 'Netto cedolino', 'Netto da pagare'],
     category: 'corpo',
-    shortMeaning: 'Importo effettivo bonificato sul tuo conto corrente.',
+    shortMeaning: 'I soldi veri che arrivano sul tuo conto corrente e puoi spendere.',
     detail:
-      'Rappresenta ciò che resta dopo aver tolto i contributi previdenziali (INPS), le imposte (IRPEF e addizionali) ed eventuali trattenute sindacali/sanitarie.',
-    formula: 'Totale Competenze − Totale Trattenute (± arrotondamenti)',
+      'È il risultato finale della busta paga: prendi tutto il lordo che hai guadagnato e togli quello che va allo Stato (tasse) e alla tua futura pensione (INPS). Quello che avanza arriva con il bonifico.',
+    formula: 'Tutto quello che hai guadagnato (Competenze) − Tasse e Pensione (Trattenute)',
+  },
+  {
+    id: 'buoni_pasto_rimborsi',
+    term: 'Ticket / Buoni Pasto (Soldi extra per mangiare)',
+    aliases: ['Ticket restaurant', 'TICKET PASTO E', 'Buoni pasto elettronici'],
+    category: 'corpo',
+    shortMeaning: 'Soldi extra caricati sulla tessera per fare la spesa o pranzare, senza tasse.',
+    detail:
+      'I buoni pasto elettronici non vengono sommati al bonifico in banca, ma sono soldi veri in più che puoi spendere al supermercato o al ristorante! Fino a 8 € al giorno sono completamente esenti da tasse: 147 € di ticket equivalgono a circa 210 € di stipendio lordo.',
+  },
+  {
+    id: 'fondi_sanitari',
+    term: 'Assicurazione Sanitaria (es. Metasalute / Fondo Est)',
+    aliases: ['F.METASALUTE C/AZ.', 'Cassa sanitaria', 'Assistenza sanitaria integrativa'],
+    category: 'corpo',
+    shortMeaning: 'Un’assicurazione medica per visite e dentista, spesso pagata dall’azienda.',
+    detail:
+      'Quando leggi "C/AZ." (a carico azienda) vuol dire che quei soldi (es. 13 €) li mette l’azienda per pagarti l’assicurazione sanitaria e NON vengono tolti dal tuo stipendio!',
   },
   {
     id: 'straordinari',
-    term: 'Lavoro Straordinario / Maggiorazioni',
-    aliases: ['Straordinario diurno', 'Notturno', 'Festivo'],
+    term: 'Straordinari e Lavoro di Notte o nei Festivi',
+    aliases: ['Straordinario diurno', 'Notturno', 'Festivo', 'Festività'],
     category: 'corpo',
-    shortMeaning: 'Ore lavorate oltre l’orario contrattuale pagate con percentuale maggiorata.',
+    shortMeaning: 'Ore lavorate in più o in giorni di festa, pagate più care del normale.',
     detail:
-      'La maggiorazione varia per CCNL e fascia (es. +15%/+25% diurno feriale, +30%/+50% notturno o festivo).',
+      'Se lavori oltre il tuo orario normale, di notte o durante una festa nazionale (come il 4 novembre o il 1° maggio), quelle ore valgono di più e aumentano il tuo stipendio del mese.',
   },
   {
     id: 'tredicesima_quattordicesima',
     term: '13ª (Tredicesima) e 14ª (Quattordicesima)',
     aliases: ['Mensilità aggiuntive', 'Gratifica natalizia'],
     category: 'corpo',
-    shortMeaning: 'Mensilità extra maturate per dodicesimi durante l’anno.',
+    shortMeaning: 'Stipendi extra a Natale (e a volte in estate) che metti da parte mese per mese.',
     detail:
-      'La 13ª è pagata a dicembre in quasi tutti i contratti; la 14ª è prevista solo in alcuni CCNL (es. Commercio/Terziario, Turismo, Logistica) ed è erogata di norma a giugno o luglio.',
-  },
-  {
-    id: 'buoni_pasto_rimborsi',
-    term: 'Buoni Pasto / Rimborsi Spese / Trasferta',
-    aliases: ['Ticket restaurant', 'Indennità mensa', 'Diaria'],
-    category: 'corpo',
-    shortMeaning: 'Indennità o rimborsi spesso esenti da tasse e contributi fino ai limiti di legge.',
-    detail:
-      'I buoni pasto elettronici (esenti fino a 8 €/giorno) e le trasferte documentate/forfettarie entro soglia non aumentano l’imponibile IRPEF.',
-  },
-  {
-    id: 'fondi_sanitari',
-    term: 'Cassa Sanitaria (Fondo Est / Metasalute / Quas)',
-    aliases: ['Assistenza sanitaria integrativa'],
-    category: 'corpo',
-    shortMeaning: 'Quota mensile per l’assicurazione sanitaria integrativa prevista dal CCNL.',
-    detail:
-      'Permette rimborsi medici, visite specialistiche e prestazioni odontoiatriche convenzionate. Spesso la quota principale è a carico azienda e una piccola parte (es. 2 €) a carico lavoratore.',
-  },
-  {
-    id: 'conguaglio_fiscale',
-    term: 'Conguaglio Fiscale / IRPEF (di fine anno)',
-    aliases: ['Conguaglio a debito', 'Conguaglio a credito'],
-    category: 'corpo',
-    shortMeaning: 'Ricalcolo annuale di dicembre tra le tasse già trattenute e il totale dovuto sull’anno.',
-    detail:
-      'Se durante l’anno hai preso premi, straordinari o avuto cambi di reddito, a dicembre il datore ricalcola l’IRPEF esatta sull’intero anno: può risultare un rimborso (a credito) o una trattenuta extra (a debito).',
+      'Anche se l’anno ha 12 mesi, molti contratti dividono lo stipendio annuale in 13 o 14 buste paga. La 13ª arriva a dicembre per Natale; la 14ª (solo in alcuni contratti come il Commercio) arriva a giugno o luglio.',
   },
   {
     id: 'trattamento_integrativo',
-    term: 'Trattamento Integrativo (ex Bonus Renzi / L. 21/2020)',
-    aliases: ['Bonus L.21', 'Ulteriore detrazione'],
+    term: 'Sconti Extra sulle Tasse (Ulteriore Detrazione / Bonus)',
+    aliases: ['ULT.DETRAZIONE MESE/PROGR', 'Trattamento integrativo', 'Bonus L.21'],
     category: 'corpo',
-    shortMeaning: 'Somma netta fiscale fino a 100 €/mese (1.200 €/anno) per redditi entro soglia.',
+    shortMeaning: 'Uno sconto speciale sulle tasse che lascia più soldi netti nel tuo stipendio.',
     detail:
-      'Spetta per intero fino a 15.000 € di reddito imponibile (e a condizioni specifiche fino a 28.000 € in base alle detrazioni). Viene erogato direttamente nel netto se spettante.',
+      'Lo Stato fa uno sconto extra sulle tasse a chi guadagna entro certe cifre. In busta paga lo trovi spesso come "Ulteriore Detrazione" o "Trattamento Integrativo": serve ad abbassare le tasse che dovresti pagare.',
+  },
+  {
+    id: 'conguaglio_fiscale',
+    term: 'Controllo Finale delle Tasse di Dicembre (Conguaglio)',
+    aliases: ['Conguaglio a debito', 'Conguaglio a credito'],
+    category: 'corpo',
+    shortMeaning: 'A dicembre l’azienda ricontrolla tutte le tasse pagate nell’anno e pareggia i conti.',
+    detail:
+      'Durante l’anno le tasse si pagano un po’ alla volta mese per mese. A dicembre si fa il conto esatto su tutto l’anno: se hai pagato troppo te li ridanno indietro nello stipendio di dicembre, se hai pagato poco ne trattengono la differenza.',
+  },
+  {
+    id: 'arrotondamento',
+    term: 'Arrotondamenti (Mese Prima e Mese Dopo)',
+    aliases: ['ARR.MESE PRECED.', 'ARROTONDAMENTO'],
+    category: 'corpo',
+    shortMeaning: 'Piccoli centesimi aggiunti o tolti per avere un totale bello tondo (senza spiccioli).',
+    detail:
+      'Per farti arrivare in banca un numero pulito (per esempio 1.972,00 € invece di 1.971,90 €), l’azienda aggiunge qualche centesimo questo mese e poi li recupera il mese dopo.',
   },
 
-  // ── Fisco, INPS & Progressivi ─────────────────────────────────────────────
+  // ── Tasse, Pensione e Totali da Inizio Anno ──────────────────────────────
   {
     id: 'imponibile_inps',
-    term: 'Imponibile INPS (Previdenziale)',
-    aliases: ['Imponibile contributivo', 'Imponibile IVS'],
+    term: 'Base per la Pensione (Imponibile Previdenziale / INPS)',
+    aliases: ['Imponibile contributivo', 'Imp. Prev.', 'IMPONIBILE NON ARROTOND.'],
     category: 'fisco',
-    shortMeaning: 'Lordo su cui si calcolano i contributi per la tua pensione.',
+    shortMeaning: 'La cifra su cui si calcola quanto mettere da parte per la tua futura pensione.',
     detail:
-      'Coincide quasi sempre con il totale competenze del mese arrotondato all’euro, esclusi eventuali rimborsi spese esenti.',
+      'Quasi tutto quello che guadagni nel mese (esclusi i buoni pasto e i rimborsi spese) viene usato come base per calcolare la quota da mandare all’INPS per la tua pensione futura.',
   },
   {
     id: 'inps_dipendente',
-    term: 'Contributi INPS Dipendente (IVS / FPLD)',
-    aliases: ['Ritenuta IVS 9,19%', 'FPLD', 'Fondo Pensioni Lavoratori Dipendenti'],
+    term: 'Soldi per la Tua Pensione (INPS / F.A.P.)',
+    aliases: ['CONTRIBUTO F.A.P. 9,19%', 'CONTRIBUTO F.A.P. 0,30%', 'IVS', 'FPLD'],
     category: 'fisco',
-    shortMeaning: 'Quota trattenuta (~9,19% del lordo) che finisce nel tuo montante pensionistico INPS.',
+    shortMeaning: 'Circa 9,5 € ogni 100 € che vanno nel tuo salvadanaio della pensione INPS.',
     detail:
-      'Il datore versa circa il 23,81% a proprio carico e trattiene a te circa il 9,19% (totale 33% accantonato ai fini pensionistici). In alcuni periodi possono esserci sgravi contributivi in busta.',
+      'Ogni mese circa il 9,19% (più un piccolo 0,30% in certe aziende grandi) viene tolto dal tuo lordo e messo nel conto dell’INPS che ti pagherà la pensione quando smetterai di lavorare. L’azienda ne aggiunge un’altra fetta ancora più grande (circa il 23,8%) di tasca sua!',
   },
   {
     id: 'imponibile_irpef',
-    term: 'Imponibile IRPEF (Fiscale)',
-    aliases: ['Imponibile fiscale'],
+    term: 'Base per le Tasse (Imponibile Fiscale / IRPEF)',
+    aliases: ['Imp. Fisc. mese', 'Imponibile fiscale'],
     category: 'fisco',
-    shortMeaning: 'Base su cui si calcolano le tasse sul reddito (al netto dei contributi INPS).',
+    shortMeaning: 'I soldi su cui paghi le tasse allo Stato (dopo aver già tolto i soldi per la pensione).',
     detail:
-      'Non paghi l’IRPEF sui contributi INPS già versati né sui contributi deducibili al fondo pensione.',
-    formula: 'Imponibile INPS − Contributi INPS Dipendente − Contributi Fondo Pensione deducibili',
+      'Non paghi tasse sui soldi che hai già versato per la pensione! Quindi prendi il tuo lordo, togli la quota pensione INPS, e sul risultato si calcolano le tasse.',
+    formula: 'Lordo del mese − Quota Pensione INPS',
   },
   {
     id: 'irpef_lorda_detrazioni',
-    term: 'IRPEF Lorda, Detrazioni & IRPEF Netta',
-    aliases: ['Detrazioni lavoro dipendente', 'IRPEF trattenuta'],
+    term: 'Tassa Principale (IRPEF), Sconti (Detrazioni) e Imposta Netta',
+    aliases: ['IMPOSTA NETTA (COD.1001)', 'Imp. lorda mese', 'Detraz. mese', 'Lav. dip.'],
     category: 'fisco',
-    shortMeaning: 'L’imposta calcolata sugli scaglioni ridotta dallo sconto fiscale da lavoro dipendente.',
+    shortMeaning: 'La tassa allo Stato ridotta grazie allo sconto automatico per chi lavora.',
     detail:
-      'Sull’Imponibile IRPEF si applicano le aliquote per scaglioni ottenendo l’IRPEF Lorda. Da questa si sottraggono le "Detrazioni Lavoro Dipendente" (e per eventuali familiari a carico), ottenendo l’IRPEF Netta trattenuta.',
-    formula: 'IRPEF Netta = IRPEF Lorda − Detrazioni Lavoro Dipendente',
+      'Prima si calcola la tassa intera (IRPEF Lorda), poi lo Stato ti fa uno sconto perché sei un lavoratore dipendente (Detrazione Lavoro Dipendente, e altre eventuali detrazioni). La differenza è "Imposta Netta (Cod. 1001)", cioè la tassa vera che esce dal tuo stipendio.',
+    formula: 'Imposta Netta = Tassa Intera − Sconto per Lavoratori',
   },
   {
     id: 'addizionali',
-    term: 'Addizionale Regionale e Comunale IRPEF',
-    aliases: ['Addizionale reg.', 'Acconto/Saldo comunale'],
+    term: 'Tasse per la Tua Regione e il Tuo Comune',
+    aliases: ['ADDIZ. REGIONALE A.P.', 'ADDIZ. COMUNALE A.P.', 'AD.LE COMUNALE 30% A.C.'],
     category: 'fisco',
-    shortMeaning: 'Tasse locali destinate a Regione e Comune di residenza fiscale.',
+    shortMeaning: 'Piccole rate mensili per pagare i servizi della tua Regione e della tua Città.',
     detail:
-      'Vengono trattenute a rate da gennaio a novembre sull’imponibile dell’anno precedente (più eventuale acconto comunale del 30% da marzo a novembre).',
+      'Servono a pagare ospedali regionali, scuole, strade e servizi del Comune in cui abiti. Si pagano a piccole rate da gennaio a novembre: "A.P." vuol dire saldo sull’anno scorso, "A.C." (30%) è l’anticipo di quest’anno.',
   },
   {
     id: 'ytd',
-    term: 'Progressivi Annui (YTD — Year To Date)',
-    aliases: ['Progressivo imponibile', 'Progressivo INPS', 'Progressivo IRPEF'],
+    term: 'Totale Accumulato da Inizio Anno (Progressivi)',
+    aliases: ['Progressivi', 'Imp. fisc. prog.', 'IMP.PREV. PR.', 'YTD'],
     category: 'fisco',
-    shortMeaning: 'Totale cumulato da gennaio fino al mese del cedolino.',
+    shortMeaning: 'La somma di quanto hai guadagnato e pagato da gennaio fino a questo mese.',
     detail:
-      'Mostra quanto hai guadagnato e quante tasse/contributi hai già versato dall’inizio dell’anno solare: sul cedolino di dicembre corrisponde ai dati principali che troverai nella CU (CUD).',
+      'È come il contachilometri dell’anno: ti dice quanto stipendio lordo hai accumulato finora da gennaio e quante tasse e pensione hai già versato in totale quest’anno.',
   },
 
-  // ── TFR, Ferie, ROL & Ex-Festività ────────────────────────────────────────
+  // ── Salvadanaio TFR, Vacanze e Permessi ──────────────────────────────────
   {
     id: 'tfr_mese_fondo',
-    term: 'Quota TFR Mese & Fondo TFR Totale',
-    aliases: ['Trattamento di Fine Rapporto', 'Liquidazione', 'Accantonamento TFR'],
+    term: 'Liquidazione / Salvadanaio TFR',
+    aliases: ['ACC.TFR MESE', 'TFR 12 AP', 'RETR.UT.TFR', 'Trattamento di Fine Rapporto'],
     category: 'tfr_ferie',
-    shortMeaning: 'Liquidazione maturata ogni mese (~6,91% del lordo utile) e salvadanaio totale.',
+    shortMeaning: 'Un salvadanaio segreto dove l’azienda mette soldi per te ogni mese (~7% del lordo).',
     detail:
-      'Ogni mese maturi circa una mensilità divisa per 13,5 (meno 0,50% di contributo INPS). Può restare in azienda/Tesoreria INPS oppure essere conferito a un Fondo Pensione complementare (es. Cometa, Fon.Te.).',
-    formula: 'Quota annua ≈ Retribuzione utile ÷ 13,5 (− 0,50% contributo)',
+      'Questi soldi non li vedi arrivare subito in banca, ma crescono ogni mese (circa uno stipendio intero all’anno diviso 13,5) dentro il salvadanaio dell’azienda o in un Fondo Pensione. Quando cambierai lavoro o andrai in pensione, saranno tutti tuoi!',
+    formula: 'Ogni mese risparmi circa il 6,91% del tuo stipendio lordo',
   },
   {
     id: 'ferie',
-    term: 'Ferie (A.P. / Maturate / Godute / Residuo)',
-    aliases: ['Ferie residue', 'Ferie anno precedente'],
+    term: 'Ferie (Giorni/Ore di Vacanza Pagata)',
+    aliases: ['Ferie residue', 'A.prec.', 'Spett.', 'Godute', 'Saldo'],
     category: 'tfr_ferie',
-    shortMeaning: 'Giorni/ore di riposo annuale retribuito che hai accumulato e ancora disponibili.',
+    shortMeaning: 'I giorni di vacanza in cui resti a casa ma vieni pagato comunque come se lavorassi.',
     detail:
-      'A.P. = residuo Anno Precedente; Maturate = quota maturata finora nell’anno (~1/12 al mese); Godute = giorni/ore usate; Residuo = saldo disponibile. Per legge almeno 4 settimane l’anno non possono essere monetizzate.',
-    formula: 'Residuo = A.P. + Maturate − Godute',
+      'Nella tabellina in basso trovi 4 numeri semplicissimi: "Avanzate anno scorso" (A.prec.), "Maturate quest’anno" (Spett.), "Usate finora" (Godute) e "Rimaste da fare" (Saldo). Le ferie vanno usate per riposarti e non possono essere vendute finché lavori lì.',
+    formula: 'Vacanze Rimaste = Avanzate Anno Scorso + Maturate Quest’Anno − Usate Finora',
   },
   {
     id: 'rol',
-    term: 'ROL (Riduzione Orario di Lavoro)',
-    aliases: ['Permessi ROL', 'Permessi retribuiti'],
+    term: 'Permessi Pagati (P.A.R. / ROL)',
+    aliases: ['P.A.R.', 'ROL', 'Riduzione Orario di Lavoro', 'Permessi retribuiti'],
     category: 'tfr_ferie',
-    shortMeaning: 'Ore di permesso retribuito previste dal tuo CCNL (usabili anche a singole ore).',
+    shortMeaning: 'Ore libere pagate che puoi prendere anche per poche ore (es. visita o commissioni).',
     detail:
-      'A differenza delle ferie, se i ROL non vengono fruiti entro la scadenza contrattuale (di solito 24 mesi dalla maturazione), molti CCNL ne prevedono il pagamento in busta come indennità sostitutiva.',
+      'Nei contratti Metalmeccanici si chiamano "P.A.R.", in altri "ROL": funzionano come un borsellino di ore libere pagate. Se ti servono 2 ore per uscire prima o andare dal medico le prendi da qui; se dopo 2 anni avanzano, di solito te le pagano in busta.',
   },
   {
     id: 'ex_festivita',
-    term: 'Ex-Festività (Festività Soppresse)',
-    aliases: ['Ex festività', 'Permessi ex fest.'],
+    term: 'Ex-Festività (Permessi per Feste Eliminate)',
+    aliases: ['EX-FEST.', 'Festività soppresse'],
     category: 'tfr_ferie',
-    shortMeaning: 'Permessi orari (di norma 32 ore/anno) riconosciuti per 4 festività civili/religiose soppresse.',
+    shortMeaning: 'Circa 32 ore di permesso extra all’anno al posto di 4 vecchie feste abolite.',
     detail:
-      'Funzionano come i ROL: maturano mensilmente (~2,66 ore al mese a tempo pieno) e se non vengono goduti entro l’anno vengono in genere liquidati in busta paga.',
+      'Sono ore di permesso in più nate per sostituire alcune vecchie feste religiose o civili che oggi sono giorni lavorativi normali. Se non le usi durante l’anno, di solito te le pagano a fine anno.',
   },
 ];
 
 const LINE_ITEM_EXPLAINER_RULES: Array<{ pattern: RegExp; explanation: string }> = [
   {
-    pattern: /\bpaga\s*base\b|\bminimo\s*tabellare\b|\bminimo\s*contrattuale\b/,
-    explanation: 'Stipendio base minimo previsto dal tuo CCNL per il livello di inquadramento.',
+    pattern: /\bticket\s*past|\bbuon[oi]\s*past|\bmensa\b/,
+    explanation:
+      'Soldi caricati sulla tessera per pranzare o fare la spesa. NON vengono tolti dallo stipendio e fino a 8 € al giorno sono esenti da tasse!',
   },
   {
-    pattern: /\bcontingenza\b/,
-    explanation: 'Quota fissa storica inglobata dal 1992 per il vecchio adeguamento al costo della vita.',
+    pattern: /\bf\.?\s*metasalute|\bmetasalute\b|\bfondo\s*est\b|\bquas\b|\bcassa\s*sanit|\bassistenza\s*sanit/,
+    explanation:
+      'Assicurazione medica per visite ed esami: quando c’è scritto "C/AZ." paga tutto l’azienda e non ti toglie niente dallo stipendio.',
   },
   {
-    pattern: /\bsuperminimo\s*assorbibile\b/,
-    explanation: 'Quota concordata oltre il minimo CCNL: futuri aumenti contrattuali possono ridurla.',
+    pattern: /\bf\.?\s*a\.?\s*p\.?\b.*9[,.]19|\bcontribut[oi]\s*f\.?a\.?p|\bivs\b|\bfpld\b|\bcontribut[oi]\s*inps|\britenut[ae]\s*previd|\binps\s*dip/,
+    explanation:
+      'Soldi messi da parte per la tua futura pensione all’INPS (circa il 9,19% del tuo stipendio lordo).',
   },
   {
-    pattern: /\bsuperminimo\s*non\s*assorbibile\b/,
-    explanation: 'Quota concordata oltre il minimo CCNL garantita: si somma interamente a ogni aumento.',
+    pattern: /\bf\.?\s*a\.?\s*p\.?\b.*0[,.]30|\bfis\b|\bcigs\b/,
+    explanation:
+      'Piccolissimo contributo obbligatorio (0,30%) per il fondo che protegge i lavoratori se l’azienda attraversa periodi difficili.',
   },
   {
-    pattern: /\bsuperminimo\b|\bad\s*personam\b/,
-    explanation: 'Quota extra concordata individualmente sopra il minimo del contratto collettivo.',
+    pattern: /\bdet\.?\s*ne\s*5%|\brinnovi\s*ccnl\b/,
+    explanation:
+      'Piccola tassa super agevolata (solo il 5% invece delle tasse normali!) applicata sugli aumenti del rinnovo del tuo contratto.',
   },
   {
-    pattern: /\bscatt[oi]\s*(?:di\s*)?anzianit/,
-    explanation: 'Aumento periodico automatico maturato per gli anni di servizio in azienda.',
+    pattern: /\bimposta\s*netta\b|\bcod\.?\s*1001\b|\birpef\b|\britenuta\s*fiscale\b/,
+    explanation:
+      'La tassa principale sullo stipendio pagata allo Stato (IRPEF), già ridotta grazie agli sconti per chi lavora.',
   },
   {
-    pattern: /\be\.?\s*d\.?\s*r\.?\b|\belemento\s*distinto/,
-    explanation: 'Elemento Distinto della Retribuzione: quota fissa mensile da accordo nazionale 1992.',
+    pattern: /\bad\.?\s*le\s*comunal.*a\.?c\.?|\baddizional[ei]\s*comunal.*a\.?c\.?|\bacconto\s*comunal/,
+    explanation:
+      'Piccolo anticipo delle tasse per il tuo Comune di residenza (il 30% diviso in rate mensili).',
   },
   {
-    pattern: /\bterzo\s*elemento\b/,
-    explanation: 'Quota retributiva fissa integrativa stabilita da accordi territoriali o aziendali.',
+    pattern: /\baddiz\.?\s*comunal|\baddizional[ei]\s*comunal/,
+    explanation:
+      'Piccola rata mensile di tasse destinata al Comune dove vivi (per strade, scuole e servizi della tua città).',
   },
   {
-    pattern: /\bretribuz(?:ione)?\s*ordinari|\bore\s*ordinari|\bstipendio\s*mensile\b|\blavorat[oe]\b/,
-    explanation: 'Compenso lordo corrispondente alle ore o giornate lavorate nel mese ordinario.',
+    pattern: /\baddiz\.?\s*regional|\baddizional[ei]\s*regional/,
+    explanation:
+      'Piccola rata mensile di tasse destinata alla tua Regione (serve soprattutto per ospedali e trasporti regionali).',
   },
   {
-    pattern: /\bstraordinari|\blavoro\s*supplementare\b|\bmaggioraz/,
-    explanation: 'Ore lavorate oltre l’orario contrattuale (o notturne/festive) con maggiorazione %.',
+    pattern: /\bimponibile\s*non\s*arrotond/,
+    explanation:
+      'Solo un numero di promemoria (totale esatto prima dell’arrotondamento): non aggiunge e non toglie soldi.',
   },
   {
-    pattern: /\btredicesim|\b13[\s°ª]*mens/,
-    explanation: 'Quota di Tredicesima mensilità (maturata 1/12 al mese, liquidata di norma a dicembre).',
+    pattern: /\bult\.?\s*detrazione|\bulteriore\s*detrazione\b|\btrattamento\s*integrativo|\bex\s*bonus\s*renzi|\bl\.?\s*21\/2020/,
+    explanation:
+      'Sconto extra sulle tasse riconosciuto dallo Stato: serve ad abbassare le tasse che paghi e lasciarti più netto in tasca.',
   },
   {
-    pattern: /\bquattordicesim|\b14[\s°ª]*mens/,
-    explanation: 'Quota di Quattordicesima mensilità prevista dal CCNL (erogata di norma a giugno/luglio).',
-  },
-  {
-    pattern: /\bex[\s\-]*festivit/,
-    explanation: 'Permessi retribuiti in sostituzione delle festività soppresse (goduti o monetizzati).',
-  },
-  {
-    pattern: /\bferie\b/,
-    explanation: 'Giornate o ore di ferie retribuite fruite nel mese (o indennità per ferie non godute).',
-  },
-  {
-    pattern: /\br\.?\s*o\.?\s*l\.?\b|\briduzione\s*orario/,
-    explanation: 'Ore di permesso retribuito per Riduzione Orario di Lavoro fruite o liquidate.',
-  },
-  {
-    pattern: /\bfestivit[aà]\b/,
-    explanation: 'Retribuzione o maggiorazione per giorno festivo infrasettimanale o coincidente con domenica.',
-  },
-  {
-    pattern: /\bmalattia\b/,
-    explanation: 'Indennità di malattia (quota INPS anticipata + eventuale integrazione a carico azienda).',
-  },
-  {
-    pattern: /\binfortun|\binail\b/,
-    explanation: 'Indennità economica per infortunio sul lavoro anticipata dal datore per conto INAIL.',
-  },
-  {
-    pattern: /\bmaternit|\bpaternit|\bconged/,
-    explanation: 'Indennità per congedo familiare/parentale prevista da legge o CCNL.',
-  },
-  {
-    pattern: /\bbuon[oi]\s*past|\bticket\b|\bmensa\b/,
-    explanation: 'Indennità sostitutiva di mensa o contributo buoni pasto (esente tasse entro soglia).',
-  },
-  {
-    pattern: /\btrasfert|\bdiaria\b|\brimbors/,
-    explanation: 'Rimborso spese documentato o indennità forfettaria per trasferta di lavoro.',
-  },
-  {
-    pattern: /\bpremio\b|\buna\s*tantum\b|\bbonus\b|\bwelfare\b|\bfringe\b/,
-    explanation: 'Compenso variabile, premio di risultato o benefit aziendale erogato nel mese.',
-  },
-  {
-    pattern: /\besoner[oi]\s*contribut|\bsgrav|\bdecontrib/,
-    explanation: 'Riduzione temporanea della trattenuta INPS a carico del lavoratore (aumenta il netto).',
-  },
-  {
-    pattern: /\btrattamento\s*integrativo|\bex\s*bonus\s*renzi|\bl\.?\s*21\/2020/,
-    explanation: 'Credito fiscale netto erogato in busta paga (fino a 100 €/mese per redditi entro soglia).',
-  },
-  {
-    pattern: /\bivs\b|\bfpld\b|\bcontribut[oi]\s*inps|\britenut[ae]\s*previd|\binps\s*dip/,
-    explanation: 'Contributi previdenziali INPS a carico lavoratore (~9,19%) che alimentano la tua pensione.',
-  },
-  {
-    pattern: /\bfondo\s*est\b|\bmetasalute\b|\bquas\b|\bcassa\s*sanit|\bassistenza\s*sanit/,
-    explanation: 'Contributo per l’assistenza sanitaria integrativa prevista dal CCNL.',
-  },
-  {
-    pattern: /\bcometa\b|\bfon\.?te\b|\bfonchim\b|\bfondo\s*pensione|\bprevidenza\s*compl/,
-    explanation: 'Versamento al Fondo Pensione complementare (TFR e/o contributo volontario deducibile).',
-  },
-  {
-    pattern: /\baddizional[ei]\s*regional/,
-    explanation: 'Rata mensile dell’imposta IRPEF destinata alla Regione di residenza (anno precedente).',
-  },
-  {
-    pattern: /\baddizional[ei]\s*comunal/,
-    explanation: 'Rata mensile (saldo o acconto) dell’imposta IRPEF destinata al Comune di residenza.',
-  },
-  {
-    pattern: /\bconguaglio\b/,
-    explanation: 'Ricalcolo annuale di fine anno/rapporto tra le imposte già pagate e quelle dovute sul totale.',
-  },
-  {
-    pattern: /\birpef\b|\britenuta\s*fiscale\b/,
-    explanation: 'Imposta sul reddito delle persone fisiche trattenuta dal datore come sostituto d’imposta.',
-  },
-  {
-    pattern: /\bsindacal|\bquota\s*sind/,
-    explanation: 'Trattenuta mensile volontaria destinata all’organizzazione sindacale scelta.',
+    pattern: /\barr\.?\s*mese\s*preced/,
+    explanation:
+      'Pochi centesimi di arrotondamento recuperati dal mese scorso, così lo stipendio resta sempre preciso al centesimo.',
   },
   {
     pattern: /\barrotondament/,
-    explanation: 'Cent/euro di arrotondamento contabile riportato dal mese precedente o al mese successivo.',
+    explanation:
+      'Pochi centesimi aggiunti o tolti per avere uno stipendio netto bello tondo (es. senza gli spiccioli finali).',
+  },
+  {
+    pattern: /\bfestivit[aà]\b.*t\.?f\.?r\.?|\bfestivit[aà]\b/,
+    explanation:
+      'Soldi in più pagati per una festa nazionale del mese (che vale anche per far crescere il tuo salvadanaio TFR).',
+  },
+  {
+    pattern: /\bpaga\s*base\b|\bminimo\s*tabellare\b|\bminimo\s*contrattuale\b|\bminimo\b/,
+    explanation: 'Stipendio base minimo deciso dal tuo contratto nazionale per il tuo livello.',
+  },
+  {
+    pattern: /\bcontingenza\b/,
+    explanation: 'Piccola parte fissa storica dello stipendio che ormai resta sempre uguale.',
+  },
+  {
+    pattern: /\bsuperminimo\s*assorbibile\b/,
+    explanation:
+      'Extra concordato sopra il minimo: se sale il contratto nazionale, questo extra può ridursi lasciando invariato il totale.',
+  },
+  {
+    pattern: /\bsuperminimo\s*non\s*assorbibile\b/,
+    explanation:
+      'Extra concordato sopra il minimo che resta tuo per sempre e si somma a ogni aumento futuro.',
+  },
+  {
+    pattern: /\bsuperminimo\b|\bad\s*personam\b/,
+    explanation: 'Soldi extra in più concordati personalmente con l’azienda oltre la paga base.',
+  },
+  {
+    pattern: /\bscatt[oi]\b|\banzianit/,
+    explanation: 'Premio automatico mensile perché lavori in azienda da diversi anni.',
+  },
+  {
+    pattern: /\be\.?\s*d\.?\s*r\.?\b|\belemento\s*distinto/,
+    explanation: 'Piccolo extra fisso mensile di 10,33 € previsto da un vecchio accordo nazionale.',
+  },
+  {
+    pattern: /\bterzo\s*elemento\b/,
+    explanation: 'Piccola aggiunta fissa prevista da accordi della tua zona o azienda.',
+  },
+  {
+    pattern: /^stipendio\b|\bretribuz(?:ione)?\s*ordinari|\bore\s*ordinari|\bstipendio\s*mensile\b|\blavorat[oe]\b/,
+    explanation: 'La tua paga normale per le giornate o ore lavorate in questo mese.',
+  },
+  {
+    pattern: /\bstraordinari|\blavoro\s*supplementare\b|\bmaggioraz/,
+    explanation: 'Ore lavorate in più (o di notte/festa) pagate di più rispetto alle ore normali.',
+  },
+  {
+    pattern: /\btredicesim|\b13[\s°ª]*mens/,
+    explanation: 'La "Tredicesima", cioè lo stipendio extra di Natale accumulato un pezzetto ogni mese.',
+  },
+  {
+    pattern: /\bquattordicesim|\b14[\s°ª]*mens/,
+    explanation: 'La "Quattordicesima", cioè lo stipendio extra estivo previsto dal contratto.',
+  },
+  {
+    pattern: /\bex[\s\-]*festivit/,
+    explanation: 'Ore di permesso extra pagate che sostituiscono vecchie feste del calendario.',
+  },
+  {
+    pattern: /\bferie\b/,
+    explanation: 'Giorni di vacanza pagata usati questo mese (o pagati in soldi se avanzati).',
+  },
+  {
+    pattern: /\bp\.?\s*a\.?\s*r\.?\b|\br\.?\s*o\.?\s*l\.?\b|\briduzione\s*orario/,
+    explanation: 'Ore di permesso pagato prese dal tuo borsellino ore libere (P.A.R. o ROL).',
+  },
+  {
+    pattern: /\bmalattia\b/,
+    explanation: 'Soldi pagati mentre eri malato a casa (tra INPS e azienda non perdi lo stipendio).',
+  },
+  {
+    pattern: /\binfortun|\binail\b/,
+    explanation: 'Stipendio pagato durante l’assenza per un infortunio sul lavoro.',
+  },
+  {
+    pattern: /\bmaternit|\bpaternit|\bconged/,
+    explanation: 'Soldi pagati mentre eri in permesso per famiglia o figli.',
+  },
+  {
+    pattern: /\btrasfert|\bdiaria\b|\brimbors/,
+    explanation: 'Soldi che l’azienda ti ridà indietro per spese di viaggio, pranzo o lavoro fuori sede.',
+  },
+  {
+    pattern: /\bpremio\b|\buna\s*tantum\b|\bbonus\b|\bwelfare\b|\bfringe\b/,
+    explanation: 'Un premio speciale o bonus in più guadagnato questo mese.',
+  },
+  {
+    pattern: /\besoner[oi]\s*contribut|\bsgrav|\bdecontrib/,
+    explanation: 'Sconto sui contributi INPS: tolgono meno soldi per la pensione e ti arrivano più soldi in banca!',
+  },
+  {
+    pattern: /\bcometa\b|\bfon\.?te\b|\bfonchim\b|\bfondo\s*pensione|\bprevidenza\s*compl/,
+    explanation: 'Soldi versati nel tuo fondo pensione privato per avere una seconda pensione da grande.',
+  },
+  {
+    pattern: /\bconguaglio\b/,
+    explanation: 'Conto finale delle tasse di fine anno: pareggia se avevi pagato troppo o troppo poco.',
+  },
+  {
+    pattern: /\bsindacal|\bquota\s*sind/,
+    explanation: 'Piccola quota volontaria per iscriversi al sindacato.',
   },
   {
     pattern: /\btfr\b|\btrattamento\s*fine\s*rapporto/,
-    explanation: 'Quota accantonata per il Trattamento di Fine Rapporto (liquidazione) o contributo fondo.',
+    explanation: 'Quota accantonata per il tuo salvadanaio TFR (la liquidazione che avrai in futuro).',
   },
 ];
 
 export function explainPayslipLineItem(
   description: string,
-  options?: { isDeduction?: boolean }
+  options?: { isDeduction?: boolean; kind?: WorkPayslipLineKind }
 ): string {
   const norm = description
     .normalize('NFD')
@@ -402,7 +449,14 @@ export function explainPayslipLineItem(
     }
   }
 
+  if (options?.kind === 'ticket') {
+    return 'Buoni pasto extra per pranzare o fare la spesa: non entrano nel bonifico ma sono soldi veri senza tasse!';
+  }
+  if (options?.kind === 'informativa') {
+    return 'Numero informativo o contributo pagato dall’azienda: NON toglie soldi dal tuo stipendio netto.';
+  }
+
   return options?.isDeduction
-    ? 'Trattenuta o ritenuta applicata nel mese sul lordo o sul netto (fiscale, previdenziale o contrattuale).'
-    : 'Competenza positiva riconosciuta nel cedolino del mese (voce retributiva o indennità).';
+    ? 'Soldi tolti dal lordo questo mese (per tasse, pensione o contributi del contratto).'
+    : 'Soldi in più riconosciuti nella tua busta paga questo mese.';
 }

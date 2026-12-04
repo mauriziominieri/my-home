@@ -69,6 +69,7 @@ import {
   isCarRelatedReminder,
 } from '../utils/crossModuleSync';
 import { triggerHaptic } from '../utils/haptics';
+import { resolveDocumentDisplayFileName } from '../utils/vaultCrypto';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { ReminderAttachmentsPanel } from './ReminderAttachmentsPanel';
 import {
@@ -83,6 +84,7 @@ export type ReminderFilterTab =
   | 'all'
   | ReminderCategory
   | 'in_scadenza'
+  | 'preferiti'
   | 'rapidi'
   | 'completati';
 
@@ -192,6 +194,12 @@ interface RemindersMobileViewProps {
   onDownloadAttachment?: (item: HomeReminderRecord, doc?: HomeDocumentRecord) => Promise<void>;
   onUnlinkLinkedDoc?: (item: HomeReminderRecord, doc: HomeDocumentRecord) => Promise<void> | void;
   onRequestDeleteLinkedDoc?: (item: HomeReminderRecord, doc: HomeDocumentRecord) => void;
+  onToggleLinkedDocPinned?: (doc: HomeDocumentRecord) => Promise<void> | void;
+  onRequestRenameAttachment?: (
+    item: HomeReminderRecord,
+    opts: { doc?: HomeDocumentRecord; isQuietanza?: boolean; currentTitle: string }
+  ) => void;
+  pinnedReminderIds?: Set<string>;
   onToggleCompleted: (item: HomeReminderRecord, onAfterConfirm?: () => void) => Promise<void>;
   onRestoreReminderSnapshot: (snapshot: HomeReminderRecord) => Promise<void>;
   onVerifyWhatsappBot: () => Promise<void>;
@@ -241,6 +249,9 @@ export function RemindersMobileView({
   onDownloadAttachment,
   onUnlinkLinkedDoc,
   onRequestDeleteLinkedDoc,
+  onToggleLinkedDocPinned,
+  onRequestRenameAttachment,
+  pinnedReminderIds,
   onToggleCompleted,
   onRestoreReminderSnapshot,
   onVerifyWhatsappBot,
@@ -723,6 +734,26 @@ export function RemindersMobileView({
   );
   const completedCount = useMemo(() => reminders.filter((r) => r.completed).length, [reminders]);
 
+  const effectivePinnedReminderIds = useMemo(() => {
+    if (pinnedReminderIds) return pinnedReminderIds;
+    const set = new Set<string>();
+    for (const r of reminders) {
+      const qMeta = resolveReminderQuietanza(r, carDocuments, allDocuments);
+      const linked = getLinkedDocumentsForReminder(
+        allDocuments,
+        r.id,
+        r.quietanzaDocId,
+        r.sourceDocId
+      );
+      if (qMeta?.isPinned || linked.some((d) => d.pinned)) {
+        set.add(r.id);
+      }
+    }
+    return set;
+  }, [pinnedReminderIds, reminders, carDocuments, allDocuments]);
+
+  const favoriteCount = effectivePinnedReminderIds.size;
+
   const categoryCounts = useMemo(() => {
     const counts: Record<ReminderCategory, number> = {
       auto_manutenzione: 0,
@@ -747,6 +778,9 @@ export function RemindersMobileView({
       ) {
         return false;
       }
+      if (filterCategory === 'preferiti' && !effectivePinnedReminderIds.has(reminder.id)) {
+        return false;
+      }
       if (filterCategory === 'rapidi' && (!reminder.isQuick || reminder.completed)) {
         return false;
       }
@@ -756,6 +790,7 @@ export function RemindersMobileView({
       if (
         filterCategory !== 'all' &&
         filterCategory !== 'in_scadenza' &&
+        filterCategory !== 'preferiti' &&
         filterCategory !== 'rapidi' &&
         filterCategory !== 'completati' &&
         (reminder.category !== filterCategory || reminder.completed)
@@ -768,6 +803,7 @@ export function RemindersMobileView({
           reminder.title,
           reminder.notes,
           catLabel,
+          effectivePinnedReminderIds.has(reminder.id) ? 'preferito preferiti' : '',
           reminder.isQuick ? 'promemoria rapido' : '',
           reminder.repeatDaily ? 'ripeti ogni giorno giornaliero' : '',
           ...(reminder.links || []).flatMap((l) => [l.label, l.url]),
@@ -808,7 +844,14 @@ export function RemindersMobileView({
       }
       return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' }) * dirMult;
     });
-  }, [enrichedReminders, filterCategory, drawerOpen, drawerQuery, sort]);
+  }, [
+    enrichedReminders,
+    filterCategory,
+    effectivePinnedReminderIds,
+    drawerOpen,
+    drawerQuery,
+    sort,
+  ]);
 
   // Live search matches inside the bottom drawer when typing
   const drawerSearchMatches = useMemo(() => {
@@ -819,6 +862,7 @@ export function RemindersMobileView({
         const haystack = [
           reminder.title,
           reminder.notes,
+          effectivePinnedReminderIds.has(reminder.id) ? 'preferito preferiti' : '',
           ...(reminder.links || []).flatMap((l) => [l.label, l.url]),
           REMINDER_CATEGORY_META[reminder.category]?.label,
           lifecycle.remainingHumanLabel,
@@ -829,7 +873,7 @@ export function RemindersMobileView({
         return haystack.includes(q);
       })
       .slice(0, 6);
-  }, [drawerQuery, enrichedReminders]);
+  }, [drawerQuery, enrichedReminders, effectivePinnedReminderIds]);
 
   // Primary 1-tap action with confirmation & undo toast
   async function handleOneTapPrimary(reminder: HomeReminderRecord, e: React.MouseEvent) {
@@ -881,6 +925,7 @@ export function RemindersMobileView({
   const activeCategoryLabel = useMemo(() => {
     if (filterCategory === 'all') return 'Tutti';
     if (filterCategory === 'in_scadenza') return 'In scadenza';
+    if (filterCategory === 'preferiti') return 'Preferiti';
     if (filterCategory === 'rapidi') return 'Rapidi';
     if (filterCategory === 'completati') return 'Completati';
     return REMINDER_CATEGORY_META[filterCategory]?.shortLabel || 'Categoria';
@@ -1558,6 +1603,7 @@ export function RemindersMobileView({
                 [
                   { id: 'all' as const, label: 'Tutti i promemoria', count: reminders.length },
                   { id: 'in_scadenza' as const, label: 'In scadenza / urgenti', count: warningItems.length },
+                  { id: 'preferiti' as const, label: 'Con documenti preferiti', count: favoriteCount },
                   { id: 'rapidi' as const, label: 'Solo promemoria rapidi', count: quickActiveCount },
                   { id: 'completati' as const, label: 'Completati / archivio', count: completedCount },
                 ]
@@ -2152,7 +2198,7 @@ export function RemindersMobileView({
                     ? 'Riapri'
                     : 'Fatto';
 
-            const qMeta = resolveReminderQuietanza(reminder, carDocuments);
+            const qMeta = resolveReminderQuietanza(reminder, carDocuments, allDocuments);
             const isInsuranceRem = isCarInsuranceReminder(reminder);
             const isUploadingQ = uploadingQuietanzaId === reminder.id;
             const rawLinkedDocs = getLinkedDocumentsForReminder(
@@ -2579,6 +2625,21 @@ export function RemindersMobileView({
                             : undefined
                         }
                         onDeleteQuietanza={() => onRequestDeleteQuietanza(reminder)}
+                        onToggleQuietanzaPinned={
+                          qMeta?.linkedDoc && onToggleLinkedDocPinned
+                            ? () => void onToggleLinkedDocPinned(qMeta.linkedDoc!)
+                            : undefined
+                        }
+                        onRenameQuietanza={
+                          qMeta && onRequestRenameAttachment
+                            ? () =>
+                                onRequestRenameAttachment(reminder, {
+                                  doc: qMeta.linkedDoc,
+                                  isQuietanza: true,
+                                  currentTitle: qMeta.fileName,
+                                })
+                            : undefined
+                        }
                         onPreviewLinkedDoc={(doc) => onPreviewLinkedDoc?.(reminder, doc)}
                         onDownloadLinkedDoc={
                           onDownloadAttachment
@@ -2593,6 +2654,23 @@ export function RemindersMobileView({
                         onDeleteLinkedDoc={
                           onRequestDeleteLinkedDoc
                             ? (doc) => onRequestDeleteLinkedDoc(reminder, doc)
+                            : undefined
+                        }
+                        onToggleLinkedDocPinned={
+                          onToggleLinkedDocPinned
+                            ? (doc) => void onToggleLinkedDocPinned(doc)
+                            : undefined
+                        }
+                        onRenameLinkedDoc={
+                          onRequestRenameAttachment
+                            ? (doc) =>
+                                onRequestRenameAttachment(reminder, {
+                                  doc,
+                                  currentTitle: resolveDocumentDisplayFileName(
+                                    doc.title,
+                                    doc.fileName
+                                  ),
+                                })
                             : undefined
                         }
                         onAddAttachment={

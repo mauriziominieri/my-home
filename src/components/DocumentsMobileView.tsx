@@ -329,6 +329,8 @@ export interface DocumentsMobileViewProps {
   onSignIn?: () => void;
   onConnectGmail?: () => void;
   onOpenCar?: () => void;
+  onOpenResearches?: () => void;
+  onOpenBills?: () => void;
   onOpenReminders?: () => void;
   formatExpiryNotice: (
     doc: HomeDocumentRecord
@@ -440,6 +442,8 @@ export function DocumentsMobileView({
   onSignIn,
   onConnectGmail,
   onOpenCar,
+  onOpenResearches,
+  onOpenBills,
   onOpenReminders,
   formatExpiryNotice,
   isPdfDocumentCandidate,
@@ -3114,14 +3118,16 @@ export function DocumentsMobileView({
                     }}
                     className={`bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden ${dragCardClass}`}
                   >
-                    <button
-                      type="button"
+                    <div
                       {...makeSectionHoldHandlers('prodotti')}
-                      onClick={() => toggleSection('prodotti')}
-                      aria-expanded={!draggingSection && expandedSections.prodotti}
-                      className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-2.5 text-left active:bg-slate-50 dark:active:bg-slate-800/40 select-none [-webkit-touch-callout:none]"
+                      className="flex items-center gap-1 pr-2 select-none [-webkit-touch-callout:none]"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleSection('prodotti')}
+                        aria-expanded={!draggingSection && expandedSections.prodotti}
+                        className="flex-1 min-w-0 min-h-[52px] pl-4 pr-2 py-3 flex items-center gap-2.5 text-left active:bg-slate-50 dark:active:bg-slate-800/40"
+                      >
                         {draggingSection && (
                           <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
                         )}
@@ -3132,13 +3138,37 @@ export function DocumentsMobileView({
                         <span className="text-xs font-mono text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
                           {productRows.length}
                         </span>
-                      </div>
-                      <ChevronDown
-                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
-                          !draggingSection && expandedSections.prodotti ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
+                      </button>
+                      {!draggingSection && onOpenResearches && (
+                        <button
+                          type="button"
+                          data-no-section-drag="true"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            onOpenResearches();
+                          }}
+                          className="min-h-[40px] px-2.5 rounded-xl inline-flex items-center gap-1 text-xs font-semibold text-violet-700 dark:text-violet-300 active:bg-violet-50 dark:active:bg-violet-500/10 whitespace-nowrap shrink-0"
+                        >
+                          <span>Apri Prodotti</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleSection('prodotti')}
+                        aria-expanded={!draggingSection && expandedSections.prodotti}
+                        aria-label={
+                          expandedSections.prodotti ? 'Comprimi Prodotti' : 'Espandi Prodotti'
+                        }
+                        className="min-w-[40px] min-h-[44px] inline-flex items-center justify-center text-slate-400 rounded-xl shrink-0"
+                      >
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform ${
+                            !draggingSection && expandedSections.prodotti ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
 
                     {!draggingSection &&
                       expandedSections.prodotti &&
@@ -3199,14 +3229,16 @@ export function DocumentsMobileView({
                     }}
                     className={`bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden ${dragCardClass}`}
                   >
-                    <button
-                      type="button"
+                    <div
                       {...makeSectionHoldHandlers('bollette')}
-                      onClick={() => toggleSection('bollette')}
-                      aria-expanded={!draggingSection && expandedSections.bollette}
-                      className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-2.5 text-left active:bg-slate-50 dark:active:bg-slate-800/40 select-none [-webkit-touch-callout:none]"
+                      className="flex items-center gap-1 pr-2 select-none [-webkit-touch-callout:none]"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleSection('bollette')}
+                        aria-expanded={!draggingSection && expandedSections.bollette}
+                        className="flex-1 min-w-0 min-h-[52px] pl-4 pr-2 py-3 flex items-center gap-2.5 text-left active:bg-slate-50 dark:active:bg-slate-800/40"
+                      >
                         {draggingSection && (
                           <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
                         )}
@@ -3217,13 +3249,39 @@ export function DocumentsMobileView({
                         <span className="text-xs font-mono text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
                           {allBillsForSharing.length}
                         </span>
-                      </div>
-                      <ChevronDown
-                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
-                          !draggingSection && expandedSections.bollette ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
+                      </button>
+                      {!draggingSection && onOpenBills && (
+                        <button
+                          type="button"
+                          data-no-section-drag="true"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            onOpenBills();
+                          }}
+                          className="min-h-[40px] px-2.5 rounded-xl inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-300 active:bg-amber-50 dark:active:bg-amber-500/10 whitespace-nowrap shrink-0"
+                        >
+                          <span>Apri Bollette</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleSection('bollette')}
+                        aria-expanded={!draggingSection && expandedSections.bollette}
+                        aria-label={
+                          expandedSections.bollette
+                            ? 'Comprimi Bollette & GSE'
+                            : 'Espandi Bollette & GSE'
+                        }
+                        className="min-w-[40px] min-h-[44px] inline-flex items-center justify-center text-slate-400 rounded-xl shrink-0"
+                      >
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform ${
+                            !draggingSection && expandedSections.bollette ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
 
                     {!draggingSection &&
                       expandedSections.bollette &&

@@ -33,6 +33,7 @@ import {
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
+  Star,
   Store,
   Tag,
   Trash2,
@@ -56,7 +57,11 @@ import {
   subscribeSimulatedFirestoreOps,
 } from '../firebase';
 import { useAppSettings } from '../utils/appSettings';
-import { getDocumentsForResearch, parseResearchDocumentRef } from '../utils/carGroceryStore';
+import {
+  buildResearchDocumentRef,
+  getDocumentsForResearch,
+  parseResearchDocumentRef,
+} from '../utils/carGroceryStore';
 import {
   buildDocumentSharePayload,
   downloadShareableItem,
@@ -65,6 +70,7 @@ import {
   getVaultFile,
   isEnergyLabelText,
   MAX_CLOUD_FILE_BYTES,
+  resolveDefaultCategoryForResearchDoc,
   resolveDocumentDisplayFileName,
   resolveProductOfficialDocAttachmentType,
   saveVaultFile,
@@ -184,6 +190,10 @@ interface ResearchesViewProps {
     id: string,
     docItem: Omit<HomeDocumentRecord, 'id'>
   ) => Promise<void>;
+  onRenameResearchDocument?: (
+    doc: HomeDocumentRecord,
+    nextTitle: string
+  ) => Promise<void>;
   onDeleteResearchDocument: (docId: string) => Promise<void>;
 }
 
@@ -192,6 +202,27 @@ const GROUP_BY_ROOM_STORAGE_KEY = 'myhome_researches_group_by_room';
 const SIZE_PRICES_CACHE_STORAGE_KEY = 'myhome_researches_size_prices_v1';
 const COLOR_IMAGES_CACHE_STORAGE_KEY = 'myhome_researches_color_images_v1';
 const UNAVAILABLE_VARIANTS_CACHE_STORAGE_KEY = 'myhome_researches_unavailable_variants_v1';
+
+function italianDateToIsoInput(raw?: string): string {
+  const s = (raw || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if (!m) return '';
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  const d = new Date(year, month - 1, day);
+  if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return '';
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function isoInputToItalianDate(iso?: string): string {
+  const s = (iso || '').trim();
+  const match = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return '';
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
 
 function isBackendApiUnavailable(): boolean {
   return !hasAvailableBackend();
@@ -1204,6 +1235,7 @@ export function ResearchesView({
   onAddResearchDocumentLink,
   onUpdateResearchDocumentType,
   onUpdateResearchDocument,
+  onRenameResearchDocument,
   onDeleteResearchDocument,
 }: ResearchesViewProps) {
   const [trimPdfModalDoc, setTrimPdfModalDoc] = useState<{
@@ -1439,6 +1471,7 @@ export function ResearchesView({
   const [uploadingResearchId, setUploadingResearchId] = useState<string | null>(null);
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+  const [togglingPinDocId, setTogglingPinDocId] = useState<string | null>(null);
   const cardFileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetItemRef = useRef<ProductResearchRecord | null>(null);
   const uploadTargetDocTypeRef = useRef<ArticleAttachmentType | null>(null);
@@ -1450,6 +1483,19 @@ export function ResearchesView({
     doc: HomeDocumentRecord;
     productTitle: string;
   } | null>(null);
+  const [pendingEditDoc, setPendingEditDoc] = useState<{
+    doc: HomeDocumentRecord;
+    researchItem: ProductResearchRecord;
+    titleInput: string;
+    docType: ArticleAttachmentType;
+    providerInput: string;
+    issueDateInput: string;
+    expiryDateInput: string;
+    cloudUrlInput: string;
+    notesInput: string;
+    pinned: boolean;
+  } | null>(null);
+  const [savingEditDoc, setSavingEditDoc] = useState(false);
   const [openingDocId, setOpeningDocId] = useState<string | null>(null);
   const [vaultDocUrls, setVaultDocUrls] = useState<Record<string, string>>({});
   const [pendingRefresh, setPendingRefresh] = useState<ProductResearchRecord | null>(null);
@@ -1869,6 +1915,17 @@ export function ResearchesView({
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [pendingDeleteDoc, deletingDocId]);
+
+  useEffect(() => {
+    if (!pendingEditDoc) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !savingEditDoc) {
+        setPendingEditDoc(null);
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [pendingEditDoc, savingEditDoc]);
 
   useEffect(() => {
     if (!roomMenuOpen) return;
@@ -4226,52 +4283,6 @@ export function ResearchesView({
     return null;
   }
 
-  function handleQuickDocTypeChange(
-    item: ProductResearchRecord,
-    docItem: HomeDocumentRecord,
-    nextType: ArticleAttachmentType
-  ) {
-    if (readOnly || !onUpdateResearchDocumentType) return;
-    setFeedback(null);
-    setLinkError(null);
-    const parsedRef = parseResearchDocumentRef(docItem.referenceCode);
-    const savedType = parsedRef?.docType || 'altro';
-    if (writesDisabled && !isLocalDraftId(item.id)) {
-      if (nextType !== savedType) {
-        void onUpdateResearchDocumentType(
-          docItem.id,
-          parsedRef?.researchId || item.id,
-          nextType
-        );
-      }
-      return;
-    }
-    setPendingCardEdits((prev) => {
-      const existingEntry = prev[item.id] || {};
-      const nextDocTypes = { ...(existingEntry.docTypes || {}) };
-      if (nextType === savedType) {
-        delete nextDocTypes[docItem.id];
-      } else {
-        nextDocTypes[docItem.id] = nextType;
-      }
-      const cleanedDocTypes = Object.keys(nextDocTypes).length > 0 ? nextDocTypes : undefined;
-      const fieldsChanged = hasPendingFieldDiff(item, existingEntry);
-      if (!fieldsChanged && !cleanedDocTypes) {
-        if (!prev[item.id]) return prev;
-        const copy = { ...prev };
-        delete copy[item.id];
-        return copy;
-      }
-      return {
-        ...prev,
-        [item.id]: {
-          ...existingEntry,
-          docTypes: cleanedDocTypes,
-        },
-      };
-    });
-  }
-
   function collectPendingDocTypeChanges(item: ProductResearchRecord) {
     const pendingDocTypes = pendingCardEdits[item.id]?.docTypes;
     if (!pendingDocTypes) return [];
@@ -5023,7 +5034,10 @@ export function ResearchesView({
   }
 
   async function handleOpenDocInNewTab(docItem: HomeDocumentRecord) {
-    const existingUrl = vaultDocUrls[docItem.id];
+    const isLinkOnlyDoc = !docItem.fileSize && Boolean(docItem.cloudUrl);
+    const existingUrl = isLinkOnlyDoc
+      ? docItem.cloudUrl
+      : vaultDocUrls[docItem.id] || (!docItem.attachmentKey ? docItem.cloudUrl : undefined);
     if (existingUrl) {
       const link = document.createElement('a');
       link.href = existingUrl;
@@ -5231,68 +5245,6 @@ export function ResearchesView({
     }
   }
 
-  async function handleUncheckSavedDoc(
-    item: ProductResearchRecord,
-    docItem: HomeDocumentRecord
-  ) {
-    if (readOnly) return;
-    const targetUrl = (docItem.cloudUrl || '').trim();
-    if (!targetUrl) {
-      setPendingDeleteDoc({
-        doc: docItem,
-        productTitle: getEffectiveItem(item).title,
-      });
-      return;
-    }
-    const parsedRef = parseResearchDocumentRef(docItem.referenceCode);
-    const savedDocType = parsedRef?.docType || 'manuale';
-    const rawTitle = (docItem.title || '').trim();
-    const prodLow = item.title.trim().toLowerCase();
-    const sepIdx = rawTitle.lastIndexOf(' · ');
-    let cleanDocTitle = resolveDocumentDisplayFileName(rawTitle, docItem.fileName, 'Allegato');
-    if (sepIdx > 0 && prodLow) {
-      const left = rawTitle.slice(0, sepIdx).trim();
-      const right = rawTitle.slice(sepIdx + 3).trim().toLowerCase();
-      if (right && prodLow.startsWith(right)) {
-        cleanDocTitle = left;
-      }
-    }
-    const normUrl = targetUrl.split('#')[0].toLowerCase();
-    const wasOlder = knownOlderDocUrlsRef.current.has(normUrl);
-    pendingOptionalAttachedRef.current.get(item.id)?.delete(normUrl);
-
-    setAttachingOptionalDocUrl(targetUrl);
-    setLinkError(null);
-    try {
-      await onDeleteResearchDocument(docItem.id);
-      setOptionalOlderDocsById((prev) => {
-        const curr = prev[item.id] || [];
-        if (curr.some((d) => d.url.split('#')[0].toLowerCase() === normUrl)) {
-          return prev;
-        }
-        return {
-          ...prev,
-          [item.id]: [
-            ...curr,
-            {
-              title: cleanDocTitle,
-              url: targetUrl,
-              kind: savedDocType === 'garanzia_extra_family' ? 'certificato' : 'manuale',
-              isOlderVersion: wasOlder || undefined,
-              excluded: true,
-              restorableDocId: docItem.id,
-              restorableAttachmentKey: docItem.attachmentKey,
-            },
-          ],
-        };
-      });
-    } catch (err) {
-      setLinkError(err instanceof Error ? err.message : 'Impossibile escludere l’allegato.');
-    } finally {
-      setAttachingOptionalDocUrl(null);
-    }
-  }
-
   async function handleDeleteDoc(docItem: HomeDocumentRecord) {
     if (readOnly) return;
     setDeletingDocId(docItem.id);
@@ -5334,6 +5286,163 @@ export function ResearchesView({
     const targetDoc = pendingDeleteDoc.doc;
     await handleDeleteDoc(targetDoc);
     setPendingDeleteDoc(null);
+  }
+
+  async function handleToggleDocPinned(docItem: HomeDocumentRecord) {
+    if (readOnly || !onUpdateResearchDocument || togglingPinDocId) return;
+    setTogglingPinDocId(docItem.id);
+    setLinkError(null);
+    try {
+      const { id: _ignoredId, ...rest } = docItem;
+      await onUpdateResearchDocument(docItem.id, {
+        ...rest,
+        pinned: !docItem.pinned,
+      });
+    } catch (err) {
+      setLinkError(
+        err instanceof Error ? err.message : 'Impossibile aggiornare i preferiti dell’allegato.'
+      );
+    } finally {
+      setTogglingPinDocId(null);
+    }
+  }
+
+  function openEditDocModal(docItem: HomeDocumentRecord, productItem: ProductResearchRecord) {
+    if (readOnly) return;
+    const parsedRef = parseResearchDocumentRef(docItem.referenceCode);
+    const savedDocType = parsedRef?.docType || 'altro';
+    const effectiveDocType =
+      pendingCardEdits[productItem.id]?.docTypes?.[docItem.id] ?? savedDocType;
+    const initialTitle = resolveDocumentDisplayFileName(
+      docItem.title,
+      docItem.fileName,
+      'Allegato'
+    );
+    setPendingEditDoc({
+      doc: docItem,
+      researchItem: getEffectiveItem(productItem),
+      titleInput: initialTitle,
+      docType: effectiveDocType,
+      providerInput: docItem.provider || '',
+      issueDateInput: docItem.issueDate || '',
+      expiryDateInput: docItem.expiryDate || '',
+      cloudUrlInput: docItem.cloudUrl || '',
+      notesInput: docItem.notes || '',
+      pinned: Boolean(docItem.pinned),
+    });
+  }
+
+  async function confirmEditDoc(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pendingEditDoc || readOnly || savingEditDoc) return;
+    if (!onUpdateResearchDocument && !onRenameResearchDocument) return;
+
+    const cleanTitle = pendingEditDoc.titleInput.trim().slice(0, 120);
+    if (!cleanTitle) return;
+
+    const rawCloudUrl = pendingEditDoc.cloudUrlInput.trim();
+    let cleanCloudUrl: string | undefined;
+    if (rawCloudUrl) {
+      const normalized = normalizeUrlInput(rawCloudUrl);
+      if (!normalized) {
+        setLinkError('Inserisci un URL valido per il link dell’allegato (es. https://...).');
+        return;
+      }
+      cleanCloudUrl = normalized;
+    }
+
+    const { doc, researchItem, docType, pinned } = pendingEditDoc;
+    const parsedRef = parseResearchDocumentRef(doc.referenceCode);
+    const origDocType: ArticleAttachmentType = parsedRef?.docType || 'altro';
+    const cleanProvider = (
+      pendingEditDoc.providerInput.trim() ||
+      researchItem.brand ||
+      researchItem.store ||
+      'Prodotti'
+    ).slice(0, 80);
+    const cleanIssueDate = pendingEditDoc.issueDateInput.trim().slice(0, 20) || undefined;
+    const cleanExpiryDate = pendingEditDoc.expiryDateInput.trim().slice(0, 20) || undefined;
+    const cleanNotes = pendingEditDoc.notesInput.trim().slice(0, 300) || undefined;
+
+    const onlyTitleChanged =
+      docType === origDocType &&
+      cleanProvider === (doc.provider || '').trim() &&
+      cleanIssueDate === (doc.issueDate?.trim() || undefined) &&
+      cleanExpiryDate === (doc.expiryDate?.trim() || undefined) &&
+      cleanCloudUrl === (doc.cloudUrl?.trim() || undefined) &&
+      cleanNotes === (doc.notes?.trim() || undefined) &&
+      pinned === Boolean(doc.pinned);
+
+    setSavingEditDoc(true);
+    setLinkError(null);
+    try {
+      if (onlyTitleChanged && onRenameResearchDocument) {
+        await onRenameResearchDocument(doc, cleanTitle);
+      } else if (onUpdateResearchDocument) {
+        const { id: _ignoredId, ...rest } = doc;
+        const isLinkOnlyDoc = !doc.fileSize && Boolean(cleanCloudUrl || doc.cloudUrl);
+        await onUpdateResearchDocument(doc.id, {
+          ...rest,
+          title: cleanTitle,
+          category: resolveDefaultCategoryForResearchDoc(
+            docType,
+            `${cleanTitle} ${cleanCloudUrl || doc.fileName || cleanNotes || ''}`
+          ),
+          provider: cleanProvider,
+          referenceCode: buildResearchDocumentRef(researchItem.id, docType),
+          issueDate: cleanIssueDate,
+          expiryDate: cleanExpiryDate,
+          cloudUrl: cleanCloudUrl,
+          notes: cleanNotes,
+          pinned,
+          attachmentKey: isLinkOnlyDoc ? undefined : doc.attachmentKey,
+        });
+      } else if (onRenameResearchDocument) {
+        await onRenameResearchDocument(doc, cleanTitle);
+        if (docType !== origDocType && onUpdateResearchDocumentType) {
+          await onUpdateResearchDocumentType(doc.id, researchItem.id, docType);
+        }
+      }
+
+      setPendingCardEdits((prev) => {
+        const curr = prev[researchItem.id];
+        if (!curr?.docTypes?.[doc.id]) return prev;
+        const nextDocTypes = { ...curr.docTypes };
+        delete nextDocTypes[doc.id];
+        const nextEntry = {
+          ...curr,
+          docTypes: Object.keys(nextDocTypes).length > 0 ? nextDocTypes : undefined,
+        };
+        const hasAnyOther =
+          nextEntry.title !== undefined ||
+          nextEntry.color !== undefined ||
+          nextEntry.imageUrl !== undefined ||
+          nextEntry.colorImages !== undefined ||
+          nextEntry.size !== undefined ||
+          nextEntry.priceEur !== undefined ||
+          nextEntry.room !== undefined ||
+          nextEntry.status !== undefined ||
+          nextEntry.paidPriceEur !== undefined ||
+          nextEntry.familyWarranty !== undefined ||
+          nextEntry.docTypes !== undefined;
+        const nextMap = { ...prev };
+        if (hasAnyOther) {
+          nextMap[researchItem.id] = nextEntry;
+        } else {
+          delete nextMap[researchItem.id];
+        }
+        return nextMap;
+      });
+
+      setFeedback(`Allegato "${cleanTitle}" aggiornato.`);
+      setPendingEditDoc(null);
+    } catch (err) {
+      setLinkError(
+        err instanceof Error ? err.message : 'Impossibile salvare le modifiche dell’allegato.'
+      );
+    } finally {
+      setSavingEditDoc(false);
+    }
   }
 
   async function confirmDeleteResearch() {
@@ -5962,17 +6071,21 @@ export function ResearchesView({
           deletingDocId={deletingDocId}
           openingDocId={openingDocId}
           retryingDocId={retryingDocId}
+          togglingPinDocId={togglingPinDocId}
           vaultDocUrls={vaultDocUrls}
           hasAddDocumentLinkSupport={Boolean(onAddResearchDocumentLink)}
-          hasUpdateDocumentTypeSupport={Boolean(onUpdateResearchDocumentType)}
           hasUpdateDocumentSupport={Boolean(onUpdateResearchDocument)}
           onTriggerCardFileUpload={triggerCardFileUpload}
           onCardAttachLink={handleCardAttachLink}
           onOpenDocInNewTab={handleOpenDocInNewTab}
           onDownloadDoc={handleDownloadDoc}
           onRetryLinkOnlyDocDownload={handleRetryLinkOnlyDocDownload}
-          onUncheckSavedDoc={handleUncheckSavedDoc}
-          onQuickDocTypeChange={handleQuickDocTypeChange}
+          onToggleDocPinned={handleToggleDocPinned}
+          onRequestEditDoc={
+            onUpdateResearchDocument || onRenameResearchDocument
+              ? (docItem, productItem) => openEditDocModal(docItem, productItem)
+              : undefined
+          }
           onRequestDeleteDoc={(docItem, productTitle) =>
             setPendingDeleteDoc({ doc: docItem, productTitle })
           }
@@ -9664,9 +9777,6 @@ export function ResearchesView({
                                     const isLinkOnlyDoc = !docItem.fileSize && Boolean(docItem.cloudUrl);
                                     const isRetryingHere = retryingDocId === docItem.id;
                                     const docNormUrl = (docItem.cloudUrl || '').split('#')[0].toLowerCase();
-                                    const isTogglingHere =
-                                      Boolean(docNormUrl) &&
-                                      attachingOptionalDocUrl?.split('#')[0].toLowerCase() === docNormUrl;
                                     const isWasOlderDoc =
                                       Boolean(docNormUrl) && knownOlderDocUrlsRef.current.has(docNormUrl);
                                     const openTabHref = isLinkOnlyDoc
@@ -9704,128 +9814,120 @@ export function ResearchesView({
                                         'Allegato'
                                       );
                                     })();
+                                    const isReceiptOrWarranty =
+                                      effectiveDocType === 'scontrino_fattura' ||
+                                      effectiveDocType === 'garanzia_extra_family';
+                                    const tileColorClass =
+                                      isLinkOnlyDoc || isWasOlderDoc
+                                        ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-300 ring-1 ring-inset ring-amber-200/80 dark:ring-amber-500/30'
+                                        : isImg
+                                          ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 ring-1 ring-inset ring-indigo-200/80 dark:ring-indigo-500/30'
+                                          : isReceiptOrWarranty
+                                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-200/80 dark:ring-emerald-500/30'
+                                            : 'bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-300 ring-1 ring-inset ring-sky-200/80 dark:ring-sky-500/30';
+                                    const categoryTextClass =
+                                      isLinkOnlyDoc || isWasOlderDoc
+                                        ? 'font-semibold text-amber-700 dark:text-amber-300'
+                                        : isImg
+                                          ? 'font-semibold text-indigo-700 dark:text-indigo-300'
+                                          : isReceiptOrWarranty
+                                            ? 'font-semibold text-emerald-700 dark:text-emerald-300'
+                                            : 'font-semibold text-sky-700 dark:text-sky-300';
+                                    const isPdfFile =
+                                      !isImg &&
+                                      (docItem.fileMime === 'application/pdf' ||
+                                        /\.pdf(?:[?#]|$)/i.test(
+                                          `${docItem.fileName || ''} ${docItem.cloudUrl || ''}`
+                                        ));
                                     return (
                                       <div
                                         key={docItem.id}
-                                        className={`flex items-center justify-between gap-2 rounded-lg sm:rounded-md min-h-[44px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] border ${
+                                        className={`flex items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-xs border transition-colors ${
                                           isLinkOnlyDoc || isWasOlderDoc
-                                            ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300/80 dark:border-amber-500/40'
-                                            : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200 dark:border-slate-800'
+                                            ? 'bg-amber-50/55 dark:bg-amber-950/20 border-amber-300/80 dark:border-amber-500/40'
+                                            : 'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                                         }`}
                                       >
-                                        <div className="min-w-0 flex items-center gap-2 sm:gap-1.5">
-                                          {!readOnly && (
-                                            <button
-                                              type="button"
-                                              disabled={
-                                                deletingDocId === docItem.id ||
-                                                isTogglingHere ||
-                                                isRetryingHere
-                                              }
-                                              onClick={() => void handleUncheckSavedDoc(item, docItem)}
-                                              aria-label={`Escludi allegato ${cardDocDisplayTitle}`}
-                                              aria-pressed={true}
-                                              title={
-                                                docItem.cloudUrl
-                                                  ? 'Spuntato · clicca la casella per escludere questo allegato'
-                                                  : 'Rimuovi allegato locale'
-                                              }
-                                              className={`inline-flex items-center justify-center w-8 h-8 sm:w-4 sm:h-4 rounded-md sm:rounded border shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${
-                                                isLinkOnlyDoc || isWasOlderDoc
-                                                  ? 'border-amber-600 bg-amber-600 text-white hover:bg-amber-700 dark:border-amber-400 dark:bg-amber-400 dark:text-slate-950'
-                                                  : 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 dark:border-emerald-400 dark:bg-emerald-400 dark:text-slate-950'
-                                              }`}
-                                            >
-                                              {isTogglingHere ? (
-                                                <Loader2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 animate-spin" />
-                                              ) : (
-                                                <Check className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                                              )}
-                                            </button>
-                                          )}
-                                          {isImg ? (
-                                            <ImageIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
-                                          ) : isLinkOnlyDoc ? (
-                                            <Link2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-700 dark:text-amber-300 shrink-0" />
-                                          ) : (
-                                            <FileText className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                                          )}
-                                          <div className="min-w-0">
-                                            {openTabHref ? (
-                                              <a
-                                                href={openTabHref}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                className="block text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors"
-                                                title={`Apri in nuova scheda: ${docItem.title || docItem.fileName}`}
-                                              >
-                                                {cardDocDisplayTitle}
-                                              </a>
+                                        <div className="min-w-0 flex items-center gap-2.5">
+                                          <div
+                                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${tileColorClass}`}
+                                          >
+                                            {isImg ? (
+                                              <ImageIcon className="w-4 h-4" />
+                                            ) : isLinkOnlyDoc ? (
+                                              <Link2 className="w-4 h-4" />
                                             ) : (
-                                              <button
-                                                type="button"
-                                                disabled={openingDocId === docItem.id}
-                                                onClick={() => void handleOpenDocInNewTab(docItem)}
-                                                className="block w-full text-left text-slate-800 hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-300 font-medium truncate transition-colors disabled:opacity-50"
-                                                title={`Apri in nuova scheda: ${docItem.title || docItem.fileName}`}
-                                              >
-                                                {cardDocDisplayTitle}
-                                              </button>
+                                              <FileText className="w-4 h-4" />
                                             )}
-                                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-1 sm:mt-0.5">
-                                              {!readOnly && onUpdateResearchDocumentType ? (
-                                                <select
-                                                  value={effectiveDocType}
-                                                  disabled={
-                                                    isSavingPendingHere ||
-                                                    (savingEdit && pendingEditSave?.item.id === item.id)
-                                                  }
-                                                  title="Modifica tipo allegato"
-                                                  aria-label={`Modifica tipo per ${cardDocDisplayTitle}`}
-                                                  onChange={(e) =>
-                                                    handleQuickDocTypeChange(
-                                                      item,
-                                                      docItem,
-                                                      e.target.value as ArticleAttachmentType
-                                                    )
-                                                  }
-                                                  className={`min-h-[38px] sm:min-h-0 px-2 py-1 sm:px-1.5 sm:py-0.5 rounded-md sm:rounded border text-base sm:text-[10px] font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-sky-500/60 disabled:opacity-50 dark:[color-scheme:dark] ${docMeta.badgeClass}`}
-                                                >
-                                                  {ATTACHMENT_TYPE_OPTIONS.map((opt) => (
-                                                    <option
-                                                      key={opt.value}
-                                                      value={opt.value}
-                                                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                                                    >
-                                                      {opt.label}
-                                                    </option>
-                                                  ))}
-                                                </select>
-                                              ) : (
-                                                <span
-                                                  className={`px-1.5 py-0.5 rounded border ${docMeta.badgeClass}`}
-                                                >
-                                                  {docMeta.label}
-                                                </span>
+                                          </div>
+                                          <div className="min-w-0">
+                                            <div className="flex items-center gap-1 min-w-0">
+                                              {docItem.pinned && (
+                                                <Star
+                                                  aria-label="Documento preferito"
+                                                  className="w-3 h-3 fill-amber-500 text-amber-500 shrink-0"
+                                                />
                                               )}
-                                              {docItem.fileSize ? (
-                                                <span>{formatFileSize(docItem.fileSize)}</span>
-                                              ) : isLinkOnlyDoc ? (
-                                                <span
-                                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100/90 border border-amber-300/80 text-amber-900 dark:bg-amber-500/20 dark:border-amber-400/50 dark:text-amber-200 font-medium"
-                                                  title={
-                                                    docItem.notes ||
-                                                    'Solo link diretto esterno: file non archiviato in locale/Firestore (es. > 6 MB o download bloccato). Puoi comunque caricare un file manualmente.'
-                                                  }
+                                              {openTabHref ? (
+                                                <a
+                                                  href={openTabHref}
+                                                  target="_blank"
+                                                  rel="noreferrer"
+                                                  className="block text-slate-900 hover:text-sky-600 dark:text-slate-100 dark:hover:text-sky-300 font-semibold truncate transition-colors"
+                                                  title={`Apri in nuova scheda: ${docItem.title || docItem.fileName}`}
                                                 >
-                                                  {linkReasonShort}
-                                                </span>
+                                                  {cardDocDisplayTitle}
+                                                </a>
+                                              ) : (
+                                                <button
+                                                  type="button"
+                                                  disabled={openingDocId === docItem.id}
+                                                  onClick={() => void handleOpenDocInNewTab(docItem)}
+                                                  className="block w-full text-left text-slate-900 hover:text-sky-600 dark:text-slate-100 dark:hover:text-sky-300 font-semibold truncate transition-colors disabled:opacity-50"
+                                                  title={`Apri in nuova scheda: ${docItem.title || docItem.fileName}`}
+                                                >
+                                                  {cardDocDisplayTitle}
+                                                </button>
+                                              )}
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                                              <span className={categoryTextClass}>
+                                                {docMeta.label}
+                                              </span>
+                                              {docItem.fileSize ? (
+                                                <>
+                                                  <span aria-hidden="true">·</span>
+                                                  <span>{isImg ? 'Immagine' : isPdfFile ? 'PDF' : 'File'}</span>
+                                                  <span aria-hidden="true">·</span>
+                                                  <span className="font-mono">
+                                                    {formatFileSize(docItem.fileSize)}
+                                                  </span>
+                                                </>
+                                              ) : isLinkOnlyDoc ? (
+                                                <>
+                                                  <span aria-hidden="true">·</span>
+                                                  <span
+                                                    className="text-amber-700 dark:text-amber-300 font-medium"
+                                                    title={
+                                                      docItem.notes ||
+                                                      'Solo link diretto esterno: file non archiviato in locale/Firestore (es. > 6 MB o download bloccato). Puoi comunque caricare un file manualmente.'
+                                                    }
+                                                  >
+                                                    {linkReasonShort}
+                                                  </span>
+                                                </>
                                               ) : null}
+                                              {docItem.expiryDate && (
+                                                <>
+                                                  <span aria-hidden="true">·</span>
+                                                  <span>Scad. {docItem.expiryDate}</span>
+                                                </>
+                                              )}
                                             </div>
                                           </div>
                                         </div>
 
-                                        <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                                        <div className="flex items-center justify-end gap-0.5 shrink-0">
                                             {openTabHref ? (
                                               <a
                                                 href={openTabHref}
@@ -9833,9 +9935,9 @@ export function ResearchesView({
                                                 rel="noreferrer"
                                                 title="Apri in nuova scheda"
                                                 aria-label="Apri in nuova scheda"
-                                                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
+                                                className="w-7 h-7 inline-flex items-center justify-center text-sky-600 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-500/15 rounded-lg transition-colors"
                                               >
-                                                <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                                <ExternalLink className="w-3.5 h-3.5" />
                                               </a>
                                             ) : (
                                               <button
@@ -9844,12 +9946,12 @@ export function ResearchesView({
                                                 onClick={() => void handleOpenDocInNewTab(docItem)}
                                                 title="Apri in nuova scheda"
                                                 aria-label="Apri in nuova scheda"
-                                                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-sky-600 hover:bg-slate-200/70 dark:text-sky-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
+                                                className="w-7 h-7 inline-flex items-center justify-center text-sky-600 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-500/15 rounded-lg transition-colors disabled:opacity-50"
                                               >
                                                 {openingDocId === docItem.id ? (
-                                                  <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
+                                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                                 ) : (
-                                                  <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                                  <ExternalLink className="w-3.5 h-3.5" />
                                                 )}
                                               </button>
                                             )}
@@ -9863,12 +9965,12 @@ export function ResearchesView({
                                                   }
                                                   title="Riprova a scaricare e archiviare il PDF dal sito (o da Wayback Machine)"
                                                   aria-label="Riprova download allegato"
-                                                  className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-amber-700 hover:bg-amber-100/80 dark:text-amber-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
+                                                  className="w-7 h-7 inline-flex items-center justify-center text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-500/15 rounded-lg transition-colors disabled:opacity-50"
                                                 >
                                                   {isRetryingHere ? (
-                                                    <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
+                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                                   ) : (
-                                                    <RefreshCw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                                    <RefreshCw className="w-3.5 h-3.5" />
                                                   )}
                                                 </button>
                                                 <button
@@ -9883,12 +9985,12 @@ export function ResearchesView({
                                                   }
                                                   title="Salva file nell'archivio (<= 6 MB) al posto del link diretto"
                                                   aria-label="Sostituisci con file locale"
-                                                  className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-indigo-600 hover:bg-slate-200/70 dark:text-indigo-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
+                                                  className="w-7 h-7 inline-flex items-center justify-center text-indigo-600 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-500/15 rounded-lg transition-colors disabled:opacity-50"
                                                 >
                                                   {isUploadingHere ? (
-                                                    <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
+                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                                   ) : (
-                                                    <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                                    <Upload className="w-3.5 h-3.5" />
                                                   )}
                                                 </button>
                                               </>
@@ -9900,48 +10002,83 @@ export function ResearchesView({
                                                 onClick={() => void handleDownloadDoc(docItem)}
                                                 title="Scarica allegato"
                                                 aria-label="Scarica allegato"
-                                                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-emerald-600 hover:bg-slate-200/70 dark:text-emerald-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
+                                                className="w-7 h-7 inline-flex items-center justify-center text-emerald-600 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/15 rounded-lg transition-colors disabled:opacity-50"
                                               >
                                                 {downloadingDocId === docItem.id ? (
-                                                  <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
+                                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                                 ) : (
-                                                  <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                                  <Download className="w-3.5 h-3.5" />
                                                 )}
                                               </button>
                                             )}
-                                            {!readOnly &&
-                                              onUpdateResearchDocument &&
-                                              !isImg &&
-                                              (docItem.fileMime === 'application/pdf' ||
-                                                /\.pdf(?:[?#]|$)/i.test(
-                                                  `${docItem.fileName || ''} ${docItem.cloudUrl || ''}`
-                                                )) && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() =>
-                                                    setTrimPdfModalDoc({
-                                                      target: {
-                                                        title: docItem.title || cardDocDisplayTitle,
-                                                        fileName: resolveDocumentDisplayFileName(
-                                                          docItem.fileName,
-                                                          `${cardDocDisplayTitle}.pdf`,
-                                                          `${cardDocDisplayTitle}.pdf`
-                                                        ),
-                                                        fileKey: isLinkOnlyDoc
-                                                          ? undefined
-                                                          : docItem.attachmentKey,
-                                                        cloudUrl: docItem.cloudUrl,
-                                                      },
-                                                      docItem,
-                                                    })
-                                                  }
-                                                  title="Estrai solo Italiano + copertina (riduci PDF)"
-                                                  aria-label="Riduci PDF a solo Italiano"
-                                                  className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors"
-                                                >
-                                                  <Scissors className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                                                </button>
-                                              )}
+                                            {!readOnly && onUpdateResearchDocument && isPdfFile && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setTrimPdfModalDoc({
+                                                    target: {
+                                                      title: docItem.title || cardDocDisplayTitle,
+                                                      fileName: resolveDocumentDisplayFileName(
+                                                        docItem.fileName,
+                                                        `${cardDocDisplayTitle}.pdf`,
+                                                        `${cardDocDisplayTitle}.pdf`
+                                                      ),
+                                                      fileKey: isLinkOnlyDoc
+                                                        ? undefined
+                                                        : docItem.attachmentKey,
+                                                      cloudUrl: docItem.cloudUrl,
+                                                    },
+                                                    docItem,
+                                                  })
+                                                }
+                                                title="Estrai solo Italiano + copertina (riduci PDF)"
+                                                aria-label="Riduci PDF a solo Italiano"
+                                                className="w-7 h-7 inline-flex items-center justify-center text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/15 rounded-lg transition-colors"
+                                              >
+                                                <Scissors className="w-3.5 h-3.5" />
+                                              </button>
+                                            )}
+                                            {!readOnly && onUpdateResearchDocument && (
+                                              <button
+                                                type="button"
+                                                disabled={togglingPinDocId === docItem.id}
+                                                onClick={() => void handleToggleDocPinned(docItem)}
+                                                aria-pressed={Boolean(docItem.pinned)}
+                                                title={
+                                                  docItem.pinned
+                                                    ? 'Rimuovi dai preferiti'
+                                                    : 'Aggiungi ai preferiti'
+                                                }
+                                                aria-label={
+                                                  docItem.pinned
+                                                    ? 'Rimuovi dai preferiti'
+                                                    : 'Aggiungi ai preferiti'
+                                                }
+                                                className={`w-7 h-7 inline-flex items-center justify-center rounded-lg transition-colors disabled:opacity-50 ${
+                                                  docItem.pinned
+                                                    ? 'text-amber-500 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-400'
+                                                    : 'text-slate-400 hover:text-amber-500 hover:bg-amber-50 dark:text-slate-500 dark:hover:text-amber-400 dark:hover:bg-amber-500/15'
+                                                }`}
+                                              >
+                                                <Star
+                                                  className={`w-3.5 h-3.5 ${
+                                                    docItem.pinned ? 'fill-amber-500 dark:fill-amber-400' : ''
+                                                  }`}
+                                                />
+                                              </button>
+                                            )}
+                                            {!readOnly && (onUpdateResearchDocument || onRenameResearchDocument) && (
+                                              <button
+                                                type="button"
+                                                disabled={deletingDocId === docItem.id || isRetryingHere}
+                                                onClick={() => openEditDocModal(docItem, effectiveItem)}
+                                                title="Modifica allegato"
+                                                aria-label="Modifica allegato"
+                                                className="w-7 h-7 inline-flex items-center justify-center text-slate-400 hover:text-sky-600 hover:bg-sky-50 dark:text-slate-500 dark:hover:text-sky-300 dark:hover:bg-sky-500/15 rounded-lg transition-colors disabled:opacity-50"
+                                              >
+                                                <Pencil className="w-3.5 h-3.5" />
+                                              </button>
+                                            )}
                                             {!readOnly && (
                                               <button
                                                 type="button"
@@ -9952,11 +10089,11 @@ export function ResearchesView({
                                                     productTitle: effectiveItem.title,
                                                   })
                                                 }
-                                                title="Rimuovi allegato"
-                                                aria-label="Rimuovi allegato"
-                                                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-slate-800 rounded-lg sm:rounded transition-colors disabled:opacity-50"
+                                                title="Elimina allegato"
+                                                aria-label="Elimina allegato"
+                                                className="w-7 h-7 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-rose-500/15 rounded-lg transition-colors disabled:opacity-50"
                                               >
-                                                <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                                                <Trash2 className="w-3.5 h-3.5" />
                                               </button>
                                             )}
                                         </div>
@@ -9968,13 +10105,13 @@ export function ResearchesView({
 
                             {optionalOlderDocs.length > 0 && !readOnly && (() => {
                               const hasOlder = optionalOlderDocs.some((d) => Boolean(d.isOlderVersion));
-                              const hasNormalExcluded = optionalOlderDocs.some((d) => !d.isOlderVersion);
+                              const hasNormalRestorable = optionalOlderDocs.some((d) => !d.isOlderVersion);
                               const excludedHeading =
-                                hasOlder && hasNormalExcluded
-                                  ? `Allegati esclusi / versioni vecchie (${optionalOlderDocs.length}) · spunta per includere:`
+                                hasOlder && hasNormalRestorable
+                                  ? `Versioni vecchie / ripristinabili (${optionalOlderDocs.length}) · spunta per includere:`
                                   : hasOlder
                                     ? `Versioni vecchie ignorate di default (${optionalOlderDocs.length}) · spunta per includere:`
-                                    : `Allegati esclusi (${optionalOlderDocs.length}) · spunta per reincludere:`;
+                                    : `Allegati ripristinabili (${optionalOlderDocs.length}) · spunta per reincludere:`;
                               return (
                                 <div className="space-y-1.5 pt-1 border-t border-dashed border-amber-300/70 dark:border-amber-500/35">
                                   <div className="text-[10px] font-medium text-amber-800 dark:text-amber-300 px-0.5">
@@ -10059,7 +10196,7 @@ export function ResearchesView({
                                           title={
                                             isOlder
                                               ? 'Versione precedente ignorata — clicca per includerla e scaricarla'
-                                              : 'File escluso — clicca per reincluderlo e scaricarlo'
+                                              : 'Allegato ripristinabile — clicca per reincluderlo e scaricarlo'
                                           }
                                           className={`flex items-center justify-between gap-2 rounded-lg sm:rounded-md min-h-[44px] sm:min-h-0 px-2.5 py-2 sm:px-2 sm:py-1.5 text-xs sm:text-[11px] border border-dashed transition-all select-none cursor-pointer ${
                                             attachingOptionalDocUrl ? 'opacity-60 pointer-events-none' : 'opacity-85 hover:opacity-100'
@@ -10096,7 +10233,7 @@ export function ResearchesView({
                                                       : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
                                                   }`}
                                                 >
-                                                  {isOlder ? 'Versione vecchia · ignorata' : 'Escluso · clicca per includere'}
+                                                  {isOlder ? 'Versione vecchia · ignorata' : 'Ripristinabile · clicca per includere'}
                                                 </span>
                                               </div>
                                             </div>
@@ -10548,6 +10685,381 @@ export function ResearchesView({
             </div>
         </SwipeableSheet>
       )}
+
+      {pendingEditDoc && (() => {
+        const isLinkOnlyEditDoc = !pendingEditDoc.doc.fileSize && Boolean(pendingEditDoc.doc.cloudUrl);
+        const issueIsoValue = italianDateToIsoInput(pendingEditDoc.issueDateInput);
+        const expiryIsoValue = italianDateToIsoInput(pendingEditDoc.expiryDateInput);
+        const hasLegacyIssueText =
+          Boolean(pendingEditDoc.issueDateInput.trim()) && !issueIsoValue;
+        const hasLegacyExpiryText =
+          Boolean(pendingEditDoc.expiryDateInput.trim()) && !expiryIsoValue;
+
+        return (
+          <SwipeableSheet
+            asForm
+            mobileBreakpoint="sm"
+            disabled={savingEditDoc}
+            onSubmit={(e) => void confirmEditDoc(e)}
+            onDismiss={() => {
+              if (!savingEditDoc) setPendingEditDoc(null);
+            }}
+            backdropClassName="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-0 sm:p-4 animate-sheet-backdrop-in"
+            sheetClassName="w-full sm:max-w-lg max-h-[88dvh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+            ariaLabel="Modifica allegato"
+          >
+            <div className="px-5 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
+              <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1.5 mb-3" />
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="p-2 rounded-xl bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400 shrink-0">
+                    <Pencil className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <h3 className="text-base sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Modifica allegato
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {pendingEditDoc.researchItem.title}
+                      {pendingEditDoc.doc.fileSize
+                        ? ` · ${formatFileSize(pendingEditDoc.doc.fileSize)}`
+                        : isLinkOnlyEditDoc
+                          ? ' · Solo link esterno'
+                          : ''}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingEditDoc}
+                  onClick={() => setPendingEditDoc(null)}
+                  aria-label="Chiudi modifica allegato"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                >
+                  <X className="w-4.5 h-4.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-4">
+              {/* Titolo allegato */}
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Titolo allegato *
+                </span>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  maxLength={120}
+                  value={pendingEditDoc.titleInput}
+                  onChange={(e) =>
+                    setPendingEditDoc((prev) =>
+                      prev ? { ...prev, titleInput: e.target.value } : null
+                    )
+                  }
+                  placeholder="Es. Manuale istruzioni italiano, Ricevuta Amazon..."
+                  className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                />
+              </label>
+
+              {/* Tipologia allegato */}
+              {onUpdateResearchDocument && (
+                <>
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Tipologia
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {ATTACHMENT_TYPE_OPTIONS.map((opt) => {
+                        const selected = pendingEditDoc.docType === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              setPendingEditDoc((prev) =>
+                                prev ? { ...prev, docType: opt.value } : null
+                              )
+                            }
+                            className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-xl sm:rounded-lg text-xs font-medium border transition-colors ${
+                              selected
+                                ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400 font-semibold'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300 dark:bg-slate-950 dark:text-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Fonte / Marca / Negozio */}
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Marca / Negozio / Fonte
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={pendingEditDoc.providerInput}
+                      onChange={(e) =>
+                        setPendingEditDoc((prev) =>
+                          prev ? { ...prev, providerInput: e.target.value } : null
+                        )
+                      }
+                      placeholder="Es. Amazon, Electrolux, MediaWorld..."
+                      className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                    />
+                  </label>
+
+                  {/* Date documento e scadenza / garanzia */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Data documento
+                        </label>
+                        {pendingEditDoc.issueDateInput.trim() && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingEditDoc((prev) =>
+                                prev ? { ...prev, issueDateInput: '' } : null
+                              )
+                            }
+                            className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                          >
+                            Rimuovi
+                          </button>
+                        )}
+                      </div>
+                      {hasLegacyIssueText ? (
+                        <input
+                          type="text"
+                          maxLength={20}
+                          value={pendingEditDoc.issueDateInput}
+                          onChange={(e) =>
+                            setPendingEditDoc((prev) =>
+                              prev ? { ...prev, issueDateInput: e.target.value } : null
+                            )
+                          }
+                          placeholder="GG/MM/AAAA"
+                          className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 font-mono text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        />
+                      ) : (
+                        <input
+                          type="date"
+                          value={issueIsoValue}
+                          onChange={(e) =>
+                            setPendingEditDoc((prev) =>
+                              prev
+                                ? { ...prev, issueDateInput: isoInputToItalianDate(e.target.value) }
+                                : null
+                            )
+                          }
+                          className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 font-mono text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                        />
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Scadenza / Garanzia
+                        </label>
+                        {pendingEditDoc.expiryDateInput.trim() && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingEditDoc((prev) =>
+                                prev ? { ...prev, expiryDateInput: '' } : null
+                              )
+                            }
+                            className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                          >
+                            Rimuovi
+                          </button>
+                        )}
+                      </div>
+                      {hasLegacyExpiryText ? (
+                        <input
+                          type="text"
+                          maxLength={20}
+                          value={pendingEditDoc.expiryDateInput}
+                          onChange={(e) =>
+                            setPendingEditDoc((prev) =>
+                              prev ? { ...prev, expiryDateInput: e.target.value } : null
+                            )
+                          }
+                          placeholder="GG/MM/AAAA"
+                          className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 font-mono text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                        />
+                      ) : (
+                        <input
+                          type="date"
+                          value={expiryIsoValue}
+                          onChange={(e) =>
+                            setPendingEditDoc((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    expiryDateInput: isoInputToItalianDate(e.target.value),
+                                  }
+                                : null
+                            )
+                          }
+                          className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 font-mono text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-brand-500"
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Link esterno */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        Link allegato (opzionale)
+                      </label>
+                      {pendingEditDoc.cloudUrlInput.trim() && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingEditDoc((prev) =>
+                              prev ? { ...prev, cloudUrlInput: '' } : null
+                            )
+                          }
+                          className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                        >
+                          Svuota
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="url"
+                      inputMode="url"
+                      maxLength={1000}
+                      value={pendingEditDoc.cloudUrlInput}
+                      onChange={(e) =>
+                        setPendingEditDoc((prev) =>
+                          prev ? { ...prev, cloudUrlInput: e.target.value } : null
+                        )
+                      }
+                      placeholder="https://..."
+                      className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500"
+                    />
+                  </div>
+
+                  {/* Note */}
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Note
+                    </span>
+                    <textarea
+                      rows={2}
+                      maxLength={300}
+                      value={pendingEditDoc.notesInput}
+                      onChange={(e) =>
+                        setPendingEditDoc((prev) =>
+                          prev ? { ...prev, notesInput: e.target.value } : null
+                        )
+                      }
+                      placeholder="Annotazioni, estensione garanzia, pagina utile..."
+                      className="w-full px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500 resize-none"
+                    />
+                  </label>
+
+                  {/* Preferito + Sostituisci file */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={pendingEditDoc.pinned}
+                      onClick={() =>
+                        setPendingEditDoc((prev) =>
+                          prev ? { ...prev, pinned: !prev.pinned } : null
+                        )
+                      }
+                      className={`min-h-[42px] sm:min-h-[36px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+                        pendingEditDoc.pinned
+                          ? 'bg-amber-50 border-amber-300 text-amber-800 dark:bg-amber-500/15 dark:border-amber-500/40 dark:text-amber-300'
+                          : 'bg-slate-50 border-slate-200 text-slate-600 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      <Star
+                        className={`w-3.5 h-3.5 ${
+                          pendingEditDoc.pinned ? 'fill-current text-amber-500' : ''
+                        }`}
+                      />
+                      <span>{pendingEditDoc.pinned ? 'Preferito attivo' : 'Segna preferito'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={savingEditDoc || uploadingResearchId === pendingEditDoc.researchItem.id}
+                      onClick={() => {
+                        const targetItem = pendingEditDoc.researchItem;
+                        const targetDoc = pendingEditDoc.doc;
+                        const targetType = pendingEditDoc.docType;
+                        setPendingEditDoc(null);
+                        triggerCardFileUpload(targetItem, targetType, targetDoc);
+                      }}
+                      className="min-h-[42px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-indigo-500/40 bg-indigo-50/80 dark:bg-indigo-950/35 text-xs font-semibold text-indigo-700 dark:text-indigo-300 disabled:opacity-50"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{isLinkOnlyEditDoc ? 'Carica file' : 'Sostituisci file'}</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 shrink-0">
+              {!readOnly ? (
+                <button
+                  type="button"
+                  disabled={savingEditDoc}
+                  onClick={() => {
+                    const targetDoc = pendingEditDoc.doc;
+                    const targetTitle = pendingEditDoc.researchItem.title;
+                    setPendingEditDoc(null);
+                    setPendingDeleteDoc({
+                      doc: targetDoc,
+                      productTitle: targetTitle,
+                    });
+                  }}
+                  aria-label="Elimina allegato"
+                  className="min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:px-3 sm:py-2 text-sm sm:text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40 rounded-xl sm:rounded-lg transition-colors inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0"
+                >
+                  <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                  <span>Elimina</span>
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center justify-end gap-2 flex-1 sm:flex-initial">
+                <button
+                  type="button"
+                  disabled={savingEditDoc}
+                  onClick={() => setPendingEditDoc(null)}
+                  className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:px-3.5 sm:py-2 text-sm sm:text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:hover:text-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl sm:rounded-lg transition-colors disabled:opacity-50"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEditDoc || !pendingEditDoc.titleInput.trim()}
+                  className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2.5 sm:px-3.5 sm:py-2 text-sm sm:text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 disabled:opacity-50 rounded-xl sm:rounded-lg transition-colors inline-flex items-center justify-center gap-1.5"
+                >
+                  {savingEditDoc && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                  <span>{savingEditDoc ? 'Salvataggio...' : 'Salva'}</span>
+                </button>
+              </div>
+            </div>
+          </SwipeableSheet>
+        );
+      })()}
 
       {pendingRefresh && (
         <SwipeableSheet

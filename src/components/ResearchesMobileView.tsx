@@ -28,6 +28,7 @@ import {
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
+  Star,
   Trash2,
   Upload,
   X,
@@ -336,9 +337,9 @@ export interface ResearchesMobileViewProps {
   deletingDocId: string | null;
   openingDocId: string | null;
   retryingDocId: string | null;
+  togglingPinDocId: string | null;
   vaultDocUrls: Record<string, string>;
   hasAddDocumentLinkSupport: boolean;
-  hasUpdateDocumentTypeSupport: boolean;
   hasUpdateDocumentSupport: boolean;
   onTriggerCardFileUpload: (
     item: ProductResearchRecord,
@@ -352,14 +353,10 @@ export interface ResearchesMobileViewProps {
     item: ProductResearchRecord,
     docItem: HomeDocumentRecord
   ) => Promise<void> | void;
-  onUncheckSavedDoc: (
-    item: ProductResearchRecord,
-    docItem: HomeDocumentRecord
-  ) => Promise<void> | void;
-  onQuickDocTypeChange: (
-    item: ProductResearchRecord,
+  onToggleDocPinned?: (docItem: HomeDocumentRecord) => Promise<void> | void;
+  onRequestEditDoc?: (
     docItem: HomeDocumentRecord,
-    nextType: ArticleAttachmentType
+    productItem: ProductResearchRecord
   ) => void;
   onRequestDeleteDoc: (docItem: HomeDocumentRecord, productTitle: string) => void;
   onOpenTrimPdfModal: (target: PdfItalianTrimTarget, docItem: HomeDocumentRecord) => void;
@@ -680,17 +677,17 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   deletingDocId,
   openingDocId,
   retryingDocId,
+  togglingPinDocId,
   vaultDocUrls,
   hasAddDocumentLinkSupport,
-  hasUpdateDocumentTypeSupport,
   hasUpdateDocumentSupport,
   onTriggerCardFileUpload,
   onCardAttachLink,
   onOpenDocInNewTab,
   onDownloadDoc,
   onRetryLinkOnlyDocDownload,
-  onUncheckSavedDoc,
-  onQuickDocTypeChange,
+  onToggleDocPinned,
+  onRequestEditDoc,
   onRequestDeleteDoc,
   onOpenTrimPdfModal,
   draftForm,
@@ -2210,197 +2207,304 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                         /\.pdf(?:[?#]|$)/i.test(
                           `${docItem.fileName || ''} ${docItem.cloudUrl || ''}`
                         ));
+                    const canOpenCard = Boolean(openTabHref || docItem.attachmentKey);
+                    const cleanCustomNote =
+                      docItem.notes &&
+                      !/^(?:File allegato a prodotto|Documento ufficiale collegato)/i.test(
+                        docItem.notes.trim()
+                      )
+                        ? docItem.notes.trim()
+                        : '';
+
+                    const isReceiptOrWarranty =
+                      effectiveDocType === 'scontrino_fattura' ||
+                      effectiveDocType === 'garanzia_extra_family';
+                    const isPdfFile =
+                      docItem.fileMime === 'application/pdf' ||
+                      /\.pdf(?:[?#]|$)/i.test(
+                        `${docItem.fileName || ''} ${docItem.cloudUrl || ''}`
+                      );
+                    const fileFormatLabel = isImg
+                      ? 'Immagine'
+                      : isLinkOnlyDoc
+                        ? 'Solo link esterno'
+                        : isPdfFile
+                          ? 'PDF'
+                          : 'File';
+                    const tileColorClass = isLinkOnlyDoc
+                      ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-300 ring-1 ring-inset ring-amber-200/80 dark:ring-amber-500/30'
+                      : isImg
+                        ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 ring-1 ring-inset ring-indigo-200/80 dark:ring-indigo-500/30'
+                        : isReceiptOrWarranty
+                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-200/80 dark:ring-emerald-500/30'
+                          : 'bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-300 ring-1 ring-inset ring-sky-200/80 dark:ring-sky-500/30';
+                    const categoryTextClass = isLinkOnlyDoc
+                      ? 'font-semibold text-amber-700 dark:text-amber-300'
+                      : isImg
+                        ? 'font-semibold text-indigo-700 dark:text-indigo-300'
+                        : isReceiptOrWarranty
+                          ? 'font-semibold text-emerald-700 dark:text-emerald-300'
+                          : 'font-semibold text-sky-700 dark:text-sky-300';
+                    const showFooterBar =
+                      !isLinkOnlyDoc || canTrimPdf || !readOnly;
 
                     return (
                       <div
                         key={docItem.id}
-                        className={`rounded-2xl p-3.5 space-y-2.5 ${
+                        className={`rounded-2xl border overflow-hidden transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)] select-none [-webkit-touch-callout:none] ${
                           isLinkOnlyDoc
-                            ? 'bg-amber-50/75 dark:bg-amber-950/25 ring-1 ring-amber-300/70 dark:ring-amber-500/35'
-                            : 'bg-slate-50/90 dark:bg-slate-800/45'
+                            ? 'border-amber-300/80 dark:border-amber-500/35 bg-amber-50/45 dark:bg-amber-950/20'
+                            : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90'
                         }`}
                       >
-                        <div className="flex items-start gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 shadow-2xs flex items-center justify-center shrink-0">
+                        <div
+                          role={canOpenCard ? 'button' : undefined}
+                          tabIndex={canOpenCard ? 0 : undefined}
+                          aria-label={canOpenCard ? `Apri ${displayTitle}` : undefined}
+                          onClick={() => {
+                            if (!canOpenCard || openingDocId === docItem.id) return;
+                            triggerHaptic('light');
+                            void onOpenDocInNewTab(docItem);
+                          }}
+                          onKeyDown={(e) => {
+                            if (!canOpenCard || openingDocId === docItem.id) return;
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              void onOpenDocInNewTab(docItem);
+                            }
+                          }}
+                          className={`px-3.5 py-3 flex items-center gap-3 transition-colors ${
+                            canOpenCard
+                              ? 'cursor-pointer active:bg-slate-50 dark:active:bg-slate-800/60'
+                              : ''
+                          }`}
+                        >
+                          <div
+                            className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${tileColorClass}`}
+                          >
                             {isImg ? (
-                              <ImageIcon className="w-4.5 h-4.5 text-indigo-600 dark:text-indigo-300" />
+                              <ImageIcon className="w-4.5 h-4.5" />
                             ) : isLinkOnlyDoc ? (
-                              <Link2 className="w-4.5 h-4.5 text-amber-600 dark:text-amber-300" />
+                              <Link2 className="w-4.5 h-4.5" />
                             ) : (
-                              <FileText className="w-4.5 h-4.5 text-sky-600 dark:text-sky-400" />
+                              <FileText className="w-4.5 h-4.5" />
                             )}
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                              {displayTitle}
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-start gap-1.5 min-w-0">
+                              {docItem.pinned && (
+                                <Star
+                                  aria-label="Documento preferito"
+                                  className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0 mt-0.5"
+                                />
+                              )}
+                              <div className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2 break-words min-w-0">
+                                {displayTitle}
+                              </div>
                             </div>
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                              <span>
-                                {docItem.fileSize
-                                  ? formatFileSize(docItem.fileSize)
-                                  : isLinkOnlyDoc
-                                    ? 'Solo link esterno'
-                                    : 'Allegato'}
-                              </span>
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-slate-500 dark:text-slate-400 tabular-nums">
+                              <span className={categoryTextClass}>{docMeta.label}</span>
                               <span aria-hidden="true">·</span>
-                              {!readOnly && hasUpdateDocumentTypeSupport ? (
-                                <select
-                                  value={effectiveDocType}
-                                  disabled={
-                                    isSavingPendingHere ||
-                                    (savingEdit && pendingEditSaveItemId === baseItem.id)
-                                  }
-                                  onChange={(e) =>
-                                    onQuickDocTypeChange(
-                                      baseItem,
-                                      docItem,
-                                      e.target.value as ArticleAttachmentType
-                                    )
-                                  }
-                                  aria-label={`Tipo per ${displayTitle}`}
-                                  className="bg-transparent font-medium text-sky-700 dark:text-sky-300 dark:[color-scheme:dark] focus:outline-none cursor-pointer"
-                                >
-                                  {RESEARCH_ATTACHMENT_TYPE_OPTIONS.map((opt) => (
-                                    <option
-                                      key={opt.value}
-                                      value={opt.value}
-                                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                                    >
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              ) : (
-                                <span>{docMeta.label}</span>
+                              <span>{fileFormatLabel}</span>
+                              {docItem.fileSize ? (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono">
+                                    {formatFileSize(docItem.fileSize)}
+                                  </span>
+                                </>
+                              ) : null}
+                              {docItem.expiryDate && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>Scad. {docItem.expiryDate}</span>
+                                </>
+                              )}
+                              {docItem.pinned && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-semibold text-amber-600 dark:text-amber-400">
+                                    Preferito
+                                  </span>
+                                </>
                               )}
                             </div>
+                            {cleanCustomNote && (
+                              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 line-clamp-1 pt-0.5">
+                                {cleanCustomNote}
+                              </p>
+                            )}
                           </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          {openTabHref ? (
-                            <a
-                              href={openTabHref}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-sky-700 dark:text-sky-300 shadow-2xs"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              <span>Apri</span>
-                            </a>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={openingDocId === docItem.id}
-                              onClick={() => void onOpenDocInNewTab(docItem)}
-                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-sky-700 dark:text-sky-300 shadow-2xs disabled:opacity-50"
+                          {canOpenCard && (
+                            <span
+                              aria-hidden="true"
+                              className="w-7 h-7 inline-flex items-center justify-center text-slate-400 dark:text-slate-500 shrink-0"
                             >
                               {openingDocId === docItem.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <Loader2 className="w-4 h-4 animate-spin text-sky-600 dark:text-sky-400" />
                               ) : (
-                                <ExternalLink className="w-3.5 h-3.5" />
+                                <ExternalLink className="w-4 h-4" />
                               )}
-                              <span>Apri</span>
-                            </button>
-                          )}
-
-                          {!isLinkOnlyDoc && (
-                            <button
-                              type="button"
-                              disabled={downloadingDocId === docItem.id}
-                              onClick={() => void onDownloadDoc(docItem)}
-                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shadow-2xs disabled:opacity-50"
-                            >
-                              {downloadingDocId === docItem.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Download className="w-3.5 h-3.5" />
-                              )}
-                              <span>Scarica</span>
-                            </button>
-                          )}
-
-                          {canTrimPdf && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenTrimPdfModal(
-                                  {
-                                    title: docItem.title || displayTitle,
-                                    fileName: resolveDocumentDisplayFileName(
-                                      docItem.fileName,
-                                      `${displayTitle}.pdf`,
-                                      `${displayTitle}.pdf`
-                                    ),
-                                    fileKey: isLinkOnlyDoc ? undefined : docItem.attachmentKey,
-                                    cloudUrl: docItem.cloudUrl,
-                                  },
-                                  docItem
-                                )
-                              }
-                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-brand-600 dark:text-brand-300 shadow-2xs"
-                            >
-                              <Scissors className="w-3.5 h-3.5" />
-                              <span>Solo IT</span>
-                            </button>
-                          )}
-
-                          {isLinkOnlyDoc && !readOnly && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={isRetryingHere || isUploadingHere}
-                                onClick={() => void onRetryLinkOnlyDocDownload(baseItem, docItem)}
-                                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-amber-800 dark:text-amber-300 shadow-2xs disabled:opacity-50"
-                              >
-                                {isRetryingHere ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <RefreshCw className="w-3.5 h-3.5" />
-                                )}
-                                <span>Riprova</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isUploadingHere || isRetryingHere}
-                                onClick={() =>
-                                  onTriggerCardFileUpload(
-                                    baseItem,
-                                    parsedRef?.docType || 'manuale',
-                                    docItem
-                                  )
-                                }
-                                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-xs font-semibold text-indigo-700 dark:text-indigo-300 shadow-2xs disabled:opacity-50"
-                              >
-                                <Upload className="w-3.5 h-3.5" />
-                                <span>Carica file</span>
-                              </button>
-                            </>
-                          )}
-
-                          {!readOnly && docItem.cloudUrl && (
-                            <button
-                              type="button"
-                              disabled={deletingDocId === docItem.id || isRetryingHere}
-                              onClick={() => void onUncheckSavedDoc(baseItem, docItem)}
-                              className="min-h-[38px] inline-flex items-center px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900 disabled:opacity-50"
-                            >
-                              Escludi
-                            </button>
-                          )}
-
-                          {!readOnly && (
-                            <button
-                              type="button"
-                              disabled={deletingDocId === docItem.id || isRetryingHere}
-                              onClick={() => onRequestDeleteDoc(docItem, effective.title)}
-                              aria-label={`Elimina ${displayTitle}`}
-                              className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 ml-auto"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            </span>
                           )}
                         </div>
+
+                        {showFooterBar && (
+                          <div className="px-2.5 py-1.5 bg-slate-50/90 dark:bg-slate-950/60 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1 min-w-0 flex-wrap">
+                              {!isLinkOnlyDoc && (
+                                <button
+                                  type="button"
+                                  disabled={downloadingDocId === docItem.id}
+                                  onClick={() => {
+                                    triggerHaptic('light');
+                                    void onDownloadDoc(docItem);
+                                  }}
+                                  className="min-h-[36px] px-2.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 active:scale-95 inline-flex items-center gap-1.5 transition-all disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  {downloadingDocId === docItem.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                  ) : (
+                                    <Download className="w-3.5 h-3.5 shrink-0" />
+                                  )}
+                                  <span>
+                                    {downloadingDocId === docItem.id ? 'Scarico...' : 'Scarica'}
+                                  </span>
+                                </button>
+                              )}
+
+                              {canTrimPdf && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    triggerHaptic('light');
+                                    onOpenTrimPdfModal(
+                                      {
+                                        title: docItem.title || displayTitle,
+                                        fileName: resolveDocumentDisplayFileName(
+                                          docItem.fileName,
+                                          `${displayTitle}.pdf`,
+                                          `${displayTitle}.pdf`
+                                        ),
+                                        fileKey: isLinkOnlyDoc ? undefined : docItem.attachmentKey,
+                                        cloudUrl: docItem.cloudUrl,
+                                      },
+                                      docItem
+                                    );
+                                  }}
+                                  className="min-h-[36px] px-2.5 rounded-xl text-xs font-semibold text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-500/15 active:scale-95 inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
+                                >
+                                  <Scissors className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Solo IT</span>
+                                </button>
+                              )}
+
+                              {isLinkOnlyDoc && !readOnly && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isRetryingHere || isUploadingHere}
+                                    onClick={() => {
+                                      triggerHaptic('light');
+                                      void onRetryLinkOnlyDocDownload(baseItem, docItem);
+                                    }}
+                                    className="min-h-[36px] px-2.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15 active:scale-95 inline-flex items-center gap-1.5 transition-all disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    {isRetryingHere ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                    ) : (
+                                      <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                    )}
+                                    <span>Riprova</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isUploadingHere || isRetryingHere}
+                                    onClick={() => {
+                                      triggerHaptic('light');
+                                      onTriggerCardFileUpload(
+                                        baseItem,
+                                        parsedRef?.docType || 'manuale',
+                                        docItem
+                                      );
+                                    }}
+                                    className="min-h-[36px] px-2.5 rounded-xl text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-500/15 active:scale-95 inline-flex items-center gap-1.5 transition-all disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    <Upload className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Carica file</span>
+                                  </button>
+                                </>
+                              )}
+                            </div>
+
+                            {!readOnly && (
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {hasUpdateDocumentSupport && onToggleDocPinned && (
+                                  <button
+                                    type="button"
+                                    disabled={togglingPinDocId === docItem.id}
+                                    onClick={() => {
+                                      triggerHaptic('light');
+                                      void onToggleDocPinned(docItem);
+                                    }}
+                                    aria-pressed={Boolean(docItem.pinned)}
+                                    aria-label={
+                                      docItem.pinned
+                                        ? `Rimuovi ${displayTitle} dai preferiti`
+                                        : `Aggiungi ${displayTitle} ai preferiti`
+                                    }
+                                    title={
+                                      docItem.pinned
+                                        ? 'Rimuovi dai preferiti'
+                                        : 'Aggiungi ai preferiti'
+                                    }
+                                    className={`w-9 h-9 rounded-xl inline-flex items-center justify-center active:scale-95 transition-all disabled:opacity-50 ${
+                                      docItem.pinned
+                                        ? 'text-amber-500 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-400'
+                                        : 'text-slate-400 hover:text-amber-500 hover:bg-amber-50 dark:text-slate-500 dark:hover:text-amber-400 dark:hover:bg-amber-500/15'
+                                    }`}
+                                  >
+                                    <Star
+                                      className={`w-4 h-4 ${
+                                        docItem.pinned ? 'fill-amber-500 dark:fill-amber-400' : ''
+                                      }`}
+                                    />
+                                  </button>
+                                )}
+
+                                {onRequestEditDoc && (
+                                  <button
+                                    type="button"
+                                    disabled={deletingDocId === docItem.id || isRetryingHere}
+                                    onClick={() => {
+                                      triggerHaptic('light');
+                                      onRequestEditDoc(docItem, baseItem);
+                                    }}
+                                    aria-label={`Modifica ${displayTitle}`}
+                                    title="Modifica allegato"
+                                    className="w-9 h-9 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:text-slate-400 dark:hover:text-sky-300 dark:hover:bg-sky-500/15 active:scale-95 transition-all disabled:opacity-50"
+                                  >
+                                    <Pencil className="w-4 h-4" />
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  disabled={deletingDocId === docItem.id || isRetryingHere}
+                                  onClick={() => {
+                                    triggerHaptic('light');
+                                    onRequestDeleteDoc(docItem, effective.title);
+                                  }}
+                                  aria-label={`Elimina ${displayTitle}`}
+                                  title="Elimina allegato"
+                                  className="w-9 h-9 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:bg-rose-500/15 active:scale-95 transition-all disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -2411,7 +2515,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
               {optionalOlderDocs.length > 0 && !readOnly && (
                 <div className="space-y-2 pt-2">
                   <div className="text-xs font-medium text-amber-800 dark:text-amber-300">
-                    Esclusi / Versioni vecchie ({optionalOlderDocs.length}) · tocca per includere:
+                    Versioni vecchie / non allegate ({optionalOlderDocs.length}) · tocca per includere:
                   </div>
                   {optionalOlderDocs.map((olderDoc) => {
                     const isAttachingOlder = attachingOptionalDocUrl === olderDoc.url;
@@ -2429,8 +2533,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                           </div>
                           <div className="text-[11px] text-amber-700 dark:text-amber-300">
                             {olderDoc.isOlderVersion
-                              ? 'Versione vecchia · tocca per ripristinare'
-                              : 'Escluso · tocca per ripristinare'}
+                              ? 'Versione vecchia · tocca per includere'
+                              : 'Allegato ripristinabile · tocca per includere'}
                           </div>
                         </div>
                         {isAttachingOlder ? (

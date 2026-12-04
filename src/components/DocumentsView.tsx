@@ -215,6 +215,8 @@ interface DocumentsViewProps {
   onSignIn?: () => void;
   onConnectGmail?: () => void;
   onOpenCar?: () => void;
+  onOpenResearches?: () => void;
+  onOpenBills?: () => void;
   onOpenReminders?: () => void;
   onAddDocument: (
     doc: Omit<HomeDocumentRecord, 'id'>,
@@ -806,6 +808,8 @@ export function DocumentsView({
   onSignIn,
   onConnectGmail,
   onOpenCar,
+  onOpenResearches,
+  onOpenBills,
   onOpenReminders,
   onAddDocument,
   onUpdateDocument,
@@ -5346,6 +5350,8 @@ export function DocumentsView({
         onSignIn={onSignIn}
         onConnectGmail={onConnectGmail}
         onOpenCar={onOpenCar}
+        onOpenResearches={onOpenResearches}
+        onOpenBills={onOpenBills}
         onOpenReminders={onOpenReminders}
         formatExpiryNotice={formatExpiryNotice}
         isPdfDocumentCandidate={isPdfDocumentCandidate}
@@ -10086,6 +10092,20 @@ export function DocumentsView({
                       </button>
                     )}
 
+                    {row.origin.key === 'ricerche' && onOpenResearches && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileActionTarget(null);
+                          onOpenResearches();
+                        }}
+                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-500/10"
+                      >
+                        <ShoppingBag className="w-4 h-4 shrink-0" />
+                        <span>Apri in Prodotti</span>
+                      </button>
+                    )}
+
                     {linkedReminderByDocId.has(doc.id) && onOpenReminders && (
                       <button
                         type="button"
@@ -10236,6 +10256,20 @@ export function DocumentsView({
                       <Share2 className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
                       <span>Condividi</span>
                     </button>
+
+                    {onOpenBills && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileActionTarget(null);
+                          onOpenBills();
+                        }}
+                        className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10"
+                      >
+                        <Receipt className="w-4 h-4 shrink-0" />
+                        <span>Apri in Bollette</span>
+                      </button>
+                    )}
 
                     {!readOnly && bill.fileKey && !localFile && (
                       <button

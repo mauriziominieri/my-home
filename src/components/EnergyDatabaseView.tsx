@@ -145,14 +145,7 @@ function getDefaultModeForIso(iso: string): ClimateMode {
   return month >= 5 && month <= 9 ? 'raffrescamento' : 'riscaldamento';
 }
 
-type EnergyTabId = 'principali' | 'mappa' | 'classifica' | 'accensioni' | 'dettaglio' | 'tutte';
-
-function getInitialEnergyTab(): EnergyTabId {
-  if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
-    return 'tutte';
-  }
-  return 'principali';
-}
+type EnergyTabId = 'tutte' | 'principali' | 'mappa' | 'classifica' | 'accensioni' | 'dettaglio';
 
 export function EnergyDatabaseView({
   readings,
@@ -176,7 +169,7 @@ export function EnergyDatabaseView({
   onToggleVmcDays,
   onNavigate,
 }: EnergyDatabaseViewProps) {
-  const [activeTab, setActiveTab] = useState<EnergyTabId>(getInitialEnergyTab);
+  const [activeTab, setActiveTab] = useState<EnergyTabId>('tutte');
   const now = new Date();
   const defaultMonth =
     selectedYear === now.getFullYear() ? now.getMonth() : 0;
@@ -1540,12 +1533,12 @@ export function EnergyDatabaseView({
         <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl min-w-max">
           {(
             [
+              { id: 'tutte', label: 'Tutte' },
               { id: 'principali', label: 'Principali' },
               { id: 'mappa', label: 'Mappa & Grafico' },
               { id: 'classifica', label: `Classifica (${combinationRanking.length})` },
               { id: 'accensioni', label: `Accensioni (${sortedYearClimateLogs.length})` },
               { id: 'dettaglio', label: `Mese (${MONTHS_SHORT_IT[selectedMonth]})` },
-              { id: 'tutte', label: 'Tutte' },
             ] as { id: EnergyTabId; label: string }[]
           ).map((tab) => (
             <button
@@ -1599,17 +1592,8 @@ export function EnergyDatabaseView({
                 >
                   <div className="flex items-center gap-3 flex-wrap">
                     <div className="flex items-center gap-2">
-                      {visibleEnergySections.length > 1 && (
-                        <span
-                          role="presentation"
-                          data-section-grip="true"
-                          onClick={(e) => e.stopPropagation()}
-                          title="Trascina per riordinare la sezione"
-                          aria-label="Trascina per riordinare Mappa Annuale"
-                          className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                        >
-                          <GripVertical className="w-4 h-4" />
-                        </span>
+                      {Boolean(energyDragState) && (
+                        <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
                       )}
                       {activeTab !== 'mappa' && (
                         showMapContent ? (
@@ -3205,17 +3189,8 @@ export function EnergyDatabaseView({
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    {visibleEnergySections.length > 1 && (
-                      <span
-                        role="presentation"
-                        data-section-grip="true"
-                        onClick={(e) => e.stopPropagation()}
-                        title="Trascina per riordinare la sezione"
-                        aria-label="Trascina per riordinare Classifica Combinazioni"
-                        className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                      >
-                        <GripVertical className="w-4 h-4" />
-                      </span>
+                    {Boolean(energyDragState) && (
+                      <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
                     )}
                     {activeTab !== 'classifica' && (
                       showClassificaContent ? (
@@ -3785,17 +3760,8 @@ export function EnergyDatabaseView({
                 }`}
               >
                 <div className="flex items-center gap-2.5">
-                  {visibleEnergySections.length > 1 && (
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Accensioni NeaSmart"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
+                  {Boolean(energyDragState) && (
+                    <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
                   )}
                   {activeTab !== 'accensioni' && (
                     showAccensioniContent ? (
@@ -4139,17 +4105,8 @@ export function EnergyDatabaseView({
                 }`}
               >
                 <div className="flex items-center gap-2.5">
-                  {visibleEnergySections.length > 1 && (
-                    <span
-                      role="presentation"
-                      data-section-grip="true"
-                      onClick={(e) => e.stopPropagation()}
-                      title="Trascina per riordinare la sezione"
-                      aria-label="Trascina per riordinare Dettaglio Mensile"
-                      className="inline-flex items-center justify-center w-8 h-8 -ml-1 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 cursor-grab active:cursor-grabbing touch-none shrink-0 transition-colors"
-                    >
-                      <GripVertical className="w-4 h-4" />
-                    </span>
+                  {Boolean(energyDragState) && (
+                    <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
                   )}
                   {activeTab !== 'dettaglio' && (
                     showDettaglioContent ? (
