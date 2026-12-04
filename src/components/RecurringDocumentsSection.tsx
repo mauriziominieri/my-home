@@ -33,6 +33,7 @@ import {
   formatCedolinoHolderLabel,
   getCedolinoHolder,
   isCedolinoDocument,
+  isCorruptedPayslipCompanyLabel,
   ITALIAN_MONTHS,
   ITALIAN_MONTHS_SHORT,
   RecurringCadence,
@@ -1637,27 +1638,42 @@ export function RecurringDocumentsSection({
                               ) : null}
                             </div>
                             <div className="text-xs md:text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                              {[
-                                doc.provider &&
-                                !/^(?:casa|archivio\s*casa|datore\s*di\s*lavoro(?:\s*\/\s*ad?e)?)$/i.test(
-                                  doc.provider.trim()
-                                )
-                                  ? doc.provider.trim()
-                                  : '',
-                                doc.issueDate,
-                                doc.expiryDate ? `Scad. ${doc.expiryDate}` : '',
-                                doc.encrypted || localFile?.encrypted
-                                  ? 'E2EE AES-256'
-                                  : localFile || doc.attachmentKey
-                                    ? unencryptedSensitiveDocIds?.has(doc.id)
-                                      ? 'Non cifrato'
-                                      : 'PDF/File'
-                                    : doc.cloudUrl
-                                      ? 'Link'
-                                      : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' · ') || doc.provider}
+                              {(() => {
+                                const docHolder = isCedolinoDocument(doc) ? getCedolinoHolder(doc) : null;
+                                const cfgProv = docHolder ? cedolinoHolderConfigs[docHolder]?.provider : undefined;
+                                const rawProv = (doc.provider || '').trim();
+                                const resolvedDocProv =
+                                  docHolder && isCorruptedPayslipCompanyLabel(rawProv)
+                                    ? cfgProv && cfgProv !== 'Datore di Lavoro'
+                                      ? cfgProv
+                                      : ''
+                                    : rawProv &&
+                                        !/^(?:casa|archivio\s*casa|datore\s*di\s*lavoro(?:\s*\/\s*ad?e)?)$/i.test(
+                                          rawProv
+                                        )
+                                      ? rawProv
+                                      : '';
+                                return (
+                                  [
+                                    resolvedDocProv,
+                                    doc.issueDate,
+                                    doc.expiryDate ? `Scad. ${doc.expiryDate}` : '',
+                                    doc.encrypted || localFile?.encrypted
+                                      ? 'E2EE AES-256'
+                                      : localFile || doc.attachmentKey
+                                        ? unencryptedSensitiveDocIds?.has(doc.id)
+                                          ? 'Non cifrato'
+                                          : 'PDF/File'
+                                        : doc.cloudUrl
+                                          ? 'Link'
+                                          : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ') ||
+                                  resolvedDocProv ||
+                                  doc.category
+                                );
+                              })()}
                             </div>
                           </button>
 

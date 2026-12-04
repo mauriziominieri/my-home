@@ -70,6 +70,7 @@ import {
   formatCedolinoHolderLabel,
   getCedolinoHolder,
   getOfficialCareerDocKind,
+  isCorruptedPayslipCompanyLabel,
   ITALIAN_MONTHS,
   OfficialCareerDocKind,
 } from '../utils/recurringDocuments';
@@ -3751,7 +3752,9 @@ export function WorkCareerView({
                                 )}
                               </div>
                               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                {raw.company ||
+                                {(raw.company && !isCorruptedPayslipCompanyLabel(raw.company)
+                                  ? raw.company
+                                  : undefined) ||
                                   savedProfile.companyName ||
                                   (isTeacherPa
                                     ? 'Ministero Istruzione e Merito (NoiPA)'
@@ -3931,7 +3934,11 @@ export function WorkCareerView({
                                 </div>
                               </td>
                               <td className="py-2 px-2 text-slate-600 dark:text-slate-400 truncate max-w-[160px]">
-                                {raw.company || savedProfile.companyName || '—'}
+                                {(raw.company && !isCorruptedPayslipCompanyLabel(raw.company)
+                                  ? raw.company
+                                  : undefined) ||
+                                  savedProfile.companyName ||
+                                  '—'}
                               </td>
                               <td className="py-2 px-2 text-right font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
                                 {formatEur(raw.netPayEur, 2)}
@@ -4909,7 +4916,12 @@ export function WorkCareerView({
                 )}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {inspectingPayslip.company || savedProfile.companyName || 'Datore di Lavoro'}
+                {(inspectingPayslip.company &&
+                !isCorruptedPayslipCompanyLabel(inspectingPayslip.company)
+                  ? inspectingPayslip.company
+                  : undefined) ||
+                  savedProfile.companyName ||
+                  'Datore di Lavoro'}
                 {inspectingPayslip.paymentDate ? ` · Pagamento ${inspectingPayslip.paymentDate}` : ''}
                 {inspectingPayslip.ibanMasked ? ` · IBAN ${inspectingPayslip.ibanMasked}` : ''}
               </p>

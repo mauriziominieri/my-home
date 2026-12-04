@@ -1464,6 +1464,143 @@ export function parseGenericElectricityPdfText(
   };
 }
 
+export type WaterReadingType = 'reale' | 'autolettura' | 'stimata';
+
+export function extractWaterReadingType(
+  bill: Pick<WaterBillRecord, 'note'> | string | undefined
+): WaterReadingType | null {
+  const note = typeof bill === 'string' ? bill : bill?.note || '';
+  const trimmed = note.trim();
+  if (!trimmed) return null;
+  if (
+    /(?:^|[·|,;\s])(?:lettura\s+stimat[ae]|consum[oi]\s+stimat[oi]|stima\s*\(acconto\)|\(acconto\))/i.test(
+      trimmed
+    )
+  ) {
+    return 'stimata';
+  }
+  if (/(?:^|[·|,;\s])autolettura(?:\s+reale)?\b/i.test(trimmed)) {
+    return 'autolettura';
+  }
+  if (/(?:^|[·|,;\s])(?:lettura\s+real[ei]|lettura\s+effettiv[ae]|lettura\s+rilevat[ae])\b/i.test(trimmed)) {
+    return 'reale';
+  }
+  return null;
+}
+
+export function classifyWaterReadingFromPdf(
+  text: string,
+  usedEstimatedMc = false
+): WaterReadingType | null {
+  const rawLines = text
+    .split(/\r?\n/)
+    .map((ln) => ln.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  const promoAutoletturaRx =
+    /\b(?:prossim[ao]\s+autolettur[ae]|finestra(?:\s+utile)?\s+(?:di\s+)?autolettur[ae]|comunic(?:a|are)\s+(?:l['’]?\s*)?autolettur[ae]|puoi\s+(?:inviare|comunicare)\s+(?:l['’]?\s*)?autolettur[ae]|come\s+inviare\s+(?:l['’]?\s*)?autolettur[ae]|modalit[aà]\s+(?:di\s+)?autolettur[ae]|numero\s+verde|sportello\s+online|myacegas)\b/i;
+  const historicalContextRx =
+    /\b(?:storico|ultimi\s+12\s+mesi|media\s+annua|grafico\s+consumi|consumo\s+annuo)\b/i;
+  const dateRx = /\b\d{1,2}[./-]\d{1,2}[./-](?:20\d{2}|\d{2})\b/;
+
+  const explicitStimataRx =
+    /\b(?:consum[oi]\s+stimat[oi]|lettur[ae]\s+stimat[ae]|consumo\s+in\s+acconto|fatturazion[ae]\s+stimat[ae]|stima\s+(?:dei\s+)?consumi|mc\s+stimati|m[³3]\s+stimati|lettura\s+presunt[ae]|consumo\s+presunto|tipo(?:logia)?\s+(?:di\s+)?lettura\s*[:\-]?\s*stimat[ao]|bolletta\s+(?:in|di)\s+acconto)\b/i;
+  const explicitAutoletturaRx =
+    /\b(?:tipo(?:logia)?\s+(?:di\s+)?lettura\s*[:\-]?\s*autolettura|autolettura\s+(?:del|client[ei]|accettata|validata|acquisita|rilevata|dichiarata|comunicata)|lettura\s+(?:da\s+)?autolettura|lettura\s+(?:comunicata\s+dal\s+)?client[ei])\b/i;
+  const explicitRealeRx =
+    /\b(?:lettur[ae]\s+(?:real[ei]|effettiv[ae]|rilevat[ae]|del\s+letturista|verificat[ae]|iniziale|di\s+subentro)|rilevazione\s+(?:diretta|telelettura)|telelettura|tipo(?:logia)?\s+(?:di\s+)?lettura\s*[:\-]?\s*(?:real[ei]|effettiv[ae]|rilevat[ae]|distributore|operatore)|consum[oi]\s+(?:effettiv[oi]|rilevat[oi]|real[ei])(?:\s+nel\s+periodo)?)\b/i;
+
+  const datedReadingTypes: WaterReadingType[] = [];
+  let hasEstimatedCurrent = false;
+  let hasAutoletturaCurrent = false;
+  let hasRealeCurrent = false;
+
+  for (const ln of rawLines) {
+    if (historicalContextRx.test(ln)) continue;
+    const isPromoAutolettura = promoAutoletturaRx.test(ln);
+
+    if (explicitStimataRx.test(ln)) {
+      hasEstimatedCurrent = true;
+    }
+    if (!isPromoAutolettura && explicitAutoletturaRx.test(ln)) {
+      hasAutoletturaCurrent = true;
+    }
+    if (explicitRealeRx.test(ln)) {
+      hasRealeCurrent = true;
+    }
+
+    if (dateRx.test(ln)) {
+      const hasStima = /\bstimat[aoie]\b|\bacconto\b/i.test(ln);
+      const hasAuto = !isPromoAutolettura && /\bautolettur[ae]\b/i.test(ln);
+      const hasReale = /\b(?:real[ei]|effettiv[ae]|rilevat[ae]|telelettura|subentro)\b/i.test(ln);
+      if (hasAuto && !hasStima) {
+        hasAutoletturaCurrent = true;
+        datedReadingTypes.push('autolettura');
+      } else if (hasStima && !hasReale) {
+        hasEstimatedCurrent = true;
+        datedReadingTypes.push('stimata');
+      } else if (hasReale && !hasStima) {
+        hasRealeCurrent = true;
+        datedReadingTypes.push('reale');
+      }
+    }
+  }
+
+  const lastDated =
+    datedReadingTypes.length > 0 ? datedReadingTypes[datedReadingTypes.length - 1] : null;
+  const hasConguaglio = /\bconguaglio\b/i.test(text);
+
+  if (usedEstimatedMc) {
+    if (hasConguaglio && (lastDated === 'reale' || lastDated === 'autolettura')) {
+      return lastDated;
+    }
+    return 'stimata';
+  }
+  if (lastDated) {
+    return lastDated;
+  }
+  if (hasEstimatedCurrent && !hasConguaglio) {
+    return 'stimata';
+  }
+  if (hasAutoletturaCurrent) {
+    return 'autolettura';
+  }
+  if (hasRealeCurrent) {
+    return 'reale';
+  }
+  if (hasEstimatedCurrent) {
+    return 'stimata';
+  }
+  return null;
+}
+
+export function mergeWaterReadingIntoNote(
+  existingNote: string | undefined,
+  readingType: WaterReadingType | null
+): string | undefined {
+  const cleanedExisting = (existingNote || '')
+    .replace(
+      /(?:^|\s*·\s*)(?:Lettura\s+stimat[ae](?:\s*\(acconto\))?|Autolettura(?:\s+reale)?|Lettura\s+(?:real[ei]|effettiv[ae]|rilevat[ae]))(?=\s*(?:·|$))/gi,
+      ''
+    )
+    .replace(/^[\s·]+|[\s·]+$/g, '')
+    .trim();
+
+  if (!readingType) {
+    return cleanedExisting ? cleanedExisting.slice(0, 240) : undefined;
+  }
+
+  const prefix =
+    readingType === 'stimata'
+      ? 'Lettura stimata (acconto)'
+      : readingType === 'autolettura'
+        ? 'Autolettura reale'
+        : 'Lettura reale';
+
+  const combined = cleanedExisting ? `${prefix} · ${cleanedExisting}` : prefix;
+  return combined.slice(0, 240);
+}
+
 function parseGenericWaterPdfTextDetailed(
   text: string,
   fileName: string,
@@ -1473,6 +1610,7 @@ function parseGenericWaterPdfTextDetailed(
   confidence: 'alta' | 'media' | 'manuale';
   issueIsExplicit: boolean;
   usedEstimatedMc: boolean;
+  readingType: WaterReadingType | null;
 } {
   const invPatterns = [
     /(?:fattura|bolletta|documento)\s*(?:elettronica)?\s*(?:n\.?|numero|n°)\s*[:#]?\s*([A-Z0-9/_-]{4,35})/i,
@@ -1597,6 +1735,7 @@ function parseGenericWaterPdfTextDetailed(
   };
 
   const { cubicMeters, usedEstimatedMc } = extractWaterCubicMeters(text);
+  const readingType = classifyWaterReadingFromPdf(text, usedEstimatedMc);
 
   const fixedMatch = text.match(/quota\s+fissa[^\n\r]{0,50}?([\d.,]+)\s*€?/i);
   const fixedCostEur = fixedMatch ? Math.round(parseItNumber(fixedMatch[1]) * 100) / 100 : 0;
@@ -1609,6 +1748,10 @@ function parseGenericWaterPdfTextDetailed(
     : (baseName || `H2O_${Date.now().toString().slice(-6)}`).slice(0, 40);
 
   const hits = [totalPaid > 0, cubicMeters > 0, Boolean(matchedInvoice)].filter(Boolean).length;
+  const note =
+    mergeWaterReadingIntoNote(`Importata da ${fileName}`, readingType) ||
+    `Importata da ${fileName}`.slice(0, 240);
+
   return {
     bill: {
       invoiceNumber,
@@ -1618,11 +1761,12 @@ function parseGenericWaterPdfTextDetailed(
       cubicMeters,
       fixedCostEur,
       totalPaid,
-      note: `Importata da ${fileName}`.slice(0, 240),
+      note,
     },
     confidence: hits >= 2 ? 'alta' : hits === 1 ? 'media' : 'manuale',
     issueIsExplicit: issueInfo.isExplicit,
     usedEstimatedMc,
+    readingType,
   };
 }
 
@@ -1683,6 +1827,10 @@ export function analyzeWaterBillPdfText(
       existing.cubicMeters === 4 ||
       (parsedInfo.usedEstimatedMc && Math.abs(parsed.cubicMeters - existing.cubicMeters) > 0.09));
 
+  const nextNote = parsedInfo.readingType
+    ? mergeWaterReadingIntoNote(existing.note, parsedInfo.readingType)
+    : existing.note;
+
   const updated: Omit<WaterBillRecord, 'id'> = {
     invoiceNumber: existing.invoiceNumber || parsed.invoiceNumber,
     pdfFileKey: existing.pdfFileKey,
@@ -1692,7 +1840,7 @@ export function analyzeWaterBillPdfText(
     cubicMeters: shouldUpdateCubicMeters ? parsed.cubicMeters : existing.cubicMeters,
     fixedCostEur: existing.fixedCostEur > 0 ? existing.fixedCostEur : parsed.fixedCostEur,
     totalPaid: existing.totalPaid > 0 ? existing.totalPaid : parsed.totalPaid,
-    note: existing.note,
+    note: nextNote,
   };
 
   const changed =
@@ -1700,7 +1848,8 @@ export function analyzeWaterBillPdfText(
     updated.issueDate !== existing.issueDate ||
     updated.year !== existing.year ||
     updated.cubicMeters !== existing.cubicMeters ||
-    (existing.fixedCostEur === 0 && updated.fixedCostEur > 0);
+    (existing.fixedCostEur === 0 && updated.fixedCostEur > 0) ||
+    (updated.note || '') !== (existing.note || '');
 
   return { changed, updated };
 }

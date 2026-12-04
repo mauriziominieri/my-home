@@ -619,6 +619,7 @@ import {
   getCedolinoHolder,
   getOfficialCareerDocKind,
   isCedolinoDocument,
+  isCorruptedPayslipCompanyLabel,
   isOfficialCareerDocument,
   OfficialCareerDocKind,
   parsePayslipDocumentText,
@@ -6306,9 +6307,59 @@ export default function App() {
     const rawProfileArt = latestHomeArticlesRef.current.find(
       (a) => isWorkProfileArticle(a) && a.id === getWorkProfileDocId(holder)
     );
-    const holderProfileCompany = rawProfileArt
+    const rawProfileCompany = rawProfileArt
       ? articleToWorkProfile(rawProfileArt, holder).companyName
       : undefined;
+    const holderProfileCompany =
+      rawProfileCompany &&
+      rawProfileCompany !== 'Datore di Lavoro' &&
+      !isCorruptedPayslipCompanyLabel(rawProfileCompany)
+        ? rawProfileCompany
+        : undefined;
+    const siblingHolderCompany = existingPayslips.find(
+      (p) =>
+        p.holder === holder &&
+        p.company &&
+        p.company !== 'Datore di Lavoro' &&
+        !isCorruptedPayslipCompanyLabel(p.company)
+    )?.company;
+    const cleanFinCompany =
+      fin.company &&
+      fin.company !== 'Datore di Lavoro' &&
+      !isCorruptedPayslipCompanyLabel(fin.company)
+        ? fin.company
+        : undefined;
+    const cleanDocProvider =
+      docRecord.provider &&
+      docRecord.provider !== 'Datore di Lavoro' &&
+      !isCorruptedPayslipCompanyLabel(docRecord.provider)
+        ? docRecord.provider
+        : undefined;
+    const cleanConfiguredCompany =
+      holderConfiguredCompany &&
+      holderConfiguredCompany !== 'Datore di Lavoro' &&
+      !isCorruptedPayslipCompanyLabel(holderConfiguredCompany)
+        ? holderConfiguredCompany
+        : undefined;
+    const cleanExistingCompany =
+      existingMatch?.company &&
+      existingMatch.company !== 'Datore di Lavoro' &&
+      !isCorruptedPayslipCompanyLabel(existingMatch.company)
+        ? existingMatch.company
+        : undefined;
+    const preferConfiguredOverParsed = Boolean(
+      cleanConfiguredCompany &&
+        (!cleanFinCompany ||
+          cleanFinCompany.toLowerCase().includes(cleanConfiguredCompany.toLowerCase()))
+    );
+    const resolvedCompany = preferConfiguredOverParsed
+      ? cleanConfiguredCompany
+      : cleanFinCompany ||
+        cleanDocProvider ||
+        cleanConfiguredCompany ||
+        holderProfileCompany ||
+        siblingHolderCompany ||
+        cleanExistingCompany;
 
     const entry: Omit<WorkPayslipEntry, 'id'> = {
       holder,
@@ -6340,14 +6391,7 @@ export default function App() {
       ytdGrossEur: fin.ytdGrossEur,
       ytdInpsEur: fin.ytdInpsEur,
       ytdIrpefEur: fin.ytdIrpefEur,
-      company:
-        fin.company && fin.company !== 'Datore di Lavoro'
-          ? fin.company
-          : docRecord.provider && docRecord.provider !== 'Datore di Lavoro'
-            ? docRecord.provider
-            : holderConfiguredCompany && holderConfiguredCompany !== 'Datore di Lavoro'
-              ? holderConfiguredCompany
-              : holderProfileCompany || existingMatch?.company,
+      company: resolvedCompany,
       contractType: fin.contractType,
       ccnlName: fin.ccnlName,
       level: fin.level,
@@ -7170,12 +7214,30 @@ export default function App() {
       const targetHolder: WorkHolderId = payslipMeta.holder || preferredHolder;
       const docTitle = payslipMeta.title || `Cedolino · ${formatCedolinoHolderLabel(targetHolder)}`;
       const holderConfiguredProvider = resolveCedolinoHolderConfigs(recurringDocsConfig)[targetHolder]?.provider;
-      const effectiveProvider =
-        payslipMeta.provider && payslipMeta.provider !== 'Datore di Lavoro'
+      const cleanParsedProvider =
+        payslipMeta.provider &&
+        payslipMeta.provider !== 'Datore di Lavoro' &&
+        !isCorruptedPayslipCompanyLabel(payslipMeta.provider)
           ? payslipMeta.provider
-          : holderConfiguredProvider && holderConfiguredProvider !== 'Datore di Lavoro'
-            ? holderConfiguredProvider
-            : workProfiles[targetHolder]?.companyName || 'Datore di Lavoro';
+          : undefined;
+      const cleanConfiguredProvider =
+        holderConfiguredProvider &&
+        holderConfiguredProvider !== 'Datore di Lavoro' &&
+        !isCorruptedPayslipCompanyLabel(holderConfiguredProvider)
+          ? holderConfiguredProvider
+          : undefined;
+      const cleanProfileCompany =
+        workProfiles[targetHolder]?.companyName &&
+        !isCorruptedPayslipCompanyLabel(workProfiles[targetHolder]?.companyName)
+          ? workProfiles[targetHolder]?.companyName
+          : undefined;
+      const effectiveProvider =
+        (cleanConfiguredProvider &&
+        (!cleanParsedProvider ||
+          cleanParsedProvider.toLowerCase().includes(cleanConfiguredProvider.toLowerCase()))
+          ? cleanConfiguredProvider
+          : cleanParsedProvider || cleanConfiguredProvider || cleanProfileCompany) ||
+        'Datore di Lavoro';
       const uploadedDoc = await handleUploadLinkedDocument(
         {
           title: docTitle.slice(0, 80),
@@ -7846,6 +7908,7 @@ export default function App() {
     const candidates = cedolinoDocuments.filter((d) => {
       if (!d.attachmentKey) return false;
       if (cedolinoAutoSyncAttemptedRef.current.has(d.id)) return false;
+      if (isCorruptedPayslipCompanyLabel(d.provider)) return true;
       const existing = payslipBySourceId.get(d.id);
       if (!existing) return true;
       return payslipNeedsDeepUpgrade(existing);
@@ -7861,11 +7924,16 @@ export default function App() {
     void (async () => {
       try {
         const batchItems: { entry: Omit<WorkPayslipEntry, 'id'>; id?: string }[] = [];
-        const docTitleUpgrades: { docRec: HomeDocumentRecord; nextTitle: string }[] = [];
+        const docMetaUpgrades: {
+          docRec: HomeDocumentRecord;
+          nextTitle?: string;
+          nextProvider?: string;
+        }[] = [];
         for (const docRec of candidates) {
           const built = await buildDeepPayslipFromSource(docRec);
           if (built) {
             batchItems.push(built);
+            let nextTitle: string | undefined;
             if (
               (built.entry.specialTag === 'Tredicesima' ||
                 built.entry.specialTag === 'Quattordicesima') &&
@@ -7873,28 +7941,45 @@ export default function App() {
                 (docRec.title || '').trim()
               )
             ) {
-              const nextTitle = formatCedolinoTitle({
+              const candTitle = formatCedolinoTitle({
                 month: built.entry.month,
                 year: built.entry.year,
                 specialTag: built.entry.specialTag,
                 holder: built.entry.holder,
               });
-              if (nextTitle && nextTitle !== docRec.title) {
-                docTitleUpgrades.push({ docRec, nextTitle });
+              if (candTitle && candTitle !== docRec.title) {
+                nextTitle = candTitle;
               }
+            }
+            let nextProvider: string | undefined;
+            const builtCompany = built.entry.company;
+            const validBuiltCompany =
+              builtCompany &&
+              builtCompany !== 'Datore di Lavoro' &&
+              !isCorruptedPayslipCompanyLabel(builtCompany)
+                ? builtCompany
+                : undefined;
+            if (isCorruptedPayslipCompanyLabel(docRec.provider)) {
+              nextProvider = validBuiltCompany || 'Datore di Lavoro';
+            } else if (docRec.provider === 'Datore di Lavoro' && validBuiltCompany) {
+              nextProvider = validBuiltCompany;
+            }
+            if (nextTitle || nextProvider) {
+              docMetaUpgrades.push({ docRec, nextTitle, nextProvider });
             }
           }
         }
         if (batchItems.length > 0) {
           await handleBatchUpsertWorkPayslips(batchItems);
         }
-        for (const upg of docTitleUpgrades) {
+        for (const upg of docMetaUpgrades) {
           const { id: docId, ...docRest } = upg.docRec;
           await handleUpdateArticle(
             docId,
             homeDocumentToArticlePayload({
               ...docRest,
-              title: upg.nextTitle,
+              ...(upg.nextTitle ? { title: upg.nextTitle } : {}),
+              ...(upg.nextProvider ? { provider: upg.nextProvider } : {}),
             })
           );
         }

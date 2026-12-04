@@ -170,6 +170,7 @@ import {
   getCedolinoHolder,
   getOfficialCareerDocKind,
   isCedolinoDocument,
+  isCorruptedPayslipCompanyLabel,
   isOfficialCareerDocument,
   ITALIAN_MONTHS,
   parseCedolinoHolderFromRef,
@@ -1750,12 +1751,24 @@ export function DocumentsView({
       : undefined;
     setTitle(resolvedTitle);
     setCategory('Identità & Fisco');
-    setProvider(
-      parsed.provider && parsed.provider !== 'Datore di Lavoro'
+    const cleanParsedProvider =
+      parsed.provider &&
+      parsed.provider !== 'Datore di Lavoro' &&
+      !isCorruptedPayslipCompanyLabel(parsed.provider)
         ? parsed.provider
-        : (holderConfiguredProvider && holderConfiguredProvider !== 'Datore di Lavoro'
-            ? holderConfiguredProvider
-            : templateProvider) || 'Datore di Lavoro'
+        : undefined;
+    const cleanConfiguredProvider =
+      holderConfiguredProvider &&
+      holderConfiguredProvider !== 'Datore di Lavoro' &&
+      !isCorruptedPayslipCompanyLabel(holderConfiguredProvider)
+        ? holderConfiguredProvider
+        : undefined;
+    setProvider(
+      (cleanConfiguredProvider &&
+      (!cleanParsedProvider ||
+        cleanParsedProvider.toLowerCase().includes(cleanConfiguredProvider.toLowerCase()))
+        ? cleanConfiguredProvider
+        : cleanParsedProvider || cleanConfiguredProvider || templateProvider) || 'Datore di Lavoro'
     );
     setIssueDate(parsed.issueDate || '');
     setExpiryDate('');
@@ -1843,12 +1856,25 @@ export function DocumentsView({
         const holderConfiguredProvider = resolvedHolder
           ? cedolinoHolderConfigs[resolvedHolder].provider
           : undefined;
-        const finalProvider =
-          effectiveParsed.provider && effectiveParsed.provider !== 'Datore di Lavoro'
+        const cleanParsedProvider =
+          effectiveParsed.provider &&
+          effectiveParsed.provider !== 'Datore di Lavoro' &&
+          !isCorruptedPayslipCompanyLabel(effectiveParsed.provider)
             ? effectiveParsed.provider
-            : (holderConfiguredProvider && holderConfiguredProvider !== 'Datore di Lavoro'
-                ? holderConfiguredProvider
-                : template.provider) || 'Datore di Lavoro';
+            : undefined;
+        const cleanConfiguredProvider =
+          holderConfiguredProvider &&
+          holderConfiguredProvider !== 'Datore di Lavoro' &&
+          !isCorruptedPayslipCompanyLabel(holderConfiguredProvider)
+            ? holderConfiguredProvider
+            : undefined;
+        const finalProvider =
+          (cleanConfiguredProvider &&
+          (!cleanParsedProvider ||
+            cleanParsedProvider.toLowerCase().includes(cleanConfiguredProvider.toLowerCase()))
+            ? cleanConfiguredProvider
+            : cleanParsedProvider || cleanConfiguredProvider || template.provider) ||
+          'Datore di Lavoro';
         await onAddDocument(
           {
             title: resolvedTitle,
@@ -6417,18 +6443,23 @@ export function DocumentsView({
                   ? formatScopedDocumentTitle(doc.title, origin.groupTitle)
                   : doc.title;
               const displayNotes = formatDisplayDocumentNotes(doc.notes);
+              const cedHolderForRow = isCedolinoDocument(doc) ? getCedolinoHolder(doc) : null;
+              const displayProvider =
+                cedHolderForRow && isCorruptedPayslipCompanyLabel(doc.provider)
+                  ? cedolinoHolderConfigs[cedHolderForRow]?.provider || 'Datore di Lavoro'
+                  : doc.provider;
               const providerRedundantInGroup =
                 hideLinkedProduct &&
                 origin.isApplianceOrArticle &&
-                Boolean(doc.provider?.trim()) &&
+                Boolean(displayProvider?.trim()) &&
                 origin.groupTitle
                   .toLowerCase()
-                  .startsWith(doc.provider.trim().toLowerCase());
+                  .startsWith(displayProvider.trim().toLowerCase());
               const showCategoryInMeta =
                 !(hideLinkedProduct && origin.isApplianceOrArticle) ||
                 (doc.category !== 'Altro' && doc.category !== origin.attachmentTypeLabel);
               const metaItems: string[] = [];
-              if (!providerRedundantInGroup && doc.provider) metaItems.push(doc.provider);
+              if (!providerRedundantInGroup && displayProvider) metaItems.push(displayProvider);
               if (origin.isApplianceOrArticle && !hideLinkedProduct) {
                 metaItems.push(origin.groupTitle);
               } else if (showCategoryInMeta) {
@@ -6774,53 +6805,64 @@ export function DocumentsView({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        {!providerRedundantInGroup && doc.provider && (
-                          <span className="font-medium text-slate-700 dark:text-slate-300">
-                            {doc.provider}
-                          </span>
-                        )}
-                        {showCategoryInMeta && (
-                          <>
-                            {!providerRedundantInGroup && doc.provider && (
-                              <span aria-hidden="true">·</span>
-                            )}
-                            <span>{doc.category}</span>
-                          </>
-                        )}
-                        {!hideLinkedOriginColumn && origin.isApplianceOrArticle && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-slate-700 dark:text-slate-300">
-                              {origin.groupTitle}
-                            </span>
-                          </>
-                        )}
-                        {origin.attachmentTypeLabel && (
-                          <>
-                            {(showCategoryInMeta || (!providerRedundantInGroup && doc.provider)) && (
-                              <span aria-hidden="true">·</span>
-                            )}
-                            <span>{origin.attachmentTypeLabel}</span>
-                          </>
-                        )}
-                        {!origin.isApplianceOrArticle && origin.key === 'macchina' && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{origin.label}</span>
-                          </>
-                        )}
-                        {showCedolinoHolderMeta && (
-                          <>
-                            {(showCategoryInMeta ||
-                              (!providerRedundantInGroup && doc.provider) ||
-                              Boolean(origin.attachmentTypeLabel)) && (
-                              <span aria-hidden="true">·</span>
-                            )}
-                            <span className="font-semibold text-brand-700 dark:text-brand-300">
-                              {cedolinoHolderLabel}
-                            </span>
-                          </>
-                        )}
+                        {(() => {
+                          const cedHolder = isCedolinoDocument(doc) ? getCedolinoHolder(doc) : null;
+                          const displayProv =
+                            cedHolder && isCorruptedPayslipCompanyLabel(doc.provider)
+                              ? cedolinoHolderConfigs[cedHolder]?.provider || 'Datore di Lavoro'
+                              : doc.provider;
+                          return (
+                            <>
+                              {!providerRedundantInGroup && displayProv && (
+                                <span className="font-medium text-slate-700 dark:text-slate-300">
+                                  {displayProv}
+                                </span>
+                              )}
+                              {showCategoryInMeta && (
+                                <>
+                                  {!providerRedundantInGroup && displayProv && (
+                                    <span aria-hidden="true">·</span>
+                                  )}
+                                  <span>{doc.category}</span>
+                                </>
+                              )}
+                              {!hideLinkedOriginColumn && origin.isApplianceOrArticle && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-slate-700 dark:text-slate-300">
+                                    {origin.groupTitle}
+                                  </span>
+                                </>
+                              )}
+                              {origin.attachmentTypeLabel && (
+                                <>
+                                  {(showCategoryInMeta || (!providerRedundantInGroup && displayProv)) && (
+                                    <span aria-hidden="true">·</span>
+                                  )}
+                                  <span>{origin.attachmentTypeLabel}</span>
+                                </>
+                              )}
+                              {!origin.isApplianceOrArticle && origin.key === 'macchina' && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{origin.label}</span>
+                                </>
+                              )}
+                              {showCedolinoHolderMeta && (
+                                <>
+                                  {(showCategoryInMeta ||
+                                    (!providerRedundantInGroup && displayProv) ||
+                                    Boolean(origin.attachmentTypeLabel)) && (
+                                    <span aria-hidden="true">·</span>
+                                  )}
+                                  <span className="font-semibold text-brand-700 dark:text-brand-300">
+                                    {cedolinoHolderLabel}
+                                  </span>
+                                </>
+                              )}
+                            </>
+                          );
+                        })()}
                         {cleanRef && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -7177,24 +7219,35 @@ export function DocumentsView({
                       <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
                         {scopedTitle}
                       </h3>
-                      {(!providerRedundantInGrid || showCedolinoHolderGrid || cleanRef || doc.issueDate) && (
-                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                          {!providerRedundantInGrid && doc.provider && (
-                            <span className="font-medium text-brand-700 dark:text-brand-300">
-                              {doc.provider}
-                            </span>
-                          )}
-                          {showCedolinoHolderGrid
-                            ? `${!providerRedundantInGrid && doc.provider ? ' · ' : ''}${cedolinoHolderLabel}`
-                            : ''}
-                          {cleanRef
-                            ? `${!providerRedundantInGrid && doc.provider || showCedolinoHolderGrid ? ' · ' : ''}#${cleanRef}`
-                            : ''}
-                          {doc.issueDate
-                            ? `${!providerRedundantInGrid && doc.provider || showCedolinoHolderGrid || cleanRef ? ' · ' : ''}${doc.issueDate}`
-                            : ''}
-                        </div>
-                      )}
+                      {(() => {
+                        const cedHolderGrid = isCedolinoDocument(doc) ? getCedolinoHolder(doc) : null;
+                        const displayProvGrid =
+                          cedHolderGrid && isCorruptedPayslipCompanyLabel(doc.provider)
+                            ? cedolinoHolderConfigs[cedHolderGrid]?.provider || 'Datore di Lavoro'
+                            : doc.provider;
+                        const hasGridProv = !providerRedundantInGrid && Boolean(displayProvGrid);
+                        if (!(hasGridProv || showCedolinoHolderGrid || cleanRef || doc.issueDate)) {
+                          return null;
+                        }
+                        return (
+                          <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            {hasGridProv && (
+                              <span className="font-medium text-brand-700 dark:text-brand-300">
+                                {displayProvGrid}
+                              </span>
+                            )}
+                            {showCedolinoHolderGrid
+                              ? `${hasGridProv ? ' · ' : ''}${cedolinoHolderLabel}`
+                              : ''}
+                            {cleanRef
+                              ? `${hasGridProv || showCedolinoHolderGrid ? ' · ' : ''}#${cleanRef}`
+                              : ''}
+                            {doc.issueDate
+                              ? `${hasGridProv || showCedolinoHolderGrid || cleanRef ? ' · ' : ''}${doc.issueDate}`
+                              : ''}
+                          </div>
+                        );
+                      })()}
                       {expiryNotice && (
                         <div
                           className={`text-[11px] font-medium tabular-nums ${

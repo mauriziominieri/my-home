@@ -641,6 +641,34 @@ function findMatchingDateInText(text: string, year: number, month: number): stri
   return null;
 }
 
+export function isCorruptedPayslipCompanyLabel(raw?: string): boolean {
+  const s = (raw || '').replace(/\s+/g, ' ').trim();
+  if (!s) return false;
+  if (
+    /\b(?:figli|coniuge|altri\s*fam|imp\.?\s*lorda|detraz\.?\s*mese|lav\.?\s*dip|n\.?\s*gg\.?\s*detr|totale\s*totale|dati\s*fiscali|altri\s*dati|imponibile|trattenute|competenze|netto\s*a\s*pagare|cod\.?\s*fisc|pos\.?\s*inail|aliquota\s*irpef|scaglione)\b/i.test(
+      s
+    )
+  ) {
+    return true;
+  }
+  if (/\d{1,3}(?:\.\d{3})*,\d{2}/.test(s)) return true;
+  if (
+    /\bmese\b/i.test(s) &&
+    /\b\d+\b/.test(s) &&
+    !/\b(?:s\.?\s*r\.?\s*l|s\.?\s*p\.?\s*a|s\.?\s*a\.?\s*s|s\.?\s*n\.?\s*c)\b/i.test(s)
+  ) {
+    return true;
+  }
+  if (
+    /^(?:cedolino|busta|paga|mese|periodo|dipendente|matricola|azienda|datore\s*di\s*lavoro|societ[aà])$/i.test(
+      s
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function extractPayslipEmployerProvider(rawText: string, normalizedHay: string): string {
   if (
     /\bnoipa\b|\bministero\s+(?:dell['’]?\s*)?istruzione|\bm\.?i\.?m\.?\b|\bmiur\b/.test(
@@ -653,24 +681,12 @@ function extractPayslipEmployerProvider(rawText: string, normalizedHay: string):
   const lines = rawText
     .split(/\r?\n+/)
     .map((l) => l.replace(/\s+/g, ' ').trim())
-    .filter((l) => l.length >= 3 && l.length <= 90);
+    .filter((l) => l.length >= 3 && l.length <= 120);
 
-  for (const line of lines.slice(0, 45)) {
-    const labelMatch = line.match(
-      /^(?:azienda|ragione\s*sociale|datore\s*di\s*lavoro|societ[aà]|ditta|ente|amministrazione)\s*[:\-–]?\s+(.+)$/i
-    );
-    if (labelMatch?.[1]) {
-      const candidate = labelMatch[1]
-        .replace(/\b(?:p\.?\s*iva|c\.?\s*f\.?|cod\.?\s*fisc\.?).*$/i, '')
-        .trim();
-      if (
-        candidate.length >= 3 &&
-        !/^(?:cedolino|busta|paga|mese|periodo|dipendente|matricola)/i.test(candidate)
-      ) {
-        return candidate.slice(0, 80);
-      }
-    }
+  const sliceLines = lines.slice(0, 75);
 
+  // Pass 1: Explicit public school or corporate legal entity (even if address/CF follows on same line)
+  for (const line of sliceLines) {
     if (
       /\b(?:istituto\s+comprensivo|i\.?\s*c\.?\s+[a-z]|scuola\s+secondaria|istituto\s+d['’]?\s*istruzione)\b/i.test(
         line
@@ -679,17 +695,41 @@ function extractPayslipEmployerProvider(rawText: string, normalizedHay: string):
       return 'Ministero Istruzione e Merito (NoiPA)';
     }
 
+    const stripped = line
+      .replace(/\b(?:p\.?\s*iva|c\.?\s*f\.?|cod\.?\s*fisc\.?|matricola|inps|inail|via|viale|piazza|corso)\b.*$/i, '')
+      .trim();
+
+    const legalMatch = stripped.match(
+      /^(.{2,65}?\b(?:s\.?\s*r\.?\s*l\.?\s*s?|s\.?\s*p\.?\s*a\.?|s\.?\s*a\.?\s*s\.?|s\.?\s*n\.?\s*c\.?|s\.?\s*c\.?\s*a\.?\s*r\.?\s*l\.?|societ[aà]\s+cooperativa)\.?)(?:\s|$)/i
+    );
     if (
-      /\b(?:s\.?\s*r\.?\s*l\.?\s*s?|s\.?\s*p\.?\s*a\.?|s\.?\s*a\.?\s*s\.?|s\.?\s*n\.?\s*c\.?|s\.?\s*c\.?\s*a\.?\s*r\.?\s*l\.?|societ[aà]\s+cooperativa)\b\.?$/i.test(
-        line
-      ) &&
-      !/studio|consulente|elaborazione\s*paghe|software|zucchetti|teamsystem/i.test(line)
+      legalMatch?.[1] &&
+      !/studio|consulente|elaborazione\s*paghe|software|zucchetti|teamsystem|edenred/i.test(
+        legalMatch[1]
+      )
     ) {
-      const cleaned = line
-        .replace(/\b(?:p\.?\s*iva|c\.?\s*f\.?).*$/i, '')
-        .trim();
-      if (cleaned.length >= 4 && cleaned.length <= 75) {
+      const cleaned = legalMatch[1].replace(/^(?:azienda|ragione\s*sociale|ditta)\s*[:\-–]?\s+/i, '').trim();
+      if (cleaned.length >= 4 && cleaned.length <= 75 && !isCorruptedPayslipCompanyLabel(cleaned)) {
         return cleaned;
+      }
+    }
+  }
+
+  // Pass 2: Explicit labeled employer lines (require separator OR strict non-table candidate)
+  for (const line of sliceLines) {
+    const labelMatch = line.match(
+      /^(?:ragione\s*sociale|datore\s*di\s*lavoro|azienda|societ[aà]|ditta|ente|amministrazione)\s*[:\-–]\s+(.+)$/i
+    );
+    if (labelMatch?.[1]) {
+      const candidate = labelMatch[1]
+        .replace(/\b(?:p\.?\s*iva|c\.?\s*f\.?|cod\.?\s*fisc\.?).*$/i, '')
+        .trim();
+      if (
+        candidate.length >= 3 &&
+        candidate.length <= 75 &&
+        !isCorruptedPayslipCompanyLabel(candidate)
+      ) {
+        return candidate;
       }
     }
   }

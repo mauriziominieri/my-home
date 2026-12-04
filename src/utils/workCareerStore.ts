@@ -17,6 +17,7 @@ import {
   formatCedolinoHolderLabel,
   formatSlashDateParts,
   getOfficialCareerDocKind,
+  isCorruptedPayslipCompanyLabel,
   ITALIAN_MONTHS,
   ITALIAN_MONTHS_SHORT,
   looksLikeCertificazioneUnicaText,
@@ -25,7 +26,7 @@ import {
 } from './recurringDocuments';
 
 export const SYSTEM_ROOM_LAVORO = '__lavoro__';
-export const CURRENT_PAYSLIP_DEEP_VERSION = 8;
+export const CURRENT_PAYSLIP_DEEP_VERSION = 9;
 export const CURRENT_OFFICIAL_CAREER_SYNC_VERSION = 3;
 
 export function payslipNeedsDeepUpgrade(p: WorkPayslipEntry): boolean {
@@ -52,6 +53,7 @@ export function payslipNeedsDeepUpgrade(p: WorkPayslipEntry): boolean {
     return true;
   }
   if (
+    isCorruptedPayslipCompanyLabel(p.company) ||
     p.lineItems?.some((li) =>
       /^(?:totale\s*totale|lav\.?\s*dip\.?|n\.?\s*gg\.?\s*detr\.)|\b(?:figli|coniuge|imp\.?\s*lorda|detraz\.?\s*mese|dati\s+fiscali|altri\s+dati)\b/i.test(
         li.description.trim()
@@ -2626,12 +2628,19 @@ export function parsePayslipFinancialsFromText(
   if (typeof inpsWorkerEur === 'number') confidenceScore += 10;
   if (meta.year && meta.month) confidenceScore += 10;
 
-  const company =
-    meta.provider && meta.provider !== 'Datore di Lavoro'
+  const cleanMetaProvider =
+    meta.provider &&
+    meta.provider !== 'Datore di Lavoro' &&
+    !isCorruptedPayslipCompanyLabel(meta.provider)
       ? meta.provider
-      : docHint?.provider && docHint.provider !== 'Datore di Lavoro'
-        ? docHint.provider
-        : 'Datore di Lavoro';
+      : undefined;
+  const cleanHintProvider =
+    docHint?.provider &&
+    docHint.provider !== 'Datore di Lavoro' &&
+    !isCorruptedPayslipCompanyLabel(docHint.provider)
+      ? docHint.provider
+      : undefined;
+  const company = cleanMetaProvider || cleanHintProvider || 'Datore di Lavoro';
 
   const cfIdentity = extractBirthGenderFromCodiceFiscale(combinedText, meta.holder);
 

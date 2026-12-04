@@ -63,6 +63,7 @@ import {
   formatCedolinoHolderLabel,
   getCedolinoHolder,
   isCedolinoDocument,
+  isCorruptedPayslipCompanyLabel,
   RecurringDocumentsConfig,
   ResolvedRecurringTemplate,
 } from '../utils/recurringDocuments';
@@ -1163,11 +1164,15 @@ export function DocumentsMobileView({
         ? formatScopedDocumentTitle(doc.title, origin.groupTitle)
         : doc.title;
     const displayNotes = formatDisplayDocumentNotes(doc.notes);
+    const cleanRowProvider =
+      isCedolinoDocument(doc) && isCorruptedPayslipCompanyLabel(doc.provider)
+        ? ''
+        : doc.provider;
     const providerRedundantInGroup =
       hideLinkedProduct &&
       origin.isApplianceOrArticle &&
-      Boolean(doc.provider?.trim()) &&
-      origin.groupTitle.toLowerCase().startsWith(doc.provider.trim().toLowerCase());
+      Boolean(cleanRowProvider?.trim()) &&
+      origin.groupTitle.toLowerCase().startsWith(cleanRowProvider.trim().toLowerCase());
     const showCategoryInMeta =
       !(hideLinkedProduct && origin.isApplianceOrArticle) ||
       (doc.category !== 'Altro' && doc.category !== origin.attachmentTypeLabel);
@@ -1180,7 +1185,7 @@ export function DocumentsMobileView({
       !scopedTitle.toLowerCase().includes(cedolinoHolderLabel.toLowerCase());
 
     const metaItems: string[] = [];
-    if (!providerRedundantInGroup && doc.provider) metaItems.push(doc.provider);
+    if (!providerRedundantInGroup && cleanRowProvider) metaItems.push(cleanRowProvider);
     if (origin.isApplianceOrArticle && !hideLinkedProduct) {
       metaItems.push(origin.groupTitle);
     } else if (showCategoryInMeta) {
