@@ -720,6 +720,7 @@ import {
   articleToWorkProfile,
   buildWorkPayslipDocId,
   computeLockedProfileFromPayslips,
+  CURRENT_OFFICIAL_CAREER_SYNC_VERSION,
   CURRENT_PAYSLIP_DEEP_VERSION,
   getWorkProfileDocId,
   isWorkPayslipArticle,
@@ -7897,11 +7898,19 @@ export default function App() {
       ...(workProfiles.maurizio.syncedCareerDocIds || []),
       ...(workProfiles.roberta.syncedCareerDocIds || []),
     ]);
+    const cuUpgradeNeededIds = new Set<string>();
+    if ((workProfiles.maurizio.officialCareerSyncVersion || 0) < CURRENT_OFFICIAL_CAREER_SYNC_VERSION) {
+      for (const sid of workProfiles.maurizio.syncedCareerDocIds || []) cuUpgradeNeededIds.add(sid);
+    }
+    if ((workProfiles.roberta.officialCareerSyncVersion || 0) < CURRENT_OFFICIAL_CAREER_SYNC_VERSION) {
+      for (const sid of workProfiles.roberta.syncedCareerDocIds || []) cuUpgradeNeededIds.add(sid);
+    }
 
     const candidates = officialCareerDocuments.filter((d) => {
       if (!d.attachmentKey) return false;
       if (officialCareerDocSyncAttemptedRef.current.has(d.id)) return false;
-      return !syncedIds.has(d.id);
+      if (!syncedIds.has(d.id)) return true;
+      return getOfficialCareerDocKind(d) === 'cu_cud' && cuUpgradeNeededIds.has(d.id);
     });
 
     if (candidates.length === 0) return;
@@ -7930,6 +7939,8 @@ export default function App() {
     officialCareerDocuments,
     workProfiles.maurizio.syncedCareerDocIds,
     workProfiles.roberta.syncedCareerDocIds,
+    workProfiles.maurizio.officialCareerSyncVersion,
+    workProfiles.roberta.officialCareerSyncVersion,
     vaultCryptoState.configured,
     vaultCryptoState.unlocked,
     vaultRevision,
@@ -8595,12 +8606,25 @@ export default function App() {
         const hadSynced = (prof.syncedCareerDocIds || []).includes(docId);
         const hadInps = prof.inpsSourceDocId === docId;
         const hadFondo = prof.fondoSourceDocId === docId;
-        if (hadSynced || hadInps || hadFondo) {
+        const hadCuTfr = prof.cuTfrSourceDocId === docId;
+        const hadRalFromDoc = prof.ralHistory.some((r) => r.sourceDocId === docId);
+        if (hadSynced || hadInps || hadFondo || hadCuTfr || hadRalFromDoc) {
           await handleSaveWorkProfile({
             ...prof,
             syncedCareerDocIds: (prof.syncedCareerDocIds || []).filter((sid) => sid !== docId),
+            ...(hadRalFromDoc
+              ? { ralHistory: prof.ralHistory.filter((r) => r.sourceDocId !== docId) }
+              : {}),
             ...(hadInps ? { inpsSourceDocId: undefined, inpsSourceDocLabel: undefined } : {}),
             ...(hadFondo ? { fondoSourceDocId: undefined, fondoSourceDocLabel: undefined } : {}),
+            ...(hadCuTfr
+              ? {
+                  cuTfrAziendaEur: undefined,
+                  cuTfrRefYear: undefined,
+                  cuTfrSourceDocId: undefined,
+                  cuTfrSourceDocLabel: undefined,
+                }
+              : {}),
           });
         }
       }

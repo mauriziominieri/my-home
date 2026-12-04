@@ -13,16 +13,20 @@ import {
 } from '../types/home';
 import {
   detectPayslipHolderFromText,
+  extractCertificazioneUnicaMetadata,
   formatCedolinoHolderLabel,
+  formatSlashDateParts,
   getOfficialCareerDocKind,
   ITALIAN_MONTHS,
   ITALIAN_MONTHS_SHORT,
+  looksLikeCertificazioneUnicaText,
   OfficialCareerDocKind,
   parsePayslipDocumentText,
 } from './recurringDocuments';
 
 export const SYSTEM_ROOM_LAVORO = '__lavoro__';
 export const CURRENT_PAYSLIP_DEEP_VERSION = 7;
+export const CURRENT_OFFICIAL_CAREER_SYNC_VERSION = 2;
 
 export function payslipNeedsDeepUpgrade(p: WorkPayslipEntry): boolean {
   if ((p.deepVersion || 0) < CURRENT_PAYSLIP_DEEP_VERSION) return true;
@@ -175,6 +179,19 @@ export function articleToWorkProfile(
           year: yr,
           ralEur,
           netAnnualEur: sanitizeOptionalMoney(item.netAnnualEur),
+          taxableIrpefEur: sanitizeOptionalMoney(item.taxableIrpefEur),
+          inpsWorkerEur: sanitizeOptionalMoney(item.inpsWorkerEur),
+          irpefPaidEur: sanitizeOptionalMoney(item.irpefPaidEur),
+          regionalSurtaxEur: sanitizeOptionalMoney(item.regionalSurtaxEur),
+          municipalSurtaxEur: sanitizeOptionalMoney(item.municipalSurtaxEur),
+          irpefGrossEur: sanitizeOptionalMoney(item.irpefGrossEur),
+          irpefDeductionsEur: sanitizeOptionalMoney(item.irpefDeductionsEur),
+          tfrAccruedAziendaEur: sanitizeOptionalMoney(item.tfrAccruedAziendaEur),
+          tfrAccruedFondoEur: sanitizeOptionalMoney(item.tfrAccruedFondoEur),
+          welfareBenefitEur: sanitizeOptionalMoney(item.welfareBenefitEur),
+          healthFundEur: sanitizeOptionalMoney(item.healthFundEur),
+          workedDays: sanitizeOptionalMoney(item.workedDays),
+          sourceDocId: item.sourceDocId ? String(item.sourceDocId).trim().slice(0, 80) : undefined,
           company: item.company ? String(item.company).trim().slice(0, 60) : undefined,
           level: item.level ? String(item.level).trim().slice(0, 40) : undefined,
           notes: item.notes ? String(item.notes).trim().slice(0, 120) : undefined,
@@ -258,6 +275,22 @@ export function articleToWorkProfile(
         typeof parsed.inpsSourceDocLabel === 'string' && parsed.inpsSourceDocLabel.trim()
           ? parsed.inpsSourceDocLabel.trim().slice(0, 80)
           : undefined,
+      cuTfrAziendaEur: sanitizeOptionalMoney(parsed.cuTfrAziendaEur),
+      cuTfrRefYear:
+        typeof parsed.cuTfrRefYear === 'number' &&
+        Number.isFinite(parsed.cuTfrRefYear) &&
+        parsed.cuTfrRefYear >= 1990 &&
+        parsed.cuTfrRefYear <= 2060
+          ? Math.round(parsed.cuTfrRefYear)
+          : undefined,
+      cuTfrSourceDocId:
+        typeof parsed.cuTfrSourceDocId === 'string' && parsed.cuTfrSourceDocId.trim()
+          ? parsed.cuTfrSourceDocId.trim().slice(0, 80)
+          : undefined,
+      cuTfrSourceDocLabel:
+        typeof parsed.cuTfrSourceDocLabel === 'string' && parsed.cuTfrSourceDocLabel.trim()
+          ? parsed.cuTfrSourceDocLabel.trim().slice(0, 80)
+          : undefined,
       contractType,
       ccnlName: isRobertaLegacyPlaceholder
         ? def.ccnlName
@@ -300,6 +333,11 @@ export function articleToWorkProfile(
           : undefined,
       syncedCareerDocIds:
         syncedCareerDocIds && syncedCareerDocIds.length > 0 ? syncedCareerDocIds : undefined,
+      officialCareerSyncVersion:
+        typeof parsed.officialCareerSyncVersion === 'number' &&
+        Number.isFinite(parsed.officialCareerSyncVersion)
+          ? Math.round(parsed.officialCareerSyncVersion)
+          : undefined,
       expectedSalaryGrowthPct: sanitizeFiniteNumber(
         parsed.expectedSalaryGrowthPct,
         def.expectedSalaryGrowthPct,
@@ -351,15 +389,67 @@ export function workProfileToArticlePayload(
     inpsMontanteRefDate: profile.inpsMontanteRefDate?.trim().slice(0, 20) || undefined,
     inpsSourceDocId: profile.inpsSourceDocId?.trim().slice(0, 80) || undefined,
     inpsSourceDocLabel: profile.inpsSourceDocLabel?.trim().slice(0, 80) || undefined,
+    cuTfrAziendaEur: sanitizeOptionalMoney(profile.cuTfrAziendaEur),
+    cuTfrRefYear:
+      typeof profile.cuTfrRefYear === 'number' &&
+      Number.isFinite(profile.cuTfrRefYear) &&
+      profile.cuTfrRefYear >= 1990 &&
+      profile.cuTfrRefYear <= 2060
+        ? Math.round(profile.cuTfrRefYear)
+        : undefined,
+    cuTfrSourceDocId: profile.cuTfrSourceDocId?.trim().slice(0, 80) || undefined,
+    cuTfrSourceDocLabel: profile.cuTfrSourceDocLabel?.trim().slice(0, 80) || undefined,
     fondoSourceDocId: profile.fondoSourceDocId?.trim().slice(0, 80) || undefined,
     fondoSourceDocLabel: profile.fondoSourceDocLabel?.trim().slice(0, 80) || undefined,
     syncedCareerDocIds: cleanSyncedIds && cleanSyncedIds.length > 0 ? cleanSyncedIds : undefined,
+    officialCareerSyncVersion:
+      typeof profile.officialCareerSyncVersion === 'number' &&
+      Number.isFinite(profile.officialCareerSyncVersion)
+        ? Math.round(profile.officialCareerSyncVersion)
+        : undefined,
     ralHistory: sortedHistory.map((r) => ({
       year: Math.round(r.year),
       ralEur: Math.round(r.ralEur * 100) / 100,
       ...(typeof r.netAnnualEur === 'number' && Number.isFinite(r.netAnnualEur)
         ? { netAnnualEur: Math.round(r.netAnnualEur * 100) / 100 }
         : {}),
+      ...(typeof r.taxableIrpefEur === 'number' && Number.isFinite(r.taxableIrpefEur)
+        ? { taxableIrpefEur: Math.round(r.taxableIrpefEur * 100) / 100 }
+        : {}),
+      ...(typeof r.inpsWorkerEur === 'number' && Number.isFinite(r.inpsWorkerEur)
+        ? { inpsWorkerEur: Math.round(r.inpsWorkerEur * 100) / 100 }
+        : {}),
+      ...(typeof r.irpefPaidEur === 'number' && Number.isFinite(r.irpefPaidEur)
+        ? { irpefPaidEur: Math.round(r.irpefPaidEur * 100) / 100 }
+        : {}),
+      ...(typeof r.regionalSurtaxEur === 'number' && Number.isFinite(r.regionalSurtaxEur)
+        ? { regionalSurtaxEur: Math.round(r.regionalSurtaxEur * 100) / 100 }
+        : {}),
+      ...(typeof r.municipalSurtaxEur === 'number' && Number.isFinite(r.municipalSurtaxEur)
+        ? { municipalSurtaxEur: Math.round(r.municipalSurtaxEur * 100) / 100 }
+        : {}),
+      ...(typeof r.irpefGrossEur === 'number' && Number.isFinite(r.irpefGrossEur)
+        ? { irpefGrossEur: Math.round(r.irpefGrossEur * 100) / 100 }
+        : {}),
+      ...(typeof r.irpefDeductionsEur === 'number' && Number.isFinite(r.irpefDeductionsEur)
+        ? { irpefDeductionsEur: Math.round(r.irpefDeductionsEur * 100) / 100 }
+        : {}),
+      ...(typeof r.tfrAccruedAziendaEur === 'number' && Number.isFinite(r.tfrAccruedAziendaEur)
+        ? { tfrAccruedAziendaEur: Math.round(r.tfrAccruedAziendaEur * 100) / 100 }
+        : {}),
+      ...(typeof r.tfrAccruedFondoEur === 'number' && Number.isFinite(r.tfrAccruedFondoEur)
+        ? { tfrAccruedFondoEur: Math.round(r.tfrAccruedFondoEur * 100) / 100 }
+        : {}),
+      ...(typeof r.welfareBenefitEur === 'number' && Number.isFinite(r.welfareBenefitEur)
+        ? { welfareBenefitEur: Math.round(r.welfareBenefitEur * 100) / 100 }
+        : {}),
+      ...(typeof r.healthFundEur === 'number' && Number.isFinite(r.healthFundEur)
+        ? { healthFundEur: Math.round(r.healthFundEur * 100) / 100 }
+        : {}),
+      ...(typeof r.workedDays === 'number' && Number.isFinite(r.workedDays)
+        ? { workedDays: Math.round(r.workedDays) }
+        : {}),
+      ...(r.sourceDocId?.trim() ? { sourceDocId: r.sourceDocId.trim().slice(0, 80) } : {}),
       ...(r.company?.trim() ? { company: r.company.trim().slice(0, 60) } : {}),
       ...(r.level?.trim() ? { level: r.level.trim().slice(0, 40) } : {}),
       ...(r.notes?.trim() ? { notes: r.notes.trim().slice(0, 120) } : {}),
@@ -2815,7 +2905,7 @@ export interface WorkAnnualSeriesPoint {
   ralEur: number;
   ralSource: WorkAnnualRalSource;
   netAnnualEur: number;
-  netSource: 'cedolini' | 'stima_ral' | 'legacy_manual';
+  netSource: 'cedolini' | 'cu_cud' | 'stima_ral' | 'legacy_manual';
   avgMonthlyNetEur: number;
   totalIrpefEur: number;
   totalInpsWorkerEur: number;
@@ -2833,6 +2923,16 @@ export interface WorkAnnualSeriesPoint {
   cumulativeRalPct: number | null;
   company?: string;
   level?: string;
+  taxableIrpefEur?: number;
+  irpefGrossEur?: number;
+  irpefDeductionsEur?: number;
+  regionalSurtaxEur?: number;
+  municipalSurtaxEur?: number;
+  welfareBenefitEur?: number;
+  healthFundEur?: number;
+  workedDays?: number;
+  tfrAccruedAziendaEur?: number;
+  tfrAccruedFondoEur?: number;
 }
 
 export interface WorkProjectionPoint {
@@ -2911,6 +3011,7 @@ export interface WorkCareerAnalytics {
   estimatedAnnualTfrEur: number;
   estimatedAnnualInpsTotalEur: number;
   latestTfrFundTotalEur: number | null;
+  tfrFundSource: 'fondo_pensione' | 'cu_azienda' | 'cedolino' | null;
   latestLeaveBalances: WorkPayslipLeaveBalance | null;
   latestPartTimePct: number | null;
   targetProjection: WorkProjectionPoint | null;
@@ -3161,43 +3262,7 @@ export function computeWorkCareerAnalytics(
             ? Math.round(sumNet * annualizeFactor * 100) / 100
             : 0;
 
-    // Net annual is ALWAYS calculated strictly from uploaded cedolini when present;
-    // for historical years without payslips (e.g. from CU/INPS), estimate progressively via Italian IRPEF rules.
-    const netAnnualEur =
-      count > 0 && estimatedNetAnnual > 0
-        ? estimatedNetAnnual
-        : explicit?.netAnnualEur && explicit.netAnnualEur > 0
-          ? explicit.netAnnualEur
-          : explicit
-            ? estimateItalianNetAnnualFromRal(explicit.ralEur)
-            : 0;
-
-    const netSource: WorkAnnualSeriesPoint['netSource'] =
-      count > 0 && estimatedNetAnnual > 0
-        ? 'cedolini'
-        : explicit?.netAnnualEur && explicit.netAnnualEur > 0
-          ? 'legacy_manual'
-          : 'stima_ral';
-
-    // Automatic RAL calculation priority:
-    // 1) Certificazione Unica (CU) PDF
-    // 2) Estratto Conto INPS PDF (for historical/completed records)
-    // 3) December / full-year Cedolini YTD cumulative gross (ytdGrossEur or sum of >= mensilitaCount payslips)
-    // 4) Cedolino fixed contractual salary elements (Paga Base + Superminimo + Scatti + ...) × mensilitaCount
-    // 5) Annualized ordinary monthly gross / net from uploaded cedolini
-    // 6) Legacy manual entry fallback (if no PDF data exists)
-    const explicitNotes = explicit?.notes || '';
-    const isExplicitCu = Boolean(
-      explicit &&
-        explicit.ralEur > 0 &&
-        (/certificazione unica|\(cu\)|\bcud\b/i.test(explicitNotes) ||
-          /^da cu/i.test(explicitNotes))
-    );
-    const isExplicitInps = Boolean(
-      explicit && explicit.ralEur > 0 && /estratto conto inps|\binps\b/i.test(explicitNotes)
-    );
-
-    // 3) Full-year / December YTD candidate
+    // 3) Full-year / December YTD candidate (computed before hasFullYearPayslips)
     const decOrLateRows = rawRows.filter((p) => p.month >= 12);
     const maxDecYtd = decOrLateRows.reduce(
       (mx, p) => (typeof p.ytdGrossEur === 'number' && p.ytdGrossEur > mx ? p.ytdGrossEur : mx),
@@ -3209,6 +3274,60 @@ export function computeWorkCareerAnalytics(
     } else if (count >= profile.mensilitaCount && sumGross > 0) {
       ytdRalCandidate = Math.round(sumGross);
     }
+
+    const hasFullYearPayslips = count >= profile.mensilitaCount || ytdRalCandidate > 0;
+    const explicitNotes = explicit?.notes || '';
+    const isExplicitCu = Boolean(
+      explicit &&
+        explicit.ralEur > 0 &&
+        (/certificazione unica|\(cu\)|\bcud\b/i.test(explicitNotes) ||
+          typeof explicit.taxableIrpefEur === 'number' ||
+          typeof explicit.irpefPaidEur === 'number')
+    );
+    const isExplicitInps = Boolean(
+      explicit && explicit.ralEur > 0 && /estratto conto inps|\binps\b/i.test(explicitNotes)
+    );
+
+    const cuHasExactNet = Boolean(
+      isExplicitCu &&
+        explicit &&
+        typeof explicit.netAnnualEur === 'number' &&
+        explicit.netAnnualEur > 0 &&
+        (!hasFullYearPayslips || count === 0)
+    );
+
+    // Net annual prefers full-year cedolini, else certified CU net, else annualized partial cedolini, else IRPEF estimate
+    const netAnnualEur =
+      hasFullYearPayslips && count > 0 && estimatedNetAnnual > 0
+        ? estimatedNetAnnual
+        : cuHasExactNet && explicit?.netAnnualEur
+          ? explicit.netAnnualEur
+          : count > 0 && estimatedNetAnnual > 0
+            ? estimatedNetAnnual
+            : explicit?.netAnnualEur && explicit.netAnnualEur > 0
+              ? explicit.netAnnualEur
+              : explicit
+                ? estimateItalianNetAnnualFromRal(explicit.ralEur)
+                : 0;
+
+    const netSource: WorkAnnualSeriesPoint['netSource'] =
+      hasFullYearPayslips && count > 0 && estimatedNetAnnual > 0
+        ? 'cedolini'
+        : cuHasExactNet
+          ? 'cu_cud'
+          : count > 0 && estimatedNetAnnual > 0
+            ? 'cedolini'
+            : explicit?.netAnnualEur && explicit.netAnnualEur > 0
+              ? 'legacy_manual'
+              : 'stima_ral';
+
+    // Automatic RAL calculation priority:
+    // 1) Certificazione Unica (CU) PDF
+    // 2) Estratto Conto INPS PDF (for historical/completed records)
+    // 3) December / full-year Cedolini YTD cumulative gross (ytdGrossEur or sum of >= mensilitaCount payslips)
+    // 4) Cedolino fixed contractual salary elements (Paga Base + Superminimo + Scatti + ...) × mensilitaCount
+    // 5) Annualized ordinary monthly gross / net from uploaded cedolini
+    // 6) Legacy manual entry fallback (if no PDF data exists)
 
     // 4) Contractual fixed-elements candidate from latest ordinary cedolino of the year
     let contractRalCandidate = 0;
@@ -3269,9 +3388,24 @@ export function computeWorkCareerAnalytics(
     }
 
     const totalInpsEmployerEur = Math.round(ralEur * 0.2381);
-    const hasFullYearPayslips = count >= profile.mensilitaCount || ytdRalCandidate > 0;
     const totalTfrAccruedEur =
-      sumTfr > 0 && hasFullYearPayslips ? Math.round(sumTfr) : Math.round(ralEur * 0.0691);
+      sumTfr > 0 && hasFullYearPayslips
+        ? Math.round(sumTfr)
+        : Math.round(ralEur * 0.0691);
+
+    const cuIrpefTotal =
+      isExplicitCu && explicit && typeof explicit.irpefPaidEur === 'number'
+        ? Math.round(
+            ((explicit.irpefPaidEur || 0) +
+              (explicit.regionalSurtaxEur || 0) +
+              (explicit.municipalSurtaxEur || 0)) *
+              100
+          ) / 100
+        : undefined;
+    const cuInpsWorker =
+      isExplicitCu && explicit && typeof explicit.inpsWorkerEur === 'number'
+        ? explicit.inpsWorkerEur
+        : undefined;
 
     return {
       year: yr,
@@ -3280,23 +3414,31 @@ export function computeWorkCareerAnalytics(
       netAnnualEur,
       netSource,
       avgMonthlyNetEur:
-        avgMonthNet > 0
+        hasFullYearPayslips && avgMonthNet > 0
           ? avgMonthNet
-          : netAnnualEur > 0
+          : cuHasExactNet && netAnnualEur > 0
             ? Math.round((netAnnualEur / profile.mensilitaCount) * 100) / 100
-            : 0,
+            : avgMonthNet > 0
+              ? avgMonthNet
+              : netAnnualEur > 0
+                ? Math.round((netAnnualEur / profile.mensilitaCount) * 100) / 100
+                : 0,
       totalIrpefEur:
-        hasFullYearPayslips
+        hasFullYearPayslips && sumIrpef > 0
           ? Math.round(sumIrpef)
-          : count > 0
-            ? Math.round(sumIrpef * annualizeFactor)
-            : Math.max(0, Math.round(ralEur - netAnnualEur - ralEur * 0.0919)),
+          : cuIrpefTotal !== undefined
+            ? Math.round(cuIrpefTotal)
+            : count > 0
+              ? Math.round(sumIrpef * annualizeFactor)
+              : Math.max(0, Math.round(ralEur - netAnnualEur - ralEur * 0.0919)),
       totalInpsWorkerEur:
-        hasFullYearPayslips
+        hasFullYearPayslips && sumInps > 0
           ? Math.round(sumInps)
-          : count > 0
-            ? Math.round(sumInps * annualizeFactor)
-            : Math.round(ralEur * 0.0919),
+          : cuInpsWorker !== undefined
+            ? Math.round(cuInpsWorker)
+            : count > 0
+              ? Math.round(sumInps * annualizeFactor)
+              : Math.round(ralEur * 0.0919),
       totalInpsEmployerEur,
       totalTfrAccruedEur,
       totalAccessoriScuolaEur: sumAccessoriScuola,
@@ -3307,6 +3449,28 @@ export function computeWorkCareerAnalytics(
       hasExplicitRal: ralSource === 'legacy_manual',
       company: explicit?.company || rows[rows.length - 1]?.company || profile.companyName,
       level: explicit?.level || profile.currentLevel,
+      ...(explicit?.taxableIrpefEur !== undefined ? { taxableIrpefEur: explicit.taxableIrpefEur } : {}),
+      ...(explicit?.irpefGrossEur !== undefined ? { irpefGrossEur: explicit.irpefGrossEur } : {}),
+      ...(explicit?.irpefDeductionsEur !== undefined
+        ? { irpefDeductionsEur: explicit.irpefDeductionsEur }
+        : {}),
+      ...(explicit?.regionalSurtaxEur !== undefined
+        ? { regionalSurtaxEur: explicit.regionalSurtaxEur }
+        : {}),
+      ...(explicit?.municipalSurtaxEur !== undefined
+        ? { municipalSurtaxEur: explicit.municipalSurtaxEur }
+        : {}),
+      ...(explicit?.welfareBenefitEur !== undefined
+        ? { welfareBenefitEur: explicit.welfareBenefitEur }
+        : {}),
+      ...(explicit?.healthFundEur !== undefined ? { healthFundEur: explicit.healthFundEur } : {}),
+      ...(explicit?.workedDays !== undefined ? { workedDays: explicit.workedDays } : {}),
+      ...(explicit?.tfrAccruedAziendaEur !== undefined
+        ? { tfrAccruedAziendaEur: explicit.tfrAccruedAziendaEur }
+        : {}),
+      ...(explicit?.tfrAccruedFondoEur !== undefined
+        ? { tfrAccruedFondoEur: explicit.tfrAccruedFondoEur }
+        : {}),
     };
   });
 
@@ -3421,9 +3585,14 @@ export function computeWorkCareerAnalytics(
           ((totalPayslipIrpefSumEur + totalPayslipInpsSumEur) / totalPayslipGrossSumEur) * 1000
         ) / 10
       : currentRalEur > 0 && latestAnnual
-        ? Math.round(
-            ((currentRalEur - latestAnnual.netAnnualEur) / currentRalEur) * 1000
-          ) / 10
+        ? latestAnnual.netSource === 'cu_cud' && latestAnnual.totalInpsWorkerEur > 0
+          ? Math.round(
+              ((latestAnnual.totalIrpefEur + latestAnnual.totalInpsWorkerEur) / currentRalEur) *
+                1000
+            ) / 10
+          : Math.round(
+              ((currentRalEur - latestAnnual.netAnnualEur) / currentRalEur) * 1000
+            ) / 10
         : 0;
 
   // Estimate starting INPS Montante if no official Estratto Conto INPS / value is present
@@ -3479,13 +3648,19 @@ export function computeWorkCareerAnalytics(
   const aziendaTfrRate = 0.03; // 1.5% + 75% * 2% standard inflation
   const inpsRate = profile.contractType === 'autonomo' ? 0.24 : 0.33;
 
-  let latestTfrFundTotalEur: number | null = null;
+  let latestPayslipTfrFundTotalEur: number | null = null;
+  let latestPayslipTfrYear = 0;
   let latestLeaveBalances: WorkPayslipLeaveBalance | null = null;
   let latestPartTimePct: number | null = null;
   for (let i = holderPayslips.length - 1; i >= 0; i--) {
     const hp = holderPayslips[i];
-    if (latestTfrFundTotalEur === null && typeof hp.tfrFundTotalEur === 'number' && hp.tfrFundTotalEur > 0) {
-      latestTfrFundTotalEur = hp.tfrFundTotalEur;
+    if (
+      latestPayslipTfrFundTotalEur === null &&
+      typeof hp.tfrFundTotalEur === 'number' &&
+      hp.tfrFundTotalEur > 0
+    ) {
+      latestPayslipTfrFundTotalEur = hp.tfrFundTotalEur;
+      latestPayslipTfrYear = hp.year;
     }
     if (latestLeaveBalances === null && hp.leaveBalances) {
       latestLeaveBalances = hp.leaveBalances;
@@ -3493,8 +3668,25 @@ export function computeWorkCareerAnalytics(
     if (latestPartTimePct === null && typeof hp.partTimePct === 'number') {
       latestPartTimePct = hp.partTimePct;
     }
-    if (latestTfrFundTotalEur !== null && latestLeaveBalances !== null && latestPartTimePct !== null) {
+    if (latestPayslipTfrFundTotalEur !== null && latestLeaveBalances !== null && latestPartTimePct !== null) {
       break;
+    }
+  }
+
+  let latestTfrFundTotalEur: number | null = latestPayslipTfrFundTotalEur;
+  let tfrFundSource: WorkCareerAnalytics['tfrFundSource'] =
+    latestPayslipTfrFundTotalEur !== null ? 'cedolino' : null;
+  if (
+    typeof profile.cuTfrAziendaEur === 'number' &&
+    profile.cuTfrAziendaEur > 0 &&
+    (latestTfrFundTotalEur === null || (profile.cuTfrRefYear || 0) >= latestPayslipTfrYear)
+  ) {
+    latestTfrFundTotalEur = profile.cuTfrAziendaEur;
+    tfrFundSource = 'cu_azienda';
+  }
+  if (profile.fondoPensioneBalanceEur > 0) {
+    if (profile.fondoSourceDocId || profile.tfrDestination === 'fondo_pensione' || latestTfrFundTotalEur === null) {
+      tfrFundSource = 'fondo_pensione';
     }
   }
 
@@ -3726,6 +3918,7 @@ export function computeWorkCareerAnalytics(
     estimatedAnnualTfrEur: Math.round(baseRalForMontante * 0.0691),
     estimatedAnnualInpsTotalEur: Math.round(baseRalForMontante * inpsRate),
     latestTfrFundTotalEur,
+    tfrFundSource,
     latestLeaveBalances,
     latestPartTimePct,
     targetProjection,
@@ -3740,6 +3933,26 @@ export function computeWorkCareerAnalytics(
 // 0-AI Local Parsers for Official INPS, CU / CUD & Fondo Pensione PDFs
 // ---------------------------------------------------------------------------
 
+export interface ParsedOfficialCareerRalItem {
+  year: number;
+  ralEur: number;
+  netAnnualEur?: number;
+  taxableIrpefEur?: number;
+  inpsWorkerEur?: number;
+  irpefPaidEur?: number;
+  regionalSurtaxEur?: number;
+  municipalSurtaxEur?: number;
+  irpefGrossEur?: number;
+  irpefDeductionsEur?: number;
+  tfrAccruedAziendaEur?: number;
+  tfrAccruedFondoEur?: number;
+  welfareBenefitEur?: number;
+  healthFundEur?: number;
+  workedDays?: number;
+  company?: string;
+  notes?: string;
+}
+
 export interface ParsedOfficialCareerDocument {
   kind: OfficialCareerDocKind | null;
   holder: WorkHolderId | null;
@@ -3752,8 +3965,15 @@ export interface ParsedOfficialCareerDocument {
   earliestWorkYear?: number;
   refDate?: string;
   // CU / CUD & INPS historical wages
-  annualRals: { year: number; ralEur: number; company?: string; notes?: string }[];
+  annualRals: ParsedOfficialCareerRalItem[];
   tfrAccruedEur?: number;
+  tfrAccruedAziendaEur?: number;
+  tfrAccruedFondoEur?: number;
+  cuRefYear?: number;
+  companyName?: string;
+  contractType?: WorkCareerProfile['contractType'];
+  hireDate?: string;
+  hireYear?: number;
   // Fondo Pensione Prospetto Annuale
   fondoName?: string;
   fondoBalanceEur?: number;
@@ -3827,18 +4047,14 @@ export function parseOfficialCareerDocumentText(
   });
 
   if (!kind) {
-    if (
-      /estratto\s*conto\s*(?:contributivo|certificativo|unificato)|la\s*mia\s*pensione\s*futura|montante\s*contributivo|settimane\s*utili.*pensione/.test(
+    if (looksLikeCertificazioneUnicaText(normAll)) {
+      kind = 'cu_cud';
+    } else if (
+      /estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|posizione\s*assicurativa(?!\s*territoriale)|la\s*mia\s*pensione\s*futura|montante\s*contributivo|settimane\s*utili.*pensione/.test(
         normAll
       )
     ) {
       kind = 'inps_estratto';
-    } else if (
-      /\bcud\b|certificazione\s*unica|\bcu\s*20\d{2}\b|redditi\s*di\s*lavoro\s*dipendente/.test(
-        normAll
-      )
-    ) {
-      kind = 'cu_cud';
     } else if (
       /fondo\s*pensione|previdenza\s*complementare|posizione\s*individuale\s*maturata|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|\bcometa\b|\bespero\b|\bperseo\s*sirio\b|\bfon\.?\s*te\b|\bsecondapensione\b/.test(
         normAll
@@ -4028,93 +4244,344 @@ export function parseOfficialCareerDocumentText(
 
   // 2) Certificazione Unica (CU / ex CUD)
   if (kind === 'cu_cud') {
-    let incomeYear: number | null = null;
-    const explicitIncomeYear =
-      combined.match(/redditi\s*(?:percepit[oi]\s*(?:nell['’]?\s*anno|nel)\s*|anno\s*)(20[0-3]\d)/i) ||
-      combined.match(/anno\s*d['’]?imposta\s*[:\-]?\s*(20[0-3]\d)/i) ||
-      combined.match(/periodo\s*(?:di\s*lavoro\s*)?(?:dal\s*)?01[\/\-.]01[\/\-.](20[0-3]\d)/i);
-    if (explicitIncomeYear) {
-      incomeYear = Number(explicitIncomeYear[1]);
-    } else {
-      // Standard Agenzia Entrate rule: "Certificazione Unica 2025" certifies 2024 income
-      const cuHeader =
-        combined.match(/(?:certificazione\s*unica|modello\s*cu|\bcud)\s*(20[0-3]\d)/i) ||
-        fileName.match(/(?:cu|cud)[_\-\s]*(20[0-3]\d)/i);
-      if (cuHeader) {
-        const y = Number(cuHeader[1]);
-        incomeYear = y > 2000 && y <= currentYear + 1 ? y - 1 : y;
-      }
-    }
+    const primarySource = rawText?.trim() ? rawText : opts?.denseText || '';
+    const cuLines = primarySource
+      .split(/\r?\n/)
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
 
-    const ralEur =
-      pickLabeledValueAdjacent(
-        lines,
-        [
-          /\bredditi\s*(?:di\s*)?lavoro\s*dipendente(?:\s*e\s*assimilati)?(?:\s*a\s*tempo\s*(?:in)?determinato)?\b/,
-          /\b1\s+redditi\s*di\s*lavoro\s*dipendente\b/,
-          /\bimponibile\s*(?:previdenziale|inps|fiscale)\b/,
-          /\btotale\s*compensi\b/,
-        ],
-        { minEur: 1_000, maxEur: 500_000 }
-      ) ??
-      pickBestMonthlyValue(
-        lines,
-        [
-          /\bredditi\s*(?:di\s*)?lavoro\s*dipendente(?:\s*e\s*assimilati)?(?:\s*a\s*tempo\s*(?:in)?determinato)?\b/,
-          /\bimponibile\s*(?:previdenziale|inps|fiscale)\b/,
-        ],
-        [/ritenut/, /detrazion/, /addizional/, /irpef\s*trattenuta/],
-        { minEur: 1_000, maxEur: 500_000, preferLarger: true }
-      );
-
-    const tfrAccruedEur = pickLabeledValueAdjacent(
-      lines,
-      [
-        /\bt\.?f\.?r\.?\s*(?:accantonato|maturato|fondo|complessivo)\b/,
-        /\bfondo\s*t\.?f\.?r\.?\b/,
-        /\bindennita\s*(?:di\s*)?fine\s*rapporto\b/,
-      ],
-      { minEur: 100, maxEur: 500_000 }
-    );
-
-    let company =
-      opts?.provider && !/agenzia|datore\s*di\s*lavoro|inps/i.test(opts.provider)
-        ? opts.provider
+    const cuMeta = extractCertificazioneUnicaMetadata(primarySource, fileName, {
+      denseText: opts?.denseText,
+      preferredHolder: detectedHolder,
+      existingProvider: opts?.provider,
+    });
+    const incomeYear = cuMeta.incomeYear;
+    const company =
+      cuMeta.provider && !/datore\s*di\s*lavoro/i.test(cuMeta.provider)
+        ? cuMeta.provider
         : undefined;
-    if (!company) {
-      const empIdx = lines.findIndex((l) =>
-        /sostituto\s*d['’]?imposta|datore\s*di\s*lavoro|denominazione\s*(?:o\s*ragione)?/i.test(l)
-      );
-      if (empIdx >= 0) {
-        const cand = lines[empIdx]
-          .replace(/.*?(?:denominazione|ragione\s*sociale|sostituto\s*d['’]?imposta)\s*[:\-]?\s*/i, '')
-          .trim();
-        const nextCand = cand.length >= 3 ? cand : lines[empIdx + 1] || '';
-        const cleaned = nextCand
-          .replace(/\b\d{11}\b/g, '')
-          .replace(/codice\s*fiscale.*$/i, '')
-          .trim()
-          .slice(0, 60);
-        if (cleaned.length >= 3 && !/percipiente|dati\s*relativi/i.test(cleaned)) {
-          company = cleaned;
+    const refDate = cuMeta.issueDate || undefined;
+
+    let taxableIrpefEur: number | undefined;
+    let contractType: WorkCareerProfile['contractType'] | undefined;
+    let workedDays: number | undefined;
+    let hireDate: string | undefined;
+    let hireYear: number | undefined;
+    let irpefPaidEur: number | undefined;
+    let regionalSurtaxEur: number | undefined;
+    let municipalSurtaxEur: number | undefined;
+    let irpefGrossEur: number | undefined;
+    let irpefDeductionsEur: number | undefined;
+    let trattamentoIntegrativoEur: number | undefined;
+    let healthFundEur: number | undefined;
+    let welfareBenefitEur: number | undefined;
+    let inpsImponibileEur: number | undefined;
+    let inpsWorkerEur: number | undefined;
+    let tfrAccruedAziendaEur: number | undefined;
+    let tfrAccruedFondoEur: number | undefined;
+
+    let section: 'fiscal' | 'inps_s1' | 'inps_s2' | 'inail' | 'annotazioni' = 'fiscal';
+
+    for (let i = 0; i < cuLines.length; i++) {
+      const line = cuLines[i];
+      const ascii = stripDiacriticsPreserveLen(line).toLowerCase();
+
+      if (
+        /\bannotazioni\b/.test(ascii) &&
+        (ascii.length < 40 || /cod\.?\s*[a-z]{2}/i.test(ascii) || /^(?:descrizione\s+)?annotazioni/i.test(ascii))
+      ) {
+        section = 'annotazioni';
+      } else if (/dati\s*previdenziali|sezione\s*1\b.*inps|inps\s*lavoratori\s*subordinati(?!\s+gestione\s+pubblica)/i.test(ascii)) {
+        section = 'inps_s1';
+      } else if (/sezione\s*2\b.*dipendenti\s*pubblici|inps\s*lavoratori.*gestione\s*pubblica/i.test(ascii)) {
+        section = 'inps_s2';
+      } else if (/dati\s*assicurativi\s*inail/i.test(ascii)) {
+        section = 'inail';
+      } else if (
+        /trattamento\s*di\s*fine\s*rapporto,\s*altre\s*indennita/i.test(ascii) ||
+        /\bt\.?f\.?r\.?\b.*accantonat/i.test(ascii)
+      ) {
+        section = 'fiscal';
+      }
+
+      if (section === 'annotazioni') {
+        if (taxableIrpefEur === undefined && /cod\.?\s*ai/i.test(ascii)) {
+          const near = cuLines.slice(i, i + 4).join(' ');
+          const m = near.match(/importo\s*euro\s*[:\-]?\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/i);
+          if (m) {
+            const v = parseItalianEuroNumber(m[1]);
+            if (v && v >= 1_000 && v <= 500_000) taxableIrpefEur = v;
+          }
+        }
+        continue;
+      }
+
+      if (section === 'inail') continue;
+
+      if (section === 'inps_s1' || section === 'inps_s2') {
+        const inlineImponibileS1 =
+          section === 'inps_s1'
+            ? line.match(/(?:^|\s)4\s+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})(?=\s|$)/)
+            : line.match(/(?:^|\s)18\s+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})(?=\s|$)/);
+        if (inlineImponibileS1) {
+          const val = parseItalianEuroNumber(inlineImponibileS1[1]);
+          if (val && val >= 1_000 && val <= 500_000) {
+            inpsImponibileEur = val;
+            if (section === 'inps_s2') contractType = contractType || 'pa';
+          }
+        }
+        const inlineInpsS1 =
+          section === 'inps_s1'
+            ? line.match(/(?:^|\s)6\s+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})(?=\s|$)/)
+            : line.match(/(?:^|\s)20\s+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})(?=\s|$)/);
+        if (inlineInpsS1) {
+          const val = parseItalianEuroNumber(inlineInpsS1[1]);
+          if (val && val >= 50 && val <= 100_000) {
+            inpsWorkerEur = val;
+            if (section === 'inps_s2') contractType = contractType || 'pa';
+          }
+        }
+        continue;
+      }
+
+      // 1..4 Redditi di lavoro dipendente (Punto 1 indeterminato / Punto 2 determinato; e.g. "COMPILAZIONE 1 2 3 4")
+      if (/(?:^|\b)1\s+2\s+3\s+4(?:\b|$)/.test(ascii) && i + 1 < cuLines.length) {
+        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]).filter(
+          (v) => v >= 500 && v <= 500_000
+        );
+        if (vals.length > 0 && taxableIrpefEur === undefined) {
+          taxableIrpefEur = vals[0];
+        }
+      }
+
+      // Fallback box 449 inline ("449 28108,73 451 ...")
+      if (taxableIrpefEur === undefined && /\b449\b/.test(ascii)) {
+        const m449 = line.match(/\b449\s+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})\b/);
+        if (m449) {
+          const v = parseItalianEuroNumber(m449[1]);
+          if (v && v >= 500 && v <= 500_000) taxableIrpefEur = v;
+        }
+      }
+
+      // 5..11 Numero giorni, Data inizio (8), Data cessazione (9), In forza (10)
+      if (/(?:^|\b)5\s+6\b.*\b8\b.*\b10\b/.test(ascii) && i + 1 < cuLines.length) {
+        const nextLine = cuLines[i + 1];
+        const mDaysDate = nextLine.match(
+          /^\s*(\d{1,3})\s+(0?[1-9]|[12]\d|3[01])\s+(0?[1-9]|1[0-2])\s+(19[7-9]\d|20[0-3]\d)\b/
+        );
+        if (mDaysDate) {
+          const dVal = Number(mDaysDate[1]);
+          if (dVal >= 1 && dVal <= 366) workedDays = dVal;
+          hireDate = formatSlashDateParts(
+            Number(mDaysDate[2]),
+            Number(mDaysDate[3]),
+            Number(mDaysDate[4])
+          );
+          hireYear = Number(mDaysDate[4]);
+        } else {
+          const dMatch = nextLine.match(/\b(\d{1,3})\b/);
+          if (dMatch) {
+            const dVal = Number(dMatch[1]);
+            if (dVal >= 1 && dVal <= 366) workedDays = dVal;
+          }
+        }
+      }
+
+      // 21 22 26 27 29 (IRPEF netta, Add. Regionale, Acconto Com. anno, Saldo Com. anno, Acconto Com. successivo)
+      if (/^21\s+22\b/.test(ascii) && i + 1 < cuLines.length) {
+        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+        if (vals.length >= 1 && irpefPaidEur === undefined) irpefPaidEur = vals[0];
+        if (vals.length >= 2 && regionalSurtaxEur === undefined) regionalSurtaxEur = vals[1];
+        const headerBoxes = ascii.match(/\b\d{1,3}\b/g)?.map(Number) || [];
+        if (headerBoxes.length === 5 && vals.length === 5) {
+          // Exact 5-column alignment: [21, 22, 26, 27, 29] -> add 26 + 27 for current fiscal year municipal surtax
+          municipalSurtaxEur = Math.round((vals[2] + vals[3]) * 100) / 100;
+        } else if (headerBoxes.includes(27) && vals.length >= 3) {
+          // Partial values: include everything between 22 and final acconto 29
+          const stopIdx = headerBoxes.includes(29) && vals.length >= 4 ? vals.length - 1 : vals.length;
+          const mSum = vals.slice(2, stopIdx).reduce((s, x) => s + x, 0);
+          municipalSurtaxEur = Math.round(mSum * 100) / 100;
+        }
+      }
+
+      // Inline Dettaglio Detrazioni: "361 6478,06 362 367 1965,45 368 1000,00"
+      if (/\b361\b/.test(ascii)) {
+        const m361 = line.match(/\b361\s+(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})\b/);
+        if (m361) {
+          const v = parseItalianEuroNumber(m361[1]);
+          if (v !== null) irpefGrossEur = v;
+        }
+      }
+
+      // 373 374 375 376 (Totale detrazioni, Imposta netta)
+      if (/^373\s+374\s+375\b/.test(ascii) && i + 1 < cuLines.length) {
+        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+        if (vals.length === 2) {
+          irpefDeductionsEur = vals[0];
+          if (irpefPaidEur === undefined) irpefPaidEur = vals[1];
+        } else if (vals.length === 1 && irpefGrossEur !== undefined) {
+          if (irpefPaidEur !== undefined && Math.abs(vals[0] - irpefPaidEur) <= 1) {
+            // Only 375 printed
+          } else {
+            irpefDeductionsEur = vals[0];
+          }
+        }
+      }
+
+      // 390 391 392 (Trattamento integrativo: 390=2 non erogato, else 391 erogato)
+      if (/^390\s+391\b/.test(ascii) && i + 1 < cuLines.length) {
+        const mVals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+        if (mVals.length >= 1 && !/^\s*2\b/.test(cuLines[i + 1])) {
+          trattamentoIntegrativoEur = mVals[0];
+        }
+      }
+
+      // 440 441 442 ... (Contributi assistenza sanitaria, box 441)
+      if (/\b441\b.*\b442\b/.test(ascii) && i + 1 < cuLines.length) {
+        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+        if (vals.length > 0 && healthFundEur === undefined) {
+          healthFundEur = vals[0];
+        }
+      }
+
+      // 473 474 475 ... (Benefit / Welfare esente, box 474/475)
+      if (/\b474\b.*\b475\b/.test(ascii) && i + 1 < cuLines.length) {
+        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+        if (vals.length > 0 && welfareBenefitEur === undefined) {
+          welfareBenefitEur = vals[0];
+        }
+      }
+
+      // 806 807 808 809 810 (TFR accantonato in azienda / fondo Tesoreria)
+      if (/^806\s+807\s+808\s+809\s+810\b/.test(ascii) && i + 1 < cuLines.length) {
+        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+        if (vals.length > 0) {
+          tfrAccruedAziendaEur = Math.round(vals.reduce((s, x) => s + x, 0) * 100) / 100;
+        }
+      }
+
+      // 811 812 813 920 (TFR versato al fondo vs 920 Imposta sostitutiva rivalutazione TFR)
+      if (/^811\s+812\s+813\b/.test(ascii) && i + 1 < cuLines.length) {
+        const vals = extractMoneyCandidatesFromLine(cuLines[i + 1]);
+        if (vals.length > 0) {
+          const has920 = /\b920\b/.test(ascii);
+          if (has920 && vals.length === 1 && vals[0] <= 250 && (tfrAccruedAziendaEur || 0) > 0) {
+            // Single small figure on row containing 920 is TFR revaluation tax (e.g. 25,08 €), not fondo balance
+          } else if (has920 && vals.length >= 2) {
+            tfrAccruedFondoEur = Math.round(vals.slice(0, -1).reduce((s, x) => s + x, 0) * 100) / 100;
+          } else {
+            tfrAccruedFondoEur = Math.round(vals.reduce((s, x) => s + x, 0) * 100) / 100;
+          }
         }
       }
     }
+
+    // Fallbacks if table labels differed from standard Agenzia Entrate row grid
+    if (taxableIrpefEur === undefined) {
+      taxableIrpefEur =
+        pickLabeledValueAdjacent(
+          cuLines,
+          [
+            /\bredditi\s*(?:di\s*)?lavoro\s*dipendente(?:\s*e\s*assimilati)?(?:\s*a\s*tempo\s*(?:in)?determinato)?\b/,
+            /\b1\s+redditi\s*di\s*lavoro\s*dipendente\b/,
+            /\bimponibile\s*fiscale\b/,
+          ],
+          { minEur: 1_000, maxEur: 500_000 }
+        ) ??
+        pickBestMonthlyValue(
+          cuLines,
+          [/\bredditi\s*(?:di\s*)?lavoro\s*dipendente(?:\s*e\s*assimilati)?\b/],
+          [/ritenut/, /detrazion/, /addizional/],
+          { minEur: 1_000, maxEur: 500_000, preferLarger: true }
+        );
+    }
+    if (inpsImponibileEur === undefined) {
+      inpsImponibileEur = pickLabeledValueAdjacent(
+        cuLines,
+        [/\bimponibile\s*(?:previdenziale|inps|pensionistico)\b/],
+        { minEur: 1_000, maxEur: 500_000 }
+      );
+    }
+
+    if (!contractType) {
+      if (
+        (company && /\bnoipa\b|\bministero\s+(?:dell['’]?\s*)?istruzione|comparto\s+scuola/i.test(company)) ||
+        /\bministero\s+(?:dell['’]?\s*)?istruzione|pubblic[oi]\s+impieg|comparto\s+scuola|\bnoipa\b(?!\s*dichiarante)/i.test(
+          normAll
+        )
+      ) {
+        contractType = 'pa';
+      } else if (taxableIrpefEur !== undefined) {
+        contractType = /tempo\s*determinato/i.test(normAll) && !/tempo\s*indeterminato/i.test(normAll)
+          ? 'determinato'
+          : 'indeterminato';
+      }
+    }
+
+    // Best RAL = INPS Imponibile Previdenziale (gross before worker INPS), falling back to IRPEF taxable
+    const ralEur =
+      typeof inpsImponibileEur === 'number' &&
+      inpsImponibileEur > 0 &&
+      (!taxableIrpefEur ||
+        (inpsImponibileEur >= taxableIrpefEur * 0.9 && inpsImponibileEur <= taxableIrpefEur * 1.65))
+        ? inpsImponibileEur
+        : taxableIrpefEur;
+
+    const totalTaxPaidEur =
+      (irpefPaidEur ?? 0) + (regionalSurtaxEur ?? 0) + (municipalSurtaxEur ?? 0);
+    const netAnnualEur =
+      typeof taxableIrpefEur === 'number' &&
+      taxableIrpefEur > 0 &&
+      typeof irpefPaidEur === 'number'
+        ? Math.max(
+            0,
+            Math.round(
+              (taxableIrpefEur - totalTaxPaidEur + (trattamentoIntegrativoEur ?? 0)) * 100
+            ) / 100
+          )
+        : undefined;
+
+    const totalCuTfrEur =
+      tfrAccruedAziendaEur !== undefined || tfrAccruedFondoEur !== undefined
+        ? Math.round(((tfrAccruedAziendaEur ?? 0) + (tfrAccruedFondoEur ?? 0)) * 100) / 100
+        : undefined;
 
     if (incomeYear && typeof ralEur === 'number' && ralEur > 0) {
       annualRalsMap.set(incomeYear, {
         year: incomeYear,
         ralEur,
+        ...(netAnnualEur !== undefined ? { netAnnualEur } : {}),
+        ...(taxableIrpefEur !== undefined ? { taxableIrpefEur } : {}),
+        ...(inpsWorkerEur !== undefined ? { inpsWorkerEur } : {}),
+        ...(irpefPaidEur !== undefined ? { irpefPaidEur } : {}),
+        ...(regionalSurtaxEur !== undefined ? { regionalSurtaxEur } : {}),
+        ...(municipalSurtaxEur !== undefined ? { municipalSurtaxEur } : {}),
+        ...(irpefGrossEur !== undefined ? { irpefGrossEur } : {}),
+        ...(irpefDeductionsEur !== undefined ? { irpefDeductionsEur } : {}),
+        ...(tfrAccruedAziendaEur !== undefined ? { tfrAccruedAziendaEur } : {}),
+        ...(tfrAccruedFondoEur !== undefined ? { tfrAccruedFondoEur } : {}),
+        ...(welfareBenefitEur !== undefined ? { welfareBenefitEur } : {}),
+        ...(healthFundEur !== undefined ? { healthFundEur } : {}),
+        ...(workedDays !== undefined ? { workedDays } : {}),
         company,
         notes: 'Da Certificazione Unica (CU)',
       });
       summaryHighlights.push(
         `RAL ${incomeYear} (CU): ${new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(ralEur)}`
       );
+      if (netAnnualEur !== undefined) {
+        summaryHighlights.push(
+          `Netto CU: ${new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(netAnnualEur)}`
+        );
+      }
     }
-    if (typeof tfrAccruedEur === 'number' && tfrAccruedEur > 0) {
+    if (typeof tfrAccruedAziendaEur === 'number' && tfrAccruedAziendaEur > 0) {
       summaryHighlights.push(
-        `TFR in CU: ${new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(tfrAccruedEur)}`
+        `TFR in azienda: ${new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(tfrAccruedAziendaEur)}`
+      );
+    } else if (typeof tfrAccruedFondoEur === 'number' && tfrAccruedFondoEur > 0) {
+      summaryHighlights.push(
+        `TFR al fondo: ${new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(tfrAccruedFondoEur)}`
       );
     }
 
@@ -4122,7 +4589,15 @@ export function parseOfficialCareerDocumentText(
       kind,
       holder: detectedHolder,
       ...cfMeta,
-      tfrAccruedEur,
+      refDate,
+      cuRefYear: incomeYear ?? undefined,
+      companyName: company,
+      contractType,
+      hireDate,
+      hireYear,
+      tfrAccruedEur: totalCuTfrEur,
+      tfrAccruedAziendaEur,
+      tfrAccruedFondoEur,
       annualRals: Array.from(annualRalsMap.values()),
       summaryHighlights,
     };
@@ -4296,9 +4771,71 @@ export function applyParsedOfficialCareerDocToProfile(
     }
   }
 
-  if (parsed.kind === 'cu_cud' && typeof parsed.tfrAccruedEur === 'number' && parsed.tfrAccruedEur > 0) {
-    if (next.fondoPensioneBalanceEur <= 0) {
-      next.fondoPensioneBalanceEur = parsed.tfrAccruedEur;
+  if (parsed.kind === 'cu_cud') {
+    const latestKnownRalYear = next.ralHistory.reduce((mx, r) => (r.year > mx ? r.year : mx), 0);
+    const cuYear = parsed.cuRefYear || parsed.annualRals[0]?.year || 0;
+    const isLatestCu = cuYear >= latestKnownRalYear;
+
+    if (
+      parsed.companyName &&
+      (isLatestCu || !next.companyName || /^(?:datore\s*di\s*lavoro|azienda|casa)/i.test(next.companyName)) &&
+      parsed.companyName !== next.companyName
+    ) {
+      next.companyName = parsed.companyName;
+      changed = true;
+    }
+
+    if (parsed.contractType && isLatestCu && parsed.contractType !== next.contractType) {
+      next.contractType = parsed.contractType;
+      changed = true;
+    }
+
+    if (
+      typeof parsed.hireYear === 'number' &&
+      parsed.hireYear >= 1970 &&
+      !next.inpsSourceDocId &&
+      parsed.hireYear < next.workStartYear
+    ) {
+      next.workStartYear = parsed.hireYear;
+      changed = true;
+    }
+
+    if (
+      typeof parsed.tfrAccruedAziendaEur === 'number' &&
+      parsed.tfrAccruedAziendaEur > 0 &&
+      (cuYear >= (next.cuTfrRefYear || 0) || next.cuTfrAziendaEur === undefined)
+    ) {
+      if (next.cuTfrAziendaEur !== parsed.tfrAccruedAziendaEur) {
+        next.cuTfrAziendaEur = parsed.tfrAccruedAziendaEur;
+        changed = true;
+      }
+      if (cuYear > 0 && next.cuTfrRefYear !== cuYear) {
+        next.cuTfrRefYear = cuYear;
+        changed = true;
+      }
+      if (next.cuTfrSourceDocId !== docMeta.docId) {
+        next.cuTfrSourceDocId = docMeta.docId;
+        next.cuTfrSourceDocLabel = docMeta.docLabel.slice(0, 80);
+        changed = true;
+      }
+      // Remove legacy pollution where a previous version wrote CU azienda TFR into fondoPensioneBalanceEur
+      if (
+        !next.fondoSourceDocId &&
+        next.tfrDestination !== 'fondo_pensione' &&
+        Math.abs(next.fondoPensioneBalanceEur - parsed.tfrAccruedAziendaEur) <= 1
+      ) {
+        next.fondoPensioneBalanceEur = 0;
+        changed = true;
+      }
+    }
+
+    if (
+      typeof parsed.tfrAccruedFondoEur === 'number' &&
+      parsed.tfrAccruedFondoEur > 0 &&
+      !next.fondoSourceDocId &&
+      next.fondoPensioneBalanceEur <= 0
+    ) {
+      next.fondoPensioneBalanceEur = parsed.tfrAccruedFondoEur;
       changed = true;
     }
   }
@@ -4311,18 +4848,33 @@ export function applyParsedOfficialCareerDocToProfile(
     for (const r of parsed.annualRals) {
       const existing = mergedMap.get(r.year);
       if (!existing || parsed.kind === 'cu_cud' || existing.ralEur <= 0) {
-        if (
-          !existing ||
-          Math.abs(existing.ralEur - r.ralEur) > 1 ||
-          (r.company && !existing.company)
-        ) {
-          mergedMap.set(r.year, {
-            year: r.year,
-            ralEur: r.ralEur,
-            company: r.company || existing?.company || next.companyName || undefined,
-            level: existing?.level,
-            notes: r.notes || existing?.notes,
-          });
+        const nextItem: WorkRalHistoryItem = {
+          year: r.year,
+          ralEur: r.ralEur,
+          ...(r.netAnnualEur !== undefined
+            ? { netAnnualEur: r.netAnnualEur }
+            : existing?.netAnnualEur !== undefined
+              ? { netAnnualEur: existing.netAnnualEur }
+              : {}),
+          ...(r.taxableIrpefEur !== undefined ? { taxableIrpefEur: r.taxableIrpefEur } : {}),
+          ...(r.inpsWorkerEur !== undefined ? { inpsWorkerEur: r.inpsWorkerEur } : {}),
+          ...(r.irpefPaidEur !== undefined ? { irpefPaidEur: r.irpefPaidEur } : {}),
+          ...(r.regionalSurtaxEur !== undefined ? { regionalSurtaxEur: r.regionalSurtaxEur } : {}),
+          ...(r.municipalSurtaxEur !== undefined ? { municipalSurtaxEur: r.municipalSurtaxEur } : {}),
+          ...(r.irpefGrossEur !== undefined ? { irpefGrossEur: r.irpefGrossEur } : {}),
+          ...(r.irpefDeductionsEur !== undefined ? { irpefDeductionsEur: r.irpefDeductionsEur } : {}),
+          ...(r.tfrAccruedAziendaEur !== undefined ? { tfrAccruedAziendaEur: r.tfrAccruedAziendaEur } : {}),
+          ...(r.tfrAccruedFondoEur !== undefined ? { tfrAccruedFondoEur: r.tfrAccruedFondoEur } : {}),
+          ...(r.welfareBenefitEur !== undefined ? { welfareBenefitEur: r.welfareBenefitEur } : {}),
+          ...(r.healthFundEur !== undefined ? { healthFundEur: r.healthFundEur } : {}),
+          ...(r.workedDays !== undefined ? { workedDays: r.workedDays } : {}),
+          sourceDocId: docMeta.docId,
+          company: r.company || existing?.company || next.companyName || undefined,
+          level: existing?.level,
+          notes: r.notes || existing?.notes,
+        };
+        if (!existing || JSON.stringify(existing) !== JSON.stringify(nextItem)) {
+          mergedMap.set(r.year, nextItem);
           ralModified = true;
         }
       }
@@ -4334,6 +4886,11 @@ export function applyParsedOfficialCareerDocToProfile(
       };
       changed = true;
     }
+  }
+
+  if (next.officialCareerSyncVersion !== CURRENT_OFFICIAL_CAREER_SYNC_VERSION) {
+    next.officialCareerSyncVersion = CURRENT_OFFICIAL_CAREER_SYNC_VERSION;
+    changed = true;
   }
 
   if (!alreadySynced) {

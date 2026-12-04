@@ -36,6 +36,7 @@ import {
   BillContextualBanner,
   BillIngestionGuideSheet,
   BillIngestionScope,
+  WaterBillExplainerCard,
 } from './BillIngestionGuide';
 import { BillsMobileView } from './BillsMobileView';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
@@ -2893,6 +2894,9 @@ export function BillsView({
               Nessuna bolletta acqua trovata per i filtri selezionati.
             </div>
           )}
+
+          {/* Guida Semplice Bolletta Acqua */}
+          <WaterBillExplainerCard defaultOpen />
 
           {/* Collapsible Info Fornitura & Gmail Acqua */}
           <details className="bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs">

@@ -2108,13 +2108,27 @@ export function DocumentsView({
         ) {
           setPreservedInternalRef(localSensitiveCls.referenceCode);
           setCategory('Identità & Fisco');
-          if (!title.trim() || /^(?:documento|pdf|file|doc|scan)/i.test(title.trim())) {
+          const looksDefaultTitle =
+            !title.trim() ||
+            /^(?:documento|pdf|file|doc|scan|certificazione\s*unica\s*\(cu\)(?:\s*20\d{2})?|estratto\s*conto(?:\s*contributivo)?\s*inps|simulazione\s*pensione|prospetto\s*fondo\s*pensione|modello\s*730(?:\s*20\d{2})?)$/i.test(
+              title.trim()
+            );
+          if (looksDefaultTitle) {
             setTitle(localSensitiveCls.title);
           }
-          if (!provider.trim() || provider.trim() === 'Casa') {
+          const looksDefaultProvider =
+            !provider.trim() ||
+            /^(?:casa|archivio\s*casa|datore\s*di\s*lavoro(?:\s*\/\s*ad?e)?|agenzia(?:\s*delle)?\s*entrate|inps|fondo\s*pensione)$/i.test(
+              provider.trim()
+            );
+          if (looksDefaultProvider) {
             setProvider(localSensitiveCls.provider);
           }
-          if (!issueDate.trim() && localSensitiveCls.issueDate) {
+          const todayItDefault = new Date().toLocaleDateString('it-IT');
+          if (
+            localSensitiveCls.issueDate &&
+            (!issueDate.trim() || issueDate.trim() === todayItDefault)
+          ) {
             setIssueDate(localSensitiveCls.issueDate);
           }
           setExpiryDate('');

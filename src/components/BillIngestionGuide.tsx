@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Calendar,
   CheckCircle2,
+  ChevronDown,
   Droplets,
   FileUp,
+  HelpCircle,
   Info,
   Layers,
   Mail,
@@ -199,6 +202,191 @@ export function BillContextualBanner({
   );
 }
 
+interface WaterBillExplainerCardProps {
+  defaultOpen?: boolean;
+  compact?: boolean;
+}
+
+export function WaterBillExplainerCard({
+  defaultOpen = false,
+  compact = false,
+}: WaterBillExplainerCardProps) {
+  return (
+    <details
+      open={defaultOpen || undefined}
+      className={`group bg-white dark:bg-slate-900/${compact ? '85' : '70'} border border-cyan-200/80 dark:border-cyan-500/25 rounded-2xl text-xs overflow-hidden`}
+    >
+      <summary className="cursor-pointer list-none px-4 py-3.5 flex items-center justify-between gap-3 select-none hover:bg-cyan-50/40 dark:hover:bg-cyan-500/5 transition-colors">
+        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+          <HelpCircle className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5 sm:mt-0" />
+          <div className="min-w-0">
+            <div className="font-bold text-slate-900 dark:text-slate-100 leading-snug">
+              Come funzionano le bollette dell&apos;acqua (in parole semplici)
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+              Lettura iniziale al subentro · Numeri sul contatore · Future letture · Conguaglio
+            </div>
+          </div>
+        </div>
+        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 group-open:rotate-180" />
+      </summary>
+
+      <div className="px-4 pb-4 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+        <div className={`grid grid-cols-1 ${compact ? '' : 'md:grid-cols-2'} gap-3`}>
+          {/* 1. Lettura iniziale */}
+          <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2">
+            <div className="font-bold text-cyan-700 dark:text-cyan-300">
+              1. Perché hai letto il contatore entrando in casa?
+            </div>
+            <p>
+              Immagina il contatore dell&apos;acqua come il{' '}
+              <strong className="text-slate-900 dark:text-slate-100">
+                contachilometri di un&apos;automobile
+              </strong>
+              : non torna mai a zero quando cambia chi abita in casa, ma continua a sommare tutta
+              l&apos;acqua passata dal primo giorno.
+            </p>
+            <p>
+              Comunicare il numerino iniziale all&apos;ingresso (<em>subentro/voltura</em>) serve a{' '}
+              <strong className="text-slate-900 dark:text-slate-100">
+                fotografare la riga di partenza
+              </strong>
+              : chi c&apos;era prima paga fino a quel numero e tu paghi <strong>solo</strong>{' '}
+              l&apos;acqua che usi da quando entri in avanti.
+            </p>
+          </div>
+
+          {/* 2. Come funziona il numerino sul contatore */}
+          <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2.5">
+            <div className="font-bold text-sky-700 dark:text-sky-300">
+              2. Cosa indica quel numerino sul contatore (m³ e cifre nere/rosse)?
+            </div>
+
+            {/* Mini visual meter */}
+            <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 font-mono tabular-nums text-sm font-bold">
+                {['0', '0', '1', '4', '2'].map((digit, idx) => (
+                  <span
+                    key={`blk-${idx}`}
+                    className="w-6 h-7 rounded bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950 inline-flex items-center justify-center"
+                  >
+                    {digit}
+                  </span>
+                ))}
+                <span className="text-slate-400 font-bold px-0.5">,</span>
+                {['3', '8', '5'].map((digit, idx) => (
+                  <span
+                    key={`red-${idx}`}
+                    className="w-6 h-7 rounded bg-rose-600 text-white inline-flex items-center justify-center"
+                  >
+                    {digit}
+                  </span>
+                ))}
+              </div>
+              <div className="text-[11px] leading-tight text-slate-500 dark:text-slate-400">
+                <div>
+                  <strong className="text-slate-900 dark:text-slate-100">Nere = m³</strong> (da
+                  comunicare: es. <span className="font-mono font-semibold">142</span>)
+                </div>
+                <div>
+                  <strong className="text-rose-600 dark:text-rose-400">Rosse = litri</strong> (si
+                  ignorano)
+                </div>
+              </div>
+            </div>
+
+            <p>
+              Le <strong className="text-slate-900 dark:text-slate-100">cifre nere</strong>{' '}
+              contano i <strong>metri cubi (m³)</strong>: <strong>1 m³ = 1.000 litri</strong>{' '}
+              (circa 500 bottiglie grandi da 2 litri). La bolletta fa una sottrazione semplicissima:{' '}
+              <span className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                Lettura oggi (142) − Lettura prima (120) = 22 m³ usati
+              </span>
+              .
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              In bolletta paghi una piccola <strong>quota fissa</strong> (tubi, contatore e
+              depurazione pronti anche a 0 litri) più una{' '}
+              <strong>quota variabile (€/m³)</strong> a scaglioni (i primi litri essenziali per
+              uso residente costano meno).
+            </p>
+          </div>
+
+          {/* 3. Dovrò fare future letture io e riferirle? */}
+          <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2">
+            <div className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 shrink-0" />
+              <span>3. Dovrai fare altre letture in futuro e comunicarle?</span>
+            </div>
+            <p>
+              <strong className="text-slate-900 dark:text-slate-100">
+                Ogni tanto sì, ma ci vogliono 30 secondi.
+              </strong>{' '}
+              1–2 volte l&apos;anno passa il <em>letturista</em> (o nei contatori elettronici il
+              dato viaggia via radio). Quando nessuno ha letto il contatore prima della fattura,
+              puoi mandare l&apos;<strong>autolettura</strong>.
+            </p>
+            <p>
+              Con AcegasApsAmga leggi <strong>solo le cifre nere</strong> (es.{' '}
+              <span className="font-mono">142</span>) nella finestra indicata in bolletta (prossima
+              prevista: <strong className="text-slate-900 dark:text-slate-100">28/02 – 05/03/2027</strong>{' '}
+              per la bolletta del <strong>15/03/2027</strong>) via App, Area Clienti o numero verde.
+              Se te ne dimentichi <strong>non prendi nessuna multa</strong>: l&apos;azienda stima i
+              consumi e pareggia tutto alla lettura reale successiva.
+            </p>
+          </div>
+
+          {/* 4. Che cos'è esattamente il conguaglio? */}
+          <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2">
+            <div className="font-bold text-indigo-700 dark:text-indigo-300">
+              4. Che cos&apos;è esattamente il &laquo;Conguaglio&raquo;?
+            </div>
+            <p>
+              È il{' '}
+              <strong className="text-slate-900 dark:text-slate-100">
+                pareggio dei conti tra consumo stimato e consumo vero
+              </strong>
+              , proprio come controllare lo scontrino finale dopo aver lasciato un acconto:
+            </p>
+            <ul className="space-y-1.5 text-[11px] sm:text-xs">
+              <li>
+                <strong className="text-slate-900 dark:text-slate-100">
+                  • Bolletta stimata (acconto):
+                </strong>{' '}
+                senza lettura reale, AcegasApsAmga prova a indovinare (es.{' '}
+                <em>&laquo;penso tu abbia usato 20 m³&raquo;</em>) e ti fa pagare quelli.
+              </li>
+              <li>
+                <strong className="text-slate-900 dark:text-slate-100">
+                  • Conguaglio (quando arriva la lettura vera):
+                </strong>{' '}
+                se al contatore erano davvero <strong>28 m³</strong>, paghi gli{' '}
+                <strong>8 m³</strong> mancanti; se invece erano solo <strong>14 m³</strong>, i{' '}
+                <strong>6 m³</strong> pagati in più ti vengono{' '}
+                <strong className="text-emerald-700 dark:text-emerald-300">
+                  scontati subito sulla bolletta
+                </strong>
+                .
+              </li>
+            </ul>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Inviando l&apos;<strong>autolettura</strong> prima della bolletta paghi solo i m³
+              reali ed eviti sorprese di conguaglio.
+            </p>
+          </div>
+        </div>
+
+        {/* 10-second takeaway bar */}
+        <div className="rounded-xl bg-cyan-50/80 dark:bg-cyan-500/10 border border-cyan-200/80 dark:border-cyan-500/20 px-3 py-2 text-[11px] text-cyan-950 dark:text-cyan-100">
+          <strong>In 10 secondi:</strong> lettura iniziale = punto di partenza · cifre nere = m³
+          usati (1 m³ = 1.000 litri) · autolettura nella finestra = zero stime · conguaglio =
+          differenza finale tra stima e contatore reale.
+        </div>
+      </div>
+    </details>
+  );
+}
+
 interface BillIngestionGuideSheetProps {
   isOpen: boolean;
   initialScope: BillIngestionScope;
@@ -384,6 +572,8 @@ export function BillIngestionGuideSheet({
               </div>
             )}
           </div>
+
+          {selectedUtility === 'acqua' && <WaterBillExplainerCard compact />}
         </div>
       </div>
 

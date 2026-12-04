@@ -81,6 +81,7 @@ import {
 import {
   computeLockedProfileFromPayslips,
   computeWorkCareerAnalytics,
+  CURRENT_OFFICIAL_CAREER_SYNC_VERSION,
   formatContractTypeLabel,
   formatPayslipPeriodLabel,
   payslipNeedsDeepUpgrade,
@@ -486,15 +487,20 @@ export function WorkCareerView({
       return !existing || payslipNeedsDeepUpgrade(existing);
     }).length;
     const syncedSet = new Set(savedProfile.syncedCareerDocIds || []);
-    const officialPending = holderOfficialCareerDocs.filter(
-      (d) => Boolean(d.attachmentKey) && !syncedSet.has(d.id)
-    ).length;
+    const needsCuUpgrade =
+      (savedProfile.officialCareerSyncVersion || 0) < CURRENT_OFFICIAL_CAREER_SYNC_VERSION;
+    const officialPending = holderOfficialCareerDocs.filter((d) => {
+      if (!d.attachmentKey) return false;
+      if (!syncedSet.has(d.id)) return true;
+      return needsCuUpgrade && getOfficialCareerDocKind(d) === 'cu_cud';
+    }).length;
     return cedolinoPending + officialPending;
   }, [
     holderCedolinoDocs,
     holderOfficialCareerDocs,
     payslipBySourceDocId,
     savedProfile.syncedCareerDocIds,
+    savedProfile.officialCareerSyncVersion,
   ]);
 
   const availableMonthlyYears = useMemo(() => {
@@ -582,25 +588,41 @@ export function WorkCareerView({
   const breakdownMetrics = useMemo(() => {
     const list = analytics.monthlySeries;
     if (list.length === 0) {
-      // Synthesize indicative breakdown from current/estimated RAL if user entered RAL only
+      // Synthesize breakdown from latest CU (certified) or RAL estimate when no monthly payslips exist
       if (analytics.currentRalEur > 0) {
+        const latestAnn =
+          [...analytics.annualSeries].reverse().find((a) => a.ralEur > 0) ||
+          analytics.annualSeries[analytics.annualSeries.length - 1];
+        const isCu = latestAnn?.netSource === 'cu_cud';
         const annualGross = analytics.currentRalEur;
-        const annualNet =
-          analytics.annualSeries[analytics.annualSeries.length - 1]?.netAnnualEur ||
-          Math.round(annualGross * 0.7);
-        const inpsWorker = Math.round(annualGross * 0.0919);
-        const irpef = Math.max(0, Math.round(annualGross - annualNet - inpsWorker));
+        const annualNet = latestAnn?.netAnnualEur || Math.round(annualGross * 0.7);
+        const inpsWorker =
+          isCu && latestAnn.totalInpsWorkerEur > 0
+            ? latestAnn.totalInpsWorkerEur
+            : Math.round(annualGross * 0.0919);
+        const irpef =
+          isCu && latestAnn.totalIrpefEur > 0
+            ? latestAnn.totalIrpefEur
+            : Math.max(0, Math.round(annualGross - annualNet - inpsWorker));
         const inpsEmployer = Math.round(annualGross * 0.2381);
-        const tfr = Math.round(annualGross * 0.0691);
+        const tfr = latestAnn?.totalTfrAccruedEur || Math.round(annualGross * 0.0691);
+        const div = Math.max(1, effectiveProfile.mensilitaCount);
         return {
-          titleLabel: `Stima su RAL ${formatEur(annualGross)}/anno`,
-          netEur: Math.round(annualNet / effectiveProfile.mensilitaCount),
-          irpefEur: Math.round(irpef / effectiveProfile.mensilitaCount),
-          inpsWorkerEur: Math.round(inpsWorker / effectiveProfile.mensilitaCount),
-          tfrEur: Math.round(tfr / effectiveProfile.mensilitaCount),
+          titleLabel: isCu
+            ? `Certificazione Unica ${latestAnn.year} · media/${div}m`
+            : `Stima su RAL ${formatEur(annualGross)}/anno`,
+          isCuCertified: isCu,
+          cuYear: isCu ? latestAnn.year : undefined,
+          cuTaxableIrpefEur: isCu ? latestAnn.taxableIrpefEur : undefined,
+          cuWelfareBenefitEur: isCu ? latestAnn.welfareBenefitEur : undefined,
+          cuHealthFundEur: isCu ? latestAnn.healthFundEur : undefined,
+          netEur: Math.round((annualNet / div) * 100) / 100,
+          irpefEur: Math.round((irpef / div) * 100) / 100,
+          inpsWorkerEur: Math.round((inpsWorker / div) * 100) / 100,
+          tfrEur: Math.round((tfr / div) * 100) / 100,
           ticketEur: 0,
-          inpsEmployerEur: Math.round(inpsEmployer / effectiveProfile.mensilitaCount),
-          grossEur: Math.round(annualGross / effectiveProfile.mensilitaCount),
+          inpsEmployerEur: Math.round((inpsEmployer / div) * 100) / 100,
+          grossEur: Math.round((annualGross / div) * 100) / 100,
         };
       }
       return null;
@@ -632,6 +654,11 @@ export function WorkCareerView({
 
     return {
       titleLabel,
+      isCuCertified: false,
+      cuYear: undefined as number | undefined,
+      cuTaxableIrpefEur: undefined as number | undefined,
+      cuWelfareBenefitEur: undefined as number | undefined,
+      cuHealthFundEur: undefined as number | undefined,
       netEur,
       irpefEur,
       inpsWorkerEur,
@@ -949,6 +976,11 @@ export function WorkCareerView({
       fondoPensioneExtraPct: savedProfile.fondoPensioneExtraPct,
       fondoSourceDocId: savedProfile.fondoSourceDocId,
       fondoSourceDocLabel: savedProfile.fondoSourceDocLabel,
+      cuTfrAziendaEur: savedProfile.cuTfrAziendaEur,
+      cuTfrRefYear: savedProfile.cuTfrRefYear,
+      cuTfrSourceDocId: savedProfile.cuTfrSourceDocId,
+      cuTfrSourceDocLabel: savedProfile.cuTfrSourceDocLabel,
+      officialCareerSyncVersion: savedProfile.officialCareerSyncVersion,
       syncedCareerDocIds: savedProfile.syncedCareerDocIds,
       ralHistory: savedProfile.ralHistory,
     }));
@@ -968,6 +1000,11 @@ export function WorkCareerView({
     savedProfile.fondoPensioneExtraPct,
     savedProfile.fondoSourceDocId,
     savedProfile.fondoSourceDocLabel,
+    savedProfile.cuTfrAziendaEur,
+    savedProfile.cuTfrRefYear,
+    savedProfile.cuTfrSourceDocId,
+    savedProfile.cuTfrSourceDocLabel,
+    savedProfile.officialCareerSyncVersion,
     savedProfile.syncedCareerDocIds,
     savedProfile.ralHistory,
   ]);
@@ -1261,10 +1298,32 @@ export function WorkCareerView({
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1">
                     <span>
-                      Media:{' '}
-                      <strong className="font-mono text-slate-800 dark:text-slate-200">
-                        {formatEur(analytics.avgMonthlyNet12mEur, 0)}
-                      </strong>
+                      {(() => {
+                        const latestAnnual = [...analytics.annualSeries]
+                          .reverse()
+                          .find((a) => a.ralEur > 0);
+                        if (
+                          analytics.latestMonthlyNetEur === null &&
+                          latestAnnual?.netSource === 'cu_cud'
+                        ) {
+                          return (
+                            <>
+                              Da CU {latestAnnual.year}:{' '}
+                              <strong className="font-mono text-slate-800 dark:text-slate-200">
+                                {formatEur(latestAnnual.netAnnualEur, 0)}/a
+                              </strong>
+                            </>
+                          );
+                        }
+                        return (
+                          <>
+                            Media:{' '}
+                            <strong className="font-mono text-slate-800 dark:text-slate-200">
+                              {formatEur(analytics.avgMonthlyNet12mEur, 0)}
+                            </strong>
+                          </>
+                        );
+                      })()}
                     </span>
                     <span className="font-mono text-emerald-700 dark:text-emerald-300">
                       {effectiveProfile.mensilitaCount} mens.
@@ -1378,7 +1437,13 @@ export function WorkCareerView({
                     <span>+{formatEur(analytics.estimatedAnnualTfrEur, 0)}/anno</span>
                     <span className="font-mono text-amber-700 dark:text-amber-300 truncate">
                       {analytics.latestTfrFundTotalEur !== null
-                        ? `${isTeacherPa ? 'TFS' : 'TFR'} ${formatEur(analytics.latestTfrFundTotalEur, 0)}`
+                        ? `${
+                            isTeacherPa
+                              ? 'TFS'
+                              : analytics.tfrFundSource === 'cu_azienda'
+                                ? 'TFR CU'
+                                : 'TFR'
+                          } ${formatEur(analytics.latestTfrFundTotalEur, 0)}`
                         : `INPS ${formatEur(analytics.estimatedAnnualInpsTotalEur, 0)}`}
                     </span>
                   </div>
@@ -2307,7 +2372,11 @@ export function WorkCareerView({
                           </div>
                           <div>
                             <div className="text-[10px] text-slate-500">
-                              {row.payslipCount > 0 ? 'Netto da cedolini' : 'Netto stimato (RAL)'}
+                              {row.netSource === 'cedolini'
+                                ? 'Netto da cedolini'
+                                : row.netSource === 'cu_cud'
+                                  ? 'Netto da CU'
+                                  : 'Netto stimato (RAL)'}
                             </div>
                             <div className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
                               {formatEur(row.netAnnualEur, 0)}
@@ -2379,11 +2448,15 @@ export function WorkCareerView({
                             </td>
                             <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
                               {formatEur(row.netAnnualEur, 0)}
-                              {row.payslipCount === 0 && (
+                              {row.netSource === 'cu_cud' && row.payslipCount === 0 ? (
+                                <span className="ml-1 text-[10px] font-sans font-normal text-sky-600 dark:text-sky-400">
+                                  (CU)
+                                </span>
+                              ) : row.payslipCount === 0 ? (
                                 <span className="ml-1 text-[10px] font-sans font-normal text-slate-400">
                                   (stima)
                                 </span>
-                              )}
+                              ) : null}
                             </td>
                             <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                               {formatEur(row.avgMonthlyNetEur, 0)}
@@ -2504,11 +2577,34 @@ export function WorkCareerView({
                   </div>
 
                   <div className="lg:col-span-7 space-y-3">
-                    <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Periodo:{' '}
-                      <span className="text-slate-900 dark:text-slate-100">
-                        {breakdownMetrics.titleLabel}
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      <div>
+                        Periodo:{' '}
+                        <span className="text-slate-900 dark:text-slate-100">
+                          {breakdownMetrics.titleLabel}
+                        </span>
+                      </div>
+                      {breakdownMetrics.isCuCertified && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono font-medium">
+                          {typeof breakdownMetrics.cuTaxableIrpefEur === 'number' && (
+                            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                              Imp. IRPEF {formatEur(breakdownMetrics.cuTaxableIrpefEur, 0)}
+                            </span>
+                          )}
+                          {typeof breakdownMetrics.cuHealthFundEur === 'number' &&
+                            breakdownMetrics.cuHealthFundEur > 0 && (
+                              <span className="px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300">
+                                Cassa san. {formatEur(breakdownMetrics.cuHealthFundEur, 0)}
+                              </span>
+                            )}
+                          {typeof breakdownMetrics.cuWelfareBenefitEur === 'number' &&
+                            breakdownMetrics.cuWelfareBenefitEur > 0 && (
+                              <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                Benefit {formatEur(breakdownMetrics.cuWelfareBenefitEur, 0)}
+                              </span>
+                            )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -2743,15 +2839,27 @@ export function WorkCareerView({
                         : 'Scarica le CU / ex CUD degli anni passati dal Cassetto Fiscale (agenziaentrate.gov.it) per ricostruire la crescita storica.'}
                     </p>
                     <div className="pt-0.5 font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300">
-                      {analytics.currentRalEur > 0
-                        ? `RAL attuale: ${formatEur(analytics.currentRalEur, 0)}`
-                        : 'Nessun CU o cedolino ancora caricato'}
+                      {(() => {
+                        const latestCuRow = [...analytics.annualSeries]
+                          .reverse()
+                          .find((r) => r.ralSource === 'cu_cud');
+                        if (latestCuRow) {
+                          return `CU ${latestCuRow.year}: RAL ${formatEur(latestCuRow.ralEur, 0)}${
+                            latestCuRow.netAnnualEur > 0
+                              ? ` · Netto ${formatEur(latestCuRow.netAnnualEur, 0)}`
+                              : ''
+                          }`;
+                        }
+                        return analytics.currentRalEur > 0
+                          ? `RAL attuale: ${formatEur(analytics.currentRalEur, 0)}`
+                          : 'Nessun CU o cedolino ancora caricato';
+                      })()}
                     </div>
                   </div>
 
                   <div
                     className={`rounded-lg border p-2.5 space-y-1 ${
-                      savedProfile.fondoSourceDocId
+                      savedProfile.fondoSourceDocId || (savedProfile.cuTfrAziendaEur || 0) > 0
                         ? 'border-emerald-200 dark:border-emerald-500/30 bg-white dark:bg-slate-900/90'
                         : 'border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60'
                     }`}
@@ -2764,10 +2872,16 @@ export function WorkCareerView({
                         className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
                           savedProfile.fondoSourceDocId
                             ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                            : (savedProfile.cuTfrAziendaEur || 0) > 0
+                              ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                         }`}
                       >
-                        {savedProfile.fondoSourceDocId ? 'Da Prospetto PDF' : 'Opzionale'}
+                        {savedProfile.fondoSourceDocId
+                          ? 'Da Prospetto PDF'
+                          : (savedProfile.cuTfrAziendaEur || 0) > 0
+                            ? 'TFR in Azienda (CU)'
+                            : 'Opzionale'}
                       </span>
                     </div>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400">
@@ -2787,9 +2901,12 @@ export function WorkCareerView({
                     <div className="pt-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
                       {savedProfile.fondoPensioneBalanceEur > 0
                         ? `${savedProfile.fondoPensioneName || (isTeacherPa ? 'Fondo Espero' : 'Fondo')}: ${formatEur(savedProfile.fondoPensioneBalanceEur, 0)}`
-                        : analytics.latestTfrFundTotalEur !== null
-                          ? `${isTeacherPa ? 'TFS/TFR' : 'TFR'} in busta: ${formatEur(analytics.latestTfrFundTotalEur, 0)}`
-                          : 'Nessun prospetto caricato'}
+                        : typeof savedProfile.cuTfrAziendaEur === 'number' &&
+                            savedProfile.cuTfrAziendaEur > 0
+                          ? `TFR in azienda (CU ${savedProfile.cuTfrRefYear || ''}): ${formatEur(savedProfile.cuTfrAziendaEur, 0)}`
+                          : analytics.latestTfrFundTotalEur !== null
+                            ? `${isTeacherPa ? 'TFS/TFR' : 'TFR'} in busta: ${formatEur(analytics.latestTfrFundTotalEur, 0)}`
+                            : 'Nessun prospetto caricato'}
                     </div>
                   </div>
                 </div>
@@ -3583,7 +3700,11 @@ export function WorkCareerView({
                             {row.netAnnualEur > 0 && (
                               <span className="font-mono text-xs text-emerald-700 dark:text-emerald-300">
                                 · {formatEur(row.netAnnualEur, 0)}{' '}
-                                {row.payslipCount > 0 ? 'netti da cedolini' : 'netti stimati'}
+                                {row.netSource === 'cu_cud'
+                                  ? 'netti da CU'
+                                  : row.payslipCount > 0
+                                    ? 'netti da cedolini'
+                                    : 'netti stimati'}
                               </span>
                             )}
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
@@ -3594,11 +3715,52 @@ export function WorkCareerView({
                             {[
                               row.company,
                               row.level,
+                              row.workedDays ? `${row.workedDays} gg lavorati` : undefined,
                               row.payslipCount > 0 ? `${row.payslipCount} cedolini` : undefined,
                             ]
                               .filter(Boolean)
                               .join(' · ') || 'Calcolata automaticamente dai documenti'}
                           </div>
+                          {row.ralSource === 'cu_cud' &&
+                            (row.taxableIrpefEur ||
+                              row.tfrAccruedAziendaEur ||
+                              row.healthFundEur ||
+                              row.welfareBenefitEur) && (
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-600 dark:text-slate-300">
+                                {typeof row.taxableIrpefEur === 'number' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
+                                    Imp. IRPEF {formatEur(row.taxableIrpefEur, 2)}
+                                  </span>
+                                )}
+                                {row.totalInpsWorkerEur > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                                    INPS {formatEur(row.totalInpsWorkerEur, 2)}
+                                  </span>
+                                )}
+                                {row.totalIrpefEur > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                                    IRPEF+Addiz. {formatEur(row.totalIrpefEur, 2)}
+                                  </span>
+                                )}
+                                {typeof row.tfrAccruedAziendaEur === 'number' &&
+                                  row.tfrAccruedAziendaEur > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                      TFR azienda {formatEur(row.tfrAccruedAziendaEur, 2)}
+                                    </span>
+                                  )}
+                                {typeof row.healthFundEur === 'number' && row.healthFundEur > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300">
+                                    Cassa san. {formatEur(row.healthFundEur, 0)}
+                                  </span>
+                                )}
+                                {typeof row.welfareBenefitEur === 'number' &&
+                                  row.welfareBenefitEur > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                      Benefit {formatEur(row.welfareBenefitEur, 0)}
+                                    </span>
+                                  )}
+                              </div>
+                            )}
                         </div>
                         {!readOnly && isDeletableManual && (
                           <div className="flex items-center gap-1 shrink-0">

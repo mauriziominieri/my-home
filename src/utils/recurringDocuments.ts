@@ -329,6 +329,207 @@ export function looksLikeCertificazioneUnicaText(rawOrNorm: string): boolean {
   return false;
 }
 
+export interface ParsedCertificazioneUnicaMetadata {
+  isCu: boolean;
+  incomeYear: number | null;
+  declarationYear: number | null;
+  holder: CedolinoHolder | null;
+  provider: string;
+  issueDate: string;
+  title: string;
+}
+
+const CU_HEADER_NOISE_REGEX =
+  /^(?:certificazione|unica(?:\s*\d{4})?|dati\s*(?:anagrafici|relativi|del\s*sostituto)|codice\s*fiscale|cognome(?:\s*o\s*denominazione)?|denominazione|nome|comune|provincia|cap\b|indirizzo|telefono|fax|e-?mail|pec\b|codice\s*(?:attivita|sede|comune)|domicilio\s*fiscale|sesso|data\s*di\s*nascita|eventi\s*eccezionali|casi\s*particolari|stato\s*estero|\d+(?:\s+\d+)*)$/i;
+
+export function formatSlashDateParts(day: number, month: number, year: number): string {
+  if (day < 1 || day > 31 || month < 1 || month > 12 || year < 1990 || year > 2050) {
+    return '';
+  }
+  return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+}
+
+export function extractCertificazioneUnicaMetadata(
+  textContent: string,
+  fileName = '',
+  opts?: {
+    denseText?: string;
+    metadataText?: string;
+    pdfDate?: Date | null;
+    fallbackDate?: Date | null;
+    preferredHolder?: CedolinoHolder | null;
+    existingProvider?: string;
+  }
+): ParsedCertificazioneUnicaMetadata {
+  const combinedRaw = [textContent || '', opts?.denseText || ''].filter(Boolean).join('\n');
+  const normText = normalizeAsciiLower(combinedRaw);
+  const normMeta = normalizeAsciiLower(opts?.metadataText || '');
+  const normFile = normalizeAsciiLower(fileName || '');
+  const normAll = [normText, normMeta, normFile].filter(Boolean).join('\n');
+
+  const isCu = looksLikeCertificazioneUnicaText(normAll);
+  const holder =
+    detectPayslipHolderFromText(combinedRaw, fileName) ?? opts?.preferredHolder ?? null;
+  const holderLabel = formatCedolinoHolderLabel(holder);
+  const currentYear = new Date().getFullYear();
+
+  // 1. Income year ("RELATIVA ALL'ANNO 2025", "PERIODO D'IMPOSTA 2025", etc.)
+  let declarationYear: number | null = null;
+  const declMatch =
+    normAll.match(/certificazione[\s\S]{0,160}?unica\s*(20[0-3]\d)/) ||
+    normAll.match(/(?:modello\s*cu|mod\.?\s*cu)\s*(20[0-3]\d)/);
+  if (declMatch) {
+    declarationYear = Number(declMatch[1]);
+  }
+
+  let incomeYear: number | null = null;
+  const explicitYearMatch =
+    normAll.match(/relativa\s+all['’]?\s*anno\s*(20[0-3]\d)/) ||
+    normAll.match(/periodo\s*d['’]?\s*imposta\s*[:\-]?\s*(20[0-3]\d)/) ||
+    normAll.match(/redditi\s*(?:percepit[oi]\s*(?:nell['’]?\s*anno|nel)\s*|anno\s*)(20[0-3]\d)/) ||
+    normAll.match(/anno\s*d['’]?\s*imposta\s*[:\-]?\s*(20[0-3]\d)/) ||
+    normAll.match(/periodo\s*(?:di\s*lavoro\s*)?(?:dal\s*)?01[\/\-.]01[\/\-.](20[0-3]\d)/);
+  if (explicitYearMatch) {
+    incomeYear = Number(explicitYearMatch[1]);
+  } else if (declarationYear && declarationYear >= 2005 && declarationYear <= currentYear + 1) {
+    incomeYear = declarationYear - 1;
+  } else {
+    const domMatch = normAll.match(/domicilio\s*fiscale\s*all['’]?\s*1\s*\/\s*1\s*\/\s*(20[0-3]\d)/);
+    if (domMatch) {
+      incomeYear = Number(domMatch[1]);
+    } else {
+      const fnRedditi = normFile.match(/reddit[oi][_\-\s]*(20[0-3]\d)/);
+      if (fnRedditi) {
+        incomeYear = Number(fnRedditi[1]);
+      } else {
+        const fnCu =
+          normFile.match(/(?:cu|cud)[_\-\s]*(?:cud[_\-\s]*)?(20[0-3]\d)/) ||
+          normAll.match(/\b(?:cu|cud)\s*(20[0-3]\d)\b/);
+        if (fnCu) {
+          const y = Number(fnCu[1]);
+          incomeYear = y >= currentYear ? y - 1 : y;
+        }
+      }
+    }
+  }
+
+  // 2. Signature / Issue date ("DATA FIRMA DEL SOSTITUTO DI IMPOSTA -> giorno mese anno -> 10 03 2026")
+  let issueDate = '';
+  const rawLines = combinedRaw
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  for (let i = 0; i < rawLines.length; i++) {
+    const lineAsc = normalizeAsciiLower(rawLines[i]);
+    if (
+      /data\s*(?:e\s*)?firma\s*(?:del\s*)?(?:sostituto|datore)|data\s*di\s*(?:rilascio|consegna|emissione)/.test(
+        lineAsc
+      )
+    ) {
+      const win = rawLines.slice(i, i + 4).join(' ');
+      const slashOrSpace =
+        win.match(/\b(0?[1-9]|[12]\d|3[01])[\/\-.](0?[1-9]|1[0-2])[\/\-.](20[0-3]\d)\b/) ||
+        win.match(/\b(0?[1-9]|[12]\d|3[01])\s+(0?[1-9]|1[0-2])\s+(20[0-3]\d)\b/);
+      if (slashOrSpace) {
+        issueDate = formatSlashDateParts(
+          Number(slashOrSpace[1]),
+          Number(slashOrSpace[2]),
+          Number(slashOrSpace[3])
+        );
+        if (issueDate) break;
+      }
+    }
+  }
+  if (!issueDate && opts?.pdfDate) {
+    issueDate = formatSlashDateParts(
+      opts.pdfDate.getDate(),
+      opts.pdfDate.getMonth() + 1,
+      opts.pdfDate.getFullYear()
+    );
+  }
+
+  // 3. Employer / Sostituto d'imposta extraction (strictly BEFORE employee section!)
+  let provider = '';
+  const explicitExisting = (opts?.existingProvider || '').trim();
+  if (
+    explicitExisting &&
+    !/^(?:casa|datore\s*di\s*lavoro(?:\s*\/\s*ad?e)?|agenzia\s*(?:delle\s*)?entrate|archivio|inps|fondo\s*pensione)$/i.test(
+      explicitExisting
+    ) &&
+    !CU_HEADER_NOISE_REGEX.test(normalizeAsciiLower(explicitExisting))
+  ) {
+    provider = explicitExisting.slice(0, 80);
+  }
+
+  if (!provider) {
+    const empIdx = rawLines.findIndex((l) =>
+      /dati\s*relativi\s*al\s*dipendente|dati\s*del\s*percipiente/i.test(normalizeAsciiLower(l))
+    );
+    const sostitutoLines = rawLines.slice(0, empIdx > 0 ? empIdx : Math.min(rawLines.length, 45));
+    const sostNorm = normalizeAsciiLower(sostitutoLines.join(' '));
+    if (
+      /\bnoipa\b|\bministero\s+(?:dell['’]?\s*)?istruzione|\bm\.?i\.?m\.?\b|\bmiur\b/.test(
+        sostNorm
+      )
+    ) {
+      provider = 'Ministero Istruzione e Merito (NoiPA)';
+    } else {
+      for (const line of sostitutoLines) {
+        const lineNorm = normalizeAsciiLower(line);
+        if (CU_HEADER_NOISE_REGEX.test(lineNorm)) continue;
+
+        // Typical CU header row: "06656421002 INDRA ITALIA SPA" or "CF16 NOME AZIENDA"
+        const cfCompanyMatch = line.match(
+          /^\s*(?:\d{11}|[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z])\s+([A-Za-zÀ-ü0-9'.,&\-\/\s]{3,80})$/i
+        );
+        if (cfCompanyMatch?.[1]) {
+          const cand = cfCompanyMatch[1].trim();
+          if (!CU_HEADER_NOISE_REGEX.test(normalizeAsciiLower(cand)) && cand.length >= 3) {
+            provider = cand.slice(0, 80);
+            break;
+          }
+        }
+
+        // Legal suffix company line inside sostituto header
+        if (
+          /\b(?:s\.?\s*p\.?\s*a\.?|s\.?\s*r\.?\s*l\.?\s*s?|s\.?\s*a\.?\s*s\.?|s\.?\s*n\.?\s*c\.?|s\.?\s*c\.?\s*a\.?\s*r\.?\s*l\.?|cooperativa|istituto\s+comprensivo)\b/i.test(
+            line
+          ) &&
+          !/sostituto\s*d['’]?imposta|agenzia\s*entrate/i.test(lineNorm)
+        ) {
+          const cleaned = line
+            .replace(/^\s*(?:\d{11}|[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z])\s+/i, '')
+            .replace(/\b(?:codice\s*fiscale|p\.?\s*iva).*$/i, '')
+            .trim();
+          if (cleaned.length >= 3 && !CU_HEADER_NOISE_REGEX.test(normalizeAsciiLower(cleaned))) {
+            provider = cleaned.slice(0, 80);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (!provider) {
+    provider = 'Datore di Lavoro / AdE';
+  }
+
+  const baseTitle = incomeYear
+    ? `Certificazione Unica (CU) ${incomeYear}`
+    : 'Certificazione Unica (CU)';
+  const title = (holderLabel ? `${baseTitle} · ${holderLabel}` : baseTitle).slice(0, 80);
+
+  return {
+    isCu,
+    incomeYear,
+    declarationYear,
+    holder,
+    provider,
+    issueDate,
+    title,
+  };
+}
+
 export function isCedolinoDocument(doc: {
   referenceCode?: string;
   title?: string;
@@ -1393,14 +1594,19 @@ export function matchRecurringTemplateIdForDocument(
     }
   }
 
-  // 3. Cedolini / Buste Paga
+  // 3. CU / CUD (must be checked BEFORE cedolino and inps_estratto since NoiPA CUs contain "NoiPA" and CU Page 6 INAIL contains "Posizione assicurativa territoriale")
+  if (looksLikeCertificazioneUnicaText(hay) && hasTemplate('cu_cud')) {
+    return 'cu_cud';
+  }
+
+  // 3a. Cedolini / Buste Paga
   if (/cedolin|busta\s*paga|buste\s*paga|noipa|foglio\s*paga/.test(hay) && hasTemplate('cedolino')) {
     return 'cedolino';
   }
 
   // 3b. Estratto Conto INPS / La mia pensione futura
   if (
-    (/estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|posizione\s*assicurativa|la\s*mia\s*pensione\s*futura|simulazione\s*pensione/.test(
+    (/estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|posizione\s*assicurativa(?!\s*territoriale)|la\s*mia\s*pensione\s*futura|simulazione\s*pensione/.test(
       hay
     ) ||
       /\binps\b.*(?:contribut|montante|settimane|pensione)/.test(hay)) &&
@@ -1418,17 +1624,6 @@ export function matchRecurringTemplateIdForDocument(
     hasTemplate('fondo_pensione')
   ) {
     return 'fondo_pensione';
-  }
-
-  // 4. CU / CUD
-  if (
-    (/\bcud\b/.test(hay) ||
-      /certificazione\s*unica/.test(hay) ||
-      /\bcu\s*20\d{2}\b/.test(hay) ||
-      /\bmodello\s*cu\b/.test(hay)) &&
-    hasTemplate('cu_cud')
-  ) {
-    return 'cu_cud';
   }
 
   // 5. Modello 730 / Redditi
@@ -1532,11 +1727,21 @@ export function extractMonthAndYearFromDoc(doc: HomeDocumentRecord): {
   const textYear = fromTitle.year ?? fromFile.year ?? fromNotes.year ?? null;
   const textMonth = fromTitle.month ?? fromFile.month ?? fromNotes.month ?? null;
 
-  // For cedolini / buste paga, the competence month & year in title/filename always takes priority
-  // over an upload date or next-month payment date in issueDate.
-  if (isCedolinoDocument(doc)) {
+  // For cedolini and annual fiscal declarations (CU / 730), the competence period in title/filename
+  // always takes priority over an upload/signature date in the following year (e.g. CU 2025 signed 10/03/2026).
+  const refTpl = parseRecurringDocumentRef(doc.referenceCode);
+  const isFiscalDeclaration =
+    refTpl === 'cu_cud' ||
+    refTpl === 'modello_730' ||
+    looksLikeCertificazioneUnicaText([doc.title, doc.fileName, doc.notes].filter(Boolean).join(' '));
+
+  if (isCedolinoDocument(doc) || isFiscalDeclaration) {
     const resolvedYear = textYear ?? dateParts?.year ?? null;
-    const resolvedMonth = textMonth ?? dateParts?.month ?? null;
+    const resolvedMonth = isFiscalDeclaration
+      ? dateParts && dateParts.year === resolvedYear
+        ? dateParts.month
+        : textMonth
+      : textMonth ?? dateParts?.month ?? null;
     if (resolvedYear && resolvedMonth) {
       const matchingIssueMs =
         dateParts &&
@@ -1551,7 +1756,7 @@ export function extractMonthAndYearFromDoc(doc: HomeDocumentRecord): {
       const baseMs =
         dateParts && dateParts.year === resolvedYear && issueMs
           ? issueMs
-          : new Date(resolvedYear, 0, 1).getTime();
+          : issueMs ?? new Date(resolvedYear, 11, 31).getTime();
       return { year: resolvedYear, month: null, sortMs: baseMs };
     }
   }
@@ -1652,7 +1857,10 @@ export function buildRecurringStatusSummaries(
     }
 
     if (template.cadence === 'annuale') {
-      if (latestYear && latestYear >= currentYear) {
+      // CU and Modello 730 issued in year N certify income from year N - 1
+      const isPreviousIncomeYearDecl = template.id === 'cu_cud' || template.id === 'modello_730';
+      const expectedYear = isPreviousIncomeYearDecl ? currentYear - 1 : currentYear;
+      if (latestYear && latestYear >= expectedYear) {
         return {
           template,
           matchedDocs: list,
@@ -1671,8 +1879,8 @@ export function buildRecurringStatusSummaries(
         latestMonth,
         state: 'da_produrre',
         statusLabel: latestYear
-          ? `Ultimo ${latestYear} · Manca ${currentYear}`
-          : `Da rinnovare ${currentYear}`,
+          ? `Ultimo ${latestYear} · Manca ${expectedYear}`
+          : `Da rinnovare ${expectedYear}`,
       };
     }
 

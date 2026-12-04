@@ -2,9 +2,11 @@ import { HomeArticleRecord, HomeDocumentCategory, HomeDocumentRecord } from '../
 import {
   buildRecurringDocumentRef,
   detectPayslipHolderFromText,
+  extractCertificazioneUnicaMetadata,
   formatCedolinoHolderLabel,
   isCedolinoDocument,
   isOfficialCareerDocument,
+  looksLikeCertificazioneUnicaText,
   parsePayslipDocumentText,
 } from './recurringDocuments';
 
@@ -2153,7 +2155,7 @@ export function classifySensitiveDocumentLocally(params: {
       issueDate: payslip.issueDate || undefined,
     };
   }
-  if (!SENSITIVE_TEXT_REGEX.test(hay)) {
+  if (!SENSITIVE_TEXT_REGEX.test(hay) && !looksLikeCertificazioneUnicaText(hay)) {
     return null;
   }
 
@@ -2162,8 +2164,31 @@ export function classifySensitiveDocumentLocally(params: {
   const detectedHolder = detectPayslipHolderFromText(hayRaw, params.fileName);
   const holderSuffix = detectedHolder ? ` · ${formatCedolinoHolderLabel(detectedHolder)}` : '';
 
+  if (looksLikeCertificazioneUnicaText(hay)) {
+    const cuMeta = extractCertificazioneUnicaMetadata(
+      params.textContent || hayRaw,
+      params.fileName,
+      {
+        denseText: params.denseText,
+        metadataText: params.metadataText,
+        pdfDate: params.pdfDate,
+        fallbackDate: params.fallbackDate,
+        preferredHolder: detectedHolder,
+      }
+    );
+    return {
+      target: 'document',
+      confidence: 'alta',
+      documentCategory: 'Identità & Fisco',
+      title: cuMeta.title,
+      provider: cuMeta.provider,
+      referenceCode: 'REC:cu_cud',
+      ...(cuMeta.issueDate ? { issueDate: cuMeta.issueDate } : {}),
+    };
+  }
+
   if (
-    /estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|posizione\s*assicurativa|la\s*mia\s*pensione\s*futura|simulazione\s*pensione\s*inps|montante\s*contributivo\s*(?:inps|complessivo)?|\binps\b.*(?:settimane\s*utili|estratto\s*conto|pensione\s*futura|montante)/.test(
+    /estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|posizione\s*assicurativa(?!\s*territoriale)|la\s*mia\s*pensione\s*futura|simulazione\s*pensione\s*inps|montante\s*contributivo\s*(?:inps|complessivo)?|\binps\b.*(?:settimane\s*utili|estratto\s*conto|pensione\s*futura|montante)/.test(
       hay
     )
   ) {
@@ -2270,16 +2295,7 @@ export function classifySensitiveDocumentLocally(params: {
       expiryDate: `31/12/${iseeYear}`,
     };
   }
-  if (/\bcud\b|\bcu\s*20\d{2}\b|certificazione\s*unica/.test(hay)) {
-    return {
-      target: 'document',
-      confidence: 'alta',
-      documentCategory: 'Identità & Fisco',
-      title: `Certificazione Unica (CU)${yearTag ? ` ${yearTag}` : ''}${holderSuffix}`.slice(0, 80),
-      provider: 'Datore di Lavoro / Agenzia Entrate',
-      referenceCode: 'REC:cu_cud',
-    };
-  }
+
   if (/\b730\b|modello\s*redditi|dichiarazione\s*(?:dei\s*)?redditi/.test(hay)) {
     return {
       target: 'document',

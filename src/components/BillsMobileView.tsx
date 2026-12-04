@@ -60,7 +60,11 @@ import {
 import { triggerHaptic } from '../utils/haptics';
 import { ReorderableDragState } from '../hooks/useReorderableSections';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
-import { BillContextualBanner, BillIngestionScope } from './BillIngestionGuide';
+import {
+  BillContextualBanner,
+  BillIngestionScope,
+  WaterBillExplainerCard,
+} from './BillIngestionGuide';
 import { SwipeableSheet } from './SwipeableSheet';
 import { SortState } from './SortableHeader';
 import type {
@@ -2629,6 +2633,8 @@ export function BillsMobileView({
               Nessuna bolletta acqua trovata per i filtri selezionati.
             </div>
           )}
+
+          <WaterBillExplainerCard defaultOpen compact />
 
           <details className="bg-white dark:bg-slate-900/85 border border-slate-200/90 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs">
             <summary className="cursor-pointer font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-between gap-2">

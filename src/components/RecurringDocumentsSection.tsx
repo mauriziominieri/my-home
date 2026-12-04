@@ -1579,6 +1579,12 @@ export function RecurringDocumentsSection({
                             </div>
                             <div className="text-xs md:text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
                               {[
+                                doc.provider &&
+                                !/^(?:casa|archivio\s*casa|datore\s*di\s*lavoro(?:\s*\/\s*ad?e)?)$/i.test(
+                                  doc.provider.trim()
+                                )
+                                  ? doc.provider.trim()
+                                  : '',
                                 doc.issueDate,
                                 doc.expiryDate ? `Scad. ${doc.expiryDate}` : '',
                                 doc.encrypted || localFile?.encrypted
