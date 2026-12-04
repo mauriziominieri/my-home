@@ -2066,7 +2066,7 @@ export async function decryptNoteIfPossible(raw?: string): Promise<string> {
 // ---------- Sensitive Document Classification & Local Zero-AI Pre-Classifier ----------
 
 const SENSITIVE_TEXT_REGEX =
-  /(?:carta\s*(?:d['’]?\s*)?identit|passaport|patente\s*(?:di\s*guida)?|tessera\s*sanitaria|codice\s*fiscale|\bcie\b|\bcud\b|\bcu\s*20\d{2}\b|certificazione\s*unica|cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|prospetto\s*(?:di\s*)?paga|libro\s*unico\s*(?:del\s*lavoro)?|netto\s*a\s*pagare|netto\s*in\s*busta|totale\s*competenze|mese\s*di\s*retribuzione|periodo\s*di\s*paga|noipa|stipendio|\bisee\b|\bdsu\b|giacenza\s*media|saldo\s*al\s*31|\b730\b|dichiarazione\s*(?:dei\s*)?redditi|modello\s*redditi|\bf24\b|\banpr\b|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale|certificato\s*anagrafic|visura\s*catastale|rogito|mutuo|\biban\b|estratto\s*conto|estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|la\s*mia\s*pensione\s*futura|montante\s*contributivo|fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|cassetto\s*fiscale|agenzia\s*(?:delle\s*)?entrate|referto|analisi\s*(?:del\s*)?sangue)/i;
+  /(?:carta\s*(?:d['’]?\s*)?identit|passaport|patente\s*(?:di\s*guida)?|tessera\s*sanitaria|codice\s*fiscale|\bcie\b|\bcud\b|\bcu\s*20\d{2}\b|certificazione\s*unica|cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|prospetto\s*(?:di\s*)?paga|libro\s*unico\s*(?:del\s*lavoro)?|netto\s*a\s*pagare|netto\s*in\s*busta|totale\s*competenze|mese\s*di\s*retribuzione|periodo\s*di\s*paga|noipa|stipendio|\bisee\b|\bdsu\b|giacenza\s*media|saldo\s*al\s*31|\b730\b|dichiarazione\s*(?:dei\s*)?redditi|modello\s*redditi|\bf24\b|\banpr\b|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale|certificato\s*anagrafic|visura\s*catastale|rogito|mutuo|\biban\b|estratto\s*conto|estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|la\s*mia\s*pensione\s*futura|montante\s*contributivo|fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|\bespero\b|\bperseo\s*sirio\b|cassetto\s*fiscale|agenzia\s*(?:delle\s*)?entrate|referto|analisi\s*(?:del\s*)?sangue)/i;
 
 export function isSensitiveDocumentCandidate(doc: {
   category?: HomeDocumentCategory | string;
@@ -2182,21 +2182,25 @@ export function classifySensitiveDocumentLocally(params: {
   }
 
   if (
-    /fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|rendiconto\s*annuale.*(?:fondo|previdenza)|\bcometa\b|\bfon\.?\s*te\b|\bsecondapensione\b|\bmetafondo\b/.test(
+    /fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|rendiconto\s*annuale.*(?:fondo|previdenza)|\bcometa\b|\bfon\.?\s*te\b|\bsecondapensione\b|\bmetafondo\b|\bespero\b|\bperseo\s*sirio\b/.test(
       hay
     )
   ) {
     const fundProvider = /cometa/i.test(hayRaw)
       ? 'Fondo Cometa'
-      : /\bfon\.?\s*te\b/i.test(hayRaw)
-        ? 'Fondo Fon.Te.'
-        : /secondapensione/i.test(hayRaw)
-          ? 'Amundi SecondaPensione'
-          : /allianz\s*insieme/i.test(hayRaw)
-            ? 'Allianz Insieme'
-            : /generali/i.test(hayRaw)
-              ? 'Generali Fondo Pensione'
-              : 'Fondo Pensione';
+      : /\bespero\b/i.test(hayRaw)
+        ? 'Fondo Espero'
+        : /\bperseo\s*sirio\b/i.test(hayRaw)
+          ? 'Fondo Perseo Sirio'
+          : /\bfon\.?\s*te\b/i.test(hayRaw)
+            ? 'Fondo Fon.Te.'
+            : /secondapensione/i.test(hayRaw)
+              ? 'Amundi SecondaPensione'
+              : /allianz\s*insieme/i.test(hayRaw)
+                ? 'Allianz Insieme'
+                : /generali/i.test(hayRaw)
+                  ? 'Generali Fondo Pensione'
+                  : 'Fondo Pensione';
     return {
       target: 'document',
       confidence: 'alta',

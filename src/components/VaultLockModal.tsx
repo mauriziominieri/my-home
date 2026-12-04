@@ -459,7 +459,9 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
     : effectiveMode === 'setup'
       ? 'Cifratura Documenti AES-256'
       : effectiveMode === 'unlock'
-        ? 'Conferma Chiave Precedente (1 volta)'
+        ? vaultState.accountAutoUnlock
+          ? 'Conferma Chiave Precedente (1 volta)'
+          : 'Sblocca Vault Documenti'
         : 'Sicurezza Documenti (Cifratura DB)';
 
   return (

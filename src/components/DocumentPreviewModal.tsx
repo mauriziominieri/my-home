@@ -25,7 +25,7 @@ import {
   ShareableItemPayload,
   triggerBlobDownload,
 } from '../utils/documentVault';
-import { isVaultLockedError, VaultLockedReason } from '../utils/vaultCrypto';
+import { getVaultCryptoState, isVaultLockedError, VaultLockedReason } from '../utils/vaultCrypto';
 import { resolveApiUrl } from '../utils/apiBase';
 
 if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
@@ -647,12 +647,14 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               <div className="space-y-1">
                 <div className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center justify-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>Documento protetto con cifratura E2EE</span>
+                  <span>Documento cifrato AES-256 sul database</span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   {lockedReason === 'setup_required'
-                    ? 'Imposta la tua Chiave Segreta Vault per decifrare questo documento sul dispositivo.'
-                    : 'Il Vault è bloccato. Inserisci la tua Chiave Segreta per decifrare e aprire il documento in memoria.'}
+                    ? 'Attiva la cifratura automatica AES-256-GCM legata al tuo Account Google.'
+                    : getVaultCryptoState().accountAutoUnlock
+                      ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google (dalla prossima volta si aprirà in automatico).'
+                      : 'Blocco manuale attivo. Inserisci la tua Chiave Segreta per decifrare e aprire il documento.'}
                 </p>
               </div>
               {onRequestVaultUnlock && (
@@ -664,7 +666,13 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                   className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors"
                 >
                   <Unlock className="w-4 h-4" />
-                  <span>Sblocca Vault ora</span>
+                  <span>
+                    {lockedReason === 'setup_required'
+                      ? 'Attiva cifratura Google'
+                      : getVaultCryptoState().accountAutoUnlock
+                        ? 'Conferma chiave (1 volta)'
+                        : 'Sblocca Vault ora'}
+                  </span>
                 </button>
               )}
             </div>

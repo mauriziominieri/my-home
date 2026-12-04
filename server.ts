@@ -5,8 +5,8 @@ import http from 'http';
 import https from 'https';
 import path from 'path';
 import fs from 'fs';
-import { GoogleGenAI } from '@google/genai';
-import * as webpush from 'web-push';
+import type { GoogleGenAI } from '@google/genai';
+import type webpushTypes from 'web-push';
 
 const MONITORING_CACHE_TTL_MS = 2 * 60 * 1000;
 const FIREBASE_CERTS_URL =
@@ -1127,7 +1127,7 @@ function resolveServerPort(): number {
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
   if (!isProd) {
-    const devPort = Number(process.env.DEV_PORT || 3000);
+    const devPort = Number(process.env.DEV_PORT || process.env.PORT || 3000);
     return Number.isFinite(devPort) && devPort > 0 ? devPort : 3000;
   }
   const envPort = Number(process.env.PORT || 3000);
@@ -1201,11 +1201,22 @@ const VALID_CATEGORIES = new Set([
   'altro',
 ]);
 
-function getGeminiClient(): GoogleGenAI | null {
-  if (Date.now() < geminiBlockedUntil) return null;
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
-  return new GoogleGenAI({
+let cachedGoogleGenAICtor: typeof GoogleGenAI | null = null;
+let cachedWebPushModule: typeof webpushTypes | null = null;
+
+function hasGeminiApiKey(): boolean {
+  if (Date.now() < geminiBlockedUntil) return false;
+  return Boolean(process.env.GEMINI_API_KEY?.trim());
+}
+
+async function getGeminiClient(): Promise<GoogleGenAI | null> {
+  if (!hasGeminiApiKey()) return null;
+  const apiKey = process.env.GEMINI_API_KEY!.trim();
+  if (!cachedGoogleGenAICtor) {
+    const mod = await import('@google/genai');
+    cachedGoogleGenAICtor = mod.GoogleGenAI;
+  }
+  return new cachedGoogleGenAICtor({
     apiKey,
     httpOptions: {
       headers: {
@@ -1213,6 +1224,15 @@ function getGeminiClient(): GoogleGenAI | null {
       },
     },
   });
+}
+
+async function getWebPush(): Promise<typeof webpushTypes> {
+  if (!cachedWebPushModule) {
+    const mod = await import('web-push');
+    cachedWebPushModule = ((mod as unknown as { default?: typeof webpushTypes }).default ||
+      mod) as typeof webpushTypes;
+  }
+  return cachedWebPushModule;
 }
 
 function isQuotaOrRateError(err: unknown): boolean {
@@ -1568,7 +1588,7 @@ async function startServer() {
       return;
     }
 
-    const ai = getGeminiClient();
+    const ai = await getGeminiClient();
     if (ai) {
       try {
         const prompt = [
@@ -1718,7 +1738,7 @@ async function startServer() {
       return;
     }
 
-    const ai = getGeminiClient();
+    const ai = await getGeminiClient();
     if (ai) {
       try {
         const prompt = [
@@ -5832,10 +5852,10 @@ async function startServer() {
         specsLookSparse ||
         (!priceEur && !color) ||
         documents.length === 0) &&
-      getGeminiClient()
+      hasGeminiApiKey()
     ) {
       try {
-        const ai = getGeminiClient();
+        const ai = await getGeminiClient();
         if (ai) {
           const cleanQueryBrand =
             brand ||
@@ -6114,7 +6134,7 @@ async function startServer() {
           : undefined,
       extractedFrom,
       blockedBySite,
-      aiKeyMissing: blockedBySite && extractedFrom !== 'page-meta' && !getGeminiClient() ? true : undefined,
+      aiKeyMissing: blockedBySite && extractedFrom !== 'page-meta' && !hasGeminiApiKey() ? true : undefined,
     };
 
     if (extractedFrom === 'page-meta') {
@@ -6928,7 +6948,7 @@ async function startServer() {
           }
         : {}),
     };
-    const ai = getGeminiClient();
+    const ai = await getGeminiClient();
 
     if (!ai || (!textContent.trim() && !rawImageBase64 && !cloudUrl)) {
       res.json(fallback);
@@ -7975,8 +7995,9 @@ async function startServer() {
     configuredFromEnv: boolean;
   } | null = null;
 
-  function getOrInitVapidConfig() {
+  async function getOrInitVapidConfig() {
     if (cachedVapidConfig) return cachedVapidConfig;
+    const webpush = await getWebPush();
     const envPublic = stripWrappingQuotes(process.env.VAPID_PUBLIC_KEY || '');
     const envPrivate = stripWrappingQuotes(process.env.VAPID_PRIVATE_KEY || '');
     const rawSubject = stripWrappingQuotes(process.env.VAPID_SUBJECT || '');
@@ -8076,7 +8097,7 @@ async function startServer() {
       res.status(code === 'forbidden_email' ? 403 : 401).json({ ok: false, errorCode: code });
       return;
     }
-    const cfg = getOrInitVapidConfig();
+    const cfg = await getOrInitVapidConfig();
     res.json({
       ok: true,
       publicKey: cfg.publicKey,
@@ -8142,7 +8163,8 @@ async function startServer() {
       return;
     }
 
-    getOrInitVapidConfig();
+    await getOrInitVapidConfig();
+    const webpush = await getWebPush();
     const payloadStr = JSON.stringify({ title, body: messageBody, tag });
 
     let sentCount = 0;
@@ -8181,25 +8203,33 @@ async function startServer() {
 
   const httpServer = http.createServer(app);
 
+  let ensureViteServer: (() => Promise<Awaited<ReturnType<typeof import('vite').createServer>>>) | null = null;
+
   if (!isProd) {
     const disableHmr =
       process.env.DISABLE_HMR === 'true' ||
       Boolean(process.env.K_SERVICE || process.env.APP_URL);
-    const vitePromise = import('vite').then(({ createServer: createViteServer }) =>
-      createViteServer({
-        server: {
-          middlewareMode: true,
-          hmr: disableHmr ? false : { server: httpServer },
-          ws: disableHmr ? false : { server: httpServer },
-        },
-        appType: 'spa',
-      })
-    );
-    vitePromise.catch((err) => {
-      console.error('Failed to initialize Vite dev middleware:', err);
-    });
+    let vitePromise: Promise<Awaited<ReturnType<typeof import('vite').createServer>>> | null = null;
+    ensureViteServer = () => {
+      if (!vitePromise) {
+        vitePromise = import('vite').then(({ createServer: createViteServer }) =>
+          createViteServer({
+            server: {
+              middlewareMode: true,
+              hmr: disableHmr ? false : { server: httpServer },
+              ws: disableHmr ? false : { server: httpServer },
+            },
+            appType: 'spa',
+          })
+        );
+        vitePromise.catch((err) => {
+          console.error('Failed to initialize Vite dev middleware:', err);
+        });
+      }
+      return vitePromise;
+    };
     app.use((req, res, next) => {
-      vitePromise
+      ensureViteServer!()
         .then((vite) => {
           if (disableHmr && req.path === '/dev-sw.js') {
             res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -8289,6 +8319,11 @@ async function startServer() {
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
+    if (ensureViteServer) {
+      setImmediate(() => {
+        void ensureViteServer!();
+      });
+    }
   });
 }
 

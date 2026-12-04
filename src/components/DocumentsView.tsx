@@ -999,6 +999,12 @@ export function DocumentsView({
   const smartImportInputRef = useRef<HTMLInputElement | null>(null);
   const billAttachInputRef = useRef<HTMLInputElement | null>(null);
   const manuallyTrimmedFileRef = useRef<File | null>(null);
+  const formPdfExtractionCacheRef = useRef(
+    new WeakMap<
+      File,
+      { text: string; denseText: string; metadataText: string; pdfDate: Date | null }
+    >()
+  );
   const reminderPickerSectionRef = useRef<HTMLDivElement | null>(null);
   const prewarmedDownloadRef = useRef<{
     key: string;
@@ -1550,7 +1556,10 @@ export function DocumentsView({
         } catch (err) {
           const fallbackMsg =
             err instanceof VaultBiometricCancelledError
-              ? reasonMessage || 'Verifica biometrica non completata: inserisci la Chiave Segreta Vault.'
+              ? reasonMessage ||
+                (snap.accountAutoUnlock
+                  ? 'Verifica biometrica non completata: conferma la tua chiave precedente per collegarla a Google.'
+                  : 'Verifica biometrica non completata: inserisci la Chiave Segreta Vault.')
               : err instanceof Error
                 ? err.message
                 : reasonMessage || null;
@@ -1591,7 +1600,10 @@ export function DocumentsView({
         } catch (err) {
           const fallbackMsg =
             err instanceof VaultBiometricCancelledError
-              ? reasonMessage || 'Verifica biometrica non completata: inserisci la Chiave Segreta Vault.'
+              ? reasonMessage ||
+                (snap.accountAutoUnlock
+                  ? 'Verifica biometrica non completata: conferma la tua chiave precedente per collegarla a Google.'
+                  : 'Verifica biometrica non completata: inserisci la Chiave Segreta Vault.')
               : err instanceof Error
                 ? err.message
                 : reasonMessage;
@@ -1605,7 +1617,9 @@ export function DocumentsView({
               mode: 'unlock',
               reasonMessage:
                 fallbackMsg ||
-                'Inserisci la tua Chiave Segreta Vault per sbloccare questo documento cifrato.',
+                (snap.accountAutoUnlock
+                  ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google.'
+                  : 'Inserisci la tua Chiave Segreta Vault per sbloccare questo documento cifrato.'),
             });
           });
         }
@@ -1991,15 +2005,29 @@ export function DocumentsView({
       let denseText = '';
       let metadataText = '';
       let pdfDate: Date | null = null;
-      try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 4);
-        extractedText = inspected.text;
-        denseText = inspected.denseText;
-        metadataText = inspected.metadataText;
-        pdfDate = inspected.pdfDate;
-      } catch {
-        extractedText = '';
+      const cached = formPdfExtractionCacheRef.current.get(file);
+      if (cached) {
+        extractedText = cached.text;
+        denseText = cached.denseText;
+        metadataText = cached.metadataText;
+        pdfDate = cached.pdfDate;
+      } else {
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 12);
+          extractedText = inspected.text;
+          denseText = inspected.denseText;
+          metadataText = inspected.metadataText;
+          pdfDate = inspected.pdfDate;
+          formPdfExtractionCacheRef.current.set(file, {
+            text: extractedText,
+            denseText,
+            metadataText,
+            pdfDate,
+          });
+        } catch {
+          extractedText = '';
+        }
       }
       const parsedPayslip = parsePayslipDocumentText(extractedText, file.name, {
         denseText,
@@ -2058,6 +2086,49 @@ export function DocumentsView({
             : `Cedolino${holderLabel ? ` di ${holderLabel}` : ''} riconosciuto: cifratura E2EE attivata automaticamente.`
         );
         return;
+      }
+
+      if (!linkedResearchId) {
+        const localSensitiveCls = classifySensitiveDocumentLocally({
+          fileName: file.name,
+          textContent: extractedText,
+          denseText,
+          metadataText,
+          pdfDate,
+          fallbackDate: file.lastModified ? new Date(file.lastModified) : null,
+        });
+        if (
+          localSensitiveCls?.referenceCode &&
+          isOfficialCareerDocument({
+            referenceCode: localSensitiveCls.referenceCode,
+            title: localSensitiveCls.title,
+            fileName: file.name,
+            provider: localSensitiveCls.provider,
+          })
+        ) {
+          setPreservedInternalRef(localSensitiveCls.referenceCode);
+          setCategory('Identità & Fisco');
+          if (!title.trim() || /^(?:documento|pdf|file|doc|scan)/i.test(title.trim())) {
+            setTitle(localSensitiveCls.title);
+          }
+          if (!provider.trim() || provider.trim() === 'Casa') {
+            setProvider(localSensitiveCls.provider);
+          }
+          if (!issueDate.trim() && localSensitiveCls.issueDate) {
+            setIssueDate(localSensitiveCls.issueDate);
+          }
+          setExpiryDate('');
+          setReferenceCode('');
+          setProductPickerOpen(false);
+          setProductPickerQuery('');
+          setLinkSectionOpen(false);
+          setDocEncrypted(true);
+          setDocEncryptedManual(false);
+          setStatusNotice(
+            `${localSensitiveCls.title} riconosciuto automaticamente: cifratura E2EE attiva e sincronizzazione verso Lavoro.`
+          );
+          return;
+        }
       }
     } else if (currentlyCedolino) {
       const resolvedHolder =
@@ -2237,7 +2308,43 @@ export function DocumentsView({
       let cloudInfo = '';
       let extractedCarPdfText = '';
       let extractedDensePdfText = '';
+      let extractedMetadataPdfText = '';
+      let extractedPdfDate: Date | null = null;
+      let pendingPdfBytes: Uint8Array | null = null;
       let extractedCarAiData: ParsedCarStructuredData | undefined;
+      const isPendingPdf = Boolean(
+        pendingFile &&
+          (pendingFile.type === 'application/pdf' || /\.pdf$/i.test(pendingFile.name))
+      );
+
+      if (pendingFile && isPendingPdf) {
+        const cached = formPdfExtractionCacheRef.current.get(pendingFile);
+        if (cached) {
+          extractedCarPdfText = cached.text.trim();
+          extractedDensePdfText = cached.denseText.trim();
+          extractedMetadataPdfText = cached.metadataText.trim();
+          extractedPdfDate = cached.pdfDate;
+        } else {
+          try {
+            pendingPdfBytes = new Uint8Array(await pendingFile.arrayBuffer());
+            const inspected = await extractPdfTextAndMetadataFromBytes(pendingPdfBytes, 12);
+            extractedCarPdfText = inspected.text.trim();
+            extractedDensePdfText = inspected.denseText.trim();
+            extractedMetadataPdfText = inspected.metadataText.trim();
+            extractedPdfDate = inspected.pdfDate;
+            formPdfExtractionCacheRef.current.set(pendingFile, {
+              text: inspected.text,
+              denseText: inspected.denseText,
+              metadataText: inspected.metadataText,
+              pdfDate: inspected.pdfDate,
+            });
+          } catch {
+            extractedCarPdfText = '';
+            extractedDensePdfText = '';
+          }
+        }
+      }
+
       const isCarCandidateForUpload =
         category === 'Auto & Veicoli' ||
         category === 'Assicurazioni' ||
@@ -2245,6 +2352,33 @@ export function DocumentsView({
         /(?:libretto|circolazione|documento\s*unico|revisione|collaudo|bollo|targa|assicuraz|polizza|gpl)/i.test(
           `${title} ${pendingFile?.name || ''} ${notes}`
         );
+
+      const parsedPendingPayslip =
+        !linkedResearchId && pendingFile && isPendingPdf && (extractedCarPdfText || extractedDensePdfText)
+          ? parsePayslipDocumentText(extractedCarPdfText, pendingFile.name, {
+              denseText: extractedDensePdfText,
+              metadataText: extractedMetadataPdfText,
+              pdfDate: extractedPdfDate,
+              fallbackDate: pendingFile.lastModified ? new Date(pendingFile.lastModified) : null,
+            })
+          : null;
+
+      const detectedSensitiveCls =
+        !linkedResearchId &&
+        !isCarCandidateForUpload &&
+        pendingFile &&
+        isPendingPdf &&
+        !parsedPendingPayslip?.isPayslip &&
+        (extractedCarPdfText || extractedDensePdfText)
+          ? classifySensitiveDocumentLocally({
+              fileName: pendingFile.name,
+              textContent: extractedCarPdfText,
+              denseText: extractedDensePdfText,
+              metadataText: extractedMetadataPdfText,
+              pdfDate: extractedPdfDate,
+              fallbackDate: pendingFile.lastModified ? new Date(pendingFile.lastModified) : null,
+            })
+          : null;
 
       const isCedolinoSubmit =
         parseRecurringDocumentRef(preservedInternalRef) === 'cedolino' ||
@@ -2254,11 +2388,24 @@ export function DocumentsView({
           fileName: pendingFile?.name || editingDoc?.fileName,
           notes,
           provider,
-        });
+        }) ||
+        Boolean(!linkedResearchId && parsedPendingPayslip?.isPayslip);
+
+      const detectedOfficialCareerRef =
+        detectedSensitiveCls?.referenceCode &&
+        isOfficialCareerDocument({
+          referenceCode: detectedSensitiveCls.referenceCode,
+          title: detectedSensitiveCls.title,
+          fileName: pendingFile?.name,
+          provider: detectedSensitiveCls.provider,
+        })
+          ? detectedSensitiveCls.referenceCode
+          : undefined;
 
       const isOfficialCareerSubmit =
         !isCedolinoSubmit &&
         (category === 'Identità & Fisco' ||
+          Boolean(detectedOfficialCareerRef) ||
           isOfficialCareerDocument({
             referenceCode: preservedInternalRef || referenceCode,
             title,
@@ -2271,6 +2418,7 @@ export function DocumentsView({
         isCedolinoSubmit ||
         isOfficialCareerSubmit ||
         docEncrypted ||
+        Boolean(detectedSensitiveCls) ||
         isSensitiveDocumentCandidate({
           category,
           referenceCode: preservedInternalRef || referenceCode,
@@ -2278,6 +2426,7 @@ export function DocumentsView({
           fileName: pendingFile?.name || editingDoc?.fileName,
           notes,
           provider,
+          textContent: extractedCarPdfText,
         });
       const shouldEncryptAttachment = Boolean(
         pendingFile && (docEncrypted || isCedolinoSubmit || isOfficialCareerSubmit)
@@ -2295,25 +2444,15 @@ export function DocumentsView({
         }
 
         let effectivePendingFile = pendingFile;
-        const isPdf =
-          pendingFile.type === 'application/pdf' || /\.pdf$/i.test(pendingFile.name);
+        const isPdf = isPendingPdf;
         const isImage = pendingFile.type.startsWith('image/');
         let scannedCarImageBase64 = '';
-        if (isPdf && (isCarCandidateForUpload || isCedolinoSubmit || isOfficialCareerSubmit)) {
+        if (isPdf && isCarCandidateForUpload && !isCedolinoSubmit && extractedCarPdfText.length < 60 && !isSensitiveUpload) {
           try {
-            const bytes = new Uint8Array(await pendingFile.arrayBuffer());
-            const inspected = await extractPdfTextAndMetadataFromBytes(
-              bytes,
-              isCedolinoSubmit ? 6 : 12
-            );
-            extractedCarPdfText = inspected.text.trim();
-            extractedDensePdfText = inspected.denseText.trim();
-            if (isCarCandidateForUpload && !isCedolinoSubmit && extractedCarPdfText.length < 60 && !isSensitiveUpload) {
-              scannedCarImageBase64 = (await renderPdfPagesToJpegDataUrl(bytes, 2)) || '';
-            }
+            const bytes = pendingPdfBytes || new Uint8Array(await pendingFile.arrayBuffer());
+            scannedCarImageBase64 = (await renderPdfPagesToJpegDataUrl(bytes, 2)) || '';
           } catch {
-            extractedCarPdfText = '';
-            extractedDensePdfText = '';
+            scannedCarImageBase64 = '';
           }
         } else if (isImage && isCarCandidateForUpload && !isSensitiveUpload) {
           try {
@@ -2417,6 +2556,7 @@ export function DocumentsView({
         : referenceCode.trim().slice(0, 80);
       const cedolinoHolderForSubmit = isCedolinoSubmit
         ? parseCedolinoHolderFromRef(preservedInternalRef) ??
+          parsedPendingPayslip?.holder ??
           getCedolinoHolder({
             referenceCode: preservedInternalRef || referenceCode,
             title,
@@ -2429,7 +2569,7 @@ export function DocumentsView({
         ? buildRecurringDocumentRef('cedolino', cedolinoHolderForSubmit)
         : linkedResearchId
           ? buildResearchDocumentRef(linkedResearchId, linkedDocType)
-          : cleanManualRef || preservedInternalRef || undefined;
+          : cleanManualRef || preservedInternalRef || detectedOfficialCareerRef || undefined;
       let effectiveProviderInput = provider.trim();
       let effectiveIssueDate = issueDate.trim().slice(0, 20) || undefined;
       let effectiveExpiryDate = isCedolinoSubmit
@@ -2472,12 +2612,21 @@ export function DocumentsView({
       const effectiveProvider = (
         effectiveProviderInput ||
         linkedProductObj?.brand ||
-        (isCedolinoSubmit ? 'Datore di Lavoro' : linkedResearchId ? 'Prodotti' : 'Casa')
+        (isCedolinoSubmit
+          ? parsedPendingPayslip?.provider || 'Datore di Lavoro'
+          : detectedOfficialCareerRef
+            ? detectedSensitiveCls?.provider || 'Archivio Casa'
+            : linkedResearchId
+              ? 'Prodotti'
+              : 'Casa')
       ).slice(0, 80);
+
+      const effectiveCategory: HomeDocumentCategory =
+        isCedolinoSubmit || Boolean(detectedOfficialCareerRef) ? 'Identità & Fisco' : category;
 
       const payload: Omit<HomeDocumentRecord, 'id'> = {
         title: title.trim().slice(0, 80),
-        category: isCedolinoSubmit ? 'Identità & Fisco' : category,
+        category: effectiveCategory,
         provider: effectiveProvider,
         referenceCode: effectiveReferenceCode,
         issueDate: effectiveIssueDate,
@@ -4941,7 +5090,9 @@ export function DocumentsView({
             if (isVaultLockedError(entryErr) && !promptDeclinedInZip) {
               const unlockedOk = await requestVaultUnlockAsync(
                 entryErr.reason,
-                'Inserisci la Chiave Segreta Vault per includere i file protetti nello ZIP.'
+                vaultCryptoState.accountAutoUnlock
+                  ? 'Conferma un’ultima volta la tua chiave precedente per includere i file cifrati nello ZIP.'
+                  : 'Inserisci la Chiave Segreta Vault per includere i file protetti nello ZIP.'
               );
               if (unlockedOk) {
                 try {
@@ -10334,8 +10485,10 @@ export function DocumentsView({
             openVaultModal(
               reason === 'setup_required' ? 'setup' : 'unlock',
               reason === 'setup_required'
-                ? 'Imposta la Chiave Segreta Vault per accedere ai file protetti.'
-                : 'Inserisci la Chiave Segreta Vault per condividere questo documento protetto.',
+                ? 'Attiva la cifratura automatica AES-256-GCM legata al tuo Account Google.'
+                : vaultCryptoState.accountAutoUnlock
+                  ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google e condividere il file.'
+                  : 'Inserisci la Chiave Segreta Vault per condividere questo documento protetto.',
               onUnlocked
             );
           }}
@@ -10349,8 +10502,10 @@ export function DocumentsView({
           openVaultModal(
             reason === 'setup_required' ? 'setup' : 'unlock',
             reason === 'setup_required'
-              ? 'Imposta la Chiave Segreta Vault per visualizzare questo file protetto.'
-              : 'Inserisci la Chiave Segreta Vault per decifrare in memoria l’anteprima.',
+              ? 'Attiva la cifratura automatica AES-256-GCM legata al tuo Account Google.'
+              : vaultCryptoState.accountAutoUnlock
+                ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google e aprire l’anteprima.'
+                : 'Inserisci la Chiave Segreta Vault per decifrare in memoria l’anteprima.',
             onUnlocked
           );
         }}

@@ -34,6 +34,7 @@ import {
   Eye,
   FileText,
   FileUp,
+  GraduationCap,
   GripVertical,
   HelpCircle,
   Landmark,
@@ -42,7 +43,6 @@ import {
   Lock,
   Pencil,
   PieChart as PieChartIcon,
-  Plus,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -60,7 +60,6 @@ import {
   WorkPayslipEntry,
   WorkPayslipLineItem,
   WorkProfileFieldLock,
-  WorkRalHistoryItem,
 } from '../types/home';
 import { useVaultCryptoState } from '../hooks/useVaultCryptoState';
 import { useReorderableSections } from '../hooks/useReorderableSections';
@@ -73,8 +72,10 @@ import {
 } from '../utils/recurringDocuments';
 import {
   canEncryptVaultFilesNow,
+  createGoogleAccountVaultSetup,
   getVaultCryptoState,
   VaultE2eeConfig,
+  waitForPendingAccountAutoUnlock,
 } from '../utils/vaultCrypto';
 import {
   computeLockedProfileFromPayslips,
@@ -112,6 +113,7 @@ interface WorkCareerViewProps {
     options?: { fromPdfParser?: boolean }
   ) => Promise<void>;
   onDeleteEntry: (id: string) => Promise<void>;
+  onDeleteSourceDocument?: (docId: string) => Promise<void>;
   onSaveVaultE2eeConfig?: (cfg: VaultE2eeConfig) => Promise<void>;
   onUploadOfficialCareerDocument?: (
     file: File,
@@ -121,6 +123,7 @@ interface WorkCareerViewProps {
     holder: WorkHolderId;
     highlights: string[];
     docTitle: string;
+    syncedToWork?: boolean;
   }>;
   onOpenDocuments?: () => void;
 }
@@ -129,6 +132,7 @@ type WorkSectionId =
   | 'kpi_crescita'
   | 'andamento_mensile'
   | 'buoni_pasto'
+  | 'scuola_compensi'
   | 'crescita_annuale'
   | 'radiografia_busta'
   | 'proiezione_pensione'
@@ -139,6 +143,7 @@ const DEFAULT_WORK_SECTION_ORDER: readonly WorkSectionId[] = [
   'kpi_crescita',
   'andamento_mensile',
   'buoni_pasto',
+  'scuola_compensi',
   'crescita_annuale',
   'radiografia_busta',
   'proiezione_pensione',
@@ -184,6 +189,7 @@ export function WorkCareerView({
   onSaveProfile,
   onUpsertPayslip,
   onDeleteEntry,
+  onDeleteSourceDocument,
   onSaveVaultE2eeConfig,
   onUploadOfficialCareerDocument,
   onOpenDocuments,
@@ -214,7 +220,6 @@ export function WorkCareerView({
   // Modals / Sheets
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [profileDraft, setProfileDraft] = useState<WorkCareerProfile>(profiles[activeHolder]);
-  const [showManualInpsOverride, setShowManualInpsOverride] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [showPayslipModal, setShowPayslipModal] = useState(false);
@@ -234,17 +239,12 @@ export function WorkCareerView({
   const [payNotes, setPayNotes] = useState('');
   const [savingPayslip, setSavingPayslip] = useState(false);
 
-  const [showRalModal, setShowRalModal] = useState(false);
-  const [ralYear, setRalYear] = useState<number>(new Date().getFullYear());
-  const [ralGross, setRalGross] = useState('');
-  const [ralCompany, setRalCompany] = useState('');
-  const [ralLevel, setRalLevel] = useState('');
-  const [ralNotes, setRalNotes] = useState('');
-  const [savingRal, setSavingRal] = useState(false);
-
-  const [pendingDeleteId, setPendingDeleteId] = useState<{ id: string; label: string } | null>(
-    null
-  );
+  const [pendingDeleteId, setPendingDeleteId] = useState<{
+    id: string;
+    label: string;
+    sourceDocId?: string;
+  } | null>(null);
+  const [alsoDeleteSourceDoc, setAlsoDeleteSourceDoc] = useState(true);
   const [pendingDeleteRalYear, setPendingDeleteRalYear] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -324,10 +324,6 @@ export function WorkCareerView({
     DEFAULT_WORK_SECTION_ORDER
   );
 
-  useEffect(() => {
-    setVisibleIds(sectionOrder);
-  }, [sectionOrder, setVisibleIds]);
-
   const savedProfile = profiles[activeHolder];
   const activeProfileLocks = useMemo(
     () =>
@@ -390,6 +386,20 @@ export function WorkCareerView({
     () => computeWorkCareerAnalytics(effectiveProfile, payslips),
     [effectiveProfile, payslips]
   );
+
+  const isTeacherPa = analytics.isTeacherPa;
+
+  const visibleSectionOrder = useMemo(
+    () =>
+      sectionOrder.filter((secId) =>
+        isTeacherPa ? secId !== 'buoni_pasto' : secId !== 'scuola_compensi'
+      ),
+    [sectionOrder, isTeacherPa]
+  );
+
+  useEffect(() => {
+    setVisibleIds(visibleSectionOrder);
+  }, [visibleSectionOrder, setVisibleIds]);
 
   const holderPayslips = useMemo(
     () => payslips.filter((p) => p.holder === activeHolder),
@@ -761,83 +771,58 @@ export function WorkCareerView({
     }
   }
 
-  function openRalHistoryModal(prefill?: WorkRalHistoryItem) {
-    if (prefill) {
-      setRalYear(prefill.year);
-      setRalGross(String(prefill.ralEur));
-      setRalCompany(prefill.company || savedProfile.companyName || '');
-      setRalLevel(prefill.level || '');
-      setRalNotes(prefill.notes || '');
-    } else {
-      setRalYear(new Date().getFullYear());
-      setRalGross('');
-      setRalCompany(savedProfile.companyName || '');
-      setRalLevel(savedProfile.currentLevel || '');
-      setRalNotes('');
-    }
-    setShowRalModal(true);
-  }
-
-  async function handleSubmitRalHistory(e: React.FormEvent) {
-    e.preventDefault();
-    const ralNum = Number(ralGross.replace(',', '.'));
-    if (!Number.isFinite(ralNum) || ralNum <= 0) {
-      setNotice({ tone: 'warn', text: 'Inserisci una RAL annua lorda valida.' });
-      return;
-    }
-    const item: WorkRalHistoryItem = {
-      year: ralYear,
-      ralEur: Math.round(ralNum * 100) / 100,
-      company: ralCompany.trim() || undefined,
-      level: ralLevel.trim() || undefined,
-      notes: ralNotes.trim() || undefined,
-    };
-    const nextHistory = [
-      ...savedProfile.ralHistory.filter((r) => r.year !== ralYear),
-      item,
-    ].sort((a, b) => a.year - b.year);
-
-    setSavingRal(true);
-    try {
-      await onSaveProfile({ ...savedProfile, ralHistory: nextHistory });
-      setShowRalModal(false);
-      setNotice({
-        tone: 'ok',
-        text: `RAL ${ralYear} salvata nello storico carriera. Il netto annuo è calcolato dai cedolini (o stimato dalla RAL).`,
-      });
-    } finally {
-      setSavingRal(false);
-    }
-  }
-
   async function processOfficialCareerFiles(files: File[]) {
     if (!onUploadOfficialCareerDocument || files.length === 0) return;
     setUploadingOfficialDocs(true);
     const successes: string[] = [];
+    const partialWarnings: string[] = [];
     const errors: string[] = [];
+    const uploadedHolders: WorkHolderId[] = [];
     try {
       for (const file of files) {
         try {
           const res = await onUploadOfficialCareerDocument(file, activeHolder);
+          uploadedHolders.push(res.holder);
           const detail =
             res.highlights.length > 0 ? ` (${res.highlights.slice(0, 3).join(' · ')})` : '';
-          successes.push(`${res.kindLabel}${detail}`);
+          if (res.syncedToWork === false) {
+            partialWarnings.push(`${res.docTitle}${detail}`);
+          } else {
+            successes.push(`${res.kindLabel}${detail}`);
+          }
         } catch (err) {
           errors.push(
             err instanceof Error ? err.message : `Errore durante l'analisi di "${file.name}".`
           );
         }
       }
+      let switchedToHolder: WorkHolderId | null = null;
+      if (uploadedHolders.length > 0 && !uploadedHolders.includes(activeHolder)) {
+        switchedToHolder = uploadedHolders[uploadedHolders.length - 1];
+        setActiveHolder(switchedToHolder);
+      }
+      const switchSuffix = switchedToHolder
+        ? ` · Scheda passata a ${switchedToHolder === 'roberta' ? 'Roberta' : 'Maurizio'}`
+        : '';
       if (successes.length > 0) {
         triggerHaptic('success');
+        const partialPart =
+          partialWarnings.length > 0 ? ` · Solo archivio: ${partialWarnings.join(' | ')}` : '';
         const warnPart = errors.length > 0 ? ` · Avvisi: ${errors.join(' | ')}` : '';
         setNotice({
-          tone: errors.length > 0 ? 'info' : 'ok',
+          tone: errors.length > 0 || partialWarnings.length > 0 ? 'info' : 'ok',
           text: `${
             successes.length === 1
               ? `Documento salvato e cifrato in Documenti → ${successes[0]}`
               : `${successes.length} documenti salvati e cifrati in Documenti: ${successes.join(' · ')}`
-          }${warnPart}`,
+          }${switchSuffix}${partialPart}${warnPart}`,
+        });
+      } else if (partialWarnings.length > 0) {
+        triggerHaptic('warning');
+        const warnPart = errors.length > 0 ? ` · Errori: ${errors.join(' | ')}` : '';
+        setNotice({
+          tone: 'warn',
+          text: `Archiviato in Documenti (${partialWarnings.join(' · ')})${switchSuffix}${warnPart}`,
         });
       } else if (errors.length > 0) {
         triggerHaptic('warning');
@@ -862,12 +847,24 @@ export function WorkCareerView({
     e.target.value = '';
     if (list.length === 0 || readOnly || !onUploadOfficialCareerDocument) return;
 
+    await waitForPendingAccountAutoUnlock(ownerUid);
     if (!canEncryptVaultFilesNow(ownerUid)) {
       const snap = getVaultCryptoState();
-      setPendingOfficialUploadFiles(list);
-      setVaultModalMode(snap.configured ? 'unlock' : 'setup');
-      setVaultModalOpen(true);
-      return;
+      if (!snap.configured && ownerUid && onSaveVaultE2eeConfig) {
+        try {
+          const { config } = await createGoogleAccountVaultSetup({ uid: ownerUid });
+          await onSaveVaultE2eeConfig(config);
+        } catch {
+          // fallback cleanly to modal below
+        }
+      }
+      if (!canEncryptVaultFilesNow(ownerUid)) {
+        const latestSnap = getVaultCryptoState();
+        setPendingOfficialUploadFiles(list);
+        setVaultModalMode(latestSnap.configured ? 'unlock' : 'setup');
+        setVaultModalOpen(true);
+        return;
+      }
     }
     await processOfficialCareerFiles(list);
   }
@@ -888,7 +885,6 @@ export function WorkCareerView({
 
   function openProfileSettings() {
     setProfileDraft(savedProfile);
-    setShowManualInpsOverride(false);
     setShowProfileModal(true);
   }
 
@@ -970,9 +966,19 @@ export function WorkCareerView({
     if (!pendingDeleteId) return;
     setDeleting(true);
     try {
+      const srcDocId = pendingDeleteId.sourceDocId;
+      const removeSource = Boolean(alsoDeleteSourceDoc && srcDocId && onDeleteSourceDocument);
       await onDeleteEntry(pendingDeleteId.id);
+      if (removeSource && srcDocId && onDeleteSourceDocument) {
+        await onDeleteSourceDocument(srcDocId);
+      }
       setPendingDeleteId(null);
-      setNotice({ tone: 'info', text: 'Elemento eliminato.' });
+      setNotice({
+        tone: 'info',
+        text: removeSource
+          ? 'Busta paga rimossa da Lavoro e PDF originale eliminato da Documenti.'
+          : 'Elemento rimosso dai grafici di Lavoro.',
+      });
     } finally {
       setDeleting(false);
     }
@@ -985,14 +991,18 @@ export function WorkCareerView({
   const sectionMetaMap = useMemo<Record<WorkSectionId, DragOverlaySectionMeta>>(
     () => ({
       kpi_crescita: {
-        title: 'Numeri Chiave: Stipendio, Ticket & Pensione',
+        title: isTeacherPa
+          ? 'Numeri Chiave: Stipendio, Accessori Scuola & Pensione'
+          : 'Numeri Chiave: Stipendio, Ticket & Pensione',
         subtitle: `${formatEur(analytics.currentRalEur)} lordo annuo · ${analytics.totalContributiveYearsToday} anni contributi`,
         icon: <Award className="w-4 h-4" />,
         iconSurfaceClass: 'bg-brand-500/15 text-brand-600 dark:text-brand-400',
       },
       andamento_mensile: {
-        title: 'Andamento Mensile Stipendio',
-        subtitle: 'Netto in banca, lordo e straordinari/premi',
+        title: isTeacherPa ? 'Andamento Mensile Stipendio NoiPA' : 'Andamento Mensile Stipendio',
+        subtitle: isTeacherPa
+          ? 'Netto in banca NoiPA, lordo e accessori scuola / arretrati'
+          : 'Netto in banca, lordo e straordinari/premi',
         count: filteredMonthlySeries.length,
         icon: <BarChart3 className="w-4 h-4" />,
         iconSurfaceClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
@@ -1007,6 +1017,16 @@ export function WorkCareerView({
         icon: <Utensils className="w-4 h-4" />,
         iconSurfaceClass: 'bg-orange-500/15 text-orange-600 dark:text-orange-400',
       },
+      scuola_compensi: {
+        title: 'Compensi Accessori Scuola & Carta Docente',
+        subtitle:
+          analytics.totalAccessoriScuolaEur > 0
+            ? `FIS, ore eccedenti, esami, R.P.D. · ${formatEur(analytics.totalAccessoriScuolaEur, 0)} rilevati`
+            : 'R.P.D., F.I.S., ore eccedenti, esami e bonus 500 €/anno',
+        count: analytics.totalAccessoriScuolaEur > 0 ? Math.round(analytics.totalAccessoriScuolaEur) : undefined,
+        icon: <GraduationCap className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-teal-500/15 text-teal-600 dark:text-teal-400',
+      },
       crescita_annuale: {
         title: 'Crescita Stipendio Anno per Anno',
         subtitle: 'Come salgono lordo annuo (RAL) e netto',
@@ -1015,37 +1035,47 @@ export function WorkCareerView({
         iconSurfaceClass: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
       },
       radiografia_busta: {
-        title: 'Dove Vanno i Tuoi Soldi (Netto, Tasse & Pensione)',
-        subtitle: 'Quanto resta in tasca rispetto a tasse, INPS e salvadanaio TFR',
+        title: isTeacherPa
+          ? 'Dove Vanno i Tuoi Soldi (Netto, Tasse & TFS)'
+          : 'Dove Vanno i Tuoi Soldi (Netto, Tasse & Pensione)',
+        subtitle: isTeacherPa
+          ? 'Quanto resta in tasca rispetto a tasse, INPS ex-INPDAP e TFS/TFR'
+          : 'Quanto resta in tasca rispetto a tasse, INPS e salvadanaio TFR',
         icon: <PieChartIcon className="w-4 h-4" />,
         iconSurfaceClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
       },
       proiezione_pensione: {
-        title: 'Salvadanaio Pensione INPS, TFR & Fondo',
+        title: isTeacherPa
+          ? 'Salvadanaio Pensione INPS, TFS/TFR & Fondo Espero'
+          : 'Salvadanaio Pensione INPS, TFR & Fondo',
         subtitle: `Simulazione fino a ${effectiveProfile.targetRetirementAge} anni`,
         icon: <Landmark className="w-4 h-4" />,
         iconSurfaceClass: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400',
       },
       scenari_pensione: {
         title: 'Confronto Scenari Pensione vs Stipendio',
-        subtitle: 'Uscita anticipata vs vecchiaia vs fondo pensione',
+        subtitle: isTeacherPa
+          ? 'Uscita anticipata vs vecchiaia vs Fondo Espero'
+          : 'Uscita anticipata vs vecchiaia vs fondo pensione',
         count: analytics.scenarios.length,
         icon: <Layers className="w-4 h-4" />,
         iconSurfaceClass: 'bg-violet-500/15 text-violet-600 dark:text-violet-400',
       },
       elenco_dati: {
-        title: 'Archivio Cedolini & Storico RAL / CUD',
-        subtitle: `${holderPayslips.length} buste paga · ${savedProfile.ralHistory.length} anni RAL`,
+        title: isTeacherPa
+          ? 'Archivio Cedolini NoiPA & Storico RAL / CU'
+          : 'Archivio Cedolini & Storico RAL / CUD',
+        subtitle: `${holderPayslips.length} buste paga · ${analytics.annualSeries.length} anni carriera`,
         icon: <FileText className="w-4 h-4" />,
         iconSurfaceClass: 'bg-slate-500/15 text-slate-600 dark:text-slate-300',
       },
     }),
     [
+      isTeacherPa,
       analytics,
       filteredMonthlySeries.length,
       effectiveProfile.targetRetirementAge,
       holderPayslips.length,
-      savedProfile.ralHistory.length,
     ]
   );
 
@@ -1057,10 +1087,10 @@ export function WorkCareerView({
     const collapsed = Boolean(collapsedSections[id]);
     return (
       <div
-        {...getHeaderHoldProps(id, sectionOrder)}
+        {...getHeaderHoldProps(id, visibleSectionOrder)}
         className="flex flex-wrap items-center justify-between gap-2 px-3.5 sm:px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 cursor-grab active:cursor-grabbing select-none"
       >
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="flex items-center gap-2 min-w-0 flex-1 basis-[210px]">
           <button
             type="button"
             onClick={() => {
@@ -1070,7 +1100,7 @@ export function WorkCareerView({
               }
             }}
             aria-expanded={!collapsed}
-            className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-2 text-left min-w-0 group"
+            className="min-h-[44px] sm:min-h-0 w-full inline-flex items-center gap-2 text-left min-w-0 group"
           >
             <span
               className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
@@ -1079,9 +1109,9 @@ export function WorkCareerView({
             >
               {meta.icon}
             </span>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <h2 className="text-[13px] sm:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                <h2 className="text-[13px] sm:text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2 sm:truncate">
                   {meta.title}
                 </h2>
                 {meta.count !== undefined && (
@@ -1096,7 +1126,7 @@ export function WorkCareerView({
                 )}
               </div>
               {meta.subtitle && (
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug line-clamp-2 sm:truncate">
                   {meta.subtitle}
                 </p>
               )}
@@ -1105,7 +1135,10 @@ export function WorkCareerView({
         </div>
 
         {(rightExtra || dragState) && (
-          <div data-no-section-drag="true" className="flex items-center gap-2 ml-auto">
+          <div
+            data-no-section-drag="true"
+            className="flex items-center justify-end gap-2 ml-auto max-w-full"
+          >
             {rightExtra}
             {dragState && (
               <span
@@ -1195,35 +1228,67 @@ export function WorkCareerView({
                   </div>
                 </div>
 
-                {/* KPI 2: Buoni Pasto / Ticket */}
-                <div className="rounded-xl border border-orange-200/80 dark:border-orange-500/25 bg-orange-50/60 dark:bg-orange-500/5 p-3 sm:p-3.5 space-y-1">
-                  <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-orange-700 dark:text-orange-300">
-                    <span className="truncate">Buoni Pasto</span>
-                    <Utensils className="w-3.5 h-3.5 shrink-0" />
-                  </div>
-                  <div className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                    {analytics.latestMealVouchersEur !== null
-                      ? formatEur(analytics.latestMealVouchersEur, 2)
-                      : '—'}
-                  </div>
-                  <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1">
-                    <span>
-                      {analytics.latestMealVouchersCount && analytics.latestMealVoucherUnitEur
-                        ? `${analytics.latestMealVouchersCount} × ${formatEur(analytics.latestMealVoucherUnitEur, 0)}`
-                        : 'Esenti tasse'}
-                    </span>
-                    {analytics.currentYearMealVouchersEur > 0 && (
-                      <span className="font-mono font-semibold text-orange-700 dark:text-orange-300">
-                        Anno {formatEur(analytics.currentYearMealVouchersEur, 0)}
+                {/* KPI 2: Buoni Pasto (Privato) vs Accessori & R.P.D. (Scuola PA) */}
+                {isTeacherPa ? (
+                  <div className="rounded-xl border border-teal-200/80 dark:border-teal-500/25 bg-teal-50/60 dark:bg-teal-500/5 p-3 sm:p-3.5 space-y-1">
+                    <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-300">
+                      <span className="truncate">Accessori & R.P.D.</span>
+                      <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                    </div>
+                    <div className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                      {analytics.totalAccessoriScuolaEur > 0
+                        ? formatEur(
+                            analytics.latestAccessoriScuolaEur ??
+                              analytics.currentYearAccessoriScuolaEur,
+                            0
+                          )
+                        : analytics.latestRpdFixedEur
+                          ? `${formatEur(analytics.latestRpdFixedEur, 2)}/m`
+                          : '500 €/a'}
+                    </div>
+                    <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1">
+                      <span className="truncate">
+                        {analytics.latestRpdFixedEur
+                          ? `R.P.D. ${formatEur(analytics.latestRpdFixedEur, 2)}/m`
+                          : 'FIS · Ore ecc. · Esami'}
                       </span>
-                    )}
+                      <span className="font-mono font-semibold text-teal-700 dark:text-teal-300">
+                        {analytics.currentYearAccessoriScuolaEur > 0
+                          ? `Anno ${formatEur(analytics.currentYearAccessoriScuolaEur, 0)}`
+                          : `Carta Doc. ${formatEur(analytics.cartaDocenteAnnualEur, 0)}`}
+                      </span>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="rounded-xl border border-orange-200/80 dark:border-orange-500/25 bg-orange-50/60 dark:bg-orange-500/5 p-3 sm:p-3.5 space-y-1">
+                    <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-orange-700 dark:text-orange-300">
+                      <span className="truncate">Buoni Pasto</span>
+                      <Utensils className="w-3.5 h-3.5 shrink-0" />
+                    </div>
+                    <div className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                      {analytics.latestMealVouchersEur !== null
+                        ? formatEur(analytics.latestMealVouchersEur, 2)
+                        : '—'}
+                    </div>
+                    <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1">
+                      <span>
+                        {analytics.latestMealVouchersCount && analytics.latestMealVoucherUnitEur
+                          ? `${analytics.latestMealVouchersCount} × ${formatEur(analytics.latestMealVoucherUnitEur, 0)}`
+                          : 'Esenti tasse'}
+                      </span>
+                      {analytics.currentYearMealVouchersEur > 0 && (
+                        <span className="font-mono font-semibold text-orange-700 dark:text-orange-300">
+                          Anno {formatEur(analytics.currentYearMealVouchersEur, 0)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* KPI 3: RAL & Crescita */}
                 <div className="rounded-xl border border-sky-200/80 dark:border-sky-500/25 bg-sky-50/60 dark:bg-sky-500/5 p-3 sm:p-3.5 space-y-1">
                   <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">
-                    <span className="truncate">Lordo Annuo</span>
+                    <span className="truncate">{isTeacherPa ? 'Lordo Annuo (MIM)' : 'Lordo Annuo'}</span>
                     <TrendingUp className="w-3.5 h-3.5 shrink-0" />
                   </div>
                   <div className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
@@ -1233,7 +1298,9 @@ export function WorkCareerView({
                     <span className="truncate">
                       {analytics.totalRalGrowthPct !== null
                         ? `${analytics.totalRalGrowthEur >= 0 ? '+' : ''}${formatEur(analytics.totalRalGrowthEur, 0)} (${formatPct(analytics.totalRalGrowthPct, true)})`
-                        : 'RAL annua'}
+                        : isTeacherPa
+                          ? 'Stipendio statale'
+                          : 'RAL annua'}
                     </span>
                     {analytics.ralCagrPct !== null && (
                       <span className="font-mono text-sky-700 dark:text-sky-300">
@@ -1243,13 +1310,17 @@ export function WorkCareerView({
                   </div>
                 </div>
 
-                {/* KPI 4: Contributi & Salvadanaio TFR */}
+                {/* KPI 4: Contributi & Salvadanaio TFR / TFS */}
                 <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/60 dark:bg-amber-500/5 p-3 sm:p-3.5 space-y-1">
                   <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
                     <span className="truncate">
-                      {analytics.inpsContributiveSource === 'documento_inps'
-                        ? 'Anni INPS & TFR'
-                        : 'Anni (stima) & TFR'}
+                      {isTeacherPa
+                        ? analytics.inpsContributiveSource === 'documento_inps'
+                          ? 'Anni Stato & TFS'
+                          : 'Anni Ruolo (stima)'
+                        : analytics.inpsContributiveSource === 'documento_inps'
+                          ? 'Anni INPS & TFR'
+                          : 'Anni (stima) & TFR'}
                     </span>
                     <Clock className="w-3.5 h-3.5 shrink-0" />
                   </div>
@@ -1263,7 +1334,7 @@ export function WorkCareerView({
                     <span>+{formatEur(analytics.estimatedAnnualTfrEur, 0)}/anno</span>
                     <span className="font-mono text-amber-700 dark:text-amber-300 truncate">
                       {analytics.latestTfrFundTotalEur !== null
-                        ? `TFR ${formatEur(analytics.latestTfrFundTotalEur, 0)}`
+                        ? `${isTeacherPa ? 'TFS' : 'TFR'} ${formatEur(analytics.latestTfrFundTotalEur, 0)}`
                         : `INPS ${formatEur(analytics.estimatedAnnualInpsTotalEur, 0)}`}
                     </span>
                   </div>
@@ -1295,7 +1366,7 @@ export function WorkCareerView({
               {/* Milestone progress bars */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 pt-0.5">
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs gap-2">
+                  <div className="flex flex-wrap items-center justify-between text-xs gap-x-2 gap-y-0.5">
                     <span className="font-semibold text-slate-800 dark:text-slate-200">
                       Pensione Anticipata ({formatYearsMonths(analytics.earlyRetirementRequiredYears)})
                     </span>
@@ -1312,7 +1383,7 @@ export function WorkCareerView({
                 </div>
 
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs gap-2">
+                  <div className="flex flex-wrap items-center justify-between text-xs gap-x-2 gap-y-0.5">
                     <span className="font-semibold text-slate-800 dark:text-slate-200">
                       Pensione di Vecchiaia ({analytics.oldAgeRetirementAge} anni)
                     </span>
@@ -1330,8 +1401,42 @@ export function WorkCareerView({
                 </div>
               </div>
 
-              {/* Leave Counters from latest certified PDF cedolino */}
-              {analytics.latestLeaveBalances &&
+              {/* Scuola PA Strip OR Private-sector Leave Counters */}
+              {isTeacherPa &&
+              (!analytics.latestLeaveBalances ||
+                (analytics.latestLeaveBalances.rolResiduo === undefined &&
+                  analytics.latestLeaveBalances.rolMaturate === undefined &&
+                  analytics.latestLeaveBalances.exFestResiduo === undefined)) ? (
+                <div className="rounded-xl bg-teal-50/70 dark:bg-teal-500/5 border border-teal-200/80 dark:border-teal-500/20 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
+                    <GraduationCap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <span>Docente di Ruolo · Ministero Istruzione e Merito (NoiPA)</span>
+                  </span>
+                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                    <span className="bg-white/80 dark:bg-slate-900/70 sm:bg-transparent px-2.5 py-1.5 sm:p-0 rounded-lg border border-teal-200/60 dark:border-slate-800 sm:border-0">
+                      Carta Docente:{' '}
+                      <strong className="text-teal-700 dark:text-teal-300">
+                        {formatEur(analytics.cartaDocenteAnnualEur, 0)}/anno
+                      </strong>
+                    </span>
+                    <span className="bg-white/80 dark:bg-slate-900/70 sm:bg-transparent px-2.5 py-1.5 sm:p-0 rounded-lg border border-teal-200/60 dark:border-slate-800 sm:border-0">
+                      Gradoni Scuola:{' '}
+                      <strong className="text-sky-700 dark:text-sky-300">
+                        {savedProfile.currentLevel || 'Fasce 0·9·15·21·28·35a'}
+                      </strong>
+                    </span>
+                    <span className="col-span-2 sm:col-span-1 bg-white/80 dark:bg-slate-900/70 sm:bg-transparent px-2.5 py-1.5 sm:p-0 rounded-lg border border-teal-200/60 dark:border-slate-800 sm:border-0">
+                      Previdenza:{' '}
+                      <strong className="text-indigo-700 dark:text-indigo-300">
+                        {effectiveProfile.tfrDestination === 'fondo_pensione'
+                          ? effectiveProfile.fondoPensioneName || 'Fondo Espero'
+                          : 'TFS / TFR Statale INPS'}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                analytics.latestLeaveBalances &&
                 (analytics.latestLeaveBalances.ferieResiduo !== undefined ||
                   analytics.latestLeaveBalances.ferieMaturate !== undefined ||
                   analytics.latestLeaveBalances.rolResiduo !== undefined ||
@@ -1378,7 +1483,8 @@ export function WorkCareerView({
                       )}
                     </div>
                   </div>
-                )}
+                )
+              )}
             </div>
           )}
         </section>
@@ -1403,7 +1509,7 @@ export function WorkCareerView({
                     e.target.value === 'all' ? 'all' : Number(e.target.value)
                   )
                 }
-                className="min-h-[34px] text-xs px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
+                className="min-h-[40px] sm:min-h-[34px] text-xs px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
               >
                 <option value="all">Tutti gli anni ({analytics.monthlySeries.length})</option>
                 {availableMonthlyYears.map((yr) => (
@@ -1417,22 +1523,23 @@ export function WorkCareerView({
           {!collapsed && (
             <div className="p-3.5 sm:p-4">
               {filteredMonthlySeries.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2.5">
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 sm:p-6 text-center space-y-2.5">
                   <BarChart3 className="w-7 h-7 mx-auto text-slate-400" />
                   <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
                     Nessun cedolino analizzato per {formatCedolinoHolderLabel(activeHolder)}.
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                    Le buste paga vengono lette automaticamente dai tuoi cedolini PDF: caricali nella
-                    sezione Documenti per vedere subito grafici, tasse e buoni pasto.
+                    {isTeacherPa
+                      ? 'I cedolini NoiPA vengono letti automaticamente dal PDF: caricali qui sopra o in Documenti per vedere netto, R.P.D., accessori scuola (FIS/esami/arretrati) e tasse.'
+                      : 'Le buste paga vengono lette automaticamente dai tuoi cedolini PDF: caricali nella sezione Documenti per vedere subito grafici, tasse e buoni pasto.'}
                   </p>
                   {onOpenDocuments && (
                     <button
                       type="button"
                       onClick={onOpenDocuments}
-                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
+                      className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
                     >
-                      <FileText className="w-3.5 h-3.5" />
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
                       <span>Carica Cedolino in Documenti</span>
                     </button>
                   )}
@@ -1442,7 +1549,7 @@ export function WorkCareerView({
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart
                       data={filteredMonthlySeries}
-                      margin={{ top: 10, right: 8, left: -6, bottom: 8 }}
+                      margin={{ top: 10, right: 8, left: 0, bottom: 8 }}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
                       <XAxis
@@ -1469,7 +1576,9 @@ export function WorkCareerView({
                             : name === 'grossPayEur'
                               ? 'Lordo guadagnato'
                               : name === 'overtimeEur'
-                                ? 'Straordinari / Premi'
+                                ? isTeacherPa
+                                  ? 'Accessori / Arretrati Scuola'
+                                  : 'Straordinari / Premi'
                                 : String(name),
                         ]}
                         labelFormatter={(_lbl, payload) => {
@@ -1487,7 +1596,9 @@ export function WorkCareerView({
                             : value === 'grossPayEur'
                               ? 'Lordo guadagnato'
                               : value === 'overtimeEur'
-                                ? 'Straordinari / Premi'
+                                ? isTeacherPa
+                                  ? 'Accessori / Arretrati Scuola'
+                                  : 'Straordinari / Premi'
                                 : value
                         }
                       />
@@ -1538,7 +1649,7 @@ export function WorkCareerView({
                     e.target.value === 'all' ? 'all' : Number(e.target.value)
                   )
                 }
-                className="min-h-[34px] text-xs px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
+                className="min-h-[40px] sm:min-h-[34px] text-xs px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
               >
                 <option value="all">Tutti gli anni ({allTicketChartCount})</option>
                 {availableMonthlyYears.map((yr) => (
@@ -1629,7 +1740,7 @@ export function WorkCareerView({
                   {/* Two Charts: Monthly Ticket Value + Count, and Real Purchasing Power */}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                         <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">
                           Buoni Pasto nel Mese (€ e Numero Ticket)
                         </h3>
@@ -1641,7 +1752,7 @@ export function WorkCareerView({
                         <ResponsiveContainer width="100%" height="100%">
                           <ComposedChart
                             data={filteredTicketSeries}
-                            margin={{ top: 8, right: 4, left: -10, bottom: 6 }}
+                            margin={{ top: 8, right: 4, left: 0, bottom: 6 }}
                           >
                             <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                             <XAxis
@@ -1713,7 +1824,7 @@ export function WorkCareerView({
                     </div>
 
                     <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                         <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">
                           Potere d’Acquisto Reale (Bonifico + Buoni Pasto)
                         </h3>
@@ -1725,7 +1836,7 @@ export function WorkCareerView({
                         <ResponsiveContainer width="100%" height="100%">
                           <BarChart
                             data={filteredTicketSeries}
-                            margin={{ top: 8, right: 6, left: -8, bottom: 6 }}
+                            margin={{ top: 8, right: 6, left: 0, bottom: 6 }}
                           >
                             <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                             <XAxis
@@ -1810,6 +1921,186 @@ export function WorkCareerView({
       );
     }
 
+    if (id === 'scuola_compensi') {
+      const targetYear =
+        typeof selectedMonthlyYear === 'number'
+          ? selectedMonthlyYear
+          : analytics.monthlySeries[analytics.monthlySeries.length - 1]?.year ||
+            new Date().getFullYear();
+      const seriesWithRpdOrAccessori = filteredMonthlySeries;
+      return (
+        <section
+          key={id}
+          ref={getSectionRef(id)}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs dark:shadow-none overflow-hidden"
+        >
+          {renderSectionHeader(
+            id,
+            availableMonthlyYears.length > 0 && (
+              <select
+                aria-label="Filtra anno compensi scuola"
+                value={selectedMonthlyYear}
+                onChange={(e) =>
+                  setSelectedMonthlyYear(
+                    e.target.value === 'all' ? 'all' : Number(e.target.value)
+                  )
+                }
+                className="min-h-[40px] sm:min-h-[34px] text-xs px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
+              >
+                <option value="all">Tutti gli anni ({analytics.monthlySeries.length})</option>
+                {availableMonthlyYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    Anno {yr}
+                  </option>
+                ))}
+              </select>
+            )
+          )}
+          {!collapsed && (
+            <div className="p-3.5 sm:p-4 space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="rounded-xl border border-teal-200/80 dark:border-teal-500/25 bg-teal-50/60 dark:bg-teal-500/5 p-3">
+                  <div className="text-[10px] uppercase tracking-wide font-semibold text-teal-700 dark:text-teal-300">
+                    R.P.D. Fissa Mensile
+                  </div>
+                  <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                    {analytics.latestRpdFixedEur
+                      ? formatEur(analytics.latestRpdFixedEur, 2)
+                      : 'Da cedolino NoiPA'}
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Retribuzione Prof. Docenti (12 mens., escl. 13ª)
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/60 dark:bg-amber-500/5 p-3">
+                  <div className="text-[10px] uppercase tracking-wide font-semibold text-amber-700 dark:text-amber-300">
+                    Accessori Anno {targetYear}
+                  </div>
+                  <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                    {formatEur(analytics.currentYearAccessoriScuolaEur, 2)}
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    FIS, ore eccedenti, esami, arretrati CCNL
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-sky-200/80 dark:border-sky-500/25 bg-sky-50/60 dark:bg-sky-500/5 p-3">
+                  <div className="text-[10px] uppercase tracking-wide font-semibold text-sky-700 dark:text-sky-300">
+                    Carta del Docente
+                  </div>
+                  <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                    {formatEur(analytics.cartaDocenteAnnualEur, 0)} / anno
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Bonus formazione docenti di ruolo (esentasse)
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/60 dark:bg-indigo-500/5 p-3">
+                  <div className="text-[10px] uppercase tracking-wide font-semibold text-indigo-700 dark:text-indigo-300">
+                    Regime TFS & Previdenza
+                  </div>
+                  <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5 truncate">
+                    {effectiveProfile.tfrDestination === 'fondo_pensione'
+                      ? effectiveProfile.fondoPensioneName || 'Fondo Espero'
+                      : 'TFS / TFR Statale INPS'}
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {effectiveProfile.tfrDestination === 'fondo_pensione'
+                      ? 'Con contributo aggiuntivo +1% MIM'
+                      : 'Gestione ex-INPDAP · Tesoreria Stato'}
+                  </div>
+                </div>
+              </div>
+
+              {seriesWithRpdOrAccessori.length > 0 && (
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                    <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      Quota R.P.D. Fissa & Compensi Accessori Scuola nel Mese (€)
+                    </h3>
+                    <span className="text-[10px] font-mono text-teal-600 dark:text-teal-400">
+                      Cedolini NoiPA
+                    </span>
+                  </div>
+                  <div className="h-[220px] sm:h-[250px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ComposedChart
+                        data={seriesWithRpdOrAccessori}
+                        margin={{ top: 8, right: 8, left: 0, bottom: 6 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
+                        <XAxis
+                          dataKey="shortLabel"
+                          minTickGap={14}
+                          tick={{ fontSize: 10, fill: '#94a3b8' }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          tick={{ fontSize: 10, fill: '#94a3b8' }}
+                          axisLine={false}
+                          tickLine={false}
+                          tickFormatter={(v) => `€${Math.round(Number(v))}`}
+                          width={46}
+                        />
+                        <Tooltip
+                          cursor={barTooltipCursor}
+                          contentStyle={tooltipContentStyle}
+                          formatter={(val, name) => [
+                            formatEur(Number(val), 2),
+                            name === 'rpdFixedEur'
+                              ? 'R.P.D. Fissa Docenti'
+                              : name === 'accessoriScuolaEur'
+                                ? 'Accessori (FIS / Esami / Ore ecc.)'
+                                : 'Netto in banca',
+                          ]}
+                        />
+                        <Legend
+                          wrapperStyle={{ fontSize: '11px' }}
+                          formatter={(v) =>
+                            v === 'rpdFixedEur'
+                              ? 'R.P.D. Fissa'
+                              : v === 'accessoriScuolaEur'
+                                ? 'Accessori / Arretrati'
+                                : 'Netto in banca'
+                          }
+                        />
+                        <Bar
+                          dataKey="rpdFixedEur"
+                          stackId="scuola"
+                          fill="#14b8a6"
+                          maxBarSize={30}
+                        />
+                        <Bar
+                          dataKey="accessoriScuolaEur"
+                          stackId="scuola"
+                          fill="#f59e0b"
+                          radius={[6, 6, 0, 0]}
+                          maxBarSize={30}
+                        />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl bg-teal-50/70 dark:bg-teal-500/10 border border-teal-200/80 dark:border-teal-500/25 px-3.5 py-2.5 text-[11px] text-teal-950 dark:text-teal-200 leading-relaxed">
+                <strong>Specificità Scuola Media (NoiPA):</strong> a differenza del settore privato non
+                ci sono buoni pasto, ma lo stipendio include la{' '}
+                <strong>R.P.D. (Retribuzione Professionale Docenti)</strong> su 12 mesi, gli{' '}
+                <strong>scatti automatici di fascia</strong> (0, 9, 15, 21, 28, 35 anni), la{' '}
+                <strong>Carta del Docente da 500 €/anno</strong>, i compensi accessori del Fondo
+                d’Istituto (<strong>FIS, ore eccedenti, esami</strong>) e l’opzione{' '}
+                <strong>Fondo Espero</strong> con contributo statale +1%.
+              </div>
+            </div>
+          )}
+        </section>
+      );
+    }
+
     if (id === 'crescita_annuale') {
       return (
         <section
@@ -1824,7 +2115,7 @@ export function WorkCareerView({
                 <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
                   <TrendingUp className="w-7 h-7 mx-auto text-slate-400" />
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Aggiungi almeno un anno di RAL / CUD o cedolini per vedere come cresce lo
+                    Carica un cedolino PDF o la Certificazione Unica (CU) per vedere come cresce lo
                     stipendio anno dopo anno.
                   </p>
                 </div>
@@ -1834,7 +2125,7 @@ export function WorkCareerView({
                     <ResponsiveContainer width="100%" height="100%">
                       <ComposedChart
                         data={analytics.annualSeries}
-                        margin={{ top: 10, right: 6, left: -8, bottom: 8 }}
+                        margin={{ top: 10, right: 6, left: 0, bottom: 8 }}
                       >
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
                         <XAxis
@@ -1986,12 +2277,22 @@ export function WorkCareerView({
                           </div>
                           <div>
                             <div className="text-[10px] text-slate-500">
-                              {row.totalMealVouchersEur > 0 ? 'Buoni Pasto' : 'TFR Salvadanaio'}
+                              {isTeacherPa
+                                ? row.totalAccessoriScuolaEur > 0
+                                  ? 'Accessori Scuola'
+                                  : 'TFS / TFR Stato'
+                                : row.totalMealVouchersEur > 0
+                                  ? 'Buoni Pasto'
+                                  : 'TFR Salvadanaio'}
                             </div>
                             <div className="font-mono text-amber-700 dark:text-amber-300">
-                              {row.totalMealVouchersEur > 0
-                                ? `${formatEur(row.totalMealVouchersEur, 0)} (${row.totalMealVouchersCount})`
-                                : formatEur(row.totalTfrAccruedEur, 0)}
+                              {isTeacherPa
+                                ? row.totalAccessoriScuolaEur > 0
+                                  ? formatEur(row.totalAccessoriScuolaEur, 0)
+                                  : formatEur(row.totalTfrAccruedEur, 0)
+                                : row.totalMealVouchersEur > 0
+                                  ? `${formatEur(row.totalMealVouchersEur, 0)} (${row.totalMealVouchersCount})`
+                                  : formatEur(row.totalTfrAccruedEur, 0)}
                             </div>
                           </div>
                         </div>
@@ -2008,10 +2309,14 @@ export function WorkCareerView({
                           <th className="text-right py-2 px-2">Lordo (RAL)</th>
                           <th className="text-right py-2 px-2">Netto Annuo</th>
                           <th className="text-right py-2 px-2">Media Mese</th>
-                          <th className="text-right py-2 px-2">Buoni Pasto</th>
+                          <th className="text-right py-2 px-2">
+                            {isTeacherPa ? 'Accessori Scuola' : 'Buoni Pasto'}
+                          </th>
                           <th className="text-right py-2 px-2">Variazione (€)</th>
                           <th className="text-right py-2 px-2">Crescita %</th>
-                          <th className="text-right py-2 pl-2">TFR Salvadanaio</th>
+                          <th className="text-right py-2 pl-2">
+                            {isTeacherPa ? 'TFS / TFR' : 'TFR Salvadanaio'}
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -2040,9 +2345,13 @@ export function WorkCareerView({
                               {formatEur(row.avgMonthlyNetEur, 0)}
                             </td>
                             <td className="py-2 px-2 text-right font-mono tabular-nums text-orange-600 dark:text-orange-400">
-                              {row.totalMealVouchersEur > 0
-                                ? formatEur(row.totalMealVouchersEur, 0)
-                                : '—'}
+                              {isTeacherPa
+                                ? row.totalAccessoriScuolaEur > 0
+                                  ? formatEur(row.totalAccessoriScuolaEur, 0)
+                                  : '—'
+                                : row.totalMealVouchersEur > 0
+                                  ? formatEur(row.totalMealVouchersEur, 0)
+                                  : '—'}
                             </td>
                             <td
                               className={`py-2 px-2 text-right font-mono tabular-nums ${
@@ -2103,7 +2412,7 @@ export function WorkCareerView({
                     v === 'latest' || v === 'all' ? v : Number(v)
                   );
                 }}
-                className="min-h-[34px] text-xs px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
+                className="min-h-[40px] sm:min-h-[34px] text-xs px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
               >
                 <option value="latest">Ultimo cedolino</option>
                 <option value="all">Tutti i cedolini</option>
@@ -2119,7 +2428,7 @@ export function WorkCareerView({
             <div className="p-3.5 sm:p-4">
               {!breakdownMetrics || breakdownPieData.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                  Inserisci almeno un cedolino o una RAL per vedere come si divide il tuo stipendio
+                  Carica almeno un cedolino PDF o una CU per vedere come si divide il tuo stipendio
                   tra netto, tasse e pensione.
                 </div>
               ) : (
@@ -2201,17 +2510,17 @@ export function WorkCareerView({
 
                       <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/50 dark:bg-amber-500/5 p-2.5">
                         <div className="text-[10px] uppercase tracking-wide text-amber-700 dark:text-amber-300 font-semibold">
-                          Salvadanaio TFR
+                          {isTeacherPa ? 'Accantonamento TFS / TFR' : 'Salvadanaio TFR'}
                         </div>
                         <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
                           +{formatEur(breakdownMetrics.tfrEur, 2)}
                         </div>
                         <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                          Liquidazione futura
+                          {isTeacherPa ? 'Indennità di buonuscita' : 'Liquidazione futura'}
                         </div>
                       </div>
 
-                      {breakdownMetrics.ticketEur > 0 && (
+                      {!isTeacherPa && breakdownMetrics.ticketEur > 0 && (
                         <div className="rounded-xl border border-orange-200/80 dark:border-orange-500/25 bg-orange-50/50 dark:bg-orange-500/5 p-2.5">
                           <div className="text-[10px] uppercase tracking-wide text-orange-700 dark:text-orange-300 font-semibold">
                             Buoni Pasto extra
@@ -2227,14 +2536,19 @@ export function WorkCareerView({
 
                       <div
                         className={`rounded-xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/50 dark:bg-indigo-500/5 p-2.5 ${
-                          breakdownMetrics.ticketEur > 0 ? 'col-span-2 sm:col-span-1' : 'col-span-2'
+                          !isTeacherPa && breakdownMetrics.ticketEur > 0
+                            ? 'col-span-2 sm:col-span-1'
+                            : 'col-span-2'
                         }`}
                       >
                         <div className="text-[10px] uppercase tracking-wide text-indigo-700 dark:text-indigo-300 font-semibold">
-                          Quota Pensione Pagata dall’Azienda
+                          {isTeacherPa
+                            ? 'Quota Pensione Stato (MIM / INPS)'
+                            : 'Quota Pensione Pagata dall’Azienda'}
                         </div>
                         <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                          +{formatEur(breakdownMetrics.inpsEmployerEur, 0)} extra azienda
+                          +{formatEur(breakdownMetrics.inpsEmployerEur, 0)}{' '}
+                          {isTeacherPa ? 'extra Stato' : 'extra azienda'}
                         </div>
                         <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
                           Tot. {formatEur(breakdownMetrics.inpsEmployerEur + breakdownMetrics.inpsWorkerEur, 0)} per la pensione
@@ -2274,7 +2588,7 @@ export function WorkCareerView({
                     setWhatIfTargetAge(null);
                     setWhatIfTfrMode(null);
                   }}
-                  className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                  className="min-h-[40px] sm:min-h-0 text-[11px] px-3 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
                 >
                   Ripristina
                 </button>
@@ -2283,7 +2597,7 @@ export function WorkCareerView({
                     type="button"
                     disabled={savingWhatIf}
                     onClick={handleSaveWhatIfToProfile}
-                    className="text-[11px] px-2.5 py-1 rounded-lg bg-brand-600 text-white dark:bg-brand-500 font-semibold inline-flex items-center gap-1"
+                    className="min-h-[40px] sm:min-h-0 text-[11px] px-3 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-brand-600 text-white dark:bg-brand-500 font-semibold inline-flex items-center gap-1"
                   >
                     {savingWhatIf ? (
                       <Loader2 className="w-3 h-3 animate-spin" />
@@ -2297,7 +2611,7 @@ export function WorkCareerView({
             )
           )}
           {!collapsed && (
-            <div className="p-4 space-y-4">
+            <div className="p-3.5 sm:p-4 space-y-4">
               {/* Official Documents Status & Zero-Manual-Entry Uploader */}
               <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/50 dark:bg-indigo-500/5 p-3.5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -2316,12 +2630,12 @@ export function WorkCareerView({
                       type="button"
                       disabled={uploadingOfficialDocs}
                       onClick={triggerOfficialCareerFilePicker}
-                      className="min-h-[40px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 shadow-xs disabled:opacity-60"
+                      className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 shadow-xs disabled:opacity-60"
                     >
                       {uploadingOfficialDocs ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                       ) : (
-                        <FileUp className="w-3.5 h-3.5" />
+                        <FileUp className="w-3.5 h-3.5 shrink-0" />
                       )}
                       <span>Carica PDF INPS / CU / Fondo</span>
                     </button>
@@ -2366,7 +2680,7 @@ export function WorkCareerView({
 
                   <div
                     className={`rounded-lg border p-2.5 space-y-1 ${
-                      savedProfile.ralHistory.some((r) => /CU|INPS/i.test(r.notes || ''))
+                      analytics.annualSeries.some((r) => r.ralSource === 'cu_cud' || r.ralSource === 'inps_estratto')
                         ? 'border-emerald-200 dark:border-emerald-500/30 bg-white dark:bg-slate-900/90'
                         : 'border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60'
                     }`}
@@ -2376,13 +2690,13 @@ export function WorkCareerView({
                         2. Certificazione Unica (CU)
                       </span>
                       <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
-                        {savedProfile.ralHistory.length} anni RAL
+                        {analytics.annualSeries.length} anni RAL
                       </span>
                     </div>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                      Scarica le <strong>CU / ex CUD</strong> degli anni passati dal Cassetto
-                      Fiscale (<span className="font-mono">agenziaentrate.gov.it</span>) per
-                      ricostruire la crescita storica.
+                      {isTeacherPa
+                        ? 'Scarica le CU da NoiPA o dal Cassetto Fiscale per ricostruire automaticamente tutte le RAL statali e gli anni di ruolo.'
+                        : 'Scarica le CU / ex CUD degli anni passati dal Cassetto Fiscale (agenziaentrate.gov.it) per ricostruire la crescita storica.'}
                     </p>
                     <div className="pt-0.5 font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300">
                       {analytics.currentRalEur > 0
@@ -2400,7 +2714,7 @@ export function WorkCareerView({
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="font-bold text-slate-800 dark:text-slate-200">
-                        3. Prospetto Fondo Pensione
+                        {isTeacherPa ? '3. Prospetto Fondo Espero' : '3. Prospetto Fondo Pensione'}
                       </span>
                       <span
                         className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
@@ -2413,14 +2727,24 @@ export function WorkCareerView({
                       </span>
                     </div>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                      Carica il <strong>Prospetto annuale</strong> del tuo fondo (Cometa, Fon.Te.,
-                      SecondaPensione…) per leggere il saldo reale.
+                      {isTeacherPa ? (
+                        <>
+                          Carica il <strong>Prospetto annuale Fondo Espero</strong> per tracciare
+                          rendimenti e contributo scuola (+1% MIM), oppure verifica il{' '}
+                          <strong>TFS/TFR Statale INPS</strong>.
+                        </>
+                      ) : (
+                        <>
+                          Carica il <strong>Prospetto annuale</strong> del tuo fondo (Cometa,
+                          Fon.Te., SecondaPensione…) per leggere il saldo reale.
+                        </>
+                      )}
                     </p>
                     <div className="pt-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
                       {savedProfile.fondoPensioneBalanceEur > 0
-                        ? `${savedProfile.fondoPensioneName || 'Fondo'}: ${formatEur(savedProfile.fondoPensioneBalanceEur, 0)}`
+                        ? `${savedProfile.fondoPensioneName || (isTeacherPa ? 'Fondo Espero' : 'Fondo')}: ${formatEur(savedProfile.fondoPensioneBalanceEur, 0)}`
                         : analytics.latestTfrFundTotalEur !== null
-                          ? `TFR in busta: ${formatEur(analytics.latestTfrFundTotalEur, 0)}`
+                          ? `${isTeacherPa ? 'TFS/TFR' : 'TFR'} in busta: ${formatEur(analytics.latestTfrFundTotalEur, 0)}`
                           : 'Nessun prospetto caricato'}
                     </div>
                   </div>
@@ -2530,7 +2854,7 @@ export function WorkCareerView({
 
                 <label className="space-y-1">
                   <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                    <span>Destinazione TFR</span>
+                    <span>{isTeacherPa ? 'Regime TFS / Previdenza' : 'Destinazione TFR'}</span>
                     {activeProfileLocks.tfrDestination && (
                       <span className="text-[9px] text-sky-600 dark:text-sky-400 font-semibold">
                         Simulazione
@@ -2542,11 +2866,15 @@ export function WorkCareerView({
                     onChange={(e) =>
                       setWhatIfTfrMode(e.target.value as WorkCareerProfile['tfrDestination'])
                     }
-                    className="w-full text-xs px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200"
+                    className="w-full min-h-[44px] sm:min-h-[34px] text-base sm:text-xs px-2.5 py-1.5 rounded-xl sm:rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200"
                   >
-                    <option value="azienda">In Azienda (~3,0%)</option>
-                    <option value="inps_tesoreria">INPS Tesoreria (~3,0%)</option>
-                    <option value="fondo_pensione">Fondo Pensione</option>
+                    {!isTeacherPa && <option value="azienda">In Azienda (~3,0%)</option>}
+                    <option value="inps_tesoreria">
+                      {isTeacherPa ? 'TFS / TFR Statale INPS (~3,0%)' : 'INPS Tesoreria (~3,0%)'}
+                    </option>
+                    <option value="fondo_pensione">
+                      {isTeacherPa ? 'Fondo Espero (Scuola)' : 'Fondo Pensione'}
+                    </option>
                   </select>
                 </label>
               </div>
@@ -2596,9 +2924,11 @@ export function WorkCareerView({
                         name === 'inpsMontanteEur'
                           ? 'Salvadanaio Pensione INPS (33%)'
                           : name === 'fondoAltBalanceEur'
-                            ? `Capitale se in Fondo Pensione (${effectiveProfile.expectedFundYieldPct.toFixed(1)}%)`
+                            ? `Capitale se in ${isTeacherPa ? 'Fondo Espero' : 'Fondo Pensione'} (${effectiveProfile.expectedFundYieldPct.toFixed(1)}%)`
                             : name === 'aziendaAltBalanceEur'
-                              ? 'Capitale se TFR in Azienda (~3%)'
+                              ? isTeacherPa
+                                ? 'Capitale se TFS / TFR Statale (~3%)'
+                                : 'Capitale se TFR in Azienda (~3%)'
                               : String(name),
                       ]}
                     />
@@ -2608,9 +2938,13 @@ export function WorkCareerView({
                         v === 'inpsMontanteEur'
                           ? 'Salvadanaio Pensione INPS'
                           : v === 'fondoAltBalanceEur'
-                            ? 'TFR in Fondo Pensione'
+                            ? isTeacherPa
+                              ? 'Fondo Espero (Scuola)'
+                              : 'TFR in Fondo Pensione'
                             : v === 'aziendaAltBalanceEur'
-                              ? 'TFR lasciato in Azienda'
+                              ? isTeacherPa
+                                ? 'TFS / TFR Statale INPS'
+                                : 'TFR lasciato in Azienda'
                               : v
                       }
                     />
@@ -2664,7 +2998,8 @@ export function WorkCareerView({
               <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 px-3.5 py-2.5 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
                 <span>
                   Differenza stimata scegliendo{' '}
-                  <strong>Fondo Pensione</strong> vs lasciare il TFR in Azienda a fine carriera:
+                  <strong>{isTeacherPa ? 'Fondo Espero' : 'Fondo Pensione'}</strong> vs{' '}
+                  {isTeacherPa ? 'TFS / TFR Statale INPS' : 'lasciare il TFR in Azienda'} a fine carriera:
                 </span>
                 <span className="font-mono font-bold text-sm">
                   {deltaFondoVsAzienda >= 0 ? '+' : ''}
@@ -2724,7 +3059,9 @@ export function WorkCareerView({
                             ? 'Stipendio Netto Stimato'
                             : name === 'InpsNetto'
                               ? 'Pensione INPS Netta'
-                              : 'Rendita Extra TFR / Fondo',
+                              : isTeacherPa
+                                ? 'Rendita Extra TFS / Fondo Espero'
+                                : 'Rendita Extra TFR / Fondo',
                         ]}
                       />
                       <Legend
@@ -2734,7 +3071,9 @@ export function WorkCareerView({
                             ? 'Ultimo Stipendio Netto'
                             : v === 'InpsNetto'
                               ? 'Assegno INPS Netto'
-                              : 'Extra da TFR / Fondo'
+                              : isTeacherPa
+                                ? 'Extra da TFS / Fondo Espero'
+                                : 'Extra da TFR / Fondo'
                         }
                       />
                       <Bar dataKey="Stipendio" stackId="a" fill="#0ea5e9" radius={[6, 6, 0, 0]} />
@@ -2750,8 +3089,8 @@ export function WorkCareerView({
                       key={sc.id}
                       className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                     >
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                           <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                             {sc.label}
                           </span>
@@ -2796,11 +3135,11 @@ export function WorkCareerView({
       >
         {renderSectionHeader(
           id,
-          <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-xs">
+          <div className="inline-flex rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 p-1 sm:p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setDataTab('cedolini')}
-              className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+              className={`min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md font-semibold transition-colors whitespace-nowrap ${
                 dataTab === 'cedolini'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
@@ -2811,21 +3150,21 @@ export function WorkCareerView({
             <button
               type="button"
               onClick={() => setDataTab('ral')}
-              className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+              className={`min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md font-semibold transition-colors whitespace-nowrap ${
                 dataTab === 'ral'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              RAL Annuali ({savedProfile.ralHistory.length})
+              RAL ({analytics.annualSeries.length})
             </button>
           </div>
         )}
         {!collapsed && (
-          <div className="p-4 space-y-3">
+          <div className="p-3.5 sm:p-4 space-y-3">
             {dataTab === 'cedolini' ? (
               holderPayslips.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2">
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2.5">
                   <p className="text-xs text-slate-600 dark:text-slate-400">
                     Nessuna busta paga salvata in Lavoro per {formatCedolinoHolderLabel(activeHolder)}.
                   </p>
@@ -2833,10 +3172,10 @@ export function WorkCareerView({
                     <button
                       type="button"
                       onClick={onOpenDocuments}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold"
+                      className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
                     >
-                      <FileText className="w-3.5 h-3.5" />
-                      Carica un cedolino PDF in Documenti per sincronizzarlo in automatico
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>Carica un cedolino PDF in Documenti</span>
                     </button>
                   )}
                 </div>
@@ -2881,7 +3220,11 @@ export function WorkCareerView({
                                 )}
                               </div>
                               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                {raw.company || savedProfile.companyName || 'Datore di Lavoro'}
+                                {raw.company ||
+                                  savedProfile.companyName ||
+                                  (isTeacherPa
+                                    ? 'Ministero Istruzione e Merito (NoiPA)'
+                                    : 'Datore di Lavoro')}
                               </div>
                             </div>
                             <div className="text-right shrink-0">
@@ -2904,15 +3247,25 @@ export function WorkCareerView({
                               </span>
                             </div>
                             <div>
-                              <span className="block text-[10px] text-slate-500">Buoni Pasto</span>
+                              <span className="block text-[10px] text-slate-500">
+                                {isTeacherPa ? 'Accessori / RPD' : 'Buoni Pasto'}
+                              </span>
                               <span className="font-mono font-semibold text-orange-600 dark:text-orange-400">
-                                {m.mealVouchersTotalEur > 0
-                                  ? `+${formatEur(m.mealVouchersTotalEur, 0)}`
-                                  : '—'}
+                                {isTeacherPa
+                                  ? m.accessoriScuolaEur > 0
+                                    ? `+${formatEur(m.accessoriScuolaEur, 0)}`
+                                    : m.rpdFixedEur > 0
+                                      ? `RPD ${formatEur(m.rpdFixedEur, 0)}`
+                                      : '—'
+                                  : m.mealVouchersTotalEur > 0
+                                    ? `+${formatEur(m.mealVouchersTotalEur, 0)}`
+                                    : '—'}
                               </span>
                             </div>
                             <div className="text-right">
-                              <span className="block text-[10px] text-slate-500">TFR mese</span>
+                              <span className="block text-[10px] text-slate-500">
+                                {isTeacherPa ? 'TFS / TFR' : 'TFR mese'}
+                              </span>
                               <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
                                 {raw.tfrMonthEur !== undefined
                                   ? `+${formatEur(raw.tfrMonthEur, 2)}`
@@ -2928,16 +3281,16 @@ export function WorkCareerView({
                             <button
                               type="button"
                               onClick={() => openInspectPayslipModal(raw)}
-                              className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/25 text-sky-700 dark:text-sky-300 text-xs font-semibold"
+                              className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/25 text-sky-700 dark:text-sky-300 text-xs font-semibold px-3"
                             >
-                              <Eye className="w-3.5 h-3.5" />
+                              <Eye className="w-3.5 h-3.5 shrink-0" />
                               <span>Vedi tutte le voci spiegate</span>
                             </button>
                             {!readOnly && !raw.parsedFromPdf && (
                               <button
                                 type="button"
                                 onClick={() => openEditPayslipModal(raw)}
-                                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                                 title="Modifica busta paga manuale"
                               >
                                 <Pencil className="w-4 h-4" />
@@ -2948,9 +3301,14 @@ export function WorkCareerView({
                                 type="button"
                                 onClick={() => {
                                   triggerHaptic('warning');
-                                  setPendingDeleteId({ id: raw.id, label: m.label });
+                                  setAlsoDeleteSourceDoc(Boolean(raw.sourceDocId));
+                                  setPendingDeleteId({
+                                    id: raw.id,
+                                    label: m.label,
+                                    sourceDocId: raw.sourceDocId,
+                                  });
                                 }}
-                                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-rose-200/80 dark:border-rose-500/30 text-rose-600 dark:text-rose-400"
+                                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-rose-200/80 dark:border-rose-500/30 text-rose-600 dark:text-rose-400"
                                 title="Elimina record cedolino"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -2968,13 +3326,21 @@ export function WorkCareerView({
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                           <th className="text-left py-2 pr-3">Periodo</th>
-                          <th className="text-left py-2 px-2">Azienda</th>
+                          <th className="text-left py-2 px-2">
+                            {isTeacherPa ? 'Ente / Scuola' : 'Azienda'}
+                          </th>
                           <th className="text-right py-2 px-2">Netto</th>
-                          <th className="text-right py-2 px-2">Buoni Pasto</th>
+                          <th className="text-right py-2 px-2">
+                            {isTeacherPa ? 'Accessori / RPD' : 'Buoni Pasto'}
+                          </th>
                           <th className="text-right py-2 px-2">Lordo</th>
                           <th className="text-right py-2 px-2">IRPEF</th>
-                          <th className="text-right py-2 px-2">INPS</th>
-                          <th className="text-right py-2 px-2">TFR</th>
+                          <th className="text-right py-2 px-2">
+                            {isTeacherPa ? 'INPS / Ex-INPDAP' : 'INPS'}
+                          </th>
+                          <th className="text-right py-2 px-2">
+                            {isTeacherPa ? 'TFS / TFR' : 'TFR'}
+                          </th>
                           <th className="text-right py-2 pl-2">Azioni</th>
                         </tr>
                       </thead>
@@ -3015,11 +3381,17 @@ export function WorkCareerView({
                                 {formatEur(raw.netPayEur, 2)}
                               </td>
                               <td className="py-2 px-2 text-right font-mono tabular-nums text-orange-600 dark:text-orange-400">
-                                {m.mealVouchersTotalEur > 0
-                                  ? `${formatEur(m.mealVouchersTotalEur, 0)}${
-                                      m.mealVouchersCount > 0 ? ` (${m.mealVouchersCount})` : ''
-                                    }`
-                                  : '—'}
+                                {isTeacherPa
+                                  ? m.accessoriScuolaEur > 0
+                                    ? `+${formatEur(m.accessoriScuolaEur, 0)}`
+                                    : m.rpdFixedEur > 0
+                                      ? `RPD ${formatEur(m.rpdFixedEur, 0)}`
+                                      : '—'
+                                  : m.mealVouchersTotalEur > 0
+                                    ? `${formatEur(m.mealVouchersTotalEur, 0)}${
+                                        m.mealVouchersCount > 0 ? ` (${m.mealVouchersCount})` : ''
+                                      }`
+                                    : '—'}
                               </td>
                               <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                                 {raw.grossPayEur !== undefined ? formatEur(raw.grossPayEur, 2) : '—'}
@@ -3060,9 +3432,14 @@ export function WorkCareerView({
                                 {!readOnly && (
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      setPendingDeleteId({ id: raw.id, label: m.label })
-                                    }
+                                    onClick={() => {
+                                      setAlsoDeleteSourceDoc(Boolean(raw.sourceDocId));
+                                      setPendingDeleteId({
+                                        id: raw.id,
+                                        label: m.label,
+                                        sourceDocId: raw.sourceDocId,
+                                      });
+                                    }}
                                     className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
                                     title="Elimina record cedolino"
                                   >
@@ -3078,72 +3455,88 @@ export function WorkCareerView({
                   </div>
                 </>
               )
-            ) : savedProfile.ralHistory.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2">
+            ) : analytics.annualSeries.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2.5">
                 <p className="text-xs text-slate-600 dark:text-slate-400">
-                  Nessuna RAL annuale inserita manualmente. Aggiungi gli anni passati (da CUD / 730
-                  o contratto) per costruire la curva di crescita pluriennale!
+                  Nessun anno di RAL ancora calcolato. Carica i tuoi cedolini PDF, una
+                  Certificazione Unica (CU) o l’Estratto Conto INPS: la RAL annua viene ricavata in
+                  automatico senza inserimenti manuali.
                 </p>
-                {!readOnly && (
+                {!readOnly && onUploadOfficialCareerDocument && (
                   <button
                     type="button"
-                    onClick={() => openRalHistoryModal()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold"
+                    disabled={uploadingOfficialDocs}
+                    onClick={triggerOfficialCareerFilePicker}
+                    className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    Aggiungi RAL anno
+                    <FileUp className="w-3.5 h-3.5 shrink-0" />
+                    <span>Carica PDF (Cedolino / CU / INPS)</span>
                   </button>
                 )}
               </div>
             ) : (
               <div className="space-y-2">
-                {[...savedProfile.ralHistory]
+                {[...analytics.annualSeries]
                   .sort((a, b) => b.year - a.year)
-                  .map((item) => {
-                    const annualPoint = analytics.annualSeries.find((a) => a.year === item.year);
+                  .map((row) => {
+                    const sourceBadge =
+                      row.ralSource === 'cu_cud'
+                        ? 'Da CU / CUD'
+                        : row.ralSource === 'inps_estratto'
+                          ? 'Da Estratto INPS'
+                          : row.ralSource === 'cedolino_ytd'
+                            ? 'Da Cedolino YTD'
+                            : row.ralSource === 'cedolino_contratto'
+                              ? 'Da Contratto Cedolino'
+                              : row.ralSource === 'cedolino_stimato'
+                                ? 'Calcolata da Cedolini'
+                                : 'Storico precedente';
+                    const isDeletableManual = savedProfile.ralHistory.some(
+                      (r) => r.year === row.year
+                    );
                     return (
                       <div
-                        key={item.year}
+                        key={row.year}
                         className="rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                             <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
-                              {item.year}
+                              {row.year}
                             </span>
                             <span className="font-mono font-semibold text-sm text-sky-700 dark:text-sky-300">
-                              {formatEur(item.ralEur, 0)} RAL
+                              {formatEur(row.ralEur, 0)} RAL
                             </span>
-                            {annualPoint && annualPoint.netAnnualEur > 0 && (
+                            {row.netAnnualEur > 0 && (
                               <span className="font-mono text-xs text-emerald-700 dark:text-emerald-300">
-                                · {formatEur(annualPoint.netAnnualEur, 0)}{' '}
-                                {annualPoint.payslipCount > 0 ? 'netti da cedolini' : 'netti stimati'}
+                                · {formatEur(row.netAnnualEur, 0)}{' '}
+                                {row.payslipCount > 0 ? 'netti da cedolini' : 'netti stimati'}
                               </span>
                             )}
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              {sourceBadge}
+                            </span>
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {[item.company, item.level, item.notes].filter(Boolean).join(' · ') ||
-                              'Dato carriera'}
+                            {[
+                              row.company,
+                              row.level,
+                              row.payslipCount > 0 ? `${row.payslipCount} cedolini` : undefined,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || 'Calcolata automaticamente dai documenti'}
                           </div>
                         </div>
-                        {!readOnly && (
+                        {!readOnly && isDeletableManual && (
                           <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => openRalHistoryModal(item)}
-                              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
-                              title="Modifica anno RAL"
-                            >
-                              <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                            </button>
                             <button
                               type="button"
                               onClick={() => {
                                 triggerHaptic('warning');
-                                setPendingDeleteRalYear(item.year);
+                                setPendingDeleteRalYear(row.year);
                               }}
                               className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
-                              title="Rimuovi anno RAL"
+                              title="Rimuovi voce anno RAL"
                             >
                               <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </button>
@@ -3168,19 +3561,27 @@ export function WorkCareerView({
         pageName="Lavoro"
         unlockedFeatures={[
           'Lettura automatica dai cedolini PDF criptati nel Vault',
-          'Storico RAL/CUD, Ticket Buoni Pasto e simulatore pensione',
+          isTeacherPa
+            ? 'Storico RAL/CU NoiPA, Accessori Scuola, TFS e simulatore pensione'
+            : 'Storico RAL/CUD, Ticket Buoni Pasto e simulatore pensione',
         ]}
       />
 
       {/* Page Header */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5">
+        <div className="space-y-2 sm:space-y-1.5">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5">
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <Briefcase className="w-5 h-5 text-brand-600 dark:text-brand-400 shrink-0" />
-              <span>Lavoro, Stipendio & Ticket</span>
+              {isTeacherPa ? (
+                <GraduationCap className="w-5 h-5 text-teal-600 dark:text-teal-400 shrink-0" />
+              ) : (
+                <Briefcase className="w-5 h-5 text-brand-600 dark:text-brand-400 shrink-0" />
+              )}
+              <span>
+                {isTeacherPa ? 'Scuola, Stipendio & Carriera' : 'Lavoro, Stipendio & Ticket'}
+              </span>
             </h1>
-            <div className="inline-flex rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 text-xs select-none">
+            <div className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 text-xs select-none">
               {(['maurizio', 'roberta'] as WorkHolderId[]).map((h) => (
                 <button
                   key={h}
@@ -3191,7 +3592,7 @@ export function WorkCareerView({
                       setActiveHolder(h);
                     }
                   }}
-                  className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:py-1 rounded-lg font-semibold transition-colors ${
+                  className={`min-h-[42px] sm:min-h-0 px-3 py-1.5 sm:py-1 rounded-lg font-semibold transition-colors ${
                     activeHolder === h
                       ? 'bg-brand-600 text-white dark:bg-brand-500 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -3205,9 +3606,12 @@ export function WorkCareerView({
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
             <span>
               {[
-                savedProfile.companyName || 'Profilo carriera',
+                savedProfile.companyName ||
+                  (isTeacherPa ? 'Ministero Istruzione e Merito (NoiPA)' : 'Profilo carriera'),
                 savedProfile.ccnlName ? `Contratto ${savedProfile.ccnlName}` : '',
-                savedProfile.currentLevel ? `Liv. ${savedProfile.currentLevel}` : '',
+                savedProfile.currentLevel
+                  ? `${isTeacherPa ? 'Ruolo' : 'Liv.'} ${savedProfile.currentLevel}`
+                  : '',
                 `${analytics.currentAge} anni · Dal ${savedProfile.workStartYear}`,
               ]
                 .filter(Boolean)
@@ -3239,6 +3643,25 @@ export function WorkCareerView({
             className="hidden"
             onChange={handleOfficialFileInputChange}
           />
+          {!readOnly && (
+            <button
+              type="button"
+              disabled={uploadingOfficialDocs}
+              onClick={() => {
+                triggerHaptic('selection');
+                triggerOfficialCareerFilePicker();
+              }}
+              className="col-span-2 sm:col-span-1 sm:order-2 min-h-[46px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 text-xs font-semibold rounded-xl sm:rounded-lg bg-brand-600 hover:bg-brand-500 text-white shadow-xs transition-colors sm:whitespace-nowrap text-center disabled:opacity-60"
+            >
+              {uploadingOfficialDocs ? (
+                <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin shrink-0" />
+              ) : (
+                <FileUp className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+              )}
+              <span>Carica PDF (Cedolini / INPS / CU)</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -3246,55 +3669,28 @@ export function WorkCareerView({
               setGlossaryCategory('all');
               setShowGlossaryModal(true);
             }}
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl sm:rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+            className={`${
+              readOnly ? 'col-span-2 sm:col-span-1' : 'sm:order-1'
+            } min-w-0 min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-semibold rounded-xl sm:rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors sm:whitespace-nowrap text-center`}
           >
             <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>Guida Facile Voci</span>
+            <span className="sm:hidden">Guida voci</span>
+            <span className="hidden sm:inline">Guida Facile Voci</span>
           </button>
 
           {!readOnly && (
-            <>
-              <button
-                type="button"
-                disabled={uploadingOfficialDocs}
-                onClick={() => {
-                  triggerHaptic('selection');
-                  triggerOfficialCareerFilePicker();
-                }}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl sm:rounded-lg bg-brand-600 hover:bg-brand-500 text-white shadow-xs transition-colors whitespace-nowrap disabled:opacity-60"
-              >
-                {uploadingOfficialDocs ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : (
-                  <FileUp className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>Carica PDF (Cedolini / INPS / CU)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  openRalHistoryModal();
-                }}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl sm:rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-              >
-                <TrendingUp className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                <span>+ Lordo Anno (RAL)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  openProfileSettings();
-                }}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl sm:rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                <span>Profilo & Pensione</span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                openProfileSettings();
+              }}
+              className="sm:order-3 min-w-0 min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-semibold rounded-xl sm:rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors sm:whitespace-nowrap text-center"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span className="sm:hidden">Profilo</span>
+              <span className="hidden sm:inline">Profilo &amp; Pensione</span>
+            </button>
           )}
         </div>
       </div>
@@ -3315,8 +3711,9 @@ export function WorkCareerView({
                     : 'documenti PDF (Cedolini / INPS / CU) in attesa di sincronizzazione automatica'}
                 </div>
                 <div className="text-[11px] opacity-90">
-                  Sblocca il Vault per decifrare in RAM ed estrarre automaticamente tutte le voci,
-                  lo storico RAL e i dati INPS in Lavoro senza alcuna operazione manuale.
+                  {vaultState.accountAutoUnlock
+                    ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google e sincronizzare automaticamente i dati dai tuoi PDF (dalla prossima volta sarà automatico).'
+                    : 'Sblocca il Vault per decifrare in RAM ed estrarre automaticamente tutte le voci, lo storico RAL e i dati INPS in Lavoro senza alcuna operazione manuale.'}
                 </div>
               </div>
             </div>
@@ -3326,10 +3723,10 @@ export function WorkCareerView({
                 setVaultModalMode('unlock');
                 setVaultModalOpen(true);
               }}
-              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl sm:rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold inline-flex items-center justify-center gap-1.5 shrink-0"
             >
-              <Unlock className="w-3.5 h-3.5" />
-              <span>Sblocca Vault</span>
+              <Unlock className="w-3.5 h-3.5 shrink-0" />
+              <span>{vaultState.accountAutoUnlock ? 'Conferma chiave (1 volta)' : 'Sblocca Vault'}</span>
             </button>
           </div>
         )}
@@ -3348,17 +3745,18 @@ export function WorkCareerView({
           <span>{notice.text}</span>
           <button
             type="button"
+            aria-label="Chiudi avviso"
             onClick={() => setNotice(null)}
-            className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10"
+            className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           </button>
         </div>
       )}
 
       {/* Ordered Collapsible Sections */}
       <div className="space-y-4">
-        {sectionOrder.map((secId) => renderSection(secId))}
+        {visibleSectionOrder.map((secId) => renderSection(secId))}
       </div>
 
       {onOpenDocuments && holderCedolinoDocs.length === 0 && (
@@ -3375,7 +3773,7 @@ export function WorkCareerView({
 
       <SectionDragOverlay
         dragState={dragState}
-        visibleIds={sectionOrder}
+        visibleIds={visibleSectionOrder}
         sectionMetaMap={sectionMetaMap}
         initialIndex={dragInitialIndexRef.current}
         slotPitch={dragSlotPitch}
@@ -3405,8 +3803,9 @@ export function WorkCareerView({
               </h3>
               <button
                 type="button"
+                aria-label="Chiudi scheda busta paga"
                 onClick={() => setShowPayslipModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-slate-400 hover:text-slate-700"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3422,7 +3821,7 @@ export function WorkCareerView({
                     required
                     value={payYear}
                     onChange={(e) => setPayYear(Number(e.target.value))}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
@@ -3430,7 +3829,7 @@ export function WorkCareerView({
                   <select
                     value={payMonth}
                     onChange={(e) => setPayMonth(Number(e.target.value))}
-                    className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   >
                     {ITALIAN_MONTHS.map((mName, idx) => (
                       <option key={mName} value={idx + 1}>
@@ -3446,7 +3845,7 @@ export function WorkCareerView({
                     onChange={(e) =>
                       setPaySpecialTag(e.target.value as '' | 'Tredicesima' | 'Quattordicesima')
                     }
-                    className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                   >
                     <option value="">Ordinaria</option>
                     <option value="Tredicesima">13ª Tredicesima</option>
@@ -3467,7 +3866,7 @@ export function WorkCareerView({
                     placeholder="es. 2150,00"
                     value={payNet}
                     onChange={(e) => setPayNet(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
@@ -3480,7 +3879,7 @@ export function WorkCareerView({
                     placeholder="es. 3100,00"
                     value={payGross}
                     onChange={(e) => setPayGross(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                   />
                 </label>
               </div>
@@ -3493,7 +3892,7 @@ export function WorkCareerView({
                     inputMode="decimal"
                     value={payIrpef}
                     onChange={(e) => setPayIrpef(e.target.value)}
-                    className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
@@ -3503,7 +3902,7 @@ export function WorkCareerView({
                     inputMode="decimal"
                     value={payInps}
                     onChange={(e) => setPayInps(e.target.value)}
-                    className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
@@ -3513,7 +3912,7 @@ export function WorkCareerView({
                     inputMode="decimal"
                     value={payTfr}
                     onChange={(e) => setPayTfr(e.target.value)}
-                    className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
@@ -3523,7 +3922,7 @@ export function WorkCareerView({
                     inputMode="decimal"
                     value={payOvertime}
                     onChange={(e) => setPayOvertime(e.target.value)}
-                    className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                   />
                 </label>
               </div>
@@ -3539,7 +3938,7 @@ export function WorkCareerView({
                     placeholder="es. 21"
                     value={payMealVouchersCount}
                     onChange={(e) => setPayMealVouchersCount(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                   />
                 </label>
                 <label className="space-y-1">
@@ -3552,7 +3951,7 @@ export function WorkCareerView({
                     placeholder="es. 147,00"
                     value={payMealVouchersTotal}
                     onChange={(e) => setPayMealVouchersTotal(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                   />
                 </label>
               </div>
@@ -3565,7 +3964,7 @@ export function WorkCareerView({
                   type="text"
                   value={payCompany}
                   onChange={(e) => setPayCompany(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
               </label>
 
@@ -3576,155 +3975,25 @@ export function WorkCareerView({
                   placeholder="es. Scatto anzianità, bonus, conguaglio..."
                   value={payNotes}
                   onChange={(e) => setPayNotes(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
               </label>
             </div>
-            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0">
+            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowPayslipModal(false)}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={savingPayslip}
-                className="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
               >
                 {savingPayslip && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Salva Busta Paga</span>
-              </button>
-            </div>
-        </SwipeableSheet>
-      )}
-
-      {/* Modal: RAL Annual History */}
-      {showRalModal && (
-        <SwipeableSheet
-          onDismiss={() => {
-            if (!savingRal) setShowRalModal(false);
-          }}
-          disabled={savingRal}
-          mobileBreakpoint="sm"
-          portal
-          asForm
-          onSubmit={handleSubmitRalHistory}
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-slate-950/60 backdrop-blur-xs"
-          sheetClassName="w-full sm:max-w-md max-h-[min(92dvh,100%)] flex flex-col rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
-        >
-          <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0">
-            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
-          </div>
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Inserisci RAL Annuale (CUD / Contratto)
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowRalModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 space-y-3 text-xs overflow-y-auto">
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">Anno *</span>
-                  <input
-                    type="number"
-                    min={1985}
-                    max={2060}
-                    required
-                    value={ralYear}
-                    onChange={(e) => setRalYear(Number(e.target.value))}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-sky-700 dark:text-sky-300">
-                    RAL Lorda (€) *
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    placeholder="es. 38000"
-                    value={ralGross}
-                    onChange={(e) => setRalGross(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </label>
-              </div>
-              <div className="rounded-xl border border-sky-200/80 dark:border-sky-500/25 bg-sky-50/70 dark:bg-sky-500/10 px-3 py-2.5 space-y-2 text-[11px] text-sky-900 dark:text-sky-200">
-                <p className="leading-relaxed">
-                  <strong>Netto annuo calcolato automaticamente:</strong> per gli anni con buste paga
-                  caricate, il netto in tasca arriva dai tuoi cedolini; per gli anni passati senza
-                  cedolini viene stimato dalla RAL lorda.
-                </p>
-                {onUploadOfficialCareerDocument && (
-                  <button
-                    type="button"
-                    disabled={uploadingOfficialDocs}
-                    onClick={triggerOfficialCareerFilePicker}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold"
-                  >
-                    <FileUp className="w-3.5 h-3.5" />
-                    <span>Oppure importa da PDF Certificazione Unica (CU / INPS)</span>
-                  </button>
-                )}
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">Azienda</span>
-                  <input
-                    type="text"
-                    value={ralCompany}
-                    onChange={(e) => setRalCompany(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">
-                    Livello / Ruolo
-                  </span>
-                  <input
-                    type="text"
-                    placeholder="es. B2 / Senior"
-                    value={ralLevel}
-                    onChange={(e) => setRalLevel(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
-                </label>
-              </div>
-              <label className="block space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Note</span>
-                <input
-                  type="text"
-                  placeholder="es. Cambio lavoro, aumento merito, MBO..."
-                  value={ralNotes}
-                  onChange={(e) => setRalNotes(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-              </label>
-            </div>
-            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowRalModal(false)}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
-              >
-                Annulla
-              </button>
-              <button
-                type="submit"
-                disabled={savingRal}
-                className="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                {savingRal && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Salva RAL</span>
               </button>
             </div>
         </SwipeableSheet>
@@ -3769,16 +4038,17 @@ export function WorkCareerView({
                   setGlossaryCategory('all');
                   setShowGlossaryModal(true);
                 }}
-                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
               >
-                <HelpCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Significato voci</span>
+                <HelpCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="sm:hidden">Guida</span>
+                <span className="hidden sm:inline">Significato voci</span>
               </button>
               <button
                 type="button"
                 aria-label="Chiudi scheda cedolino"
                 onClick={() => setInspectingPayslipId(null)}
-                className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3798,7 +4068,7 @@ export function WorkCareerView({
                     adjacentInspectingPayslips.prev &&
                     openInspectPayslipModal(adjacentInspectingPayslips.prev)
                   }
-                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40"
+                  className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   <span>Precedente</span>
@@ -3810,7 +4080,7 @@ export function WorkCareerView({
                     adjacentInspectingPayslips.next &&
                     openInspectPayslipModal(adjacentInspectingPayslips.next)
                   }
-                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40"
+                  className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40"
                 >
                   <span>Successivo</span>
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -3823,7 +4093,7 @@ export function WorkCareerView({
                     setInspectingPayslipId(null);
                     onOpenDocuments();
                   }}
-                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-500/30 bg-sky-50/80 dark:bg-sky-500/10 text-[11px] font-semibold text-sky-700 dark:text-sky-300"
+                  className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl sm:rounded-lg border border-sky-200 dark:border-sky-500/30 bg-sky-50/80 dark:bg-sky-500/10 text-[11px] font-semibold text-sky-700 dark:text-sky-300"
                 >
                   <ExternalLink className="w-3 h-3" />
                   <span>Apri PDF in Documenti</span>
@@ -3865,7 +4135,13 @@ export function WorkCareerView({
             )}
 
             {/* Economic Highlights */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            <div
+              className={`grid grid-cols-2 sm:grid-cols-3 ${
+                isTeacherPa || inspectingPayslip.holder === 'roberta'
+                  ? 'lg:grid-cols-5'
+                  : 'lg:grid-cols-6'
+              } gap-2.5`}
+            >
               <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/25 bg-emerald-50/60 dark:bg-emerald-500/5 p-2.5">
                 <div className="text-[10px] uppercase tracking-wide font-semibold text-emerald-700 dark:text-emerald-300">
                   Netto in Banca
@@ -3898,25 +4174,29 @@ export function WorkCareerView({
                   )}
                 </div>
               </div>
-              <div className="rounded-xl border border-orange-200/80 dark:border-orange-500/25 bg-orange-50/60 dark:bg-orange-500/5 p-2.5">
-                <div className="text-[10px] uppercase tracking-wide font-semibold text-orange-700 dark:text-orange-300">
-                  Buoni Pasto
-                </div>
-                <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                  {inspectingPayslip.mealVouchersTotalEur
-                    ? `+${formatEur(inspectingPayslip.mealVouchersTotalEur, 2)}`
-                    : '—'}
-                </div>
-                {inspectingPayslip.mealVouchersCount ? (
-                  <div className="text-[10px] font-mono text-orange-700 dark:text-orange-300">
-                    {inspectingPayslip.mealVouchersCount} ×{' '}
-                    {formatEur(inspectingPayslip.mealVoucherUnitEur, 2)}
+              {!(isTeacherPa || inspectingPayslip.holder === 'roberta') && (
+                <div className="rounded-xl border border-orange-200/80 dark:border-orange-500/25 bg-orange-50/60 dark:bg-orange-500/5 p-2.5">
+                  <div className="text-[10px] uppercase tracking-wide font-semibold text-orange-700 dark:text-orange-300">
+                    Buoni Pasto
                   </div>
-                ) : null}
-              </div>
+                  <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                    {inspectingPayslip.mealVouchersTotalEur
+                      ? `+${formatEur(inspectingPayslip.mealVouchersTotalEur, 2)}`
+                      : '—'}
+                  </div>
+                  {inspectingPayslip.mealVouchersCount ? (
+                    <div className="text-[10px] font-mono text-orange-700 dark:text-orange-300">
+                      {inspectingPayslip.mealVouchersCount} ×{' '}
+                      {formatEur(inspectingPayslip.mealVoucherUnitEur, 2)}
+                    </div>
+                  ) : null}
+                </div>
+              )}
               <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/60 dark:bg-amber-500/5 p-2.5">
                 <div className="text-[10px] uppercase tracking-wide font-semibold text-amber-700 dark:text-amber-300">
-                  TFR del Mese
+                  {isTeacherPa || inspectingPayslip.holder === 'roberta'
+                    ? 'TFS / TFR Mese'
+                    : 'TFR del Mese'}
                 </div>
                 <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
                   {formatEur(inspectingPayslip.tfrMonthEur, 2)}
@@ -3924,7 +4204,9 @@ export function WorkCareerView({
               </div>
               <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/60 dark:bg-indigo-500/5 p-2.5">
                 <div className="text-[10px] uppercase tracking-wide font-semibold text-indigo-700 dark:text-indigo-300">
-                  Salvadanaio TFR
+                  {isTeacherPa || inspectingPayslip.holder === 'roberta'
+                    ? 'TFS / Previdenza'
+                    : 'Salvadanaio TFR'}
                 </div>
                 <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
                   {formatEur(inspectingPayslip.tfrFundTotalEur, 2)}
@@ -3932,7 +4214,7 @@ export function WorkCareerView({
               </div>
             </div>
 
-            {/* Extra benefit paid by company (e.g. Fondo Metasalute) */}
+            {/* Extra benefit paid by company/employer */}
             {(inspectingPayslip.empHealthFundEur ||
               inspectingPayslip.trattamentoIntegrativoOrUltDetrEur) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -3943,7 +4225,9 @@ export function WorkCareerView({
                         {inspectingPayslip.empHealthFundName || 'Assicurazione Sanitaria Aziendale'}
                       </div>
                       <div className="text-[10px] text-teal-700 dark:text-teal-300">
-                        Pagata dall’azienda: non toglie nulla dal tuo stipendio
+                        {isTeacherPa || inspectingPayslip.holder === 'roberta'
+                          ? 'Pagata dall’ente / datore: non toglie nulla dal tuo stipendio'
+                          : 'Pagata dall’azienda: non toglie nulla dal tuo stipendio'}
                       </div>
                     </div>
                     <span className="font-mono font-bold text-teal-700 dark:text-teal-300 shrink-0">
@@ -4002,7 +4286,11 @@ export function WorkCareerView({
                   )}
                   {inspectingPayslip.level && (
                     <div>
-                      <div className="text-[10px] text-slate-500">Livello</div>
+                      <div className="text-[10px] text-slate-500">
+                        {isTeacherPa || inspectingPayslip.holder === 'roberta'
+                          ? 'Qualifica / Fascia'
+                          : 'Livello'}
+                      </div>
                       <div className="font-semibold text-slate-800 dark:text-slate-200">
                         {inspectingPayslip.level}
                       </div>
@@ -4010,7 +4298,11 @@ export function WorkCareerView({
                   )}
                   {inspectingPayslip.hireDate && (
                     <div>
-                      <div className="text-[10px] text-slate-500">Assunto dal</div>
+                      <div className="text-[10px] text-slate-500">
+                        {isTeacherPa || inspectingPayslip.holder === 'roberta'
+                          ? 'In ruolo / dal'
+                          : 'Assunto dal'}
+                      </div>
                       <div className="font-mono font-semibold text-slate-800 dark:text-slate-200">
                         {inspectingPayslip.hireDate}
                       </div>
@@ -4046,12 +4338,21 @@ export function WorkCareerView({
                   )}
                   {inspectingPayslip.tfrDestinationDetected && (
                     <div>
-                      <div className="text-[10px] text-slate-500">Dove va il TFR</div>
+                      <div className="text-[10px] text-slate-500">
+                        {isTeacherPa || inspectingPayslip.holder === 'roberta'
+                          ? 'Regime TFS / Previdenza'
+                          : 'Dove va il TFR'}
+                      </div>
                       <div className="font-semibold text-slate-800 dark:text-slate-200">
                         {inspectingPayslip.tfrDestinationDetected === 'fondo_pensione'
-                          ? inspectingPayslip.fondoPensioneName || 'Fondo Pensione'
+                          ? inspectingPayslip.fondoPensioneName ||
+                            (isTeacherPa || inspectingPayslip.holder === 'roberta'
+                              ? 'Fondo Espero'
+                              : 'Fondo Pensione')
                           : inspectingPayslip.tfrDestinationDetected === 'inps_tesoreria'
-                            ? 'INPS Tesoreria'
+                            ? isTeacherPa || inspectingPayslip.holder === 'roberta'
+                              ? 'TFS / TFR Statale INPS'
+                              : 'INPS Tesoreria'
                             : 'In Azienda'}
                       </div>
                     </div>
@@ -4063,7 +4364,7 @@ export function WorkCareerView({
             {/* Fixed Salary Elements */}
             {inspectingPayslip.fixedElements && inspectingPayslip.fixedElements.length > 0 && (
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
                     Stipendio Fisso di Base ({inspectingPayslip.fixedElements.length})
                   </span>
@@ -4171,7 +4472,9 @@ export function WorkCareerView({
                               className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline inline-flex items-center gap-1"
                             >
                               <Unlock className="w-3 h-3" />
-                              Sblocca Vault per aggiornare tutte le voci
+                              {vaultState.accountAutoUnlock
+                                ? 'Conferma chiave (1 volta) per aggiornare'
+                                : 'Sblocca Vault per aggiornare tutte le voci'}
                             </button>
                           )}
                       </div>
@@ -4202,7 +4505,7 @@ export function WorkCareerView({
                                 triggerHaptic('selection');
                                 setInspectLineFilter(tab.id);
                               }}
-                              className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                              className={`min-h-[40px] sm:min-h-[34px] px-3 sm:px-2.5 py-1 rounded-xl sm:rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
                                 inspectLineFilter === tab.id
                                   ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
                                   : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
@@ -4213,13 +4516,13 @@ export function WorkCareerView({
                           ))}
                         </div>
                         <div className="relative">
-                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
                             type="search"
                             value={inspectLineQuery}
                             onChange={(e) => setInspectLineQuery(e.target.value)}
                             placeholder="Cerca voce o codice (es. IRPEF, ticket, ferie, 1001...)"
-                            className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-[11px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                            className="w-full min-h-[44px] sm:min-h-[38px] pl-8 pr-3 py-1.5 text-base sm:text-[11px] rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                           />
                         </div>
                       </div>
@@ -4409,7 +4712,7 @@ export function WorkCareerView({
               inspectingPayslip.ytdInpsEur !== undefined ||
               inspectingPayslip.ytdIrpefEur !== undefined) && (
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
                     Tasse, Pensione & Totali da Inizio Anno
                   </span>
@@ -4593,12 +4896,12 @@ export function WorkCareerView({
                       value={inspectNoteDraft}
                       onChange={(e) => setInspectNoteDraft(e.target.value)}
                       placeholder="es. Rimborso spese trasferta, premio produzione..."
-                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      className="flex-1 min-w-0 min-h-[44px] sm:min-h-[36px] px-3 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
                     />
                     <button
                       type="submit"
                       disabled={savingInspectNote}
-                      className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-semibold text-xs inline-flex items-center gap-1"
+                      className="min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl sm:rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-semibold text-xs inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
                     >
                       {savingInspectNote && <Loader2 className="w-3 h-3 animate-spin" />}
                       Salva nota
@@ -4615,11 +4918,11 @@ export function WorkCareerView({
             )}
           </div>
 
-          <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 shrink-0">
+          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setInspectingPayslipId(null)}
-              className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
             >
               Chiudi
             </button>
@@ -4650,285 +4953,151 @@ export function WorkCareerView({
               </h3>
               <button
                 type="button"
+                aria-label="Chiudi profilo lavoro"
                 onClick={() => setShowProfileModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-slate-400 hover:text-slate-700 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 text-xs">
-              {Object.keys(activeProfileLocks).length > 0 && (
-                <div className="rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50/70 dark:bg-sky-500/10 px-3.5 py-2.5 flex items-start gap-2.5 text-sky-900 dark:text-sky-200">
-                  <Lock className="w-4 h-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
+              <div className="rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50/70 dark:bg-sky-500/10 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sky-900 dark:text-sky-200">
+                <div className="flex items-start gap-2.5">
+                  <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
                   <div className="text-[11px] leading-relaxed">
-                    <strong>Campi certificati dal Cedolino PDF:</strong> i parametri contrattuali
-                    rilevati nei tuoi cedolini (es. azienda, contratto, CCNL, livello, assunzione,
-                    TFR) sono bloccati in sola lettura e si aggiornano in automatico quando carichi
-                    nuovi cedolini.
+                    <strong>Tutto estratto dai tuoi PDF:</strong> anagrafica, contratto, scatti,
+                    RAL, contributi INPS e fondo pensione vengono letti in locale dai documenti
+                    (Codice Fiscale, Cedolini, CU, Estratto Conto INPS e Prospetto Fondo). Qui
+                    regoli solo le ipotesi future della simulazione.
                   </div>
                 </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">
-                    Anno Nascita
-                  </span>
-                  <input
-                    type="number"
-                    min={1945}
-                    max={2010}
-                    value={profileDraft.birthYear}
-                    onChange={(e) =>
-                      setProfileDraft((p) => ({ ...p, birthYear: Number(e.target.value) }))
-                    }
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">Genere</span>
-                  <select
-                    value={profileDraft.gender}
-                    onChange={(e) =>
-                      setProfileDraft((p) => ({ ...p, gender: e.target.value as 'M' | 'F' }))
-                    }
-                    className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                {onUploadOfficialCareerDocument && (
+                  <button
+                    type="button"
+                    disabled={uploadingOfficialDocs}
+                    onClick={triggerOfficialCareerFilePicker}
+                    className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl sm:rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-[11px] font-semibold shrink-0"
                   >
-                    <option value="M">Uomo (42a 10m ant.)</option>
-                    <option value="F">Donna (41a 10m ant.)</option>
-                  </select>
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-1">
-                    <span>Inizio Lavoro</span>
-                    {activeProfileLocks.workStartYear && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] text-sky-600 dark:text-sky-400">
-                        <Lock className="w-2.5 h-2.5" />
-                        PDF
-                      </span>
+                    {uploadingOfficialDocs ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <FileUp className="w-3.5 h-3.5" />
                     )}
-                  </span>
-                  <input
-                    type="number"
-                    min={1970}
-                    max={2040}
-                    disabled={Boolean(activeProfileLocks.workStartYear)}
-                    value={profileDraft.workStartYear}
-                    onChange={(e) =>
-                      setProfileDraft((p) => ({ ...p, workStartYear: Number(e.target.value) }))
-                    }
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono disabled:opacity-75 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-900"
-                  />
-                  {activeProfileLocks.workStartYear && (
-                    <span className="block text-[10px] text-sky-700 dark:text-sky-300 truncate">
-                      {activeProfileLocks.workStartYear.sourceLabel}
-                    </span>
-                  )}
-                </label>
+                    <span>Carica PDF</span>
+                  </button>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-1">
-                    <span>Azienda</span>
-                    {activeProfileLocks.companyName && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] text-sky-600 dark:text-sky-400">
-                        <Lock className="w-2.5 h-2.5" />
-                        PDF
-                      </span>
-                    )}
+              {/* Read-only PDF / CF derived identity & contract summary */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                    Identità & Contratto (Solo Lettura da Documenti)
                   </span>
-                  <input
-                    type="text"
-                    disabled={Boolean(activeProfileLocks.companyName)}
-                    value={profileDraft.companyName || ''}
-                    onChange={(e) =>
-                      setProfileDraft((p) => ({ ...p, companyName: e.target.value }))
-                    }
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 disabled:opacity-75 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-900"
-                  />
-                  {activeProfileLocks.companyName && (
-                    <span className="block text-[10px] text-sky-700 dark:text-sky-300 truncate">
-                      {activeProfileLocks.companyName.sourceLabel}
-                    </span>
-                  )}
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-1">
-                    <span>CCNL</span>
-                    {activeProfileLocks.ccnlName && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] text-sky-600 dark:text-sky-400">
-                        <Lock className="w-2.5 h-2.5" />
-                        PDF
-                      </span>
-                    )}
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                    <Lock className="w-2.5 h-2.5 text-sky-500" />
+                    Auto-calcolato
                   </span>
-                  <input
-                    type="text"
-                    disabled={Boolean(activeProfileLocks.ccnlName)}
-                    value={profileDraft.ccnlName || ''}
-                    onChange={(e) => setProfileDraft((p) => ({ ...p, ccnlName: e.target.value }))}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 disabled:opacity-75 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-900"
-                  />
-                  {activeProfileLocks.ccnlName && (
-                    <span className="block text-[10px] text-sky-700 dark:text-sky-300 truncate">
-                      {activeProfileLocks.ccnlName.sourceLabel}
-                    </span>
-                  )}
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-1">
-                    <span>Livello / Inquadramento</span>
-                    {activeProfileLocks.currentLevel && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] text-sky-600 dark:text-sky-400">
-                        <Lock className="w-2.5 h-2.5" />
-                        PDF
-                      </span>
-                    )}
-                  </span>
-                  <input
-                    type="text"
-                    disabled={Boolean(activeProfileLocks.currentLevel)}
-                    value={profileDraft.currentLevel || ''}
-                    onChange={(e) =>
-                      setProfileDraft((p) => ({ ...p, currentLevel: e.target.value }))
-                    }
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 disabled:opacity-75 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-900"
-                  />
-                  {activeProfileLocks.currentLevel && (
-                    <span className="block text-[10px] text-sky-700 dark:text-sky-300 truncate">
-                      {activeProfileLocks.currentLevel.sourceLabel}
-                    </span>
-                  )}
-                </label>
-              </div>
+                </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-1">
-                    <span>Contratto</span>
-                    {activeProfileLocks.contractType && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] text-sky-600 dark:text-sky-400">
-                        <Lock className="w-2.5 h-2.5" />
-                        PDF
-                      </span>
-                    )}
-                  </span>
-                  <select
-                    disabled={Boolean(activeProfileLocks.contractType)}
-                    value={profileDraft.contractType}
-                    onChange={(e) =>
-                      setProfileDraft((p) => ({
-                        ...p,
-                        contractType: e.target.value as WorkCareerProfile['contractType'],
-                      }))
-                    }
-                    className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 disabled:opacity-75 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-900"
-                  >
-                    <option value="indeterminato">Tempo Indeterminato</option>
-                    <option value="determinato">Tempo Determinato</option>
-                    <option value="pa">Pubblica Amministrazione</option>
-                    <option value="apprendistato">Apprendistato</option>
-                    <option value="autonomo">Autonomo / P.IVA</option>
-                  </select>
-                  {activeProfileLocks.contractType && (
-                    <span className="block text-[10px] text-sky-700 dark:text-sky-300 truncate">
-                      {activeProfileLocks.contractType.sourceLabel}
-                    </span>
-                  )}
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-1">
-                    <span>Mensilità</span>
-                    {activeProfileLocks.mensilitaCount && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] text-sky-600 dark:text-sky-400">
-                        <Lock className="w-2.5 h-2.5" />
-                        PDF
-                      </span>
-                    )}
-                  </span>
-                  <select
-                    disabled={Boolean(activeProfileLocks.mensilitaCount)}
-                    value={profileDraft.mensilitaCount}
-                    onChange={(e) =>
-                      setProfileDraft((p) => ({
-                        ...p,
-                        mensilitaCount: Number(e.target.value) as 12 | 13 | 14,
-                      }))
-                    }
-                    className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 disabled:opacity-75 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-900"
-                  >
-                    <option value={12}>12 mensilità</option>
-                    <option value={13}>13 mensilità</option>
-                    <option value={14}>14 mensilità</option>
-                  </select>
-                  {activeProfileLocks.mensilitaCount && (
-                    <span className="block text-[10px] text-sky-700 dark:text-sky-300 truncate">
-                      {activeProfileLocks.mensilitaCount.sourceLabel}
-                    </span>
-                  )}
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">
-                    Età Pensione Target
-                  </span>
-                  <input
-                    type="number"
-                    min={58}
-                    max={72}
-                    value={profileDraft.targetRetirementAge}
-                    onChange={(e) =>
-                      setProfileDraft((p) => ({
-                        ...p,
-                        targetRetirementAge: Number(e.target.value) || 67,
-                      }))
-                    }
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </label>
-              </div>
-
-              <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/40 dark:bg-indigo-500/5 p-3.5 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-indigo-800 dark:text-indigo-200">
-                      Dati INPS, CU & Fondo Pensione dai Documenti Ufficiali
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-slate-500">Anno Nascita</div>
+                    <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                      {profileDraft.birthYear} ({analytics.currentAge} anni)
                     </div>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                      Carica <strong>Estratto Conto Contributivo INPS / La mia pensione futura</strong>,{' '}
-                      <strong>Certificazione Unica (CU)</strong> e <strong>Prospetto Fondo Pensione</strong>{' '}
-                      per impostare questi valori in automatico.
-                    </p>
+                    <div className="text-[10px] text-sky-700 dark:text-sky-300 truncate">
+                      {activeProfileLocks.birthYear?.sourceLabel || 'Da Codice Fiscale / profilo'}
+                    </div>
                   </div>
-                  {onUploadOfficialCareerDocument && (
-                    <button
-                      type="button"
-                      disabled={uploadingOfficialDocs}
-                      onClick={triggerOfficialCareerFilePicker}
-                      className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold shrink-0"
-                    >
-                      {uploadingOfficialDocs ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <FileUp className="w-3.5 h-3.5" />
-                      )}
-                      <span>Carica PDF Ufficiali</span>
-                    </button>
-                  )}
+
+                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-slate-500">Genere (Requisito INPS)</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100">
+                      {profileDraft.gender === 'F' ? 'Donna (41a 10m ant.)' : 'Uomo (42a 10m ant.)'}
+                    </div>
+                    <div className="text-[10px] text-sky-700 dark:text-sky-300 truncate">
+                      {activeProfileLocks.gender?.sourceLabel || 'Da Codice Fiscale / profilo'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-slate-500">
+                      {isTeacherPa ? 'Inizio Carriera / Ruolo' : 'Inizio Lavoro'}
+                    </div>
+                    <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                      Dal {profileDraft.workStartYear}
+                    </div>
+                    <div className="text-[10px] text-sky-700 dark:text-sky-300 truncate">
+                      {activeProfileLocks.workStartYear?.sourceLabel || 'Da Estratto INPS / Cedolini'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-slate-500">
+                      {isTeacherPa ? 'Ente / Amministrazione' : 'Azienda'}
+                    </div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {profileDraft.companyName ||
+                        (isTeacherPa ? 'Ministero Istruzione e Merito (NoiPA)' : 'Da cedolino PDF')}
+                    </div>
+                    <div className="text-[10px] text-sky-700 dark:text-sky-300 truncate">
+                      {activeProfileLocks.companyName?.sourceLabel || 'Automatico da PDF'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-slate-500">CCNL & Mensilità</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {profileDraft.ccnlName || (isTeacherPa ? 'Istruzione e Ricerca' : '—')} ·{' '}
+                      {profileDraft.mensilitaCount} mens.
+                    </div>
+                    <div className="text-[10px] text-sky-700 dark:text-sky-300 truncate">
+                      {activeProfileLocks.ccnlName?.sourceLabel || 'Automatico da PDF'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-slate-500">
+                      {isTeacherPa ? 'Qualifica / Fascia' : 'Contratto & Livello'}
+                    </div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {formatContractTypeLabel(profileDraft.contractType)}
+                      {profileDraft.currentLevel ? ` · ${profileDraft.currentLevel}` : ''}
+                    </div>
+                    <div className="text-[10px] text-sky-700 dark:text-sky-300 truncate">
+                      {activeProfileLocks.currentLevel?.sourceLabel ||
+                        activeProfileLocks.contractType?.sourceLabel ||
+                        'Automatico da PDF'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Read-only INPS & Previdenza PDF Summary */}
+              <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/40 dark:bg-indigo-500/5 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-indigo-800 dark:text-indigo-200">
+                    Posizione INPS, TFS/TFR & Fondo (Da Documenti PDF)
+                  </div>
+                  <span className="text-[10px] font-mono text-indigo-700 dark:text-indigo-300">
+                    {analytics.annualSeries.length} anni RAL · {holderPayslips.length} cedolini
+                  </span>
                 </div>
 
-                {/* Read-only extracted summary badges */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
                   <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
                     <div className="text-[10px] text-slate-500">Montante INPS</div>
                     <div className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
                       {profileDraft.priorInpsMontanteEur > 0
                         ? formatEur(profileDraft.priorInpsMontanteEur, 0)
-                        : 'Stimato automaticamente'}
+                        : `${formatEur(analytics.currentEstimatedInpsMontanteEur, 0)} (stima)`}
                     </div>
                     <div className="text-[10px] text-slate-500 truncate">
                       {profileDraft.inpsSourceDocLabel ||
-                        (profileDraft.priorInpsMontanteEur > 0 ? 'Valore impostato' : 'In attesa di PDF INPS')}
+                        (profileDraft.priorInpsMontanteEur > 0
+                          ? 'Da Estratto Conto INPS'
+                          : 'Calcolato in automatico')}
                     </div>
                   </div>
                   <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
@@ -4941,72 +5110,64 @@ export function WorkCareerView({
                     <div className="text-[10px] text-slate-500 truncate">
                       {profileDraft.inpsMontanteRefDate
                         ? `Aggiornato al ${profileDraft.inpsMontanteRefDate}`
-                        : 'Da anno inizio carriera'}
+                        : `Dal ${profileDraft.workStartYear}`}
                     </div>
                   </div>
                   <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
-                    <div className="text-[10px] text-slate-500">Saldo Fondo / TFR</div>
+                    <div className="text-[10px] text-slate-500">
+                      {isTeacherPa ? 'TFS / Fondo Espero' : 'Destinazione TFR & Saldo'}
+                    </div>
                     <div className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
                       {profileDraft.fondoPensioneBalanceEur > 0
                         ? formatEur(profileDraft.fondoPensioneBalanceEur, 0)
                         : analytics.latestTfrFundTotalEur !== null
                           ? formatEur(analytics.latestTfrFundTotalEur, 0)
-                          : 'Da prospetto / cedolino'}
+                          : profileDraft.tfrDestination === 'fondo_pensione'
+                            ? profileDraft.fondoPensioneName ||
+                              (isTeacherPa ? 'Fondo Espero' : 'Fondo Pensione')
+                            : isTeacherPa
+                              ? 'TFS / TFR Statale INPS'
+                              : profileDraft.tfrDestination === 'inps_tesoreria'
+                                ? 'INPS Tesoreria'
+                                : 'In Azienda'}
                     </div>
                     <div className="text-[10px] text-slate-500 truncate">
                       {profileDraft.fondoSourceDocLabel ||
                         profileDraft.fondoPensioneName ||
-                        'Da Prospetto Fondo Pensione'}
+                        (isTeacherPa ? 'Da NoiPA / Prospetto Espero' : 'Da Cedolino / Prospetto')}
                     </div>
                   </div>
+                </div>
+              </div>
+
+              {/* Editable Future Simulation Assumptions ONLY */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-3">
+                <div>
+                  <div className="font-bold text-slate-800 dark:text-slate-200">
+                    Ipotesi Future per il Simulatore Pensione
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Questi valori non esistono nei documenti perché riguardano scelte e scenari futuri.
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <label className="space-y-1">
-                    <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-1">
-                      <span>Destinazione TFR</span>
-                      {activeProfileLocks.tfrDestination && (
-                        <span className="inline-flex items-center gap-0.5 text-[10px] text-sky-600 dark:text-sky-400">
-                          <Lock className="w-2.5 h-2.5" />
-                          PDF
-                        </span>
-                      )}
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      Età Pensione Target
                     </span>
-                    <select
-                      disabled={Boolean(activeProfileLocks.tfrDestination)}
-                      value={profileDraft.tfrDestination}
+                    <input
+                      type="number"
+                      min={58}
+                      max={72}
+                      value={profileDraft.targetRetirementAge}
                       onChange={(e) =>
                         setProfileDraft((p) => ({
                           ...p,
-                          tfrDestination: e.target.value as WorkCareerProfile['tfrDestination'],
+                          targetRetirementAge: Number(e.target.value) || 67,
                         }))
                       }
-                      className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 disabled:opacity-75 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-900"
-                    >
-                      <option value="azienda">Azienda</option>
-                      <option value="inps_tesoreria">INPS Tesoreria</option>
-                      <option value="fondo_pensione">Fondo Pensione</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-600 dark:text-slate-400 flex items-center justify-between gap-1">
-                      <span>Nome Fondo</span>
-                      {activeProfileLocks.fondoPensioneName && (
-                        <span className="inline-flex items-center gap-0.5 text-[10px] text-sky-600 dark:text-sky-400">
-                          <Lock className="w-2.5 h-2.5" />
-                          PDF
-                        </span>
-                      )}
-                    </span>
-                    <input
-                      type="text"
-                      placeholder="es. Cometa / Fonte"
-                      disabled={Boolean(activeProfileLocks.fondoPensioneName)}
-                      value={profileDraft.fondoPensioneName || ''}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({ ...p, fondoPensioneName: e.target.value }))
-                      }
-                      className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 disabled:opacity-75 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-900"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                     />
                   </label>
                   <label className="space-y-1">
@@ -5023,7 +5184,7 @@ export function WorkCareerView({
                           expectedSalaryGrowthPct: Number(e.target.value) || 0,
                         }))
                       }
-                      className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                     />
                   </label>
                   <label className="space-y-1">
@@ -5040,117 +5201,43 @@ export function WorkCareerView({
                           expectedFundYieldPct: Number(e.target.value) || 0,
                         }))
                       }
-                      className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      {isTeacherPa ? 'Extra Fondo Espero %' : 'Extra Fondo %'}
+                    </span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={20}
+                      value={profileDraft.fondoPensioneExtraPct}
+                      onChange={(e) =>
+                        setProfileDraft((p) => ({
+                          ...p,
+                          fondoPensioneExtraPct: Number(e.target.value) || 0,
+                        }))
+                      }
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                     />
                   </label>
                 </div>
-
-                {/* Collapsed optional manual fallback only for unreadable scans */}
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowManualInpsOverride((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
-                  >
-                    {showManualInpsOverride ? (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    )}
-                    <span>Inserimento o correzione manuale (opzionale, se non hai il PDF)</span>
-                  </button>
-                  {showManualInpsOverride && (
-                    <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-indigo-200/70 dark:border-indigo-500/20">
-                      <label className="space-y-1">
-                        <span className="text-slate-600 dark:text-slate-400">
-                          Montante INPS (€)
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          step="100"
-                          placeholder="0 = stimato"
-                          value={profileDraft.priorInpsMontanteEur || ''}
-                          onChange={(e) =>
-                            setProfileDraft((p) => ({
-                              ...p,
-                              priorInpsMontanteEur: Number(e.target.value) || 0,
-                            }))
-                          }
-                          className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-slate-600 dark:text-slate-400">
-                          Anni Extra Pregressi
-                        </span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min={0}
-                          max={40}
-                          value={profileDraft.priorContributiveYears}
-                          onChange={(e) =>
-                            setProfileDraft((p) => ({
-                              ...p,
-                              priorContributiveYears: Number(e.target.value) || 0,
-                            }))
-                          }
-                          className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-slate-600 dark:text-slate-400">
-                          Saldo Fondo / TFR (€)
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          step="100"
-                          value={profileDraft.fondoPensioneBalanceEur || ''}
-                          onChange={(e) =>
-                            setProfileDraft((p) => ({
-                              ...p,
-                              fondoPensioneBalanceEur: Number(e.target.value) || 0,
-                            }))
-                          }
-                          className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-slate-600 dark:text-slate-400">Extra Fondo %</span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min={0}
-                          max={20}
-                          value={profileDraft.fondoPensioneExtraPct}
-                          onChange={(e) =>
-                            setProfileDraft((p) => ({
-                              ...p,
-                              fondoPensioneExtraPct: Number(e.target.value) || 0,
-                            }))
-                          }
-                          className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                        />
-                      </label>
-                    </div>
-                  )}
-                </div>
               </div>
             </div>
-            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0">
+            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowProfileModal(false)}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
               >
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
               >
                 {savingProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Salva Profilo</span>
@@ -5165,14 +5252,32 @@ export function WorkCareerView({
           <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-2xl">
             <div className="flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
-              <div className="space-y-1">
+              <div className="space-y-2">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   Eliminare {pendingDeleteId.label}?
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400">
-                  Verrà rimosso solo il record statistico da Lavoro (il PDF originale in Documenti
-                  resterà intatto).
-                </p>
+                {pendingDeleteId.sourceDocId && onDeleteSourceDocument ? (
+                  <>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {alsoDeleteSourceDoc
+                        ? 'Verrà rimossa la busta paga da Lavoro e anche il PDF originale archiviato in Documenti.'
+                        : 'Verrà rimosso solo il record dai grafici di Lavoro (il PDF in Documenti resterà archiviato).'}
+                    </p>
+                    <label className="flex items-center gap-2 pt-1 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={alsoDeleteSourceDoc}
+                        onChange={(e) => setAlsoDeleteSourceDoc(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-rose-600 focus:ring-rose-500"
+                      />
+                      <span>Elimina anche il PDF originale da Documenti</span>
+                    </label>
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Verrà rimosso solo il record statistico da Lavoro.
+                  </p>
+                )}
               </div>
             </div>
             <div className="flex justify-end gap-2">
@@ -5180,7 +5285,7 @@ export function WorkCareerView({
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDeleteId(null)}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
               >
                 Annulla
               </button>
@@ -5188,7 +5293,7 @@ export function WorkCareerView({
                 type="button"
                 disabled={deleting}
                 onClick={handleConfirmDelete}
-                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
               >
                 {deleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Elimina</span>
@@ -5209,8 +5314,8 @@ export function WorkCareerView({
                   Rimuovere la RAL dell’anno {pendingDeleteRalYear}?
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400">
-                  L’anno verrà tolto dallo storico RAL manuale (puoi reinserirlo in qualsiasi
-                  momento con + Lordo Anno).
+                  L’anno verrà rimosso dallo storico manuale precedente; i dati da cedolini, CU o
+                  INPS restano calcolati in automatico.
                 </p>
               </div>
             </div>
@@ -5219,7 +5324,7 @@ export function WorkCareerView({
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDeleteRalYear(null)}
-                className="min-h-[40px] sm:min-h-0 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
               >
                 Annulla
               </button>
@@ -5227,7 +5332,7 @@ export function WorkCareerView({
                 type="button"
                 disabled={deleting}
                 onClick={handleConfirmDeleteRalYear}
-                className="min-h-[40px] sm:min-h-0 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
               >
                 {deleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Rimuovi</span>
@@ -5246,8 +5351,12 @@ export function WorkCareerView({
           userEmail={userEmail}
           reasonMessage={
             pendingOfficialUploadFiles.length > 0
-              ? 'Sblocca il Vault per cifrare in sicurezza i tuoi documenti prima di archiviarli.'
-              : 'Sblocca il Vault per decifrare in RAM e sincronizzare automaticamente i dati dai tuoi PDF.'
+              ? vaultState.accountAutoUnlock
+                ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google e cifrare i documenti.'
+                : 'Sblocca il Vault per cifrare in sicurezza i tuoi documenti prima di archiviarli.'
+              : vaultState.accountAutoUnlock
+                ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google (dalla prossima volta sarà automatico).'
+                : 'Sblocca il Vault per decifrare in RAM e sincronizzare automaticamente i dati dai tuoi PDF.'
           }
           onSaveConfig={onSaveVaultE2eeConfig}
           onUnlocked={() => {
@@ -5293,8 +5402,9 @@ export function WorkCareerView({
             </div>
             <button
               type="button"
+              aria-label="Chiudi guida busta paga"
               onClick={() => setShowGlossaryModal(false)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 -mr-1.5 sm:mr-0 inline-flex items-center justify-center p-1.5 rounded-xl sm:rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -5307,12 +5417,16 @@ export function WorkCareerView({
                 type="search"
                 value={glossaryQuery}
                 onChange={(e) => setGlossaryQuery(e.target.value)}
-                placeholder="Cerca qualsiasi parola (es. ticket, Metasalute, F.A.P., P.A.R., TFR, scatti...)"
-                className="w-full min-h-[42px] sm:min-h-[38px] pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                placeholder={
+                  isTeacherPa
+                    ? 'Cerca qualsiasi parola (es. R.P.D., F.I.S., Fondo Espero, TFS, IRPEF, Carta Docente...)'
+                    : 'Cerca qualsiasi parola (es. ticket, Metasalute, F.A.P., P.A.R., TFR, scatti...)'
+                }
+                className="w-full min-h-[44px] sm:min-h-[38px] pl-9 pr-3 py-2 text-base sm:text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
               {(
                 [
                   { id: 'all', label: 'Tutte' },
@@ -5326,7 +5440,7 @@ export function WorkCareerView({
                   key={tab.id}
                   type="button"
                   onClick={() => setGlossaryCategory(tab.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  className={`min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                     glossaryCategory === tab.id
                       ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'
@@ -5374,11 +5488,11 @@ export function WorkCareerView({
             )}
           </div>
 
-          <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end shrink-0">
+          <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end shrink-0">
             <button
               type="button"
               onClick={() => setShowGlossaryModal(false)}
-              className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl sm:rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
             >
               Chiudi
             </button>

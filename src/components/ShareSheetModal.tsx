@@ -24,7 +24,7 @@ import {
   triggerFileDownload,
   VAULT_UPDATED_EVENT,
 } from '../utils/documentVault';
-import { isVaultLockedError, VaultLockedReason } from '../utils/vaultCrypto';
+import { getVaultCryptoState, isVaultLockedError, VaultLockedReason } from '../utils/vaultCrypto';
 import { SwipeableSheet } from './SwipeableSheet';
 
 interface ShareSheetModalProps {
@@ -298,7 +298,11 @@ export function ShareSheetModal({
                   : loadingFile
                     ? 'Recupero dall’archivio sicuro in corso'
                     : lockedReason
-                      ? 'Sblocca il Vault per accedere al file originale'
+                      ? lockedReason === 'setup_required'
+                        ? 'Attiva la cifratura automatica Google per accedere al file'
+                        : getVaultCryptoState().accountAutoUnlock
+                          ? 'Conferma chiave (1 volta) per collegarla a Google'
+                          : 'Sblocca il Vault per accedere al file originale'
                       : attachedFile
                         ? [
                             sizeLabel,
@@ -324,7 +328,13 @@ export function ShareSheetModal({
               className="mt-3 w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors"
             >
               <Unlock className="w-4 h-4" />
-              <span>Sblocca Vault ora</span>
+              <span>
+                {lockedReason === 'setup_required'
+                  ? 'Attiva cifratura Google'
+                  : getVaultCryptoState().accountAutoUnlock
+                    ? 'Conferma chiave (1 volta)'
+                    : 'Sblocca Vault ora'}
+              </span>
             </button>
           )}
 

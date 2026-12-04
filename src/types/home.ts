@@ -636,6 +636,8 @@ export interface WorkRalHistoryItem {
 }
 
 export type WorkLockableProfileField =
+  | 'birthYear'
+  | 'gender'
   | 'companyName'
   | 'contractType'
   | 'ccnlName'
@@ -742,6 +744,8 @@ export interface WorkPayslipEntry {
   ytdGrossEur?: number;
   ytdInpsEur?: number;
   ytdIrpefEur?: number;
+  birthYear?: number;
+  gender?: 'M' | 'F';
   company?: string;
   contractType?: WorkCareerProfile['contractType'];
   ccnlName?: string;

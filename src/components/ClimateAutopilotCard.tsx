@@ -423,10 +423,10 @@ export function ClimateAutopilotCard({
                     type="button"
                     disabled={saving || turningOff}
                     onClick={openEditorForActivateOrEdit}
-                    className="inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] md:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors active:scale-[0.98] sm:whitespace-nowrap text-center"
                   >
                     <Pencil className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                    Modifica combinazione
+                    <span>Modifica combinazione</span>
                   </button>
                   <div className="grid grid-cols-2 sm:flex gap-2">
                     <button
@@ -434,20 +434,20 @@ export function ClimateAutopilotCard({
                       disabled={saving || turningOff}
                       onClick={() => void handleTurnOff(false)}
                       title="Ferma la copia automatica da domani lasciando salvata la giornata di oggi"
-                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[38px] px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300 dark:border-amber-500/35 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap"
+                      className="min-w-0 inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[38px] px-2.5 sm:px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300 dark:border-amber-500/35 rounded-xl transition-colors active:scale-[0.98] sm:whitespace-nowrap text-center"
                     >
                       <PowerOff className="w-3.5 h-3.5 shrink-0" />
-                      Spegni da domani
+                      <span>Spegni da domani</span>
                     </button>
                     <button
                       type="button"
                       disabled={saving || turningOff}
                       onClick={() => void handleTurnOff(true)}
                       title="Spegni l'impianto subito e rimuovi la sessione automatica di oggi"
-                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[38px] px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-200 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 border border-rose-200 dark:border-rose-500/35 rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap"
+                      className="min-w-0 inline-flex items-center justify-center gap-1.5 min-h-[44px] md:min-h-[38px] px-2.5 sm:px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-200 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 border border-rose-200 dark:border-rose-500/35 rounded-xl transition-colors active:scale-[0.98] sm:whitespace-nowrap text-center"
                     >
                       <PowerOff className="w-3.5 h-3.5 shrink-0" />
-                      Spegni ora
+                      <span>Spegni ora</span>
                     </button>
                   </div>
                 </>

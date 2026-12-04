@@ -623,6 +623,7 @@ import {
   RECURRING_DOCS_CONFIG_DOC_ID,
   recurringConfigToArticlePayload,
   RecurringDocumentsConfig,
+  resolveCedolinoHolderConfigs,
 } from './utils/recurringDocuments';
 import {
   derivePlantParamsFromBills,
@@ -6245,7 +6246,9 @@ export default function App() {
     }
 
     if (!rawText && docRecord.attachmentKey && activeUid) {
-      if (!vaultCryptoState.configured || vaultCryptoState.unlocked) {
+      await waitForPendingAccountAutoUnlock(activeUid);
+      const currentCryptoSnap = getVaultCryptoState();
+      if (!currentCryptoSnap.configured || currentCryptoSnap.unlocked) {
         try {
           const stored = await getVaultFile(docRecord.attachmentKey, activeUid);
           if (stored) {
@@ -6292,6 +6295,16 @@ export default function App() {
           })
     );
 
+    const holderConfiguredCompany =
+      resolveCedolinoHolderConfigs(articleToRecurringConfig(latestHomeArticlesRef.current))[holder]
+        ?.provider;
+    const rawProfileArt = latestHomeArticlesRef.current.find(
+      (a) => isWorkProfileArticle(a) && a.id === getWorkProfileDocId(holder)
+    );
+    const holderProfileCompany = rawProfileArt
+      ? articleToWorkProfile(rawProfileArt, holder).companyName
+      : undefined;
+
     const entry: Omit<WorkPayslipEntry, 'id'> = {
       holder,
       year: resolvedYear,
@@ -6327,7 +6340,9 @@ export default function App() {
           ? fin.company
           : docRecord.provider && docRecord.provider !== 'Datore di Lavoro'
             ? docRecord.provider
-            : existingMatch?.company,
+            : holderConfiguredCompany && holderConfiguredCompany !== 'Datore di Lavoro'
+              ? holderConfiguredCompany
+              : holderProfileCompany || existingMatch?.company,
       contractType: fin.contractType,
       ccnlName: fin.ccnlName,
       level: fin.level,
@@ -6339,6 +6354,8 @@ export default function App() {
       tfrDestinationDetected: fin.tfrDestinationDetected,
       fondoPensioneName: fin.fondoPensioneName,
       mensilitaDetected: fin.mensilitaDetected,
+      birthYear: fin.birthYear,
+      gender: fin.gender,
       paymentDate: fin.paymentDate,
       ibanMasked: fin.ibanMasked,
       fixedElements: fin.fixedElements.length > 0 ? fin.fixedElements : undefined,
@@ -6364,12 +6381,13 @@ export default function App() {
   async function syncUploadedCedolinoToWork(
     docRecord: HomeDocumentRecord,
     source?: { file?: File; extractedText?: string; denseText?: string }
-  ) {
-    if (!user || !isCedolinoDocument(docRecord)) return;
+  ): Promise<{ synced: boolean; entry?: WorkPayslipEntry }> {
+    if (!user || !isCedolinoDocument(docRecord)) return { synced: false };
     cedolinoAutoSyncAttemptedRef.current.add(docRecord.id);
     const built = await buildDeepPayslipFromSource(docRecord, source);
-    if (!built) return;
+    if (!built) return { synced: false };
     await handleUpsertWorkPayslip(built.entry, built.id, { fromPdfParser: true });
+    return { synced: true, entry: { ...built.entry, id: built.id } };
   }
 
   async function syncUploadedOfficialCareerDocToWork(
@@ -6403,7 +6421,9 @@ export default function App() {
     }
 
     if (!rawText && docRecord.attachmentKey && activeUid) {
-      if (!vaultCryptoState.configured || vaultCryptoState.unlocked) {
+      await waitForPendingAccountAutoUnlock(activeUid);
+      const currentCryptoSnap = getVaultCryptoState();
+      if (!currentCryptoSnap.configured || currentCryptoSnap.unlocked) {
         try {
           const stored = await getVaultFile(docRecord.attachmentKey, activeUid);
           if (stored) {
@@ -6540,52 +6560,80 @@ export default function App() {
     await syncDocumentSideEffects(syncPlan, snap, preAllocatedRemId);
 
     const updatedDocRecord: HomeDocumentRecord = { ...syncPlan.enrichedDoc, id };
+    const linkedPayArt = latestHomeArticlesRef.current.find((a) => {
+      if (!isWorkPayslipArticle(a)) return false;
+      const p = articleToWorkPayslip(a);
+      return p?.sourceDocId === id;
+    });
+    const linkedPay = linkedPayArt ? articleToWorkPayslip(linkedPayArt) : null;
+
     if (isCedolinoDocument(updatedDocRecord)) {
       if (options?.extractedText || options?.denseText) {
-        await syncUploadedCedolinoToWork(updatedDocRecord, {
+        try {
+          cedolinoAutoSyncAttemptedRef.current.add(updatedDocRecord.id);
+          const built = await buildDeepPayslipFromSource(updatedDocRecord, {
+            extractedText: options.extractedText,
+            denseText: options.denseText,
+          });
+          if (built) {
+            const desiredId = buildWorkPayslipDocId(built.entry);
+            if (linkedPay && linkedPay.id !== desiredId) {
+              await handleDeleteArticle(linkedPay.id);
+            }
+            await handleUpsertWorkPayslip(built.entry, desiredId, { fromPdfParser: true });
+          }
+        } catch (err) {
+          console.warn('Auto-sync aggiornamento cedolino verso Lavoro non riuscito:', err);
+        }
+      } else if (!linkedPay && updatedDocRecord.attachmentKey) {
+        await syncUploadedCedolinoToWork(updatedDocRecord).catch((err) => {
+          console.warn('Auto-sync cedolino convertito verso Lavoro non riuscito:', err);
+        });
+      } else if (linkedPay) {
+        const newHolder = getCedolinoHolder(updatedDocRecord);
+        const newProvider =
+          updatedDocRecord.provider && updatedDocRecord.provider !== 'Datore di Lavoro'
+            ? updatedDocRecord.provider
+            : linkedPay.company;
+        const resolvedHolder = newHolder || linkedPay.holder;
+        const nextTargetId = buildWorkPayslipDocId({
+          holder: resolvedHolder,
+          year: linkedPay.year,
+          month: linkedPay.month,
+          specialTag: linkedPay.specialTag,
+        });
+        if (
+          resolvedHolder !== linkedPay.holder ||
+          (newProvider && newProvider !== linkedPay.company) ||
+          linkedPay.id !== nextTargetId
+        ) {
+          const { id: existingId, ...rest } = linkedPay;
+          if (existingId !== nextTargetId) {
+            await handleDeleteArticle(existingId);
+          }
+          await handleUpsertWorkPayslip(
+            {
+              ...rest,
+              holder: resolvedHolder,
+              company: newProvider,
+            },
+            nextTargetId,
+            { fromPdfParser: true }
+          );
+        }
+      }
+    } else {
+      if (linkedPay) {
+        await handleDeleteArticle(linkedPay.id);
+      }
+      if (isOfficialCareerDocument(updatedDocRecord)) {
+        await syncUploadedOfficialCareerDocToWork(updatedDocRecord, {
           extractedText: options?.extractedText,
           denseText: options?.denseText,
         }).catch((err) => {
-          console.warn('Auto-sync aggiornamento cedolino verso Lavoro non riuscito:', err);
+          console.warn('Auto-sync aggiornamento documento ufficiale verso Lavoro non riuscito:', err);
         });
-      } else {
-        // Sync holder / company changes on an already-parsed payslip if doc metadata changed
-        const linkedArt = latestHomeArticlesRef.current.find((a) => {
-          if (!isWorkPayslipArticle(a)) return false;
-          const p = articleToWorkPayslip(a);
-          return p?.sourceDocId === id;
-        });
-        const linkedPay = linkedArt ? articleToWorkPayslip(linkedArt) : null;
-        if (linkedPay) {
-          const newHolder = getCedolinoHolder(updatedDocRecord);
-          const newProvider =
-            updatedDocRecord.provider && updatedDocRecord.provider !== 'Datore di Lavoro'
-              ? updatedDocRecord.provider
-              : linkedPay.company;
-          if (
-            (newHolder && newHolder !== linkedPay.holder) ||
-            (newProvider && newProvider !== linkedPay.company)
-          ) {
-            const { id: existingId, ...rest } = linkedPay;
-            await handleUpsertWorkPayslip(
-              {
-                ...rest,
-                holder: newHolder || linkedPay.holder,
-                company: newProvider,
-              },
-              existingId,
-              { fromPdfParser: true }
-            );
-          }
-        }
       }
-    } else if (isOfficialCareerDocument(updatedDocRecord)) {
-      await syncUploadedOfficialCareerDocToWork(updatedDocRecord, {
-        extractedText: options?.extractedText,
-        denseText: options?.denseText,
-      }).catch((err) => {
-        console.warn('Auto-sync aggiornamento documento ufficiale verso Lavoro non riuscito:', err);
-      });
     }
   }
 
@@ -7082,6 +7130,7 @@ export default function App() {
     holder: WorkHolderId;
     highlights: string[];
     docTitle: string;
+    syncedToWork?: boolean;
   }> {
     if (!user) throw new Error('Accedi per archiviare il documento.');
     const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
@@ -7115,11 +7164,18 @@ export default function App() {
     if (payslipMeta.isPayslip) {
       const targetHolder: WorkHolderId = payslipMeta.holder || preferredHolder;
       const docTitle = payslipMeta.title || `Cedolino · ${formatCedolinoHolderLabel(targetHolder)}`;
-      await handleUploadLinkedDocument(
+      const holderConfiguredProvider = resolveCedolinoHolderConfigs(recurringDocsConfig)[targetHolder]?.provider;
+      const effectiveProvider =
+        payslipMeta.provider && payslipMeta.provider !== 'Datore di Lavoro'
+          ? payslipMeta.provider
+          : holderConfiguredProvider && holderConfiguredProvider !== 'Datore di Lavoro'
+            ? holderConfiguredProvider
+            : workProfiles[targetHolder]?.companyName || 'Datore di Lavoro';
+      const uploadedDoc = await handleUploadLinkedDocument(
         {
           title: docTitle.slice(0, 80),
           category: 'Identità & Fisco',
-          provider: payslipMeta.provider || 'Datore di Lavoro',
+          provider: effectiveProvider.slice(0, 80),
           referenceCode: buildRecurringDocumentRef('cedolino', targetHolder),
           issueDate: payslipMeta.issueDate || undefined,
           encrypted: true,
@@ -7128,11 +7184,26 @@ export default function App() {
         file,
         { extractedText, denseText, preferredHolder: targetHolder }
       );
+      const syncedArt = latestHomeArticlesRef.current.find((a) => {
+        if (!isWorkPayslipArticle(a)) return false;
+        const p = articleToWorkPayslip(a);
+        return p?.sourceDocId === uploadedDoc.id;
+      });
+      const syncedPay = syncedArt ? articleToWorkPayslip(syncedArt) : null;
       return {
         kindLabel: 'Cedolino PDF',
-        holder: targetHolder,
-        highlights: ['Busta paga analizzata e sincronizzata nei grafici e nelle voci'],
+        holder: syncedPay?.holder || targetHolder,
+        highlights: syncedPay
+          ? [
+              `Netto ${syncedPay.netPayEur.toFixed(2).replace('.', ',')} €`,
+              ...(syncedPay.grossPayEur
+                ? [`Lordo ${syncedPay.grossPayEur.toFixed(2).replace('.', ',')} €`]
+                : []),
+              'Grafici e Documenti aggiornati',
+            ]
+          : ['Archiviato in Documenti (netto non estratto automaticamente per i grafici)'],
         docTitle,
+        syncedToWork: Boolean(syncedPay),
       };
     }
 
@@ -7211,6 +7282,7 @@ export default function App() {
       holder: targetHolder,
       highlights: parsedOfficial.summaryHighlights,
       docTitle,
+      syncedToWork: true,
     };
   }
 
@@ -8479,6 +8551,34 @@ export default function App() {
           })
         );
       }
+      // Clean up linked payslips & career document references in Lavoro
+      cedolinoAutoSyncAttemptedRef.current.delete(docId);
+      officialCareerDocSyncAttemptedRef.current.delete(docId);
+      const linkedPayslips = latestHomeArticlesRef.current
+        .filter((a) => isWorkPayslipArticle(a))
+        .map(articleToWorkPayslip)
+        .filter((p): p is WorkPayslipEntry => Boolean(p && p.sourceDocId === docId));
+      for (const pay of linkedPayslips) {
+        await handleDeleteArticle(pay.id);
+      }
+      for (const h of ['maurizio', 'roberta'] as const) {
+        const profArt = latestHomeArticlesRef.current.find(
+          (a) => isWorkProfileArticle(a) && a.id === getWorkProfileDocId(h)
+        );
+        if (!profArt) continue;
+        const prof = articleToWorkProfile(profArt, h);
+        const hadSynced = (prof.syncedCareerDocIds || []).includes(docId);
+        const hadInps = prof.inpsSourceDocId === docId;
+        const hadFondo = prof.fondoSourceDocId === docId;
+        if (hadSynced || hadInps || hadFondo) {
+          await handleSaveWorkProfile({
+            ...prof,
+            syncedCareerDocIds: (prof.syncedCareerDocIds || []).filter((sid) => sid !== docId),
+            ...(hadInps ? { inpsSourceDocId: undefined, inpsSourceDocLabel: undefined } : {}),
+            ...(hadFondo ? { fondoSourceDocId: undefined, fondoSourceDocLabel: undefined } : {}),
+          });
+        }
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, path);
       throw error;
@@ -9008,7 +9108,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSignIn}
-                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg shadow-xs transition-colors whitespace-nowrap"
+                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl sm:rounded-lg shadow-xs transition-colors whitespace-nowrap"
               >
                 <svg
                   className="w-3.5 h-3.5 shrink-0"
@@ -9032,7 +9132,8 @@ export default function App() {
                     d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
                   />
                 </svg>
-                <span>Sign in with Google</span>
+                <span className="sm:hidden">Accedi</span>
+                <span className="hidden sm:inline">Accedi con Google</span>
               </button>
             )}
           </div>
@@ -9732,6 +9833,7 @@ export default function App() {
               onSaveProfile={handleSaveWorkProfile}
               onUpsertPayslip={handleUpsertWorkPayslip}
               onDeleteEntry={handleDeleteArticle}
+              onDeleteSourceDocument={handleDeleteLinkedDocument}
               onSaveVaultE2eeConfig={handleSaveVaultE2eeConfig}
               onUploadOfficialCareerDocument={handleUploadOfficialCareerDocFromWork}
               onOpenDocuments={() => navigateToSection('documenti')}

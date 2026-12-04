@@ -35,7 +35,6 @@ import {
   RefreshCw,
   Search,
   Share2,
-  Shield,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -2492,24 +2491,22 @@ export function DocumentsMobileView({
                 }}
                 aria-label={
                   !vaultCryptoState.configured
-                    ? 'Imposta Chiave Segreta Vault'
+                    ? 'Cifratura automatica AES-256-GCM attiva sul database'
                     : vaultCryptoState.unlocked
-                      ? 'Vault cifrato sbloccato: gestisci o blocca'
-                      : vaultCryptoState.biometricsEnrolled
-                        ? 'Vault bloccato: sblocca con Face ID / Touch ID'
-                        : 'Vault bloccato: inserisci chiave'
+                      ? 'File cifrati AES-256-GCM sul database · Tocca per dettagli'
+                      : vaultCryptoState.accountAutoUnlock
+                        ? 'Conferma chiave precedente una sola volta per collegarla a Google'
+                        : vaultCryptoState.biometricsEnrolled
+                          ? 'Vault bloccato: sblocca con Face ID / Touch ID'
+                          : 'Vault bloccato: inserisci chiave'
                 }
                 className={`relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl border active:scale-95 transition-transform ${
-                  !vaultCryptoState.configured
-                    ? 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-                    : vaultCryptoState.unlocked
-                      ? 'bg-emerald-50/90 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-sky-50/90 dark:bg-sky-500/15 border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300'
+                  !vaultCryptoState.configured || vaultCryptoState.unlocked
+                    ? 'bg-emerald-50/90 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-sky-50/90 dark:bg-sky-500/15 border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300'
                 }`}
               >
-                {!vaultCryptoState.configured ? (
-                  <Shield className="w-4.5 h-4.5" />
-                ) : vaultCryptoState.unlocked ? (
+                {!vaultCryptoState.configured || vaultCryptoState.unlocked ? (
                   <ShieldCheck className="w-4.5 h-4.5" />
                 ) : (
                   <Lock className="w-4.5 h-4.5" />

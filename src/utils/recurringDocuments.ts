@@ -385,7 +385,7 @@ export function getOfficialCareerDocKind(doc: {
   }
 
   if (
-    /fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|\bcometa\b|\bfon\.?\s*te\b|\bsecondapensione\b|\bmetafondo\b/.test(
+    /fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|\bcometa\b|\bfon\.?\s*te\b|\bsecondapensione\b|\bmetafondo\b|\bespero\b|\bperseo\s*sirio\b/.test(
       hay
     )
   ) {
@@ -420,7 +420,13 @@ function findMatchingDateInText(text: string, year: number, month: number): stri
 }
 
 function extractPayslipEmployerProvider(rawText: string, normalizedHay: string): string {
-  if (/\bnoipa\b/.test(normalizedHay)) return 'NoiPA';
+  if (
+    /\bnoipa\b|\bministero\s+(?:dell['’]?\s*)?istruzione|\bm\.?i\.?m\.?\b|\bmiur\b/.test(
+      normalizedHay
+    )
+  ) {
+    return 'Ministero Istruzione e Merito (NoiPA)';
+  }
 
   const lines = rawText
     .split(/\r?\n+/)
@@ -429,7 +435,7 @@ function extractPayslipEmployerProvider(rawText: string, normalizedHay: string):
 
   for (const line of lines.slice(0, 45)) {
     const labelMatch = line.match(
-      /^(?:azienda|ragione\s*sociale|datore\s*di\s*lavoro|societ[aà]|ditta|ente)\s*[:\-–]?\s+(.+)$/i
+      /^(?:azienda|ragione\s*sociale|datore\s*di\s*lavoro|societ[aà]|ditta|ente|amministrazione)\s*[:\-–]?\s+(.+)$/i
     );
     if (labelMatch?.[1]) {
       const candidate = labelMatch[1]
@@ -441,6 +447,14 @@ function extractPayslipEmployerProvider(rawText: string, normalizedHay: string):
       ) {
         return candidate.slice(0, 80);
       }
+    }
+
+    if (
+      /\b(?:istituto\s+comprensivo|i\.?\s*c\.?\s+[a-z]|scuola\s+secondaria|istituto\s+d['’]?\s*istruzione)\b/i.test(
+        line
+      )
+    ) {
+      return 'Ministero Istruzione e Merito (NoiPA)';
     }
 
     if (
@@ -1381,7 +1395,7 @@ export function matchRecurringTemplateIdForDocument(
 
   // 3c. Prospetto Annuale Fondo Pensione
   if (
-    /fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|\bcometa\b|\bfon\.?\s*te\b|\bsecondapensione\b|\bmetafondo\b/.test(
+    /fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|\bcometa\b|\bespero\b|\bperseo\s*sirio\b|\bfon\.?\s*te\b|\bsecondapensione\b|\bmetafondo\b/.test(
       hay
     ) &&
     hasTemplate('fondo_pensione')

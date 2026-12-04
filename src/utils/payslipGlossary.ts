@@ -76,6 +76,24 @@ export const PAYSLIP_GLOSSARY_ENTRIES: PayslipGlossaryEntry[] = [
       'Alcuni lavori danno un piccolo extra ogni mese per responsabilità particolari (per esempio chi maneggia soldi o coordina altre persone) oppure per accordi validi nella tua regione.',
   },
   {
+    id: 'rpd_docenti',
+    term: 'R.P.D. (Retribuzione Professionale Docenti)',
+    aliases: ['Retrib. Prof. Docenti', 'RPD Scuola'],
+    category: 'testata',
+    shortMeaning: 'Voce fissa mensile nello stipendio NoiPA degli insegnanti di ruolo e supplenti.',
+    detail:
+      'È una componente fissa dello stipendio dei docenti della scuola pubblica che cresce per fasce di anzianità (0-14 anni, 15-27 anni, 28+ anni) ed è pagata per 12 mensilità (esclusa la 13ª).',
+  },
+  {
+    id: 'iis_ivc_noipa',
+    term: 'I.I.S. & I.V.C. (Voci Fisse NoiPA / Scuola)',
+    aliases: ['Indennità Integrativa Speciale', 'Vacanza Contrattuale'],
+    category: 'testata',
+    shortMeaning: 'Parti fisse dello stipendio statale e piccolo anticipo in attesa del nuovo contratto.',
+    detail:
+      'L’I.I.S. (Indennità Integrativa Speciale) è una parte storica fissa dello stipendio statale. L’I.V.C. (Indennità di Vacanza Contrattuale) è invece un piccolo aumento provvisorio pagato ogni mese finché non viene firmato il rinnovo del CCNL Istruzione e Ricerca.',
+  },
+  {
     id: 'ral',
     term: 'RAL (Lo Stipendio Lordo di Tutto l’Anno)',
     aliases: ['Retribuzione Annua Lorda', 'RAL annua'],
@@ -178,6 +196,24 @@ export const PAYSLIP_GLOSSARY_ENTRIES: PayslipGlossaryEntry[] = [
     detail:
       'Oltre ai buoni pasto, a volte l’azienda ti riconosce buoni shopping, rimborsi o crediti welfare (per palestra, bollette o scuola dei figli). Entro i limiti di legge non paghi tasse e arrivano pieni al 100%.',
   },
+  {
+    id: 'fis_accessori_scuola',
+    term: 'Compensi Accessori Scuola (F.I.S., Ore Eccedenti, Esami)',
+    aliases: ['Fondo d’Istituto', 'Funzioni Strumentali', 'Esame di Stato'],
+    category: 'corpo',
+    shortMeaning: 'Extra pagati ai docenti oltre l’orario di lezione per progetti, commissioni o sostituzioni.',
+    detail:
+      'Nel cedolino NoiPA arrivano di solito nei mesi primaverili/estivi o con cedolini dedicati: includono Fondo d’Istituto (FIS), ore eccedenti per sostituzioni, funzioni strumentali, tutoraggio ed esami di Stato.',
+  },
+  {
+    id: 'carta_docente',
+    term: 'Carta del Docente (Bonus 500 €/anno)',
+    aliases: ['Bonus formazione docenti', '500 euro insegnanti'],
+    category: 'corpo',
+    shortMeaning: 'Bonus annuale da 500 € esentasse riservato ai docenti di ruolo per libri, PC e formazione.',
+    detail:
+      'Non passa sul cedolino NoiPA ma sul portale cartadeldocente.istruzione.it: spetta ai docenti di ruolo della scuola statale per acquistare libri, riviste, hardware, software, corsi di aggiornamento ed eventi culturali.',
+  },
 
   // ── Tasse, Pensione e Totali da Inizio Anno ──────────────────────────────
   {
@@ -249,13 +285,31 @@ export const PAYSLIP_GLOSSARY_ENTRIES: PayslipGlossaryEntry[] = [
   // ── Salvadanaio TFR, Vacanze e Permessi ──────────────────────────────────
   {
     id: 'tfr_mese_fondo',
-    term: 'Liquidazione / Salvadanaio TFR',
-    aliases: ['ACC.TFR MESE', 'TFR 12 AP', 'RETR.UT.TFR', 'Trattamento di Fine Rapporto'],
+    term: 'Liquidazione / Salvadanaio TFR o TFS',
+    aliases: ['ACC.TFR MESE', 'TFR 12 AP', 'TFS Ex-INPDAP', 'Opera di Previdenza'],
     category: 'tfr_ferie',
-    shortMeaning: 'Un salvadanaio segreto dove l’azienda mette soldi per te ogni mese (~7% del lordo).',
+    shortMeaning: 'Un salvadanaio dove metti da parte la liquidazione futura (~7% del lordo) o i versamenti statali INPS.',
     detail:
-      'Questi soldi non li vedi arrivare subito in banca, ma crescono ogni mese (circa uno stipendio intero all’anno diviso 13,5) dentro il salvadanaio dell’azienda o in un Fondo Pensione. Quando cambierai lavoro o andrai in pensione, saranno tutti tuoi!',
-    formula: 'Ogni mese risparmi circa il 6,91% del tuo stipendio lordo',
+      'Nel settore privato cresce ogni mese nella ditta o nel Fondo Pensione (es. Cometa). Nella Pubblica Amministrazione e Scuola l’accantonamento resta presso INPS Gestione Dipendenti Pubblici (TFR / TFS Ex-INPDAP) oppure in Fondo Espero se aderisci alla previdenza complementare.',
+    formula: 'Ogni mese maturi circa il 6,91% del tuo stipendio lordo',
+  },
+  {
+    id: 'fondo_espero',
+    term: 'Fondo Espero (Pensione Integrativa Scuola)',
+    aliases: ['Previdenza complementare scuola', 'Fondo Scuola'],
+    category: 'fisco',
+    shortMeaning: 'Il fondo pensione ufficiale del personale della scuola statale con contributo extra dello Stato.',
+    detail:
+      'I docenti di ruolo possono destinare il TFR al Fondo Espero (o aderire tramite NoiPA): oltre al TFR, versando almeno l’1% volontario dallo stipendio, il Ministero aggiunge un altro +1% extra di contributo.',
+  },
+  {
+    id: 'fondo_credito_noipa',
+    term: 'Fondo Credito & Opera di Previdenza (Trattenute NoiPA)',
+    aliases: ['Fondo Credito 0,35%', 'Ex-INPDAP', 'ENAM'],
+    category: 'fisco',
+    shortMeaning: 'Piccole trattenute previdenziali tipiche dei dipendenti pubblici statali.',
+    detail:
+      'Lo 0,35% per il Fondo Credito finanzia agevolazioni, mutui agevolati e borse di studio INPS ex-INPDAP per dipendenti pubblici; l’Opera di Previdenza alimenta invece la futura liquidazione statale (TFS/TFR).',
   },
   {
     id: 'ferie',
@@ -454,8 +508,32 @@ const LINE_ITEM_EXPLAINER_RULES: Array<{ pattern: RegExp; explanation: string }>
     explanation: 'Sconto sui contributi INPS: tolgono meno soldi per la pensione e ti arrivano più soldi in banca!',
   },
   {
-    pattern: /\bcometa\b|\bfon\.?te\b|\bfonchim\b|\bfondo\s*pensione|\bprevidenza\s*compl/,
-    explanation: 'Soldi versati nel tuo fondo pensione privato per avere una seconda pensione da grande.',
+    pattern: /\bespero\b|\bperseo\s*sirio\b|\bcometa\b|\bfon\.?te\b|\bfonchim\b|\bfondo\s*pensione|\bprevidenza\s*compl/,
+    explanation: 'Soldi versati nel fondo pensione (es. Fondo Espero per la scuola o Fondo Cometa) per costruire una seconda pensione.',
+  },
+  {
+    pattern: /\br\.?\s*p\.?\s*d\.?\b|\bretrib(?:uzione)?\.?\s*prof(?:essionale)?\.?\s*docent/,
+    explanation: 'Retribuzione Professionale Docenti: voce fissa mensile prevista dal CCNL Istruzione e Ricerca per i docenti della scuola.',
+  },
+  {
+    pattern: /\bi\.?\s*i\.?\s*s\.?\b|\bindennit[aà]\s*integrativa\s*speciale\b/,
+    explanation: 'Indennità Integrativa Speciale: componente fissa dello stipendio statale NoiPA.',
+  },
+  {
+    pattern: /\bi\.?\s*v\.?\s*c\.?\b|\bvacanza\s*contrattuale\b/,
+    explanation: 'Indennità di Vacanza Contrattuale: piccolo anticipo mensile sullo stipendio in attesa del rinnovo del contratto scuola.',
+  },
+  {
+    pattern: /\bfondo\s*credito\b|\bcassa\s*unica\s*credito\b/,
+    explanation: 'Piccolo contributo statale (0,35%) per accedere a mutui, prestiti agevolati e borse di studio INPS ex-INPDAP.',
+  },
+  {
+    pattern: /\bopera\s*(?:di\s*)?previdenza\b|\bex[\s\-]*inpdap\b|\bex[\s\-]*enam\b|\bt\.?\s*f\.?\s*s\.?\b/,
+    explanation: 'Quota previdenziale pubblica (ex-INPDAP / ENAM) che alimenta la tua pensione statale e la liquidazione TFS/TFR.',
+  },
+  {
+    pattern: /\bf\.?\s*i\.?\s*s\.?\b|\bfondo\s*(?:d['’]?\s*)?istituto\b|\bore\s*eccedenti\b|\bfunzion[ei]\s*strumental|\besame\s*(?:di\s*)?stato\b|\bcompensi\s*accessori\b/,
+    explanation: 'Compenso accessorio scuola (FIS, ore eccedenti, funzioni strumentali o esami) per attività aggiuntive oltre l’orario di cattedra.',
   },
   {
     pattern: /\bconguaglio\b/,

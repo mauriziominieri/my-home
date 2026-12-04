@@ -22,7 +22,7 @@ import {
 } from './recurringDocuments';
 
 export const SYSTEM_ROOM_LAVORO = '__lavoro__';
-export const CURRENT_PAYSLIP_DEEP_VERSION = 4;
+export const CURRENT_PAYSLIP_DEEP_VERSION = 6;
 
 export function getWorkProfileDocId(holder: WorkHolderId): string {
   return `lavoro_profile_${holder}`;
@@ -65,16 +65,16 @@ export function defaultWorkCareerProfile(holder: WorkHolderId): WorkCareerProfil
       workStartYear: 2020,
       priorContributiveYears: 0,
       priorInpsMontanteEur: 0,
-      contractType: 'indeterminato',
-      ccnlName: 'Commercio / Terziario',
-      companyName: '',
-      currentLevel: '',
-      mensilitaCount: 14,
-      tfrDestination: 'azienda',
+      contractType: 'pa',
+      ccnlName: 'Istruzione e Ricerca (Scuola Media)',
+      companyName: 'Ministero Istruzione e Merito (NoiPA)',
+      currentLevel: 'Docente di Ruolo',
+      mensilitaCount: 13,
+      tfrDestination: 'inps_tesoreria',
       fondoPensioneName: '',
       fondoPensioneBalanceEur: 0,
       fondoPensioneExtraPct: 0,
-      expectedSalaryGrowthPct: 2.8,
+      expectedSalaryGrowthPct: 2.2,
       expectedPilGrowthPct: 1.6,
       expectedFundYieldPct: 4.5,
       targetRetirementAge: 67,
@@ -150,22 +150,37 @@ export function articleToWorkProfile(
       .filter((x): x is WorkRalHistoryItem => Boolean(x))
       .sort((a, b) => a.year - b.year);
 
+    const isRobertaLegacyPlaceholder =
+      holder === 'roberta' &&
+      !parsed.fondoSourceDocId &&
+      (!parsed.ccnlName || parsed.ccnlName === 'Commercio / Terziario') &&
+      (!parsed.companyName || parsed.companyName.trim() === '');
+
     const mensilitaRaw = Number(parsed.mensilitaCount);
     const mensilitaCount: 12 | 13 | 14 =
-      mensilitaRaw === 12 || mensilitaRaw === 14 ? mensilitaRaw : 13;
+      isRobertaLegacyPlaceholder && mensilitaRaw === 14
+        ? 13
+        : mensilitaRaw === 12 || mensilitaRaw === 14
+          ? mensilitaRaw
+          : 13;
 
     const contractRaw = parsed.contractType;
-    const contractType: WorkCareerProfile['contractType'] =
-      contractRaw === 'determinato' ||
-      contractRaw === 'pa' ||
-      contractRaw === 'apprendistato' ||
-      contractRaw === 'autonomo'
+    const contractType: WorkCareerProfile['contractType'] = isRobertaLegacyPlaceholder
+      ? 'pa'
+      : contractRaw === 'determinato' ||
+          contractRaw === 'pa' ||
+          contractRaw === 'apprendistato' ||
+          contractRaw === 'autonomo'
         ? contractRaw
         : 'indeterminato';
 
     const tfrRaw = parsed.tfrDestination;
     const tfrDestination: WorkCareerProfile['tfrDestination'] =
-      tfrRaw === 'inps_tesoreria' || tfrRaw === 'fondo_pensione' ? tfrRaw : 'azienda';
+      isRobertaLegacyPlaceholder && (tfrRaw === 'azienda' || !tfrRaw)
+        ? 'inps_tesoreria'
+        : tfrRaw === 'inps_tesoreria' || tfrRaw === 'fondo_pensione'
+          ? tfrRaw
+          : 'azienda';
 
     const syncedCareerDocIds = Array.isArray(parsed.syncedCareerDocIds)
       ? parsed.syncedCareerDocIds
@@ -211,14 +226,17 @@ export function articleToWorkProfile(
           ? parsed.inpsSourceDocLabel.trim().slice(0, 80)
           : undefined,
       contractType,
-      ccnlName:
-        typeof parsed.ccnlName === 'string' ? parsed.ccnlName.trim().slice(0, 60) : def.ccnlName,
+      ccnlName: isRobertaLegacyPlaceholder
+        ? def.ccnlName
+        : typeof parsed.ccnlName === 'string' && parsed.ccnlName.trim()
+          ? parsed.ccnlName.trim().slice(0, 60)
+          : def.ccnlName,
       companyName:
-        typeof parsed.companyName === 'string'
+        typeof parsed.companyName === 'string' && parsed.companyName.trim()
           ? parsed.companyName.trim().slice(0, 60)
           : def.companyName,
       currentLevel:
-        typeof parsed.currentLevel === 'string'
+        typeof parsed.currentLevel === 'string' && parsed.currentLevel.trim()
           ? parsed.currentLevel.trim().slice(0, 40)
           : def.currentLevel,
       mensilitaCount,
@@ -502,6 +520,11 @@ export function articleToWorkPayslip(article: HomeArticleRecord): WorkPayslipEnt
         ytdGrossEur: sanitizeOptionalMoney(p.ytdGrossEur),
         ytdInpsEur: sanitizeOptionalMoney(p.ytdInpsEur),
         ytdIrpefEur: sanitizeOptionalMoney(p.ytdIrpefEur),
+        birthYear:
+          typeof p.birthYear === 'number' && p.birthYear >= 1945 && p.birthYear <= 2012
+            ? Math.round(p.birthYear)
+            : undefined,
+        gender: p.gender === 'M' || p.gender === 'F' ? p.gender : undefined,
         company: p.company ? String(p.company).trim().slice(0, 60) : undefined,
         contractType: sanitizeContractType(p.contractType),
         ccnlName: p.ccnlName ? String(p.ccnlName).trim().slice(0, 60) : undefined,
@@ -652,6 +675,11 @@ export function workPayslipToArticlePayload(
     ytdGrossEur,
     ytdInpsEur,
     ytdIrpefEur,
+    birthYear:
+      typeof entry.birthYear === 'number' && entry.birthYear >= 1945 && entry.birthYear <= 2012
+        ? Math.round(entry.birthYear)
+        : undefined,
+    gender: entry.gender === 'M' || entry.gender === 'F' ? entry.gender : undefined,
     company: entry.company?.trim().slice(0, 60) || undefined,
     contractType: sanitizeContractType(entry.contractType),
     ccnlName: entry.ccnlName?.trim().slice(0, 60) || undefined,
@@ -737,6 +765,8 @@ export interface ExtractedPayslipFinancials {
   ytdGrossEur?: number;
   ytdInpsEur?: number;
   ytdIrpefEur?: number;
+  birthYear?: number;
+  gender?: 'M' | 'F';
   contractType?: WorkCareerProfile['contractType'];
   ccnlName?: string;
   level?: string;
@@ -853,6 +883,31 @@ function pickLabeledValueAdjacent(
         );
         if (beforeNums.length > 0) return beforeNums[beforeNums.length - 1];
       }
+
+      // Multi-line table header support (e.g. NoiPA / Zucchetti column header on line i, amount on line i+1)
+      if (
+        i + 1 < lines.length &&
+        extractMoneyCandidatesFromLine(line).length === 0
+      ) {
+        const nextLine = lines[i + 1];
+        const nextAscii = stripDiacriticsPreserveLen(nextLine).toLowerCase();
+        if (!options.excludePatterns?.some((ex) => ex.test(nextAscii))) {
+          const nextNums = extractMoneyCandidatesFromLine(nextLine).filter(
+            (v) => v >= options.minEur && v <= options.maxEur
+          );
+          if (nextNums.length > 0) {
+            if (nextNums.length === 1) return nextNums[0];
+            const tailWords = line
+              .slice(m.index + m[0].length)
+              .replace(/[€\s:.\-–—/|()]/g, '');
+            const headWords = line
+              .slice(0, m.index)
+              .replace(/[€\s:.\-–—/|()]/g, '');
+            if (tailWords.length === 0) return nextNums[nextNums.length - 1];
+            if (headWords.length === 0) return nextNums[0];
+          }
+        }
+      }
     }
   }
   return undefined;
@@ -913,6 +968,14 @@ function pickBestMonthlyValue(
 }
 
 function detectContractTypeFromLines(normAll: string): WorkCareerProfile['contractType'] | undefined {
+  // Check PA / NoiPA / Scuola BEFORE generic "tempo indeterminato" because tenured teachers' NoiPA payslips contain both
+  if (
+    /\bnoipa\b|\bpubblica\s*amministrazione\b|\bcomparto\s*(?:istruzione|scuola|funzioni)\b|\bministero\s+(?:dell['’]?\s*)?istruzione|\bistituto\s+comprensivo\b|\bpersonale\s+scolastico\b|\br\.?\s*p\.?\s*d\.?\b/.test(
+      normAll
+    )
+  ) {
+    return 'pa';
+  }
   if (/\btempo\s*determinat[oa]\b|\bcontratto\s*(?:a\s*)?termine\b|\bscad\.?\s*contratto\b/.test(normAll)) {
     return 'determinato';
   }
@@ -922,14 +985,15 @@ function detectContractTypeFromLines(normAll: string): WorkCareerProfile['contra
   if (/\btempo\s*indeterminat[oa]\b|\bcontratto\s*indeterminat[oa]\b|\bindeterminat[oa]\b/.test(normAll)) {
     return 'indeterminato';
   }
-  if (/\bnoipa\b|\bpubblica\s*amministrazione\b|\bcomparto\s*funzioni\b|\bministero\s*dell/.test(normAll)) {
-    return 'pa';
-  }
   return undefined;
 }
 
 function detectCcnlFromText(rawCombined: string, normAll: string): string | undefined {
   const known: [RegExp, string][] = [
+    [
+      /\bscuola\s*(?:secondaria|media|primaria|infanzia)\b|\bcomparto\s*(?:istruzione|scuola)\b|\bistruzione\s*e\s*ricerca\b|\bistituto\s*comprensivo\b|\bdocent[ei]\b|\bnoipa\b.*\b(?:docent|istruz|scuola|r\.?p\.?d\.?)\b/,
+      'Istruzione e Ricerca (Scuola)',
+    ],
     [/\bmetalmeccanic[oa]?\b|\bfedermeccanica\b|\bunionmeccanica\b/, 'Metalmeccanico'],
     [/\bcommercio\b|\bterziario\b|\bconfcommercio\b/, 'Commercio / Terziario'],
     [/\bcredito\b|\babi\b|\bbancari[oa]\b/, 'Credito / Bancario'],
@@ -963,7 +1027,7 @@ function detectCcnlFromText(rawCombined: string, normAll: string): string | unde
 
 function detectLevelFromText(rawCombined: string): string | undefined {
   const m = rawCombined.match(
-    /(?:Livello(?:\s+Categoria)?|Liv\.?|Inquadramento)\s*[:\-]?\s*(?:LIV\.?\s*)?([A-Z0-9]{1,3}(?:°|\s*S|\s*Liv\.?)?(?:\s*[A-Za-zÀ-ü]{0,12})?)/i
+    /(?:Livello(?:\s+Categoria)?|Liv\.?|Inquadramento|Fascia(?:\s+stipendiale)?)\s*[:\-]?\s*(?:LIV\.?\s*)?([A-Z0-9]{1,4}(?:°|\s*S|\s*Liv\.?)?(?:[\-\/]\d{1,2})?(?:\s*[A-Za-zÀ-ü]{0,14})?)/i
   );
   if (m) {
     const val = m[1]
@@ -971,22 +1035,29 @@ function detectLevelFromText(rawCombined: string): string | undefined {
       .trim();
     if (
       val &&
-      val.length <= 24 &&
-      !/^(?:di|del|dal|il|la|in|su|categoria|livello|liv)$/i.test(val)
+      val.length <= 28 &&
+      !/^(?:di|del|dal|il|la|in|su|categoria|livello|liv|stipendiale)$/i.test(val)
     ) {
       return val;
     }
   }
+  const docenteMatch = rawCombined.match(
+    /\bQualifica\s*[:\-]?\s*(Docente(?:\s+(?:Scuola\s+)?(?:Secondaria(?:\s+[I1°]+\s*Grado)?|Media|di\s+Ruolo|Infanzia|Primaria))?|Insegnante(?:\s+[A-Za-zÀ-ü\s]{0,20})?)/i
+  );
+  if (docenteMatch) return docenteMatch[1].trim().slice(0, 36);
   const qualM = rawCombined.match(
     /\bQualifica\s*[:\-]?\s*(Quadro|Dirigente|Impiegat[oa](?:\s*[A-Z0-9°]{1,4})?|Operai[oa](?:\s*[A-Z0-9°]{1,4})?)/i
   );
   if (qualM) return qualM[1].trim().slice(0, 32);
+  if (/\bdocent[ei]\b/i.test(rawCombined) && /\bnoipa\b|\bistituto\s+comprensivo\b/i.test(rawCombined)) {
+    return 'Docente di Ruolo';
+  }
   return undefined;
 }
 
 function detectHireDateFromText(rawCombined: string): { hireDate?: string; hireYear?: number } {
   const m = rawCombined.match(
-    /(?:Data\s*(?:di\s*)?assunzione|Assunt[oa]\s*il|Data\s*inizio\s*rapporto)\s*[:\-]?\s*(\d{1,2})[\/\-.](\d{1,2})[\/\-.]((?:19|20)\d{2}|\d{2})/i
+    /(?:Data\s*(?:di\s*)?assunzione|Assunt[oa]\s*il|Data\s*inizio\s*rapporto|Immissione\s*in\s*ruolo|Decorrenza\s*giuridica)\s*[:\-]?\s*(\d{1,2})[\/\-.](\d{1,2})[\/\-.]((?:19|20)\d{2}|\d{2})/i
   );
   if (m) {
     const dd = m[1].padStart(2, '0');
@@ -1023,6 +1094,7 @@ function detectTfrDestinationAndFund(normAll: string, rawCombined: string): {
   fondoPensioneName?: string;
 } {
   const knownFunds: [RegExp, string][] = [
+    [/\bfondo\s*espero\b|\bespero\b/, 'Fondo Espero'],
     [/\bcometa\b/, 'Fondo Cometa'],
     [/\bfon\.?te\b|\bfondo\s*fonte\b/, 'Fon.Te.'],
     [/\bfonchim\b/, 'Fonchim'],
@@ -1048,13 +1120,17 @@ function detectTfrDestinationAndFund(normAll: string, rawCombined: string): {
   );
   if (genericFund) {
     const val = genericFund[1].trim();
-    if (/tesoreria|inps/i.test(val)) return { tfrDestinationDetected: 'inps_tesoreria' };
+    if (/tesoreria|inps|inpdap/i.test(val)) return { tfrDestinationDetected: 'inps_tesoreria' };
     if (/azienda/i.test(val)) return { tfrDestinationDetected: 'azienda' };
     if (val.length >= 3 && !/est|metasalute|sanitari/i.test(val)) {
       return { tfrDestinationDetected: 'fondo_pensione', fondoPensioneName: val.slice(0, 48) };
     }
   }
-  if (/\btesoreria\s+inps\b|\bfondo\s+tesoreria\b/.test(normAll)) {
+  if (
+    /\btesoreria\s+inps\b|\bfondo\s+tesoreria\b|\bopera\s*(?:di\s*)?previdenza\b|\bex[\s\-]*inpdap\b|\bt\.?\s*f\.?\s*s\.?\b|\bgestione\s*dipendenti\s*pubblici\b/.test(
+      normAll
+    )
+  ) {
     return { tfrDestinationDetected: 'inps_tesoreria' };
   }
   if (/\btfr\s*(?:in\s*)?azienda\b|\baccantonamento\s*tfr\b/.test(normAll)) {
@@ -1065,12 +1141,16 @@ function detectTfrDestinationAndFund(normAll: string, rawCombined: string): {
 
 function extractFixedElementsFromLines(lines: string[]): WorkPayslipFixedElement[] {
   const defs: [RegExp, string][] = [
+    [/\bstipendio\s*tabellare\b|\btabellare\b/, 'Stipendio Tabellare'],
     [/\bpaga\s*base\b|\bminimo\s*tabellare\b|\bminimo\s*contrattuale\b|\bminimo\b/, 'Paga Base / Minimo'],
+    [/\bi\.?\s*i\.?\s*s\.?\b|\bindennit[aà]\s*integrativa\s*speciale\b/, 'I.I.S. (Indennità Integrativa Speciale)'],
+    [/\br\.?\s*p\.?\s*d\.?\b|\bretribuzione\s*professionale\s*docent|\bretrib\.?\s*prof\.?\s*doc/, 'R.P.D. (Retrib. Professionale Docenti)'],
+    [/\bi\.?\s*v\.?\s*c\.?\b|\bindennit[aà]\s*vacanza\s*contrattuale\b/, 'I.V.C. (Vacanza Contrattuale)'],
     [/\bcontingenza\b/, 'Indennità di Contingenza'],
     [/\bsuperminimo\s*assorbibile\b/, 'Superminimo Assorbibile'],
     [/\bsuperminimo\s*non\s*assorbibile\b/, 'Superminimo Non Assorbibile'],
     [/\bsuperminimo\b|\bsuperm\./, 'Superminimo'],
-    [/\bscatt[oi]\s*(?:di\s*)?anzianit|\bscatti\b/, 'Scatti di Anzianità'],
+    [/\bscatt[oi]\s*(?:di\s*)?anzianit|\bscatti\b|\bgradon[ei]\b|\bfascia\s*(?:di\s*)?anzianit|\bposizione\s*stipendiale\b/, 'Scatti / Fascia di Anzianità'],
     [/\be\.?\s*d\.?\s*r\.?\b|\belemento\s*distinto/, 'E.D.R.'],
     [/\bterzo\s*elemento\b/, 'Terzo Elemento'],
     [/\bindennit[aà]\s*(?:di\s*)?(?:funzione|ruolo|cassa|mensa|trasferta)/, 'Indennità Fissa'],
@@ -1195,84 +1275,517 @@ function extractLeaveCountersFromLines(lines: string[]): WorkPayslipLeaveBalance
   return Object.keys(lb).length > 0 ? lb : undefined;
 }
 
+interface ParsedTicketFragment {
+  code?: string;
+  count?: number;
+  unitEur?: number;
+  totalEur?: number;
+  rateLabel?: string;
+  isUnitOnlyOrAmbiguous?: boolean;
+  isExplicitUnitMention?: boolean;
+}
+
+const TICKET_KEYWORD_RX =
+  /\bticket\b|\bbuon[oi]\s*past|\bindennit[aà]\s*mensa\b/;
+const TICKET_EXCLUDE_RX =
+  /\b(trattenut|recuper|addebit|storno|rimborso\s+ticket\s+non)\b/;
+const TICKET_THRESHOLD_NOTE_RX =
+  /\b(?:fino\s*a|limite|soglia|franchigia|massimale|esente\s+fino|esenzione)\b/;
+const NON_TICKET_ADJACENT_ROW_RX =
+  /\b(?:stipendio|paga\s*base|minimo|contingenza|superminimo|irpef|inps|f\.?\s*a\.?\s*p\.?|ivs|t\.?\s*f\.?\s*r\.?|t\.?\s*f\.?\s*s\.?|addiz|detraz|totale\s+(?:competenze|trattenute|netto)|netto\s+(?:a|da)\s+pagare|imponibile|trattenut|ferie|r\.?\s*o\.?\s*l\.?|p\.?\s*a\.?\s*r\.?|metasalute|cometa|espero)\b/;
+
 function extractTicketFromTextFragment(
   rawLine: string,
   norm: string
-): { count?: number; unitEur?: number; totalEur?: number; rateLabel?: string } | null {
-  if (!/\bticket\b|\bbuon[oi]\s*past|\bindennit[aà]\s*mensa\b/.test(norm)) return null;
-  if (/\b(trattenut|recuper|addebit|storno)\b/.test(norm)) return null;
+): ParsedTicketFragment | null {
+  if (!TICKET_KEYWORD_RX.test(norm)) return null;
+  if (TICKET_EXCLUDE_RX.test(norm)) return null;
 
-  // Match 5-decimal unit compensation (e.g. "7,00000") and 2-decimal amounts
-  const fiveDecM = rawLine.match(/\b(\d{1,2},\d{4,5})\b/);
-  const fiveDecUnit = fiveDecM
-    ? Math.round(Number(fiveDecM[1].replace(',', '.')) * 100) / 100
-    : undefined;
-
-  const twoDecTokens = (
-    rawLine.match(
-      /(?<![\d.,])(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,5},\d{2}|\d{1,5}\.\d{2})(?!\d)/g
-    ) || []
-  )
-    .map((t) => parseItalianEuroNumber(t))
-    .filter((v): v is number => v !== null && v > 0 && v < 10_000);
-
-  // Also capture integer ticket day count written next to gg/giorni/buoni/ticket/x
-  const bareDayM = rawLine.match(/\b(\d{1,2})\s*(?:gg|giorni|buon[oi]|ticket|[×x])\b/i);
-  const bareDayCount = bareDayM ? Number(bareDayM[1]) : undefined;
-
-  // Example: "0 0 2308 TICKET PASTO E 147,00 21,00 7,00000"
-  let count: number | undefined;
-  let unitEur = fiveDecUnit;
-  let totalEur: number | undefined;
-
-  if (unitEur && unitEur >= 1 && unitEur <= 25) {
-    // Check which 2-dec token matches integer day count (1..31) and which matches count * unitEur
-    const possibleCount = twoDecTokens.find(
-      (v) => v >= 1 && v <= 35 && Math.abs(v - Math.round(v)) < 0.01 && Math.abs(v - unitEur!) > 0.05
+  const isExplicitUnitMention =
+    /\b(?:valore(?:\s+(?:unitario|nominale))?|importo\s+unitario|cad\.?|cadauno|l['’]?uno|al\s+(?:giorno|ticket|buono))\b/.test(
+      norm
     );
-    if (possibleCount) count = Math.round(possibleCount);
-    else if (bareDayCount && bareDayCount >= 1 && bareDayCount <= 35) count = bareDayCount;
-    const possibleTotal = twoDecTokens.find((v) =>
-      count ? Math.abs(v - count * unitEur!) <= 0.5 : v > 35
+  const hasExplicitCountCue =
+    /\b\d{1,2}\s*(?:gg\.?|giorn[oi]|buon[oi]|ticket|past[oi]|[×x*])\b/i.test(norm) ||
+    /\b(?:n\.?|nr\.?|num\.?|q\.?\s*t[aà]\.?|quantit[aà]|spettant[ei]|maturat[ei]|erogat[ei])\s*[:=\-]?\s*\d{1,2}\b/i.test(
+      norm
     );
-    totalEur = possibleTotal ?? (count ? Math.round(count * unitEur * 100) / 100 : undefined);
-  } else if (twoDecTokens.length >= 2) {
-    const sorted = [...twoDecTokens].sort((a, b) => a - b);
-    const smallUnit = sorted.find((v) => v >= 2 && v <= 15);
-    const dayCount =
-      sorted.find((v) => v >= 1 && v <= 35 && v !== smallUnit && Math.abs(v - Math.round(v)) < 0.01) ??
-      (bareDayCount && bareDayCount >= 1 && bareDayCount <= 35 ? bareDayCount : undefined);
-    const bigTotal = sorted[sorted.length - 1];
-    if (smallUnit && dayCount && Math.abs(smallUnit * dayCount - bigTotal) <= 1) {
-      unitEur = smallUnit;
-      count = Math.round(dayCount);
-      totalEur = bigTotal;
-    } else {
-      totalEur = bigTotal;
-      if (smallUnit && smallUnit !== bigTotal) unitEur = smallUnit;
-      if (dayCount && !count) count = Math.round(dayCount);
+
+  if (TICKET_THRESHOLD_NOTE_RX.test(norm) && !hasExplicitCountCue) {
+    return null;
+  }
+
+  // Strip Zucchetti flags ("0 0 ") and leading 3-5 digit or alphanumeric item code ("2308 ")
+  const withoutFlags = rawLine
+    .replace(/^(?:[0-2]\s+){1,2}(?=[A-Z]?\d{2,5}\b)/, '')
+    .trim();
+  const codeM = withoutFlags.match(/^([A-Z]{1,3}\d{2,5}|\d{3,5}|0\d{2,4})\s+(?=[A-Za-zÀ-ü])/);
+  const code = codeM ? codeM[1] : undefined;
+  const bodyLine = codeM ? withoutFlags.slice(codeM[0].length).trim() : withoutFlags;
+
+  // Mask dates, MM/YYYY periods, years, and percentages before parsing numbers
+  const scanLine = bodyLine
+    .replace(/\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}\b/g, ' ')
+    .replace(/\b(?:0?[1-9]|1[0-2])[\/\-.]20[1-3]\d\b/g, ' ')
+    .replace(/\b20[1-3]\d[\/\-.](?:0?[1-9]|1[0-2])\b/g, ' ')
+    .replace(/\b20[1-3]\d\b/g, ' ')
+    .replace(/\b\d+(?:[.,]\d+)?\s*%/g, ' ');
+
+  let maskedScan = scanLine;
+
+  // 1) High-precision unit / total numbers (3..5 decimals, e.g. "7,00000" or "147,000")
+  let highDecUnit: number | undefined;
+  const highDecTotals: number[] = [];
+  maskedScan = maskedScan.replace(/\b(\d{1,5}[.,]\d{3,5})\b/g, (full) => {
+    const val = Math.round(Number(full.replace(',', '.')) * 100) / 100;
+    if (Number.isFinite(val)) {
+      if (val >= 1.5 && val <= 20 && highDecUnit === undefined) {
+        highDecUnit = val;
+      } else if (val > 20 && val < 10_000) {
+        highDecTotals.push(val);
+      }
     }
-  } else if (twoDecTokens.length === 1) {
-    totalEur = twoDecTokens[0];
-    if (bareDayCount && bareDayCount >= 1 && bareDayCount <= 35) {
-      count = bareDayCount;
-      const impliedUnit = Math.round((totalEur / count) * 100) / 100;
-      if (impliedUnit >= 2 && impliedUnit <= 20) unitEur = impliedUnit;
+    return ' ';
+  });
+
+  // 2) Standard 1- or 2-decimal monetary/quantity tokens (e.g. "147,00", "21,00", "7,00", "7,5")
+  const twoDecTokens: number[] = [];
+  maskedScan = maskedScan.replace(
+    /(?<![\d.,])(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d{1,5},\d{1,2}|\d{1,5}\.\d{2})(?!\d)/g,
+    (full) => {
+      const val = parseItalianEuroNumber(full);
+      if (val !== null && val > 0 && val < 10_000) {
+        twoDecTokens.push(val);
+      }
+      return ' ';
+    }
+  );
+
+  // 3) Explicit multiplication syntax ("21 x 7", "21 × 7,00", "7,00 x 21")
+  let multCount: number | undefined;
+  let multUnit: number | undefined;
+  const multM1 = scanLine.match(
+    /\b(\d{1,2})\s*[×x*]\s*(?:€\s*)?(\d{1,2}(?:[.,]\d{1,5})?)\b/i
+  );
+  const multM2 = !multM1
+    ? scanLine.match(
+        /(?:€\s*)?(\d{1,2}(?:[.,]\d{1,5})?)\s*[×x*]\s*(\d{1,2})\b/i
+      )
+    : null;
+  if (multM1) {
+    const c = Number(multM1[1]);
+    const u = Math.round(Number(multM1[2].replace(',', '.')) * 100) / 100;
+    if (c >= 1 && c <= 35 && u >= 1.5 && u <= 20) {
+      multCount = c;
+      multUnit = u;
+    }
+  } else if (multM2) {
+    const u = Math.round(Number(multM2[1].replace(',', '.')) * 100) / 100;
+    const c = Number(multM2[2]);
+    if (c >= 1 && c <= 35 && u >= 1.5 && u <= 20) {
+      multCount = c;
+      multUnit = u;
     }
   }
 
-  if (totalEur === undefined && (!count || !unitEur)) return null;
+  // 4) Explicit integer euro mentions without decimals ("da 7 euro", "€ 7", "7 €", "valore 7")
+  let explicitIntUnitEur: number | undefined;
+  let explicitIntTotalEur: number | undefined;
+  const applyExplicitIntAmount = (rawNum: string, allowTotal: boolean) => {
+    const v = Number(rawNum);
+    if (!Number.isFinite(v) || v <= 0 || v >= 10_000) return;
+    if (v >= 2 && v <= 20 && explicitIntUnitEur === undefined) {
+      explicitIntUnitEur = v;
+    } else if (allowTotal && v > 20 && explicitIntTotalEur === undefined) {
+      explicitIntTotalEur = v;
+    }
+  };
+  maskedScan = maskedScan
+    .replace(/(?:€|eur(?:o)?)\s*(\d{1,4})\b(?![.,]\d)/gi, (_m, n) => {
+      applyExplicitIntAmount(n, true);
+      return ' ';
+    })
+    .replace(/\b(\d{1,4})\s*(?:€|eur(?:o)?)\b/gi, (_m, n) => {
+      applyExplicitIntAmount(n, true);
+      return ' ';
+    })
+    .replace(
+      /\bda\s+(?:€\s*)?(\d{1,2})\s*(?:€|eur(?:o)?|cad\.?|cadauno|l['’]?uno)?\b(?![.,]\d)/gi,
+      (_m, n) => {
+        applyExplicitIntAmount(n, false);
+        return ' ';
+      }
+    )
+    .replace(
+      /\b(?:valore(?:\s+(?:unitario|nominale))?|importo(?:\s+unitario)?|quota)\s*[:=\-]?\s*(?:€\s*)?(\d{1,2})\b(?![.,]\d)/gi,
+      (_m, n) => {
+        applyExplicitIntAmount(n, false);
+        return ' ';
+      }
+    );
+
+  // 5) Count detection (tagged, labelled, or standalone integer 1..35)
+  const taggedCountM = scanLine.match(
+    /\b(\d{1,2})\s*(?:gg\.?|giorn[oi]|buon[oi](?:\s*past[oi])?|ticket(?:\s*past[oi])?|past[oi]|pz\.?|pezz[oi]|[×x*])\b/i
+  );
+  const labelledCountM = scanLine.match(
+    /\b(?:n\.?|nr\.?|num\.?|numero|q\.?\s*t[aà]\.?|quantit[aà]|spettant[ei]|maturat[ei]|erogat[ei]|assegnat[ei]|riconosciut[ei]|totale\s+(?:buoni|ticket)|giorn[oi]|gg\.?)\s*[:=\-]?\s*(\d{1,2})(?:[.,]00)?\b/i
+  );
+  const explicitCountCandidate =
+    multCount ??
+    (taggedCountM ? Number(taggedCountM[1]) : undefined) ??
+    (labelledCountM ? Number(labelledCountM[1]) : undefined);
+  const explicitCount =
+    explicitCountCandidate && explicitCountCandidate >= 1 && explicitCountCandidate <= 35
+      ? explicitCountCandidate
+      : undefined;
+
+  const remainingInts = (maskedScan.match(/\b\d{1,2}\b/g) || [])
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n >= 1 && n <= 35);
+
+  let count = explicitCount;
+  let unitEur = highDecUnit ?? multUnit ?? explicitIntUnitEur;
+
+  if (!count && remainingInts.length === 1) {
+    // Do not confuse a lone unit integer when unitEur isn't known yet unless it looks like day count (>15) or we already have unitEur
+    if (unitEur !== undefined || twoDecTokens.length > 0 || remainingInts[0] > 15) {
+      count = remainingInts[0];
+    }
+  } else if (!count && remainingInts.length >= 2 && unitEur === undefined) {
+    // e.g. "TICKET PASTO 21 7" -> larger in 10..35 is count, 2..15 is unit
+    const sortedInts = [...remainingInts].sort((a, b) => a - b);
+    const possibleU = sortedInts.find((v) => v >= 2 && v <= 15);
+    const possibleC = [...sortedInts].reverse().find((v) => v >= 1 && v <= 35 && v !== possibleU);
+    if (possibleU && possibleC && possibleC > possibleU) {
+      unitEur = possibleU;
+      count = possibleC;
+    }
+  }
+
+  const allAmounts = [
+    ...twoDecTokens,
+    ...highDecTotals,
+    ...(explicitIntTotalEur ? [explicitIntTotalEur] : []),
+  ];
+
+  let totalEur: number | undefined;
+  let isUnitOnlyOrAmbiguous = false;
+
+  if (unitEur !== undefined) {
+    // Check if a 2-decimal token holds integer days (e.g. Zucchetti "21,00")
+    if (!count) {
+      const twoDecCount = twoDecTokens.find(
+        (v) =>
+          v >= 1 &&
+          v <= 35 &&
+          Math.abs(v - Math.round(v)) < 0.01 &&
+          Math.abs(v - unitEur!) > 0.05
+      );
+      if (twoDecCount) count = Math.round(twoDecCount);
+    }
+
+    if (count) {
+      const matchingTotal = allAmounts.find(
+        (v) =>
+          v > 15 &&
+          Math.abs(v - count! * unitEur!) <= Math.max(0.8, count! * 0.05)
+      );
+      totalEur = matchingTotal ?? Math.round(count * unitEur * 100) / 100;
+    } else {
+      const largeTotal = allAmounts.find((v) => v > 15 && v > unitEur! * 1.4);
+      if (largeTotal) {
+        totalEur = largeTotal;
+        const implied = largeTotal / unitEur;
+        if (
+          Math.abs(implied - Math.round(implied)) <= 0.05 &&
+          implied >= 1 &&
+          implied <= 35
+        ) {
+          count = Math.round(implied);
+        }
+      } else {
+        // Only unit price was present on this line (e.g. "7,00000" or "da € 7,00" with count elsewhere)
+        totalEur = unitEur;
+        isUnitOnlyOrAmbiguous = true;
+      }
+    }
+  } else if (allAmounts.length >= 2) {
+    const sorted = [...allAmounts].sort((a, b) => a - b);
+    const smallUnit = sorted.find((v) => v >= 2 && v <= 15);
+    const largeCandidate = sorted[sorted.length - 1];
+
+    // Check explicit or tabular count * unit = total
+    let matchedCount: number | undefined = count;
+    if (!matchedCount) {
+      matchedCount = sorted.find(
+        (v) =>
+          v >= 1 &&
+          v <= 35 &&
+          v !== smallUnit &&
+          v !== largeCandidate &&
+          Math.abs(v - Math.round(v)) < 0.01
+      );
+      if (matchedCount) matchedCount = Math.round(matchedCount);
+    }
+
+    if (
+      smallUnit &&
+      matchedCount &&
+      largeCandidate > 15 &&
+      Math.abs(smallUnit * matchedCount - largeCandidate) <= Math.max(1, matchedCount * 0.05)
+    ) {
+      unitEur = smallUnit;
+      count = matchedCount;
+      totalEur = largeCandidate;
+    } else if (
+      smallUnit &&
+      !matchedCount &&
+      largeCandidate > 20 &&
+      Math.abs(largeCandidate / smallUnit - Math.round(largeCandidate / smallUnit)) <= 0.05 &&
+      Math.round(largeCandidate / smallUnit) >= 2 &&
+      Math.round(largeCandidate / smallUnit) <= 35
+    ) {
+      unitEur = smallUnit;
+      count = Math.round(largeCandidate / smallUnit);
+      totalEur = largeCandidate;
+    } else if (
+      smallUnit &&
+      sorted.length === 2 &&
+      Math.abs(largeCandidate - Math.round(largeCandidate)) < 0.01 &&
+      largeCandidate >= 1 &&
+      largeCandidate <= 35 &&
+      (matchedCount === Math.round(largeCandidate) ||
+        (!matchedCount && largeCandidate >= 10 && Math.abs(largeCandidate % smallUnit) > 0.05) ||
+        (!matchedCount && largeCandidate >= 12))
+    ) {
+      // E.g. ["7,00", "21,00"] where 21,00 is quantity and 147,00 total was omitted!
+      unitEur = smallUnit;
+      count = Math.round(largeCandidate);
+      totalEur = Math.round(unitEur * count * 100) / 100;
+    } else if (smallUnit && count && count >= 2) {
+      unitEur = smallUnit;
+      totalEur =
+        largeCandidate > 15 && Math.abs(largeCandidate - count * smallUnit) <= 1.5
+          ? largeCandidate
+          : Math.round(count * smallUnit * 100) / 100;
+    } else {
+      totalEur = largeCandidate;
+      if (smallUnit && smallUnit !== largeCandidate) unitEur = smallUnit;
+      if (matchedCount && !count) count = matchedCount;
+    }
+  } else if (allAmounts.length === 1) {
+    const v = allAmounts[0];
+    if (count && count >= 2) {
+      if (v >= 2 && v <= 15) {
+        // CRITICAL: with 21 vouchers and single decimal "7,00", 7,00 is the UNIT price -> total is 147,00!
+        unitEur = v;
+        totalEur = Math.round(count * v * 100) / 100;
+      } else {
+        totalEur = v;
+        const impliedUnit = Math.round((totalEur / count) * 100) / 100;
+        if (impliedUnit >= 2 && impliedUnit <= 15) unitEur = impliedUnit;
+      }
+    } else if (count === 1) {
+      totalEur = v;
+      if (v >= 2 && v <= 15) unitEur = v;
+    } else if (v > 15) {
+      totalEur = v;
+    } else if (v >= 2 && v <= 15) {
+      // Single small unit-sized value (e.g. "7,00") without count on this line -> mark ambiguous!
+      unitEur = v;
+      totalEur = v;
+      isUnitOnlyOrAmbiguous = true;
+    } else {
+      totalEur = v;
+    }
+  }
+
+  if (totalEur === undefined && count === undefined && unitEur === undefined) return null;
+
   if (totalEur === undefined && count && unitEur) {
     totalEur = Math.round(count * unitEur * 100) / 100;
   }
+
+  const resolvedUnit = unitEur;
   const rateLabel =
-    count && unitEur
-      ? `${count} × ${unitEur.toFixed(2).replace('.', ',')} €`
+    count && resolvedUnit
+      ? `${count} × ${resolvedUnit.toFixed(2).replace('.', ',')} €`
       : count
         ? `${count} buoni`
+        : resolvedUnit && !isUnitOnlyOrAmbiguous
+          ? `${resolvedUnit.toFixed(2).replace('.', ',')} €/buono`
+          : undefined;
+
+  return {
+    ...(code ? { code } : {}),
+    count,
+    unitEur: resolvedUnit,
+    totalEur,
+    rateLabel,
+    isUnitOnlyOrAmbiguous: isUnitOnlyOrAmbiguous || isExplicitUnitMention,
+    isExplicitUnitMention,
+  };
+}
+
+function collectTicketFragmentsFromLines(lines: string[]): ParsedTicketFragment[] {
+  const fragments: ParsedTicketFragment[] = [];
+  const seenKeys = new Set<string>();
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    const norm = rawLine.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    if (!TICKET_KEYWORD_RX.test(norm) || TICKET_EXCLUDE_RX.test(norm)) continue;
+
+    let parsed = extractTicketFromTextFragment(rawLine, norm);
+
+    // If current line missed count or total (or only saw an ambiguous small amount like "7,00"),
+    // inspect immediate continuation lines (e.g. split table cells or multi-line cell).
+    const needsMoreContext =
+      !parsed ||
+      parsed.totalEur === undefined ||
+      parsed.isUnitOnlyOrAmbiguous ||
+      !parsed.count;
+
+    if (needsMoreContext) {
+      const candidateMerges: string[] = [];
+      if (i + 1 < lines.length) {
+        const nextNorm = lines[i + 1]
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        if (!NON_TICKET_ADJACENT_ROW_RX.test(nextNorm)) {
+          candidateMerges.push(`${rawLine} ${lines[i + 1]}`);
+          if (i + 2 < lines.length) {
+            const next2Norm = lines[i + 2]
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase();
+            if (!NON_TICKET_ADJACENT_ROW_RX.test(next2Norm) && /^[\d\s.,€x×*]+$/.test(nextNorm)) {
+              candidateMerges.push(`${rawLine} ${lines[i + 1]} ${lines[i + 2]}`);
+            }
+          }
+        }
+      }
+      if (i - 1 >= 0) {
+        const prevNorm = lines[i - 1]
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        if (
+          !NON_TICKET_ADJACENT_ROW_RX.test(prevNorm) &&
+          /^[\d\s.,€x×*]{1,24}$/.test(prevNorm)
+        ) {
+          candidateMerges.push(`${lines[i - 1]} ${rawLine}`);
+        }
+      }
+
+      for (const merged of candidateMerges) {
+        const mergedNorm = merged
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        const mergedParsed = extractTicketFromTextFragment(merged, mergedNorm);
+        if (
+          mergedParsed &&
+          ((mergedParsed.count && (!parsed?.count || mergedParsed.count > parsed.count)) ||
+            (!mergedParsed.isUnitOnlyOrAmbiguous &&
+              typeof mergedParsed.totalEur === 'number' &&
+              mergedParsed.totalEur > (parsed?.totalEur || 0)))
+        ) {
+          parsed = mergedParsed;
+          break;
+        }
+      }
+    }
+
+    if (!parsed) continue;
+    const key = `${parsed.code || ''}|${parsed.count || 0}|${parsed.unitEur?.toFixed(2) || ''}|${parsed.totalEur?.toFixed(2) || ''}|${parsed.isUnitOnlyOrAmbiguous ? 'u' : 'c'}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    fragments.push(parsed);
+  }
+
+  return fragments;
+}
+
+function resolvePayslipMealVouchersFromLines(lines: string[]): {
+  mealVouchersCount?: number;
+  mealVoucherUnitEur?: number;
+  mealVouchersTotalEur?: number;
+  rateLabel?: string;
+  code?: string;
+} {
+  const fragments = collectTicketFragmentsFromLines(lines);
+  if (fragments.length === 0) return {};
+
+  const completeGrants = fragments.filter(
+    (f) => typeof f.totalEur === 'number' && f.totalEur > 0 && !f.isUnitOnlyOrAmbiguous
+  );
+  const countOnly = fragments.filter((f) => typeof f.count === 'number' && f.count > 0 && !f.totalEur);
+  const unitOrAmbiguous = fragments.filter((f) => f.isUnitOnlyOrAmbiguous);
+
+  let mealVouchersTotalEur: number | undefined;
+  let mealVouchersCount: number | undefined;
+  let mealVoucherUnitEur: number | undefined;
+  let code: string | undefined;
+
+  if (completeGrants.length > 0) {
+    for (const g of completeGrants) {
+      mealVouchersTotalEur =
+        Math.round(((mealVouchersTotalEur || 0) + (g.totalEur || 0)) * 100) / 100;
+      if (g.count) mealVouchersCount = (mealVouchersCount || 0) + g.count;
+      if (g.unitEur && !mealVoucherUnitEur) mealVoucherUnitEur = g.unitEur;
+      if (g.code && !code) code = g.code;
+    }
+    if (!mealVouchersCount && countOnly.length > 0) {
+      mealVouchersCount = countOnly[0].count;
+    }
+    if (!mealVoucherUnitEur && unitOrAmbiguous.length > 0) {
+      mealVoucherUnitEur = unitOrAmbiguous.find((u) => u.unitEur)?.unitEur;
+    }
+    if (!mealVouchersCount && mealVouchersTotalEur && mealVoucherUnitEur) {
+      const implied = mealVouchersTotalEur / mealVoucherUnitEur;
+      if (Math.abs(implied - Math.round(implied)) <= 0.05 && implied >= 1 && implied <= 35) {
+        mealVouchersCount = Math.round(implied);
+      }
+    }
+  } else {
+    const bestCount = countOnly[0]?.count ?? unitOrAmbiguous.find((f) => f.count)?.count;
+    const bestUnit = unitOrAmbiguous.find((f) => f.unitEur)?.unitEur;
+
+    if (bestCount && bestUnit) {
+      mealVouchersCount = bestCount;
+      mealVoucherUnitEur = bestUnit;
+      mealVouchersTotalEur = Math.round(bestCount * bestUnit * 100) / 100;
+      code = countOnly[0]?.code || unitOrAmbiguous[0]?.code;
+    } else {
+      const nonExplicitFallback = unitOrAmbiguous.find(
+        (f) => !f.isExplicitUnitMention && typeof f.totalEur === 'number' && f.totalEur > 0
+      );
+      if (nonExplicitFallback) {
+        mealVouchersTotalEur = nonExplicitFallback.totalEur;
+        mealVouchersCount = nonExplicitFallback.count;
+        mealVoucherUnitEur = nonExplicitFallback.unitEur;
+        code = nonExplicitFallback.code;
+      }
+    }
+  }
+
+  const rateLabel =
+    mealVouchersCount && mealVoucherUnitEur
+      ? `${mealVouchersCount} × ${mealVoucherUnitEur.toFixed(2).replace('.', ',')} €`
+      : mealVouchersCount
+        ? `${mealVouchersCount} buoni`
         : undefined;
 
-  return { count, unitEur, totalEur, rateLabel };
+  return {
+    mealVouchersCount,
+    mealVoucherUnitEur,
+    mealVouchersTotalEur,
+    rateLabel,
+    code,
+  };
 }
 
 function extractBodyLineItemsFromLines(lines: string[]): WorkPayslipLineItem[] {
@@ -1283,10 +1796,10 @@ function extractBodyLineItemsFromLines(lines: string[]): WorkPayslipLineItem[] {
     /\b(?:codice\s*fiscale|partita\s*iva|p\.?\s*iva|iban|abicab|via\s+|viale\s+|piazza\s+|pagina\s+\d|totale\s*competenze|totale\s*trattenute|totale\s*retributivo|netto\s*(?:a\s*pagare|da\s*pagare|in\s*busta|del\s*mese|cedolino)|imponibile\s*(?:inps|irpef|previdenzial|tfr|fiscale)|imp\.?\s*(?:prev\.?|inail|fisc\.?|lorda|ctr\.?\s*tfr)|ctr\.?\s*(?:prev|0,50%)|detraz\.?\s*(?:mese|prog|l\.?\s*dip|fam)|detr\.?\s*(?:l\.?\s*dip|fam|per\s*oneri)|lav\.?\s*dip\.?\s*\d|retr\.?\s*ut\.?\s*tfr|acc\.?\s*tfr|tfr\s*12\s*ap|progressiv|anno\s*precedente|ferie\s+a\.?\s*p\.?|rol\s+a\.?\s*p\.?|fondo\s*tfr|data\s*assunzione|data\s*nascita|data\s*scatti|pos\.?\s*inps|inail|sede\s*lavoro|matricola|periodo\s*di\s*paga|stampa\s*:?data|libro\s*unico|minimo\s+(?:[\d.,]+\s+)?scatti|versamento\s+in\s+c\/c|numerazione\s+unica)\b|^ccnl\b|\bccnl\s*:|^(?:ferie|p\.?\s*a\.?\s*r\.?|r\.?\s*o\.?\s*l\.?|ex[\s\-]*fest\.?)\s+[\d.,\-]+(?:\s+[\d.,\-]+){1,4}$/;
 
   const deductionRx =
-    /\b(?:trattenut|ritenut|contribut[oi]|f\.?\s*a\.?\s*p\.?|inps|ivs|fpld|irpef|imposta\s*netta|cod\.?\s*1001|addiz(?:\.|ionale\b)|ad\.?\s*le\b|det\.?\s*ne\b|sindacal|fondo\s*est|metasalute|fondo\s*cometa|fonte|cassa|mensa|acconto|pignorament|cessione|prestito|assegno\s*nucleo\s*tratt|solidariet|conguaglio\s*(?:debito|irpef)|imposta\s*sostitutiva|arr\.?\s*mese\s*preced)/;
+    /\b(?:trattenut|ritenut|contribut[oi]|f\.?\s*a\.?\s*p\.?|inps|ivs|fpld|irpef|imposta\s*netta|cod\.?\s*1001|addiz(?:\.|ionale\b)|ad\.?\s*le\b|det\.?\s*ne\b|sindacal|fondo\s*est|metasalute|fondo\s*cometa|fonte|espero|perseo|fondo\s*credito|cassa\s*unica\s*credito|opera\s*(?:di\s*)?previdenza|ex[\s\-]*inpdap|ex[\s\-]*enam|cassa|mensa|acconto|pignorament|cessione|prestito|assegno\s*nucleo\s*tratt|solidariet|conguaglio\s*(?:debito|irpef)|imposta\s*sostitutiva|arr\.?\s*mese\s*preced)/;
 
   const competenceRx =
-    /\b(?:retribuz|ordinari|straordinar|ferie|permess|rol|ex\s*fest|festivit|malattia|infortun|maternit|conged|premio|bonus|una\s*tantum|tredicesim|quattordicesim|indennit|maggioraz|rimborso|trasfert|welfare|paga\s*base|contingenza|superminimo|scatt|arretrat|lavoro\s*notturn|stipendio|arrotondamento)\b/;
+    /\b(?:retribuz|ordinari|straordinar|ferie|permess|rol|ex\s*fest|festivit|malattia|infortun|maternit|conged|premio|bonus|una\s*tantum|tredicesim|quattordicesim|indennit|maggioraz|rimborso|trasfert|welfare|paga\s*base|contingenza|superminimo|scatt|arretrat|lavoro\s*notturn|stipendio|arrotondamento|r\.?\s*p\.?\s*d\.?|i\.?\s*i\.?\s*s\.?|i\.?\s*v\.?\s*c\.?|vacanza\s*contrattuale|ore\s*eccedenti|fondo\s*(?:d['’]?\s*)?istituto|funzion[ei]\s*strumental|esame\s*(?:di\s*)?stato|compensi\s*accessori|forfettario|collaboratore\s*d(?:el\s*)?ds)\b/;
 
   const informativeRx =
     /\b(?:imponibile\s*non\s*arrotond|ult\.?\s*detrazione|ulterior[ei]\s*detrazion|c\/\s*az\.?|c\/\s*ditta|carico\s*azienda)/;
@@ -1305,21 +1818,26 @@ function extractBodyLineItemsFromLines(lines: string[]): WorkPayslipLineItem[] {
     // Strip Zucchetti optional Prev/Fisc 1-digit prefix columns before line code (e.g. "1 1 2000 STIPENDIO", "2 5817 CONTRIBUTO")
     const strippedFlagsLine = rawLine.replace(/^(?:[0-2]\s+){1,2}(?=[A-Z]?\d{3,5}\b)/, '').trim();
 
-    // Special case: Ticket / Buoni pasto row (informative benefit, often no cash Trattenute/Competenze column)
-    const ticket = extractTicketFromTextFragment(strippedFlagsLine, norm);
-    if (ticket && typeof ticket.totalEur === 'number' && ticket.totalEur > 0) {
-      const codeM = strippedFlagsLine.match(/^([A-Z]?\d{2,5})\s+/);
-      const code = codeM ? codeM[1] : undefined;
-      const dedupeKey = `${code || ''}|ticket|${ticket.totalEur}`;
-      if (!seenKey.has(dedupeKey)) {
-        seenKey.add(dedupeKey);
-        items.push({
-          ...(code ? { code } : {}),
-          description: 'TICKET PASTO (Buoni Pasto)',
-          ...(ticket.rateLabel ? { quantityOrBase: ticket.rateLabel } : {}),
-          kind: 'ticket',
-          informativeEur: ticket.totalEur,
-        });
+    // Special case: Ticket / Buoni pasto row (resolved cleanly via resolvePayslipMealVouchersFromLines)
+    if (TICKET_KEYWORD_RX.test(norm) && !TICKET_EXCLUDE_RX.test(norm)) {
+      const ticket = extractTicketFromTextFragment(strippedFlagsLine, norm);
+      if (
+        ticket &&
+        !ticket.isUnitOnlyOrAmbiguous &&
+        typeof ticket.totalEur === 'number' &&
+        ticket.totalEur > 0
+      ) {
+        const dedupeKey = `${ticket.code || ''}|ticket|${ticket.totalEur}`;
+        if (!seenKey.has(dedupeKey)) {
+          seenKey.add(dedupeKey);
+          items.push({
+            ...(ticket.code ? { code: ticket.code } : {}),
+            description: 'TICKET PASTO (Buoni Pasto)',
+            ...(ticket.rateLabel ? { quantityOrBase: ticket.rateLabel } : {}),
+            kind: 'ticket',
+            informativeEur: ticket.totalEur,
+          });
+        }
       }
       continue;
     }
@@ -1464,12 +1982,13 @@ export function parsePayslipFinancialsFromText(
       lines,
       [
         /\bnetto\s+(?:da\s+pagare|a\s+pagare|del\s+mese|in\s+busta|da\s+corrispondere|corrisposto|cedolino|stipendio)\b/,
-        /\b(?:totale|importo)\s+netto\b/,
+        /\b(?:totale|importo|stipendio)\s+netto(?:\s+(?:a\s+pagare|da\s+corrispondere|in\s+busta|del\s+mese|cedolino))?\b/,
+        /\b(?:importo|somma|totale)\s+(?:da\s+(?:pagare|corrispondere)|bonificat[oa]|liquidat[oa])\b/,
       ],
       {
         minEur: 100,
         maxEur: 35_000,
-        excludePatterns: [/imponibil/, /irpef\s+nett/, /imposta\s+nett/, /progressiv/, /anno\s+preced/],
+        excludePatterns: [/imponibil/, /irpef\s+nett/, /imposta\s+nett/, /trattenut.*nett/, /ritenut.*nett/, /progressiv/, /anno\s+preced/],
         allowBefore: true,
       }
     ) ??
@@ -1477,13 +1996,14 @@ export function parsePayslipFinancialsFromText(
       lines,
       [
         /\bnetto\s+(?:da\s+pagare|del\s+mese|a\s+pagare|in\s+busta|da\s+corrispondere|corrisposto|cedolino|stipendio)\b/,
-        /\b(?:totale|importo)\s+netto\b/,
+        /\b(?:totale|importo|stipendio)\s+netto(?:\s+(?:a\s+pagare|da\s+corrispondere|in\s+busta|del\s+mese|cedolino))?\b/,
+        /\b(?:importo|somma|totale)\s+(?:da\s+(?:pagare|corrispondere)|bonificat[oa]|liquidat[oa])\b/,
         /\bbonifico\b.*\bnetto\b|\bnetto\s+bonifico\b/,
         /\bnetto\s+mese\b/,
         /\bnetto\b/,
       ],
-      [/imponibil/, /irpef\s+nett/, /imposta\s+nett/, /progressiv/, /anno\s+preced/, /netto\s+a\s+credito/],
-      { minEur: 100, maxEur: 35_000, preferSmallerMultiple: false }
+      [/imponibil/, /irpef\s+nett/, /imposta\s+nett/, /trattenut.*nett/, /ritenut.*nett/, /progressiv/, /anno\s+preced/, /netto\s+a\s+credito/],
+      { minEur: 100, maxEur: 35_000, preferLarger: true }
     );
 
   // Check Zucchetti footer row: "Totale  650,61  2622,61"
@@ -1639,7 +2159,7 @@ export function parsePayslipFinancialsFromText(
     lineItems
       .filter((li) =>
         li.trattenuteEur &&
-        /\bf\.?\s*a\.?\s*p\.?\b|\bivs\b|\bfpld\b|\bcontribut[oi]\s*inps\b|\binps\s*(?:c\/dip|dipendente)/i.test(
+        /\bf\.?\s*a\.?\s*p\.?\b|\bivs\b|\bfpld\b|\bcontribut[oi]\s*inps\b|\binps\s*(?:c\/dip|dipendente)|\bex[\s\-]*inpdap\b|\bopera\s*(?:di\s*)?previdenza\b|\bfondo\s*credito\b|\bcassa\s*pensioni\b|\bctps\b/i.test(
           li.description
         )
       )
@@ -1652,7 +2172,7 @@ export function parsePayslipFinancialsFromText(
       lines,
       [
         /\bcontributo\s+f\.?\s*a\.?\s*p\.?\b/,
-        /\b(?:totale\s+)?(?:contributi|trattenute|ritenute)\s+(?:inps|previdenziali|ivs|fpld)\b/,
+        /\b(?:totale\s+)?(?:contributi|trattenute|ritenute)\s+(?:inps|previdenziali|ivs|fpld|ex[\s\-]*inpdap)\b/,
         /\bcontributo\s+ivs\b/,
         /\binps\s+(?:c\/dip|dipendente|lavoratore)\b/,
       ],
@@ -1665,6 +2185,7 @@ export function parsePayslipFinancialsFromText(
       /\bacc\.?\s*t\.?\s*f\.?\s*r\.?\s*mese\b/,
       /\bquota\s+t\.?f\.?r\.?(?:\s+mese)?\b/,
       /\bt\.?f\.?r\.?\s+(?:maturato|del\s+mese|mese|accantonato)\b/,
+      /\bacc\.?\s*t\.?\s*f\.?\s*s\.?\b/,
     ],
     {
       minEur: 10,
@@ -1686,26 +2207,68 @@ export function parsePayslipFinancialsFromText(
 
   const overtimeEur = pickBestMonthlyValue(
     lines,
-    [/\b(?:lavoro\s+)?straordinari[oa]?\b/, /\bpremio\s+(?:di\s+)?risultato\b/, /\buna\s+tantum\b/],
-    [/maggiorazion.*ferie/, /residu/],
+    [
+      /\b(?:lavoro\s+)?straordinari[oa]?\b/,
+      /\bpremio\s+(?:di\s+)?risultato\b/,
+      /\buna\s+tantum\b/,
+      /\bf\.?\s*i\.?\s*s\.?\b/,
+      /\bfondo\s*(?:d['’]?\s*)?istituto\b/,
+      /\bore\s*eccedenti\b/,
+      /\bfunzion[ei]\s*strumental/,
+      /\besame\s*(?:di\s*)?stato\b/,
+      /\bcompensi\s*accessori\b/,
+      /\barretrati\b/,
+    ],
+    [/maggiorazion.*ferie/, /residu/, /r\.?\s*p\.?\s*d\.?/, /i\.?\s*i\.?\s*s\.?/, /i\.?\s*v\.?\s*c\.?/],
     { minEur: 5, maxEur: 15_000, preferSmallerMultiple: true }
   );
 
-  // Ticket / Buoni Pasto summary (deduplicated across denseText + textContent)
-  let mealVouchersCount: number | undefined;
-  let mealVoucherUnitEur: number | undefined;
-  let mealVouchersTotalEur: number | undefined;
-  const seenTicketKeys = new Set<string>();
-  for (const rawLine of lines) {
-    const norm = rawLine.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const t = extractTicketFromTextFragment(rawLine, norm);
-    if (t && typeof t.totalEur === 'number' && t.totalEur > 0) {
-      const ticketKey = `${t.totalEur.toFixed(2)}|${t.count || 0}|${t.unitEur?.toFixed(2) || ''}`;
-      if (seenTicketKeys.has(ticketKey)) continue;
-      seenTicketKeys.add(ticketKey);
-      mealVouchersTotalEur = Math.round(((mealVouchersTotalEur || 0) + t.totalEur) * 100) / 100;
-      if (t.count) mealVouchersCount = (mealVouchersCount || 0) + t.count;
-      if (t.unitEur && !mealVoucherUnitEur) mealVoucherUnitEur = t.unitEur;
+  // Ticket / Buoni Pasto summary: resolve textContent and denseText independently so we never double-sum duplicates
+  const splitNonEmptyLines = (txt: string) =>
+    txt
+      .split(/\r?\n+/)
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter((l) => l.length > 0);
+  const stdLines = splitNonEmptyLines(textContent);
+  const denseLines = docHint?.denseText ? splitNonEmptyLines(docHint.denseText) : [];
+  const stdTicketRes = resolvePayslipMealVouchersFromLines(stdLines);
+  const denseTicketRes =
+    denseLines.length > 0 ? resolvePayslipMealVouchersFromLines(denseLines) : {};
+
+  const scoreTicketRes = (r: ReturnType<typeof resolvePayslipMealVouchersFromLines>) => {
+    let s = 0;
+    if (typeof r.mealVouchersTotalEur === 'number' && r.mealVouchersTotalEur > 0) s += 10;
+    if (typeof r.mealVouchersTotalEur === 'number' && r.mealVouchersTotalEur > 15) s += 10;
+    if (typeof r.mealVouchersCount === 'number' && r.mealVouchersCount > 0) s += 6;
+    if (typeof r.mealVoucherUnitEur === 'number' && r.mealVoucherUnitEur > 0) s += 4;
+    return s;
+  };
+  const chosenTickets =
+    scoreTicketRes(denseTicketRes) > scoreTicketRes(stdTicketRes)
+      ? denseTicketRes
+      : stdTicketRes;
+
+  const mealVouchersCount = chosenTickets.mealVouchersCount;
+  const mealVoucherUnitEur = chosenTickets.mealVoucherUnitEur;
+  const mealVouchersTotalEur = chosenTickets.mealVouchersTotalEur;
+
+  // Keep lineItems 'ticket' rows aligned with the resolved monthly meal voucher summary
+  if (typeof mealVouchersTotalEur === 'number' && mealVouchersTotalEur > 0) {
+    const firstTicketIdx = lineItems.findIndex((li) => li.kind === 'ticket');
+    const cleanTicketItem: WorkPayslipLineItem = {
+      ...(chosenTickets.code ? { code: chosenTickets.code } : {}),
+      description: 'TICKET PASTO (Buoni Pasto)',
+      ...(chosenTickets.rateLabel ? { quantityOrBase: chosenTickets.rateLabel } : {}),
+      kind: 'ticket',
+      informativeEur: mealVouchersTotalEur,
+    };
+    for (let idx = lineItems.length - 1; idx >= 0; idx--) {
+      if (lineItems[idx].kind === 'ticket') lineItems.splice(idx, 1);
+    }
+    if (firstTicketIdx >= 0) {
+      lineItems.splice(Math.min(firstTicketIdx, lineItems.length), 0, cleanTicketItem);
+    } else {
+      lineItems.push(cleanTicketItem);
     }
   }
 
@@ -1855,6 +2418,8 @@ export function parsePayslipFinancialsFromText(
         ? docHint.provider
         : 'Datore di Lavoro';
 
+  const cfIdentity = extractBirthGenderFromCodiceFiscale(combinedText, meta.holder);
+
   return {
     holder: meta.holder,
     year: meta.year,
@@ -1884,6 +2449,8 @@ export function parsePayslipFinancialsFromText(
     ytdGrossEur,
     ytdInpsEur,
     ytdIrpefEur,
+    birthYear: cfIdentity.birthYear,
+    gender: cfIdentity.gender,
     contractType,
     ccnlName,
     level,
@@ -1954,6 +2521,22 @@ export function computeLockedProfileFromPayslips(
   for (const p of certifiedNewestFirst) {
     const label = formatPayslipPeriodLabel(p);
 
+    if (!lockedFields.birthYear && typeof p.birthYear === 'number' && p.birthYear >= 1945) {
+      effectiveProfile.birthYear = p.birthYear;
+      lockedFields.birthYear = {
+        value: p.birthYear,
+        sourceLabel: `${label} (Codice Fiscale)`,
+        sourceDocId: p.sourceDocId,
+      };
+    }
+    if (!lockedFields.gender && (p.gender === 'M' || p.gender === 'F')) {
+      effectiveProfile.gender = p.gender;
+      lockedFields.gender = {
+        value: p.gender,
+        sourceLabel: `${label} (Codice Fiscale)`,
+        sourceDocId: p.sourceDocId,
+      };
+    }
     if (!lockedFields.companyName && p.company && p.company !== 'Datore di Lavoro') {
       effectiveProfile.companyName = p.company;
       lockedFields.companyName = { value: p.company, sourceLabel: label, sourceDocId: p.sourceDocId };
@@ -2018,6 +2601,21 @@ export function computeLockedProfileFromPayslips(
         sourceDocId: p.sourceDocId,
       };
     }
+  }
+
+  if (!lockedFields.workStartYear && baseProfile.inpsSourceDocId && baseProfile.workStartYear >= 1965) {
+    lockedFields.workStartYear = {
+      value: baseProfile.workStartYear,
+      sourceLabel: baseProfile.inpsSourceDocLabel || 'Estratto Conto INPS',
+      sourceDocId: baseProfile.inpsSourceDocId,
+    };
+  }
+  if (!lockedFields.fondoPensioneName && baseProfile.fondoSourceDocId && baseProfile.fondoPensioneName) {
+    lockedFields.fondoPensioneName = {
+      value: baseProfile.fondoPensioneName,
+      sourceLabel: baseProfile.fondoSourceDocLabel || 'Prospetto Fondo Pensione',
+      sourceDocId: baseProfile.fondoSourceDocId,
+    };
   }
 
   return { effectiveProfile, lockedFields };
@@ -2118,6 +2716,27 @@ export function estimateRalFromMonthlyNet(monthlyNetEur: number, mensilitaCount:
   return Math.round(annualNet * grossFactor);
 }
 
+export function isTeacherPaProfile(
+  profile: Pick<WorkCareerProfile, 'holder' | 'contractType' | 'ccnlName' | 'companyName'>,
+  payslips: Pick<WorkPayslipEntry, 'holder' | 'contractType' | 'ccnlName' | 'company'>[] = []
+): boolean {
+  if (profile.holder === 'roberta') return true;
+  const hay = [
+    profile.ccnlName || '',
+    profile.companyName || '',
+    ...payslips
+      .filter((p) => p.holder === profile.holder)
+      .slice(-4)
+      .flatMap((p) => [p.ccnlName || '', p.company || '']),
+  ]
+    .join(' ')
+    .toLowerCase();
+  if (/\b(?:scuola|docent|istruzione|noipa|ministero\s+(?:dell['’]?\s*)?istruz|istituto\s+comprensivo)\b/.test(hay)) {
+    return true;
+  }
+  return profile.contractType === 'pa' && !/commercio|metalmeccan/i.test(hay);
+}
+
 export interface WorkMonthlySeriesPoint {
   key: string;
   year: number;
@@ -2130,6 +2749,8 @@ export interface WorkMonthlySeriesPoint {
   inpsWorkerEur: number;
   tfrMonthEur: number;
   overtimeEur: number;
+  rpdFixedEur: number;
+  accessoriScuolaEur: number;
   mealVouchersCount: number;
   mealVoucherUnitEur: number | null;
   mealVouchersTotalEur: number;
@@ -2140,9 +2761,18 @@ export interface WorkMonthlySeriesPoint {
   entryId: string;
 }
 
+export type WorkAnnualRalSource =
+  | 'cu_cud'
+  | 'inps_estratto'
+  | 'cedolino_ytd'
+  | 'cedolino_contratto'
+  | 'cedolino_stimato'
+  | 'legacy_manual';
+
 export interface WorkAnnualSeriesPoint {
   year: number;
   ralEur: number;
+  ralSource: WorkAnnualRalSource;
   netAnnualEur: number;
   netSource: 'cedolini' | 'stima_ral' | 'legacy_manual';
   avgMonthlyNetEur: number;
@@ -2150,6 +2780,7 @@ export interface WorkAnnualSeriesPoint {
   totalInpsWorkerEur: number;
   totalInpsEmployerEur: number;
   totalTfrAccruedEur: number;
+  totalAccessoriScuolaEur: number;
   totalMealVouchersEur: number;
   totalMealVouchersCount: number;
   payslipCount: number;
@@ -2196,6 +2827,12 @@ export interface WorkScenarioComparison {
 }
 
 export interface WorkCareerAnalytics {
+  isTeacherPa: boolean;
+  cartaDocenteAnnualEur: number;
+  latestRpdFixedEur: number | null;
+  totalAccessoriScuolaEur: number;
+  latestAccessoriScuolaEur: number | null;
+  currentYearAccessoriScuolaEur: number;
   currentYear: number;
   currentAge: number;
   yearsWorkedSinceStart: number;
@@ -2246,6 +2883,8 @@ export function computeWorkCareerAnalytics(
   profile: WorkCareerProfile,
   payslips: WorkPayslipEntry[]
 ): WorkCareerAnalytics {
+  const isTeacherPa = isTeacherPaProfile(profile, payslips);
+  const cartaDocenteAnnualEur = isTeacherPa ? 500 : 0;
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentAge = Math.max(18, currentYear - profile.birthYear);
@@ -2340,7 +2979,7 @@ export function computeWorkCareerAnalytics(
       : buoniOnlyMatch
         ? Number(buoniOnlyMatch[1])
         : undefined;
-    const vouchersUnit =
+    let vouchersUnit =
       typeof p.mealVoucherUnitEur === 'number' && p.mealVoucherUnitEur > 0
         ? Math.round(p.mealVoucherUnitEur * 100) / 100
         : parsedUnit && Number.isFinite(parsedUnit) && parsedUnit > 0
@@ -2361,7 +3000,38 @@ export function computeWorkCareerAnalytics(
           : vouchersTotal > 0 && vouchersUnit
             ? Math.round(vouchersTotal / vouchersUnit)
             : 0;
+    let resolvedVouchersTotal = vouchersTotal;
+    if (vouchersCount >= 2 && resolvedVouchersTotal > 0 && resolvedVouchersTotal <= 15) {
+      if (!vouchersUnit) vouchersUnit = resolvedVouchersTotal;
+      resolvedVouchersTotal = Math.round(vouchersCount * vouchersUnit * 100) / 100;
+    }
     const netRounded = Math.round(p.netPayEur * 100) / 100;
+    const rpdFixedFromFixed = p.fixedElements?.find((el) =>
+      /\br\.?\s*p\.?\s*d\.?\b|retrib.*prof.*doc/i.test(el.label)
+    )?.amountEur;
+    const rpdFixedFromLine = p.lineItems?.find(
+      (li) =>
+        li.competenzeEur &&
+        li.competenzeEur > 0 &&
+        /\br\.?\s*p\.?\s*d\.?\b|retrib.*prof.*doc/i.test(li.description)
+    )?.competenzeEur;
+    const rpdFixedEur =
+      Math.round(((rpdFixedFromFixed ?? rpdFixedFromLine) || 0) * 100) / 100;
+
+    const schoolAccessoryLinesSum =
+      p.lineItems
+        ?.filter(
+          (li) =>
+            li.competenzeEur &&
+            li.competenzeEur > 0 &&
+            /\bf\.?\s*i\.?\s*s\.?\b|fondo\s*(?:d['’]?\s*)?istituto|ore\s*eccedenti|funzion[ei]\s*strumental|esame\s*(?:di\s*)?stato|compensi\s*accessori|arretrati|forfettario/i.test(
+              li.description
+            )
+        )
+        .reduce((s, li) => s + (li.competenzeEur || 0), 0) || 0;
+    const accessoriScuolaEur = isTeacherPa
+      ? Math.round((schoolAccessoryLinesSum > 0 ? schoolAccessoryLinesSum : p.overtimeEur ?? 0) * 100) / 100
+      : 0;
 
     return {
       key: p.id,
@@ -2375,10 +3045,12 @@ export function computeWorkCareerAnalytics(
       inpsWorkerEur: inpsVal,
       tfrMonthEur: tfrVal,
       overtimeEur: p.overtimeEur ?? 0,
-      mealVouchersCount: vouchersCount,
-      mealVoucherUnitEur: vouchersUnit,
-      mealVouchersTotalEur: vouchersTotal,
-      totalPurchasingPowerEur: Math.round((netRounded + vouchersTotal) * 100) / 100,
+      rpdFixedEur,
+      accessoriScuolaEur,
+      mealVouchersCount: isTeacherPa ? 0 : vouchersCount,
+      mealVoucherUnitEur: isTeacherPa ? null : vouchersUnit,
+      mealVouchersTotalEur: isTeacherPa ? 0 : resolvedVouchersTotal,
+      totalPurchasingPowerEur: Math.round((netRounded + (isTeacherPa ? 0 : resolvedVouchersTotal)) * 100) / 100,
       specialTag: p.specialTag || null,
       company: p.company,
       parsedFromPdf: p.parsedFromPdf,
@@ -2397,6 +3069,12 @@ export function computeWorkCareerAnalytics(
     arr.push(m);
     payslipsByYear.set(m.year, arr);
   }
+  const rawPayslipsByYear = new Map<number, WorkPayslipEntry[]>();
+  for (const p of holderPayslips) {
+    const arr = rawPayslipsByYear.get(p.year) || [];
+    arr.push(p);
+    rawPayslipsByYear.set(p.year, arr);
+  }
 
   const allYears = Array.from(
     new Set<number>([...ralByYear.keys(), ...payslipsByYear.keys()])
@@ -2408,23 +3086,42 @@ export function computeWorkCareerAnalytics(
   >[] = allYears.map((yr) => {
     const explicit = ralByYear.get(yr);
     const rows = payslipsByYear.get(yr) || [];
+    const rawRows = rawPayslipsByYear.get(yr) || [];
     const count = rows.length;
     const sumNet = rows.reduce((s, r) => s + r.netPayEur, 0);
     const sumGross = rows.reduce((s, r) => s + r.grossPayEur, 0);
     const sumIrpef = rows.reduce((s, r) => s + r.irpefPaidEur, 0);
     const sumInps = rows.reduce((s, r) => s + r.inpsWorkerEur, 0);
     const sumTfr = rows.reduce((s, r) => s + r.tfrMonthEur, 0);
+    const sumAccessoriScuola = Math.round(rows.reduce((s, r) => s + r.accessoriScuolaEur, 0) * 100) / 100;
     const sumTicketsEur = Math.round(rows.reduce((s, r) => s + r.mealVouchersTotalEur, 0) * 100) / 100;
     const sumTicketsCount = rows.reduce((s, r) => s + r.mealVouchersCount, 0);
 
-    const avgMonthNet = count > 0 ? Math.round((sumNet / count) * 100) / 100 : 0;
+    const ordinaryRows = rows.filter((r) => r.month <= 12 && !r.specialTag);
+    const ordinaryRawRows = rawRows.filter((p) => p.month <= 12 && !p.specialTag);
+    const avgMonthNet =
+      ordinaryRows.length > 0
+        ? Math.round(
+            (ordinaryRows.reduce((s, r) => s + r.netPayEur, 0) / ordinaryRows.length) * 100
+          ) / 100
+        : count > 0
+          ? Math.round((sumNet / count) * 100) / 100
+          : 0;
     const annualizeFactor =
-      count > 0 && count < profile.mensilitaCount ? profile.mensilitaCount / count : 1;
+      count > 0 && count < profile.mensilitaCount
+        ? profile.mensilitaCount / Math.max(1, ordinaryRows.length || count)
+        : 1;
     const estimatedNetAnnual =
-      count > 0 ? Math.round(sumNet * annualizeFactor * 100) / 100 : 0;
+      count >= profile.mensilitaCount
+        ? Math.round(sumNet * 100) / 100
+        : ordinaryRows.length > 0
+          ? Math.round(avgMonthNet * profile.mensilitaCount * 100) / 100
+          : count > 0
+            ? Math.round(sumNet * annualizeFactor * 100) / 100
+            : 0;
 
     // Net annual is ALWAYS calculated strictly from uploaded cedolini when present;
-    // for historical years without payslips (e.g. from CUD/RAL history), estimate progressively via Italian IRPEF rules.
+    // for historical years without payslips (e.g. from CU/INPS), estimate progressively via Italian IRPEF rules.
     const netAnnualEur =
       count > 0 && estimatedNetAnnual > 0
         ? estimatedNetAnnual
@@ -2441,21 +3138,104 @@ export function computeWorkCareerAnalytics(
           ? 'legacy_manual'
           : 'stima_ral';
 
-    const estimatedRalFromPayslips =
-      sumGross > 0 && count > 0
-        ? Math.round(sumGross * annualizeFactor)
-        : avgMonthNet > 0
-          ? estimateRalFromMonthlyNet(avgMonthNet, profile.mensilitaCount)
-          : 0;
+    // Automatic RAL calculation priority:
+    // 1) Certificazione Unica (CU) PDF
+    // 2) Estratto Conto INPS PDF (for historical/completed records)
+    // 3) December / full-year Cedolini YTD cumulative gross (ytdGrossEur or sum of >= mensilitaCount payslips)
+    // 4) Cedolino fixed contractual salary elements (Paga Base + Superminimo + Scatti + ...) × mensilitaCount
+    // 5) Annualized ordinary monthly gross / net from uploaded cedolini
+    // 6) Legacy manual entry fallback (if no PDF data exists)
+    const explicitNotes = explicit?.notes || '';
+    const isExplicitCu = Boolean(
+      explicit &&
+        explicit.ralEur > 0 &&
+        (/certificazione unica|\(cu\)|\bcud\b/i.test(explicitNotes) ||
+          /^da cu/i.test(explicitNotes))
+    );
+    const isExplicitInps = Boolean(
+      explicit && explicit.ralEur > 0 && /estratto conto inps|\binps\b/i.test(explicitNotes)
+    );
 
-    const ralEur = explicit?.ralEur && explicit.ralEur > 0 ? explicit.ralEur : estimatedRalFromPayslips;
+    // 3) Full-year / December YTD candidate
+    const decOrLateRows = rawRows.filter((p) => p.month >= 12);
+    const maxDecYtd = decOrLateRows.reduce(
+      (mx, p) => (typeof p.ytdGrossEur === 'number' && p.ytdGrossEur > mx ? p.ytdGrossEur : mx),
+      0
+    );
+    let ytdRalCandidate = 0;
+    if (maxDecYtd > 0 && maxDecYtd >= sumGross * 0.85) {
+      ytdRalCandidate = Math.round(maxDecYtd);
+    } else if (count >= profile.mensilitaCount && sumGross > 0) {
+      ytdRalCandidate = Math.round(sumGross);
+    }
+
+    // 4) Contractual fixed-elements candidate from latest ordinary cedolino of the year
+    let contractRalCandidate = 0;
+    const latestWithFixed = [...ordinaryRawRows]
+      .reverse()
+      .find((p) => p.fixedElements && p.fixedElements.length > 0);
+    if (latestWithFixed?.fixedElements?.length) {
+      const fixedSum = latestWithFixed.fixedElements.reduce((s, el) => s + el.amountEur, 0);
+      const refOrdGross =
+        ordinaryRows.length > 0
+          ? ordinaryRows.reduce((s, r) => s + r.grossPayEur, 0) / ordinaryRows.length
+          : 0;
+      const mensForCalc = latestWithFixed.mensilitaDetected || profile.mensilitaCount;
+      if (
+        fixedSum >= 300 &&
+        (refOrdGross <= 0 || (fixedSum >= refOrdGross * 0.72 && fixedSum <= refOrdGross * 1.15))
+      ) {
+        contractRalCandidate = Math.round(fixedSum * mensForCalc);
+      }
+    }
+
+    // 5) Estimated annualized gross from uploaded payslips
+    const estimatedRalFromPayslips =
+      ordinaryRows.length > 0
+        ? Math.round(
+            (ordinaryRows.reduce((s, r) => s + r.grossPayEur, 0) / ordinaryRows.length) *
+              profile.mensilitaCount
+          )
+        : sumGross > 0 && count > 0
+          ? Math.round(sumGross * annualizeFactor)
+          : avgMonthNet > 0
+            ? estimateRalFromMonthlyNet(avgMonthNet, profile.mensilitaCount)
+            : 0;
+
+    let ralEur = 0;
+    let ralSource: WorkAnnualRalSource = 'cedolino_stimato';
+    if (isExplicitCu && explicit) {
+      ralEur = explicit.ralEur;
+      ralSource = 'cu_cud';
+    } else if (isExplicitInps && explicit && yr < currentYear) {
+      ralEur = explicit.ralEur;
+      ralSource = 'inps_estratto';
+    } else if (ytdRalCandidate > 0) {
+      ralEur = ytdRalCandidate;
+      ralSource = 'cedolino_ytd';
+    } else if (isExplicitInps && explicit) {
+      ralEur = explicit.ralEur;
+      ralSource = 'inps_estratto';
+    } else if (contractRalCandidate > 0) {
+      ralEur = contractRalCandidate;
+      ralSource = 'cedolino_contratto';
+    } else if (estimatedRalFromPayslips > 0) {
+      ralEur = estimatedRalFromPayslips;
+      ralSource = 'cedolino_stimato';
+    } else if (explicit && explicit.ralEur > 0) {
+      ralEur = explicit.ralEur;
+      ralSource = 'legacy_manual';
+    }
+
     const totalInpsEmployerEur = Math.round(ralEur * 0.2381);
+    const hasFullYearPayslips = count >= profile.mensilitaCount || ytdRalCandidate > 0;
     const totalTfrAccruedEur =
-      sumTfr > 0 && count >= 10 ? Math.round(sumTfr) : Math.round(ralEur * 0.0691);
+      sumTfr > 0 && hasFullYearPayslips ? Math.round(sumTfr) : Math.round(ralEur * 0.0691);
 
     return {
       year: yr,
       ralEur,
+      ralSource,
       netAnnualEur,
       netSource,
       avgMonthlyNetEur:
@@ -2465,18 +3245,25 @@ export function computeWorkCareerAnalytics(
             ? Math.round((netAnnualEur / profile.mensilitaCount) * 100) / 100
             : 0,
       totalIrpefEur:
-        count > 0
-          ? Math.round(sumIrpef * annualizeFactor)
-          : Math.max(0, Math.round(ralEur - netAnnualEur - ralEur * 0.0919)),
+        hasFullYearPayslips
+          ? Math.round(sumIrpef)
+          : count > 0
+            ? Math.round(sumIrpef * annualizeFactor)
+            : Math.max(0, Math.round(ralEur - netAnnualEur - ralEur * 0.0919)),
       totalInpsWorkerEur:
-        count > 0 ? Math.round(sumInps * annualizeFactor) : Math.round(ralEur * 0.0919),
+        hasFullYearPayslips
+          ? Math.round(sumInps)
+          : count > 0
+            ? Math.round(sumInps * annualizeFactor)
+            : Math.round(ralEur * 0.0919),
       totalInpsEmployerEur,
       totalTfrAccruedEur,
+      totalAccessoriScuolaEur: sumAccessoriScuola,
       totalMealVouchersEur: sumTicketsEur,
       totalMealVouchersCount: sumTicketsCount,
       payslipCount: count,
-      isEstimated: count > 0 && count < profile.mensilitaCount,
-      hasExplicitRal: Boolean(explicit),
+      isEstimated: ralSource === 'cedolino_stimato' && count < profile.mensilitaCount,
+      hasExplicitRal: ralSource === 'legacy_manual',
       company: explicit?.company || rows[rows.length - 1]?.company || profile.companyName,
       level: explicit?.level || profile.currentLevel,
     };
@@ -2831,7 +3618,36 @@ export function computeWorkCareerAnalytics(
     });
   }
 
+  const rpdMonths = monthlySeries.filter((m) => m.rpdFixedEur > 0);
+  const latestRpdFixedEur =
+    rpdMonths.length > 0 ? rpdMonths[rpdMonths.length - 1].rpdFixedEur : null;
+  const totalAccessoriScuolaEur =
+    Math.round(monthlySeries.reduce((s, m) => s + m.accessoriScuolaEur, 0) * 100) / 100;
+  const accessoriMonths = monthlySeries.filter((m) => m.accessoriScuolaEur > 0);
+  const latestAccessoriScuolaEur =
+    accessoriMonths.length > 0
+      ? accessoriMonths[accessoriMonths.length - 1].accessoriScuolaEur
+      : null;
+  const targetAccessoriYear =
+    monthlySeries.some((m) => m.year === currentYear && m.accessoriScuolaEur > 0)
+      ? currentYear
+      : accessoriMonths.length > 0
+        ? accessoriMonths[accessoriMonths.length - 1].year
+        : currentYear;
+  const currentYearAccessoriScuolaEur =
+    Math.round(
+      monthlySeries
+        .filter((m) => m.year === targetAccessoriYear)
+        .reduce((s, m) => s + m.accessoriScuolaEur, 0) * 100
+    ) / 100;
+
   return {
+    isTeacherPa,
+    cartaDocenteAnnualEur,
+    latestRpdFixedEur,
+    totalAccessoriScuolaEur,
+    latestAccessoriScuolaEur,
+    currentYearAccessoriScuolaEur,
     currentYear,
     currentAge,
     yearsWorkedSinceStart,
@@ -2983,7 +3799,7 @@ export function parseOfficialCareerDocumentText(
     ) {
       kind = 'cu_cud';
     } else if (
-      /fondo\s*pensione|previdenza\s*complementare|posizione\s*individuale\s*maturata|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|\bcometa\b|\bfon\.?\s*te\b|\bsecondapensione\b/.test(
+      /fondo\s*pensione|previdenza\s*complementare|posizione\s*individuale\s*maturata|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|\bcometa\b|\bespero\b|\bperseo\s*sirio\b|\bfon\.?\s*te\b|\bsecondapensione\b/.test(
         normAll
       )
     ) {
@@ -3017,16 +3833,26 @@ export function parseOfficialCareerDocumentText(
 
   // 1) Estratto Conto Contributivo INPS / La mia pensione futura
   if (kind === 'inps_estratto') {
-    const montanteEur = pickLabeledValueAdjacent(
-      lines,
-      [
-        /\bmontante\s*(?:contributivo|complessivo|individuale|maturato)?(?:\s*al\s*\d{2}[\/\-.]\d{2}[\/\-.]\d{4})?\b/,
-        /\btotale\s*montante\b/,
-        /\bvalore\s*(?:del\s*)?montante\b/,
-        /\bcontributi\s*accumulati\b/,
-      ],
-      { minEur: 400, maxEur: 3_000_000 }
-    );
+    const montanteEur =
+      pickLabeledValueAdjacent(
+        lines,
+        [
+          /\bmontante\s*(?:contributivo|complessivo|individuale|maturato)?(?:\s*al\s*\d{2}[\/\-.]\d{2}[\/\-.]\d{4})?\b/,
+          /\btotale\s*montante\b/,
+          /\bvalore\s*(?:del\s*)?montante\b/,
+          /\bcontributi\s*accumulati\b/,
+        ],
+        { minEur: 400, maxEur: 3_000_000 }
+      ) ??
+      pickBestMonthlyValue(
+        lines,
+        [
+          /\bmontante\s*(?:contributivo|complessivo|individuale|maturato)\b/,
+          /\btotale\s*montante\b/,
+        ],
+        [/stimato\s*alla\s*pensione/, /proiezione/],
+        { minEur: 400, maxEur: 3_000_000, preferLarger: true }
+      );
 
     // Reference date near header/montante
     let refDate: string | undefined;
@@ -3099,11 +3925,11 @@ export function parseOfficialCareerDocumentText(
 
       // Row representing annual taxable wage (e.g. "01/01/2023 31/12/2023 Lavoro Dipendente 52 sett. 38.420,00")
       const fullYearPeriod = line.match(
-        /\b\d{2}[\/\-.]\d{2}[\/\-.](20[0-3]\d)\b[^\n]{0,25}\b\d{2}[\/\-.]\d{2}[\/\-.](20[0-3]\d)\b/
+        /\b\d{2}[\/\-.]\d{2}[\/\-.](19[89]\d|20[0-3]\d)\b[^\n]{0,65}\b\d{2}[\/\-.]\d{2}[\/\-.](19[89]\d|20[0-3]\d)\b/
       );
       if (fullYearPeriod && fullYearPeriod[1] === fullYearPeriod[2]) {
         const yr = Number(fullYearPeriod[1]);
-        if (yr >= 1995 && yr <= currentYear) {
+        if (yr >= 1985 && yr <= currentYear) {
           const moneyVals = extractMoneyCandidatesFromLine(line).filter(
             (v) => v >= 2_500 && v <= 400_000
           );
@@ -3179,16 +4005,26 @@ export function parseOfficialCareerDocumentText(
       }
     }
 
-    const ralEur = pickLabeledValueAdjacent(
-      lines,
-      [
-        /\bredditi\s*(?:di\s*)?lavoro\s*dipendente(?:\s*e\s*assimilati)?(?:\s*a\s*tempo\s*(?:in)?determinato)?\b/,
-        /\b1\s+redditi\s*di\s*lavoro\s*dipendente\b/,
-        /\bimponibile\s*(?:previdenziale|inps|fiscale)\b/,
-        /\btotale\s*compensi\b/,
-      ],
-      { minEur: 1_000, maxEur: 500_000 }
-    );
+    const ralEur =
+      pickLabeledValueAdjacent(
+        lines,
+        [
+          /\bredditi\s*(?:di\s*)?lavoro\s*dipendente(?:\s*e\s*assimilati)?(?:\s*a\s*tempo\s*(?:in)?determinato)?\b/,
+          /\b1\s+redditi\s*di\s*lavoro\s*dipendente\b/,
+          /\bimponibile\s*(?:previdenziale|inps|fiscale)\b/,
+          /\btotale\s*compensi\b/,
+        ],
+        { minEur: 1_000, maxEur: 500_000 }
+      ) ??
+      pickBestMonthlyValue(
+        lines,
+        [
+          /\bredditi\s*(?:di\s*)?lavoro\s*dipendente(?:\s*e\s*assimilati)?(?:\s*a\s*tempo\s*(?:in)?determinato)?\b/,
+          /\bimponibile\s*(?:previdenziale|inps|fiscale)\b/,
+        ],
+        [/ritenut/, /detrazion/, /addizional/, /irpef\s*trattenuta/],
+        { minEur: 1_000, maxEur: 500_000, preferLarger: true }
+      );
 
     const tfrAccruedEur = pickLabeledValueAdjacent(
       lines,
@@ -3258,6 +4094,8 @@ export function parseOfficialCareerDocumentText(
       : undefined;
   if (!fondoName) {
     const knownFunds: [RegExp, string][] = [
+      [/\bespero\b/i, 'Fondo Espero'],
+      [/\bperseo\s*sirio\b/i, 'Fondo Perseo Sirio'],
       [/\bcometa\b/i, 'Fondo Cometa'],
       [/\bfon\.?\s*te\b/i, 'Fondo Fon.Te.'],
       [/\bsecondapensione\b/i, 'Amundi SecondaPensione'],

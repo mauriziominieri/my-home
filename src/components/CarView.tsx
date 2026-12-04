@@ -1042,7 +1042,7 @@ export function CarView({
                 resetLogForm();
                 setShowLogForm(true);
               }}
-              className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap"
+              className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors sm:whitespace-nowrap text-center"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>Registra intervento</span>
@@ -1050,7 +1050,7 @@ export function CarView({
             <button
               type="button"
               onClick={openEditProfile}
-              className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors whitespace-nowrap"
+              className="min-w-0 min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors sm:whitespace-nowrap text-center"
             >
               <Pencil className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
               <span>Dati veicolo</span>
@@ -1058,7 +1058,7 @@ export function CarView({
             <button
               type="button"
               onClick={openEditPolicy}
-              className="min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 rounded-xl transition-colors whitespace-nowrap"
+              className="min-w-0 min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 rounded-xl transition-colors sm:whitespace-nowrap text-center"
             >
               <Shield className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>Modifica polizza</span>
