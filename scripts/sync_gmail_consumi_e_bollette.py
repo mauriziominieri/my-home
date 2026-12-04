@@ -1,6 +1,6 @@
 """
 my-home — Sync automatico Gmail INBOX 24/7 -> Firebase Firestore
-(Eseguito ogni 10 minuti tramite GitHub Actions: .github/workflows/sync-gmail-consumi-bollette-tariffe.yml)
+(Eseguito ogni 30 minuti tramite GitHub Actions: .github/workflows/sync-gmail-consumi-bollette-tariffe.yml)
 
 COSA FA QUESTO SCRIPT:
 1. CONSUMI GIORNALIERI kWh (e-distribuzione):
@@ -12,7 +12,8 @@ COSA FA QUESTO SCRIPT:
 
 2. BOLLETTE LUCE, ACQUA E TARI (MULTI-FORMATO):
    - Cerca in INBOX le email di bollette:
-       • Luce (Edison Energia, Octopus Energy, Enel, Plenitude, ENGIE, ecc.)
+       • Luce (Edison Energia da fatturazione.edison@intesa.it / edisonenergia.it, anche PDF non dettagliato;
+         Octopus Energy dal 2027, più Enel, Plenitude, ENGIE, Sorgenia)
        • Acqua (AcegasApsAmga / Servizio Idrico)
        • TARI / Tassa Rifiuti (AcegasApsAmga / Comune)
    - Supporta QUALSIASI formato inviino i fornitori:
@@ -35,7 +36,7 @@ COSA FA QUESTO SCRIPT:
      INBOX salva i dati e la sposta nel Cestino, mentre l'altro non trova nulla (0 scritture).
    - Lasciarli entrambi attivi offre doppia sicurezza sui consumi giornalieri (Apps Script
      è più puntuale ogni 10 min e non usa App Password IMAP, mentre questo script su GitHub
-     Actions funge da backup per i kWh ed è indispensabile per bollette, Vault PDF e avvisi;
+     Actions gira ogni 30 min come backup kWh ed è indispensabile per bollette, Vault PDF e avvisi;
      su repository GitHub pubblico i minuti di GitHub Actions sono gratuiti e illimitati).
 """
 
@@ -529,7 +530,7 @@ def delete_processed_emails(mail: Optional[imaplib.IMAP4_SSL], msg_ids: List[byt
             pass
 
 
-def _extract_pdf_text_bytes(pdf_bytes: bytes, max_pages: int = 4) -> str:
+def _extract_pdf_text_bytes(pdf_bytes: bytes, max_pages: int = 6) -> str:
     if not is_valid_pdf_bytes(pdf_bytes):
         return ""
     try:
@@ -1151,66 +1152,137 @@ def parse_structured_csv_bill_text(
     return None
 
 
-def parse_edison_text(text: str) -> Optional[Dict[str, Any]]:
+def parse_edison_text(
+    text: str, file_name: str = "", msg_date: str = ""
+) -> Optional[Dict[str, Any]]:
     if not text.strip():
         return None
-    inv_m = re.search(r"Bolletta\s+n\.?\s*(\d+)\s+del\s+(\d{2}/\d{2}/\d{4})", text, re.IGNORECASE)
+
+    inv_m = re.search(
+        r"(?:Bolletta|Fattura)\s+(?:n\.?|N°|numero)?\s*[:#]?\s*([A-Z0-9/_-]{4,35})\s+del\s+(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})",
+        text,
+        re.IGNORECASE,
+    )
     if not inv_m:
-        inv_m = re.search(r"Fattura\s+N°?\s*(\d+)\s+del\s+(\d{2}/\d{2}/\d{4})", text, re.IGNORECASE)
-    if not inv_m:
-        return None
+        inv_m = re.search(
+            r"(?:N°|Numero)\s+(?:Bolletta|Fattura)\s*[:#]?\s*([A-Z0-9/_-]{4,35})\s+del\s+(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})",
+            text,
+            re.IGNORECASE,
+        )
 
-    invoice_number = inv_m.group(1)
-    issue_date = inv_m.group(2)
+    invoice_number = (
+        inv_m.group(1).strip()
+        if inv_m and re.search(r"\d", inv_m.group(1))
+        else _extract_doc_number(text, ("bolletta", "fattura", "documento", r"codice\s+fattura"))
+    )
+    raw_inv_date = _normalize_it_date_token(inv_m.group(2)) if inv_m else None
+    issue_date = raw_inv_date or _extract_issue_date(text, file_name, msg_date)
 
-    period_m = re.search(r"Periodo\s+([A-Z]{3}\s+\d{4}\s*-\s*[A-Z]{3}\s+\d{4})", text, re.IGNORECASE)
-    raw_period = period_m.group(1).strip() if period_m else issue_date
+    period_m = re.search(
+        r"Periodo(?:\s+di\s+(?:fatturazione|competenza|riferimento))?\s*[:\-]?\s*([A-Z]{3,10}\s+\d{4}\s*[-–]\s*[A-Z]{3,10}\s+\d{4})",
+        text,
+        re.IGNORECASE,
+    )
+    fallback_year, fallback_sort_key, fallback_period = extract_sort_key_and_year(
+        text, issue_date, kind="luce"
+    )
+    raw_period = period_m.group(1).strip() if period_m else ""
 
-    end_m = re.search(r"-\s*([A-Z]{3})\s+(\d{4})", raw_period, re.IGNORECASE)
+    end_m = re.search(r"[-–]\s*([A-Z]{3,10})\s+(\d{4})", raw_period, re.IGNORECASE)
     if end_m:
         year = int(end_m.group(2))
-        mm = IT_MONTHS_SHORT.get(end_m.group(1).upper(), "01")
+        mm = IT_MONTHS_SHORT.get(end_m.group(1).upper()[:3], fallback_sort_key.split("-")[1] if "-" in fallback_sort_key else "01")
         sort_key = f"{year}-{mm}"
+        period_out = raw_period.title().replace(" - ", " – ")[:80]
     else:
-        parts = issue_date.split("/")
-        year = int(parts[2])
-        sort_key = f"{parts[2]}-{parts[1]}"
+        year = fallback_year
+        sort_key = fallback_sort_key
+        period_out = fallback_period[:80]
 
-    kwh_m = re.search(r"(\d+(?:\.\d+)?)\s*kWh\s+0,\d+\s*€/kWh", text)
-    if not kwh_m:
-        kwh_m = re.search(r"TOTALI\s+(\d+(?:\.\d+)?)\s*kWh", text, re.IGNORECASE)
-    kwh = int(round(parse_it_float(kwh_m.group(1)))) if kwh_m else 0
+    # Totale da pagare (supporta sia bolletta dettagliata che bolletta sintetica / non dettagliata)
+    tot_patterns = (
+        r"TOTALE\s+(?:COMPLESSIVO\s+)?DA\s+PAGARE\s*[:€\s\n]*(?:€|EUR)?\s*([\d]{1,4}(?:\.\d{3})*(?:,\d{2})|\d{1,5}[.,]\d{2})",
+        r"(?:IMPORTO\s+(?:TOTALE\s+)?DA\s+PAGARE|TOTALE\s+FATTURA|TOTALE\s+BOLLETTA)\s*[:€\s\n]*(?:€|EUR)?\s*([\d]{1,4}(?:\.\d{3})*(?:,\d{2})|\d{1,5}[.,]\d{2})",
+        r"(?:totale\s+da\s+pagare|importo\s+da\s+pagare|totale\s+bolletta|totale\s+fattura)[^\n\r]{0,35}?(?:€|EUR)\s*([\d.,]+)",
+        r"(?:totale\s+da\s+pagare|importo\s+da\s+pagare|totale\s+bolletta|totale\s+fattura)[^\n\r]{0,35}?([\d.,]+)\s*(?:€|EUR)",
+    )
+    total_paid = 0.0
+    for pat in tot_patterns:
+        m = re.search(pat, text, re.IGNORECASE)
+        if m:
+            cand = round(parse_it_float(m.group(1)), 2)
+            if 0 < cand < 20000:
+                total_paid = cand
+                break
+
+    if total_paid <= 0:
+        return None
+
+    # kWh (prima pattern dettagliato Edison, poi pattern da bolletta sintetica/non dettagliata)
+    kwh_patterns = (
+        r"(\d+(?:\.\d+)?)\s*kWh\s+0,\d+\s*€/kWh",
+        r"TOTALI\s+(\d+(?:\.\d+)?)\s*kWh",
+        r"(?:consumo\s+(?:fatturato|totale|rilevato|stimato|nel\s+periodo)|energia\s+(?:attiva\s+)?fatturata|totale\s+kwh|quantit[aà]\s+fatturata)[^\n\r]{0,35}?([\d]{1,5}(?:[.,]\d+)?)\s*kWh",
+        r"\b([\d]{1,5}(?:\.\d{3})*(?:,\d+)?)\s*kWh\b",
+    )
+    kwh = 0
+    for pat in kwh_patterns:
+        m = re.search(pat, text, re.IGNORECASE)
+        if m:
+            cand = int(round(parse_it_float(m.group(1))))
+            if 0 < cand < 50000:
+                kwh = cand
+                break
 
     var_m = re.search(r"\d+\s*kWh\s+(0,\d+)\s*€/kWh", text)
     var_net = parse_it_float(var_m.group(1)) if var_m else 0.0
-    variable_cost_incl_vat = round((var_net + 0.0227) * 1.10, 3) if var_net > 0 else 0.0
 
-    tot_m = re.search(r"TOTALE\s+DA\s+PAGARE\s+([\d.,]+)\s*€", text, re.IGNORECASE)
-    total_paid = round(parse_it_float(tot_m.group(1)), 2) if tot_m else 0.0
-
-    tv_m = re.search(r"Canone\s+di\s+abbonamento\s+alla\s+televisione[^\n]*?([\d.,]+)\s*€", text, re.IGNORECASE)
+    tv_m = re.search(
+        r"Canone(?:\s+di\s+abbonamento)?(?:\s+alla)?\s*(?:televisione|TV|RAI)[^\n\r]{0,70}?([\d]{1,3}[.,]\d{2})\s*€?",
+        text,
+        re.IGNORECASE,
+    )
     canone_tv = round(parse_it_float(tv_m.group(1)), 2) if tv_m else 0.0
 
-    elec_m = re.search(r"TOTALE\s+BOLLETTA\s+([\d.,]+)\s*€", text, re.IGNORECASE)
+    elec_m = re.search(
+        r"TOTALE\s+BOLLETTA\s*[:€\s]*(?:€|EUR)?\s*([\d]{1,4}(?:\.\d{3})*,\d{2}|[\d.,]+)\s*€?",
+        text,
+        re.IGNORECASE,
+    )
+    elec_cand = round(parse_it_float(elec_m.group(1)), 2) if elec_m else 0.0
     electricity_only = (
-        round(parse_it_float(elec_m.group(1)), 2)
-        if elec_m
+        elec_cand
+        if 0 < elec_cand <= total_paid + 0.05
         else round(max(0.0, total_paid - canone_tv), 2)
     )
+
+    if var_net > 0:
+        variable_cost_incl_vat = round((var_net + 0.0227) * 1.10, 3)
+    else:
+        explicit_var_m = re.search(r"(0[.,]\d{3,5})\s*€\s*/\s*kWh", text, re.IGNORECASE)
+        if explicit_var_m:
+            variable_cost_incl_vat = round(parse_it_float(explicit_var_m.group(1)), 3)
+        elif kwh > 0 and electricity_only > 0:
+            variable_cost_incl_vat = round(electricity_only / kwh, 3)
+        else:
+            variable_cost_incl_vat = 0.0
 
     puns = re.findall(r"\d{2}/\d{4}\s+(0,\d{4,6})", text)
     pun_vals = [f"{parse_it_float(p):.3f}".replace(".", ",") for p in puns[:2]]
     pun_text = f"{' / '.join(pun_vals)} €" if pun_vals else "—"
 
-    offer_m = re.search(r"Nome\s+Offerta:\s*([^\n]+)", text, re.IGNORECASE)
+    offer_m = re.search(r"(?:Nome\s+Offerta|Offerta)\s*[:\-]\s*([^\n]{3,80})", text, re.IGNORECASE)
     offer_name = offer_m.group(1).strip() if offer_m else "EDISON DYNAMIC LUCE"
+
+    if not invoice_number:
+        invoice_number = f"EDISON_{sort_key.replace('-', '')}_{int(round(total_paid * 100))}"
 
     return {
         "invoiceNumber": invoice_number[:40],
         "issueDate": issue_date[:20],
         "sortKey": sort_key,
         "year": year,
-        "period": raw_period.title().replace(" - ", " – ")[:80],
+        "period": period_out,
         "supplier": "Edison Energia",
         "offerName": offer_name[:100],
         "kwh": kwh,
@@ -1345,7 +1417,7 @@ def parse_electricity_bill_text(
             return csv_parsed
 
     if "edison" in low:
-        edison = parse_edison_text(text)
+        edison = parse_edison_text(text, file_name=file_name, msg_date=msg_date)
         if edison:
             if source_format != "pdf":
                 edison["note"] = f"Importata da {source_format.upper()} ({file_name})"[:240]
@@ -1356,8 +1428,8 @@ def parse_electricity_bill_text(
     issue_date = _extract_issue_date(combined, file_name, msg_date)
 
     tot_patterns = (
-        r"(?:totale\s+da\s+pagare|importo\s+totale\s+da\s+pagare|totale\s+fattura|importo\s+fattura|totale\s+addebito|ImportoTotaleDocumento)\s*[:€\s]*([\d.,]+)",
-        r"totale\s*[:€\s]+([\d]{1,4}[.,]\d{2})\s*€?",
+        r"(?:totale\s+da\s+pagare|importo\s+totale\s+da\s+pagare|totale\s+fattura|importo\s+fattura|totale\s+addebito|ImportoTotaleDocumento)\s*[:€\s\n]*([\d.,]+)",
+        r"totale\s*[:€\s\n]+([\d]{1,4}[.,]\d{2})\s*€?",
         r"€\s*([\d]{1,4}[.,]\d{2})",
     )
     total_paid = 0.0
@@ -1764,6 +1836,7 @@ def discover_inbox_candidates(
     elec_ids = imap_search_union(
         mail,
         [
+            'FROM "fatturazione.edison@intesa.it"',
             'FROM "edisonenergia.it"',
             'FROM "octopusenergy.it"',
             'FROM "enel.com"',
@@ -1771,6 +1844,7 @@ def discover_inbox_candidates(
             'FROM "engie.it"',
             'FROM "sorgenia.it"',
             'SUBJECT "Fattura Edison"',
+            'SUBJECT "Bolletta Edison"',
             'SUBJECT "Octopus"',
             'SUBJECT "bolletta"',
             'SUBJECT "fattura luce"',

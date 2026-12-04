@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -24,12 +24,16 @@ import {
   BookOpen,
   Briefcase,
   Check,
+  CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Euro,
+  ExternalLink,
   Eye,
   FileText,
+  FileUp,
   GripVertical,
   HelpCircle,
   Landmark,
@@ -61,11 +65,17 @@ import {
 import { useVaultCryptoState } from '../hooks/useVaultCryptoState';
 import { useReorderableSections } from '../hooks/useReorderableSections';
 import {
+  detectPayslipHolderFromText,
   formatCedolinoHolderLabel,
   getCedolinoHolder,
+  getOfficialCareerDocKind,
   ITALIAN_MONTHS,
 } from '../utils/recurringDocuments';
-import { VaultE2eeConfig } from '../utils/vaultCrypto';
+import {
+  canEncryptVaultFilesNow,
+  getVaultCryptoState,
+  VaultE2eeConfig,
+} from '../utils/vaultCrypto';
 import {
   computeLockedProfileFromPayslips,
   computeWorkCareerAnalytics,
@@ -90,6 +100,7 @@ interface WorkCareerViewProps {
   profileLocks?: Record<WorkHolderId, Partial<Record<WorkLockableProfileField, WorkProfileFieldLock>>>;
   payslips: WorkPayslipEntry[];
   cedolinoDocuments: HomeDocumentRecord[];
+  officialCareerDocuments?: HomeDocumentRecord[];
   ownerUid: string | null;
   userEmail?: string | null;
   readOnly?: boolean;
@@ -102,6 +113,15 @@ interface WorkCareerViewProps {
   ) => Promise<void>;
   onDeleteEntry: (id: string) => Promise<void>;
   onSaveVaultE2eeConfig?: (cfg: VaultE2eeConfig) => Promise<void>;
+  onUploadOfficialCareerDocument?: (
+    file: File,
+    preferredHolder: WorkHolderId
+  ) => Promise<{
+    kindLabel: string;
+    holder: WorkHolderId;
+    highlights: string[];
+    docTitle: string;
+  }>;
   onOpenDocuments?: () => void;
 }
 
@@ -156,6 +176,7 @@ export function WorkCareerView({
   profileLocks,
   payslips,
   cedolinoDocuments,
+  officialCareerDocuments = [],
   ownerUid,
   userEmail,
   readOnly = false,
@@ -164,6 +185,7 @@ export function WorkCareerView({
   onUpsertPayslip,
   onDeleteEntry,
   onSaveVaultE2eeConfig,
+  onUploadOfficialCareerDocument,
   onOpenDocuments,
 }: WorkCareerViewProps) {
   const vaultState = useVaultCryptoState();
@@ -192,6 +214,7 @@ export function WorkCareerView({
   // Modals / Sheets
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [profileDraft, setProfileDraft] = useState<WorkCareerProfile>(profiles[activeHolder]);
+  const [showManualInpsOverride, setShowManualInpsOverride] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [showPayslipModal, setShowPayslipModal] = useState(false);
@@ -214,7 +237,6 @@ export function WorkCareerView({
   const [showRalModal, setShowRalModal] = useState(false);
   const [ralYear, setRalYear] = useState<number>(new Date().getFullYear());
   const [ralGross, setRalGross] = useState('');
-  const [ralNetAnnual, setRalNetAnnual] = useState('');
   const [ralCompany, setRalCompany] = useState('');
   const [ralLevel, setRalLevel] = useState('');
   const [ralNotes, setRalNotes] = useState('');
@@ -223,7 +245,13 @@ export function WorkCareerView({
   const [pendingDeleteId, setPendingDeleteId] = useState<{ id: string; label: string } | null>(
     null
   );
+  const [pendingDeleteRalYear, setPendingDeleteRalYear] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Direct official career & cedolino multi-PDF uploader
+  const officialUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingOfficialDocs, setUploadingOfficialDocs] = useState(false);
+  const [pendingOfficialUploadFiles, setPendingOfficialUploadFiles] = useState<File[]>([]);
 
   // Full payslip inspection modal (Radiografia Completa Cedolino)
   const [inspectingPayslipId, setInspectingPayslipId] = useState<string | null>(null);
@@ -233,6 +261,7 @@ export function WorkCareerView({
   const [inspectLineFilter, setInspectLineFilter] = useState<
     'all' | 'competenza' | 'trattenuta' | 'ticket_info'
   >('all');
+  const [inspectLineQuery, setInspectLineQuery] = useState('');
 
   // Payslip glossary sheet
   const [showGlossaryModal, setShowGlossaryModal] = useState(false);
@@ -254,6 +283,7 @@ export function WorkCareerView({
     setSelectedTicketYear('all');
     setSelectedBreakdownPeriod('latest');
     setInspectingPayslipId(null);
+    setInspectLineQuery('');
   }, [activeHolder]);
 
   // Collapsible & reorderable section state
@@ -376,6 +406,18 @@ export function WorkCareerView({
     });
   }, [cedolinoDocuments, activeHolder]);
 
+  const holderOfficialCareerDocs = useMemo(() => {
+    return officialCareerDocuments.filter((doc) => {
+      const h = detectPayslipHolderFromText(
+        [doc.title, doc.notes, doc.provider].filter(Boolean).join('\n'),
+        doc.fileName || ''
+      );
+      if (h === activeHolder) return true;
+      if (h === null && activeHolder === 'maurizio') return true;
+      return false;
+    });
+  }, [officialCareerDocuments, activeHolder]);
+
   const payslipBySourceDocId = useMemo(() => {
     const map = new Map<string, WorkPayslipEntry>();
     for (const p of holderPayslips) {
@@ -384,15 +426,23 @@ export function WorkCareerView({
     return map;
   }, [holderPayslips]);
 
-  const pendingAutoSyncCount = useMemo(
-    () =>
-      holderCedolinoDocs.filter((d) => {
-        if (!d.attachmentKey) return false;
-        const existing = payslipBySourceDocId.get(d.id);
-        return !existing || (existing.deepVersion || 0) < CURRENT_PAYSLIP_DEEP_VERSION;
-      }).length,
-    [holderCedolinoDocs, payslipBySourceDocId]
-  );
+  const pendingAutoSyncCount = useMemo(() => {
+    const cedolinoPending = holderCedolinoDocs.filter((d) => {
+      if (!d.attachmentKey) return false;
+      const existing = payslipBySourceDocId.get(d.id);
+      return !existing || (existing.deepVersion || 0) < CURRENT_PAYSLIP_DEEP_VERSION;
+    }).length;
+    const syncedSet = new Set(savedProfile.syncedCareerDocIds || []);
+    const officialPending = holderOfficialCareerDocs.filter(
+      (d) => Boolean(d.attachmentKey) && !syncedSet.has(d.id)
+    ).length;
+    return cedolinoPending + officialPending;
+  }, [
+    holderCedolinoDocs,
+    holderOfficialCareerDocs,
+    payslipBySourceDocId,
+    savedProfile.syncedCareerDocIds,
+  ]);
 
   const availableMonthlyYears = useMemo(() => {
     const set = new Set<number>();
@@ -417,6 +467,63 @@ export function WorkCareerView({
     () => analytics.monthlySeries.some((m) => m.mealVouchersTotalEur > 0 || m.mealVouchersCount > 0),
     [analytics.monthlySeries]
   );
+
+  const allTicketChartCount = useMemo(
+    () =>
+      analytics.monthlySeries.filter(
+        (m) => m.mealVouchersTotalEur > 0 || m.mealVouchersCount > 0 || !m.specialTag
+      ).length,
+    [analytics.monthlySeries]
+  );
+
+  const ticketDisplayStats = useMemo(() => {
+    const withTickets = filteredTicketSeries.filter(
+      (m) => m.mealVouchersTotalEur > 0 || m.mealVouchersCount > 0
+    );
+    const latestSlice =
+      withTickets.length > 0
+        ? withTickets[withTickets.length - 1]
+        : filteredTicketSeries[filteredTicketSeries.length - 1] || null;
+    const periodTotalEur =
+      Math.round(filteredTicketSeries.reduce((s, x) => s + x.mealVouchersTotalEur, 0) * 100) / 100;
+    const periodCount = filteredTicketSeries.reduce((s, x) => s + x.mealVouchersCount, 0);
+    const avgMonthEur =
+      withTickets.length > 0
+        ? Math.round((periodTotalEur / withTickets.length) * 100) / 100
+        : 0;
+    const targetYear =
+      typeof selectedTicketYear === 'number'
+        ? selectedTicketYear
+        : analytics.monthlySeries[analytics.monthlySeries.length - 1]?.year ||
+          new Date().getFullYear();
+    const yearRows = analytics.monthlySeries.filter((m) => m.year === targetYear);
+    const yearEur = Math.round(yearRows.reduce((s, x) => s + x.mealVouchersTotalEur, 0) * 100) / 100;
+    const yearCount = yearRows.reduce((s, x) => s + x.mealVouchersCount, 0);
+
+    return {
+      latestSlice,
+      targetYear,
+      yearEur,
+      yearCount,
+      avgMonthEur,
+      periodTotalEur,
+      periodCount,
+      monthsWithTicketsCount: withTickets.length,
+    };
+  }, [filteredTicketSeries, selectedTicketYear, analytics.monthlySeries]);
+
+  const adjacentInspectingPayslips = useMemo(() => {
+    if (!inspectingPayslip) return { prev: null as WorkPayslipEntry | null, next: null as WorkPayslipEntry | null };
+    const idx = analytics.monthlySeries.findIndex((m) => m.entryId === inspectingPayslip.id);
+    if (idx < 0) return { prev: null, next: null };
+    const prevId = idx > 0 ? analytics.monthlySeries[idx - 1].entryId : null;
+    const nextId =
+      idx < analytics.monthlySeries.length - 1 ? analytics.monthlySeries[idx + 1].entryId : null;
+    return {
+      prev: prevId ? payslips.find((p) => p.id === prevId) || null : null,
+      next: nextId ? payslips.find((p) => p.id === nextId) || null : null,
+    };
+  }, [inspectingPayslip, analytics.monthlySeries, payslips]);
 
   // Radiografia / Donut data for selected period
   const breakdownMetrics = useMemo(() => {
@@ -501,6 +608,7 @@ export function WorkCareerView({
         : 2000);
     const items: {
       name: string;
+      shortName: string;
       Stipendio: number;
       InpsNetto: number;
       Integrativa: number;
@@ -508,6 +616,7 @@ export function WorkCareerView({
     }[] = [
       {
         name: 'Stipendio Finale',
+        shortName: 'Stipendio',
         Stipendio: Math.round(projectedLastNet),
         InpsNetto: 0,
         Integrativa: 0,
@@ -515,8 +624,15 @@ export function WorkCareerView({
       },
     ];
     for (const sc of analytics.scenarios) {
+      const shortName =
+        sc.id === 'anticipata'
+          ? 'Anticipata'
+          : sc.id === 'vecchiaia'
+            ? 'Vecchiaia'
+            : sc.label.replace(/\s*\(.*?\)/g, '').slice(0, 12);
       items.push({
         name: sc.label,
+        shortName,
         Stipendio: 0,
         InpsNetto: Math.round(sc.monthlyInpsNetEur),
         Integrativa: Math.round(sc.monthlyIntegrativeNetEur),
@@ -535,6 +651,7 @@ export function WorkCareerView({
     setInspectingPayslipId(entry.id);
     setInspectNoteDraft(entry.notes || '');
     setInspectLineFilter('all');
+    setInspectLineQuery('');
   }
 
   async function handleSaveInspectNote(e: React.FormEvent) {
@@ -555,25 +672,6 @@ export function WorkCareerView({
     } finally {
       setSavingInspectNote(false);
     }
-  }
-
-  function openNewPayslipModal() {
-    triggerHaptic('selection');
-    setEditingPayslipId(null);
-    setPayYear(new Date().getFullYear());
-    setPayMonth(new Date().getMonth() + 1);
-    setPaySpecialTag('');
-    setPayCompany(savedProfile.companyName || '');
-    setPayNet('');
-    setPayGross('');
-    setPayIrpef('');
-    setPayInps('');
-    setPayTfr('');
-    setPayOvertime('');
-    setPayMealVouchersCount('');
-    setPayMealVouchersTotal('');
-    setPayNotes('');
-    setShowPayslipModal(true);
   }
 
   function openEditPayslipModal(entry: WorkPayslipEntry) {
@@ -667,14 +765,12 @@ export function WorkCareerView({
     if (prefill) {
       setRalYear(prefill.year);
       setRalGross(String(prefill.ralEur));
-      setRalNetAnnual(prefill.netAnnualEur !== undefined ? String(prefill.netAnnualEur) : '');
       setRalCompany(prefill.company || savedProfile.companyName || '');
       setRalLevel(prefill.level || '');
       setRalNotes(prefill.notes || '');
     } else {
       setRalYear(new Date().getFullYear());
       setRalGross('');
-      setRalNetAnnual('');
       setRalCompany(savedProfile.companyName || '');
       setRalLevel(savedProfile.currentLevel || '');
       setRalNotes('');
@@ -689,15 +785,9 @@ export function WorkCareerView({
       setNotice({ tone: 'warn', text: 'Inserisci una RAL annua lorda valida.' });
       return;
     }
-    const netClean = ralNetAnnual.trim().replace(',', '.');
-    const netNum = netClean ? Number(netClean) : undefined;
     const item: WorkRalHistoryItem = {
       year: ralYear,
       ralEur: Math.round(ralNum * 100) / 100,
-      netAnnualEur:
-        typeof netNum === 'number' && Number.isFinite(netNum) && netNum > 0
-          ? Math.round(netNum * 100) / 100
-          : undefined,
       company: ralCompany.trim() || undefined,
       level: ralLevel.trim() || undefined,
       notes: ralNotes.trim() || undefined,
@@ -711,22 +801,137 @@ export function WorkCareerView({
     try {
       await onSaveProfile({ ...savedProfile, ralHistory: nextHistory });
       setShowRalModal(false);
-      setNotice({ tone: 'ok', text: `RAL ${ralYear} salvata nello storico carriera.` });
+      setNotice({
+        tone: 'ok',
+        text: `RAL ${ralYear} salvata nello storico carriera. Il netto annuo è calcolato dai cedolini (o stimato dalla RAL).`,
+      });
     } finally {
       setSavingRal(false);
     }
   }
 
-  async function handleRemoveRalYear(yr: number) {
-    const nextHistory = savedProfile.ralHistory.filter((r) => r.year !== yr);
-    await onSaveProfile({ ...savedProfile, ralHistory: nextHistory });
-    setNotice({ tone: 'info', text: `Voce RAL ${yr} rimossa.` });
+  async function processOfficialCareerFiles(files: File[]) {
+    if (!onUploadOfficialCareerDocument || files.length === 0) return;
+    setUploadingOfficialDocs(true);
+    const successes: string[] = [];
+    const errors: string[] = [];
+    try {
+      for (const file of files) {
+        try {
+          const res = await onUploadOfficialCareerDocument(file, activeHolder);
+          const detail =
+            res.highlights.length > 0 ? ` (${res.highlights.slice(0, 3).join(' · ')})` : '';
+          successes.push(`${res.kindLabel}${detail}`);
+        } catch (err) {
+          errors.push(
+            err instanceof Error ? err.message : `Errore durante l'analisi di "${file.name}".`
+          );
+        }
+      }
+      if (successes.length > 0) {
+        triggerHaptic('success');
+        const warnPart = errors.length > 0 ? ` · Avvisi: ${errors.join(' | ')}` : '';
+        setNotice({
+          tone: errors.length > 0 ? 'info' : 'ok',
+          text: `${
+            successes.length === 1
+              ? `Documento salvato e cifrato in Documenti → ${successes[0]}`
+              : `${successes.length} documenti salvati e cifrati in Documenti: ${successes.join(' · ')}`
+          }${warnPart}`,
+        });
+      } else if (errors.length > 0) {
+        triggerHaptic('warning');
+        setNotice({ tone: 'warn', text: errors.join(' · ') });
+      }
+    } finally {
+      setUploadingOfficialDocs(false);
+    }
+  }
+
+  function triggerOfficialCareerFilePicker() {
+    if (readOnly) return;
+    if (!onUploadOfficialCareerDocument) {
+      onOpenDocuments?.();
+      return;
+    }
+    officialUploadInputRef.current?.click();
+  }
+
+  async function handleOfficialFileInputChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const list = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (list.length === 0 || readOnly || !onUploadOfficialCareerDocument) return;
+
+    if (!canEncryptVaultFilesNow(ownerUid)) {
+      const snap = getVaultCryptoState();
+      setPendingOfficialUploadFiles(list);
+      setVaultModalMode(snap.configured ? 'unlock' : 'setup');
+      setVaultModalOpen(true);
+      return;
+    }
+    await processOfficialCareerFiles(list);
+  }
+
+  async function handleConfirmDeleteRalYear() {
+    if (pendingDeleteRalYear === null) return;
+    setDeleting(true);
+    try {
+      const nextHistory = savedProfile.ralHistory.filter((r) => r.year !== pendingDeleteRalYear);
+      await onSaveProfile({ ...savedProfile, ralHistory: nextHistory });
+      triggerHaptic('success');
+      setNotice({ tone: 'info', text: `Voce RAL ${pendingDeleteRalYear} rimossa.` });
+      setPendingDeleteRalYear(null);
+    } finally {
+      setDeleting(false);
+    }
   }
 
   function openProfileSettings() {
     setProfileDraft(savedProfile);
+    setShowManualInpsOverride(false);
     setShowProfileModal(true);
   }
+
+  useEffect(() => {
+    if (!showProfileModal) return;
+    setProfileDraft((prev) => ({
+      ...prev,
+      birthYear: savedProfile.birthYear,
+      gender: savedProfile.gender,
+      workStartYear: savedProfile.workStartYear,
+      priorInpsMontanteEur: savedProfile.priorInpsMontanteEur,
+      inpsTotalContributiveYears: savedProfile.inpsTotalContributiveYears,
+      inpsMontanteRefDate: savedProfile.inpsMontanteRefDate,
+      inpsSourceDocId: savedProfile.inpsSourceDocId,
+      inpsSourceDocLabel: savedProfile.inpsSourceDocLabel,
+      tfrDestination: savedProfile.tfrDestination,
+      fondoPensioneName: savedProfile.fondoPensioneName,
+      fondoPensioneBalanceEur: savedProfile.fondoPensioneBalanceEur,
+      fondoPensioneExtraPct: savedProfile.fondoPensioneExtraPct,
+      fondoSourceDocId: savedProfile.fondoSourceDocId,
+      fondoSourceDocLabel: savedProfile.fondoSourceDocLabel,
+      syncedCareerDocIds: savedProfile.syncedCareerDocIds,
+      ralHistory: savedProfile.ralHistory,
+    }));
+  }, [
+    showProfileModal,
+    savedProfile.birthYear,
+    savedProfile.gender,
+    savedProfile.workStartYear,
+    savedProfile.priorInpsMontanteEur,
+    savedProfile.inpsTotalContributiveYears,
+    savedProfile.inpsMontanteRefDate,
+    savedProfile.inpsSourceDocId,
+    savedProfile.inpsSourceDocLabel,
+    savedProfile.tfrDestination,
+    savedProfile.fondoPensioneName,
+    savedProfile.fondoPensioneBalanceEur,
+    savedProfile.fondoPensioneExtraPct,
+    savedProfile.fondoSourceDocId,
+    savedProfile.fondoSourceDocLabel,
+    savedProfile.syncedCareerDocIds,
+    savedProfile.ralHistory,
+  ]);
 
   async function handleSubmitProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -739,7 +944,7 @@ export function WorkCareerView({
       setWhatIfExtraPct(null);
       setWhatIfTargetAge(null);
       setWhatIfTfrMode(null);
-      setNotice({ tone: 'ok', text: 'Profilo lavorativo e previdenziale salvato.' });
+      setNotice({ tone: 'ok', text: 'Profilo lavorativo e pensionistico salvato.' });
     } finally {
       setSavingProfile(false);
     }
@@ -900,7 +1105,7 @@ export function WorkCareerView({
         </div>
 
         {(rightExtra || dragState) && (
-          <div className="flex items-center gap-2 ml-auto">
+          <div data-no-section-drag="true" className="flex items-center gap-2 ml-auto">
             {rightExtra}
             {dragState && (
               <span
@@ -924,6 +1129,13 @@ export function WorkCareerView({
     borderRadius: '10px',
     fontSize: '12px',
     color: '#f8fafc',
+  };
+  const barTooltipCursor = {
+    fill: 'rgba(56, 189, 248, 0.08)',
+    stroke: 'rgba(56, 189, 248, 0.32)',
+    strokeWidth: 1,
+    rx: 4,
+    ry: 4,
   };
 
   const earlyProgressPct = Math.min(
@@ -1025,7 +1237,7 @@ export function WorkCareerView({
                     </span>
                     {analytics.ralCagrPct !== null && (
                       <span className="font-mono text-sky-700 dark:text-sky-300">
-                        {formatPct(analytics.ralCagrPct, true)}/a
+                        {formatPct(analytics.ralCagrPct, true)}/anno
                       </span>
                     )}
                   </div>
@@ -1034,7 +1246,11 @@ export function WorkCareerView({
                 {/* KPI 4: Contributi & Salvadanaio TFR */}
                 <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/60 dark:bg-amber-500/5 p-3 sm:p-3.5 space-y-1">
                   <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                    <span className="truncate">Anni & TFR</span>
+                    <span className="truncate">
+                      {analytics.inpsContributiveSource === 'documento_inps'
+                        ? 'Anni INPS & TFR'
+                        : 'Anni (stima) & TFR'}
+                    </span>
                     <Clock className="w-3.5 h-3.5 shrink-0" />
                   </div>
                   <div className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
@@ -1044,7 +1260,7 @@ export function WorkCareerView({
                     </span>
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1">
-                    <span>+{formatEur(analytics.estimatedAnnualTfrEur, 0)}/a</span>
+                    <span>+{formatEur(analytics.estimatedAnnualTfrEur, 0)}/anno</span>
                     <span className="font-mono text-amber-700 dark:text-amber-300 truncate">
                       {analytics.latestTfrFundTotalEur !== null
                         ? `TFR ${formatEur(analytics.latestTfrFundTotalEur, 0)}`
@@ -1207,9 +1423,19 @@ export function WorkCareerView({
                     Nessun cedolino analizzato per {formatCedolinoHolderLabel(activeHolder)}.
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                    Puoi estrarre automaticamente i dati dai tuoi cedolini PDF nel Vault oppure
-                    inserire manualmente le buste paga.
+                    Le buste paga vengono lette automaticamente dai tuoi cedolini PDF: caricali nella
+                    sezione Documenti per vedere subito grafici, tasse e buoni pasto.
                   </p>
+                  {onOpenDocuments && (
+                    <button
+                      type="button"
+                      onClick={onOpenDocuments}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Carica Cedolino in Documenti</span>
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="h-[260px] sm:h-[340px] w-full">
@@ -1221,6 +1447,7 @@ export function WorkCareerView({
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
                       <XAxis
                         dataKey="shortLabel"
+                        minTickGap={14}
                         tick={{ fontSize: 10, fill: '#94a3b8' }}
                         axisLine={false}
                         tickLine={false}
@@ -1233,6 +1460,7 @@ export function WorkCareerView({
                         width={52}
                       />
                       <Tooltip
+                        cursor={barTooltipCursor}
                         contentStyle={tooltipContentStyle}
                         formatter={(value, name) => [
                           formatEur(Number(value), 2),
@@ -1312,7 +1540,7 @@ export function WorkCareerView({
                 }
                 className="min-h-[34px] text-xs px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
               >
-                <option value="all">Tutti gli anni ({analytics.monthlySeries.length})</option>
+                <option value="all">Tutti gli anni ({allTicketChartCount})</option>
                 {availableMonthlyYears.map((yr) => (
                   <option key={yr} value={yr}>
                     Anno {yr}
@@ -1324,16 +1552,15 @@ export function WorkCareerView({
           {!collapsed && (
             <div className="p-3.5 sm:p-4 space-y-4">
               {!hasAnyTicketData ? (
-                <div className="rounded-xl border border-dashed border-orange-300/80 dark:border-orange-500/30 bg-orange-50/40 dark:bg-orange-500/5 p-5 text-center space-y-2">
+                <div className="rounded-xl border border-dashed border-orange-300/80 dark:border-orange-500/30 bg-orange-50/40 dark:bg-orange-500/5 p-5 text-center space-y-2.5">
                   <Utensils className="w-7 h-7 mx-auto text-orange-500" />
                   <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                     Nessun Buono Pasto / Ticket rilevato finora per{' '}
                     {formatCedolinoHolderLabel(activeHolder)}.
                   </p>
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 max-w-md mx-auto">
-                    Appena sincronizzi i cedolini PDF con la voce Ticket Pasto (o inserisci i buoni
-                    pasto a mano in una busta paga), qui vedrai l’andamento mensile e il valore
-                    totale esente da tasse.
+                    Appena carichi e sincronizzi i cedolini PDF in Documenti con la voce Ticket Pasto,
+                    qui vedrai l’andamento mensile e il valore totale esente da tasse.
                   </p>
                 </div>
               ) : (
@@ -1342,30 +1569,33 @@ export function WorkCareerView({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <div className="rounded-xl border border-orange-200/80 dark:border-orange-500/25 bg-orange-50/60 dark:bg-orange-500/5 p-3">
                       <div className="text-[10px] uppercase tracking-wide font-semibold text-orange-700 dark:text-orange-300">
-                        Ultimo Mese
+                        Ultimo Mese{' '}
+                        {ticketDisplayStats.latestSlice
+                          ? `(${ticketDisplayStats.latestSlice.shortLabel})`
+                          : ''}
                       </div>
                       <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                        {formatEur(analytics.latestMealVouchersEur, 2)}
+                        {formatEur(ticketDisplayStats.latestSlice?.mealVouchersTotalEur ?? 0, 2)}
                       </div>
                       <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                        {analytics.latestMealVouchersCount
-                          ? `${analytics.latestMealVouchersCount} ticket`
+                        {ticketDisplayStats.latestSlice?.mealVouchersCount
+                          ? `${ticketDisplayStats.latestSlice.mealVouchersCount} ticket`
                           : 'Ticket mese'}
-                        {analytics.latestMealVoucherUnitEur
-                          ? ` × ${formatEur(analytics.latestMealVoucherUnitEur, 2)}`
+                        {ticketDisplayStats.latestSlice?.mealVoucherUnitEur
+                          ? ` × ${formatEur(ticketDisplayStats.latestSlice.mealVoucherUnitEur, 2)}`
                           : ''}
                       </div>
                     </div>
 
                     <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/60 dark:bg-amber-500/5 p-3">
                       <div className="text-[10px] uppercase tracking-wide font-semibold text-amber-700 dark:text-amber-300">
-                        Totale Anno
+                        Totale Anno {ticketDisplayStats.targetYear}
                       </div>
                       <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                        {formatEur(analytics.currentYearMealVouchersEur, 2)}
+                        {formatEur(ticketDisplayStats.yearEur, 2)}
                       </div>
                       <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                        {analytics.currentYearMealVouchersCount} buoni nell’anno
+                        {ticketDisplayStats.yearCount} buoni nell’anno
                       </div>
                     </div>
 
@@ -1374,22 +1604,24 @@ export function WorkCareerView({
                         Media Mese
                       </div>
                       <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                        {formatEur(analytics.avgMonthlyMealVouchersEur, 2)}
+                        {formatEur(ticketDisplayStats.avgMonthEur, 2)}
                       </div>
                       <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                        Soldi extra per spesa
+                        {ticketDisplayStats.monthsWithTicketsCount > 0
+                          ? `Su ${ticketDisplayStats.monthsWithTicketsCount} mesi con ticket`
+                          : 'Soldi extra per spesa'}
                       </div>
                     </div>
 
                     <div className="rounded-xl border border-violet-200/80 dark:border-violet-500/25 bg-violet-50/60 dark:bg-violet-500/5 p-3">
                       <div className="text-[10px] uppercase tracking-wide font-semibold text-violet-700 dark:text-violet-300">
-                        Totale Storico
+                        {selectedTicketYear === 'all' ? 'Totale Storico' : `Periodo ${selectedTicketYear}`}
                       </div>
                       <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                        {formatEur(analytics.totalMealVouchersEur, 2)}
+                        {formatEur(ticketDisplayStats.periodTotalEur, 2)}
                       </div>
                       <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                        {analytics.totalMealVouchersCount} ticket esentasse
+                        {ticketDisplayStats.periodCount} ticket esentasse
                       </div>
                     </div>
                   </div>
@@ -1414,6 +1646,7 @@ export function WorkCareerView({
                             <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                             <XAxis
                               dataKey="shortLabel"
+                              minTickGap={14}
                               tick={{ fontSize: 10, fill: '#94a3b8' }}
                               axisLine={false}
                               tickLine={false}
@@ -1436,6 +1669,7 @@ export function WorkCareerView({
                               width={28}
                             />
                             <Tooltip
+                              cursor={barTooltipCursor}
                               contentStyle={tooltipContentStyle}
                               formatter={(value, name) =>
                                 name === 'mealVouchersCount'
@@ -1496,6 +1730,7 @@ export function WorkCareerView({
                             <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                             <XAxis
                               dataKey="shortLabel"
+                              minTickGap={14}
                               tick={{ fontSize: 10, fill: '#94a3b8' }}
                               axisLine={false}
                               tickLine={false}
@@ -1508,6 +1743,7 @@ export function WorkCareerView({
                               width={50}
                             />
                             <Tooltip
+                              cursor={barTooltipCursor}
                               contentStyle={tooltipContentStyle}
                               formatter={(value, name) => [
                                 formatEur(Number(value), 2),
@@ -1549,13 +1785,23 @@ export function WorkCareerView({
                     </div>
                   </div>
 
-                  <div className="rounded-xl bg-orange-50/70 dark:bg-orange-500/10 border border-orange-200/80 dark:border-orange-500/25 px-3.5 py-2.5 text-[11px] text-orange-950 dark:text-orange-200 leading-relaxed">
-                    <strong>Perché i Ticket valgono di più di un normale aumento:</strong> i buoni
-                    pasto elettronici fino a <strong>8,00 € al giorno</strong> non pagano tasse
-                    IRPEF né contributi INPS. Ogni <strong>147 € di ticket</strong> in tasca ti
-                    danno lo stesso potere d’acquisto di circa <strong>210 € lordi</strong> in più
-                    sullo stipendio!
-                  </div>
+                  {(() => {
+                    const refMonthEur = Math.round(
+                      ticketDisplayStats.avgMonthEur ||
+                        ticketDisplayStats.latestSlice?.mealVouchersTotalEur ||
+                        147
+                    );
+                    const equivGrossEur = Math.round(refMonthEur * 1.43);
+                    return (
+                      <div className="rounded-xl bg-orange-50/70 dark:bg-orange-500/10 border border-orange-200/80 dark:border-orange-500/25 px-3.5 py-2.5 text-[11px] text-orange-950 dark:text-orange-200 leading-relaxed">
+                        <strong>Perché i Ticket valgono di più di un normale aumento:</strong> i buoni
+                        pasto elettronici fino a <strong>8,00 € al giorno</strong> non pagano tasse
+                        IRPEF né contributi INPS. La tua media di <strong>{formatEur(refMonthEur, 0)} €/mese</strong> di
+                        ticket in tasca ti dà lo stesso potere d’acquisto di circa{' '}
+                        <strong>{formatEur(equivGrossEur, 0)} € lordi</strong> in più sullo stipendio!
+                      </div>
+                    );
+                  })()}
                 </>
               )}
             </div>
@@ -1615,6 +1861,7 @@ export function WorkCareerView({
                           width={38}
                         />
                         <Tooltip
+                          cursor={barTooltipCursor}
                           contentStyle={tooltipContentStyle}
                           formatter={(value, name) => {
                             if (name === 'yoyRalPct' || name === 'cumulativeRalPct') {
@@ -1724,7 +1971,9 @@ export function WorkCareerView({
                             </div>
                           </div>
                           <div>
-                            <div className="text-[10px] text-slate-500">Netto Annuo</div>
+                            <div className="text-[10px] text-slate-500">
+                              {row.payslipCount > 0 ? 'Netto da cedolini' : 'Netto stimato (RAL)'}
+                            </div>
                             <div className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
                               {formatEur(row.netAnnualEur, 0)}
                             </div>
@@ -1781,6 +2030,11 @@ export function WorkCareerView({
                             </td>
                             <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
                               {formatEur(row.netAnnualEur, 0)}
+                              {row.payslipCount === 0 && (
+                                <span className="ml-1 text-[10px] font-sans font-normal text-slate-400">
+                                  (stima)
+                                </span>
+                              )}
                             </td>
                             <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                               {formatEur(row.avgMonthlyNetEur, 0)}
@@ -2044,6 +2298,162 @@ export function WorkCareerView({
           )}
           {!collapsed && (
             <div className="p-4 space-y-4">
+              {/* Official Documents Status & Zero-Manual-Entry Uploader */}
+              <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/50 dark:bg-indigo-500/5 p-3.5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-xs font-bold text-indigo-950 dark:text-indigo-200 flex flex-wrap items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      <span>Dati INPS, Storico RAL & Fondo Pensione dai tuoi Documenti Ufficiali</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                      Non serve scrivere numeri a mano: carica qui sotto (o in Documenti) questi PDF
+                      ufficiali e l’app li cifra nel Vault ed estrae tutto in locale:
+                    </p>
+                  </div>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      disabled={uploadingOfficialDocs}
+                      onClick={triggerOfficialCareerFilePicker}
+                      className="min-h-[40px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 shadow-xs disabled:opacity-60"
+                    >
+                      {uploadingOfficialDocs ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileUp className="w-3.5 h-3.5" />
+                      )}
+                      <span>Carica PDF INPS / CU / Fondo</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
+                  <div
+                    className={`rounded-lg border p-2.5 space-y-1 ${
+                      savedProfile.inpsSourceDocId
+                        ? 'border-emerald-200 dark:border-emerald-500/30 bg-white dark:bg-slate-900/90'
+                        : 'border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                        1. Estratto Conto INPS
+                      </span>
+                      <span
+                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                          analytics.inpsMontanteSource === 'documento_inps'
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {analytics.inpsMontanteSource === 'documento_inps'
+                          ? 'Da PDF INPS'
+                          : 'Stimato'}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Scarica <strong>Estratto Conto Contributivo</strong> o{' '}
+                      <strong>La mia pensione futura</strong> su{' '}
+                      <span className="font-mono">servizi.inps.it</span> (con SPID/CIE).
+                    </p>
+                    <div className="pt-0.5 font-mono text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                      Montante: {formatEur(analytics.currentEstimatedInpsMontanteEur, 0)} ·{' '}
+                      {analytics.totalContributiveYearsToday}a contrib.
+                      {savedProfile.inpsMontanteRefDate ? ` (al ${savedProfile.inpsMontanteRefDate})` : ''}
+                    </div>
+                  </div>
+
+                  <div
+                    className={`rounded-lg border p-2.5 space-y-1 ${
+                      savedProfile.ralHistory.some((r) => /CU|INPS/i.test(r.notes || ''))
+                        ? 'border-emerald-200 dark:border-emerald-500/30 bg-white dark:bg-slate-900/90'
+                        : 'border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                        2. Certificazione Unica (CU)
+                      </span>
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                        {savedProfile.ralHistory.length} anni RAL
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Scarica le <strong>CU / ex CUD</strong> degli anni passati dal Cassetto
+                      Fiscale (<span className="font-mono">agenziaentrate.gov.it</span>) per
+                      ricostruire la crescita storica.
+                    </p>
+                    <div className="pt-0.5 font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                      {analytics.currentRalEur > 0
+                        ? `RAL attuale: ${formatEur(analytics.currentRalEur, 0)}`
+                        : 'Nessun CU o cedolino ancora caricato'}
+                    </div>
+                  </div>
+
+                  <div
+                    className={`rounded-lg border p-2.5 space-y-1 ${
+                      savedProfile.fondoSourceDocId
+                        ? 'border-emerald-200 dark:border-emerald-500/30 bg-white dark:bg-slate-900/90'
+                        : 'border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                        3. Prospetto Fondo Pensione
+                      </span>
+                      <span
+                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                          savedProfile.fondoSourceDocId
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {savedProfile.fondoSourceDocId ? 'Da Prospetto PDF' : 'Opzionale'}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Carica il <strong>Prospetto annuale</strong> del tuo fondo (Cometa, Fon.Te.,
+                      SecondaPensione…) per leggere il saldo reale.
+                    </p>
+                    <div className="pt-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
+                      {savedProfile.fondoPensioneBalanceEur > 0
+                        ? `${savedProfile.fondoPensioneName || 'Fondo'}: ${formatEur(savedProfile.fondoPensioneBalanceEur, 0)}`
+                        : analytics.latestTfrFundTotalEur !== null
+                          ? `TFR in busta: ${formatEur(analytics.latestTfrFundTotalEur, 0)}`
+                          : 'Nessun prospetto caricato'}
+                    </div>
+                  </div>
+                </div>
+
+                {holderOfficialCareerDocs.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px]">
+                    <span className="text-slate-500 dark:text-slate-400 font-semibold">
+                      Documenti archiviati nel Vault:
+                    </span>
+                    {holderOfficialCareerDocs.slice(0, 6).map((doc) => {
+                      const k = getOfficialCareerDocKind(doc);
+                      const tag =
+                        k === 'inps_estratto'
+                          ? 'INPS'
+                          : k === 'cu_cud'
+                            ? 'CU'
+                            : 'Fondo';
+                      return (
+                        <span
+                          key={doc.id}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                        >
+                          <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span className="font-semibold">{tag}:</span>
+                          <span className="truncate max-w-[160px]">{doc.title}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {/* Interactive What-If Sliders */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3 text-xs">
                 <label className="space-y-1">
@@ -2184,7 +2594,7 @@ export function WorkCareerView({
                       formatter={(val, name) => [
                         formatEur(Number(val), 0),
                         name === 'inpsMontanteEur'
-                          ? 'Montante INPS (33%)'
+                          ? 'Salvadanaio Pensione INPS (33%)'
                           : name === 'fondoAltBalanceEur'
                             ? `Capitale se in Fondo Pensione (${effectiveProfile.expectedFundYieldPct.toFixed(1)}%)`
                             : name === 'aziendaAltBalanceEur'
@@ -2196,7 +2606,7 @@ export function WorkCareerView({
                       wrapperStyle={{ fontSize: '11px' }}
                       formatter={(v) =>
                         v === 'inpsMontanteEur'
-                          ? 'Montante INPS cumulato'
+                          ? 'Salvadanaio Pensione INPS'
                           : v === 'fondoAltBalanceEur'
                             ? 'TFR in Fondo Pensione'
                             : v === 'aziendaAltBalanceEur'
@@ -2286,7 +2696,8 @@ export function WorkCareerView({
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
                       <XAxis
-                        dataKey="name"
+                        dataKey="shortName"
+                        interval={0}
                         tick={{ fontSize: 10, fill: '#94a3b8' }}
                         axisLine={false}
                         tickLine={false}
@@ -2299,14 +2710,21 @@ export function WorkCareerView({
                         width={54}
                       />
                       <Tooltip
+                        cursor={barTooltipCursor}
                         contentStyle={tooltipContentStyle}
+                        labelFormatter={(_lbl, payload) => {
+                          const pt = payload?.[0]?.payload as
+                            | (typeof scenarioComparisonChartData)[number]
+                            | undefined;
+                          return pt?.name || String(_lbl || '');
+                        }}
                         formatter={(val, name) => [
                           `${formatEur(Number(val), 0)}/mese`,
                           name === 'Stipendio'
                             ? 'Stipendio Netto Stimato'
                             : name === 'InpsNetto'
                               ? 'Pensione INPS Netta'
-                              : 'Rendita Integrativa TFR/Fondo',
+                              : 'Rendita Extra TFR / Fondo',
                         ]}
                       />
                       <Legend
@@ -2316,7 +2734,7 @@ export function WorkCareerView({
                             ? 'Ultimo Stipendio Netto'
                             : v === 'InpsNetto'
                               ? 'Assegno INPS Netto'
-                              : 'Integrativa / TFR'
+                              : 'Extra da TFR / Fondo'
                         }
                       />
                       <Bar dataKey="Stipendio" stackId="a" fill="#0ea5e9" radius={[6, 6, 0, 0]} />
@@ -2338,7 +2756,7 @@ export function WorkCareerView({
                             {sc.label}
                           </span>
                           <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                            Anno {sc.year} · {sc.contributiveYears}a contr.
+                            Anno {sc.year} · {sc.contributiveYears}a contributi
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">{sc.note}</p>
@@ -2348,19 +2766,18 @@ export function WorkCareerView({
                           {formatEur(sc.monthlyTotalNetEur, 0)}/mese netti
                         </div>
                         <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                          Sostituzione {sc.replacementRatePct}% · Montante {formatEur(sc.inpsMontanteEur, 0)}
+                          Copre {sc.replacementRatePct}% dello stipendio · Salvadanaio {formatEur(sc.inpsMontanteEur, 0)}
                         </div>
                       </div>
                     </div>
                   ))}
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed pt-1">
-                    Stima contributiva basata sui coefficienti di trasformazione D.M. INPS 2025-2026
-                    (13 mensilità) e rivalutazione media PIL. Per la cifra esatta certificata puoi
-                    incollare il tuo Montante dal portale{' '}
+                    Stima basata sulle regole INPS 2025-2026 (13 mensilità). Per usare le tue cifre
+                    reali senza scrivere nulla a mano, carica il PDF di{' '}
                     <strong className="text-slate-700 dark:text-slate-300">
-                      INPS · La mia pensione futura
+                      Estratto Conto Contributivo INPS / La mia pensione futura
                     </strong>{' '}
-                    dentro Profilo & Parametri.
+                    qui sopra o in Documenti.
                   </p>
                 </div>
               </div>
@@ -2682,52 +3099,59 @@ export function WorkCareerView({
               <div className="space-y-2">
                 {[...savedProfile.ralHistory]
                   .sort((a, b) => b.year - a.year)
-                  .map((item) => (
-                    <div
-                      key={item.year}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
-                            {item.year}
-                          </span>
-                          <span className="font-mono font-semibold text-sm text-sky-700 dark:text-sky-300">
-                            {formatEur(item.ralEur, 0)} RAL
-                          </span>
-                          {item.netAnnualEur !== undefined && (
-                            <span className="font-mono text-xs text-emerald-700 dark:text-emerald-300">
-                              · {formatEur(item.netAnnualEur, 0)} netti
+                  .map((item) => {
+                    const annualPoint = analytics.annualSeries.find((a) => a.year === item.year);
+                    return (
+                      <div
+                        key={item.year}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
+                              {item.year}
                             </span>
-                          )}
+                            <span className="font-mono font-semibold text-sm text-sky-700 dark:text-sky-300">
+                              {formatEur(item.ralEur, 0)} RAL
+                            </span>
+                            {annualPoint && annualPoint.netAnnualEur > 0 && (
+                              <span className="font-mono text-xs text-emerald-700 dark:text-emerald-300">
+                                · {formatEur(annualPoint.netAnnualEur, 0)}{' '}
+                                {annualPoint.payslipCount > 0 ? 'netti da cedolini' : 'netti stimati'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {[item.company, item.level, item.notes].filter(Boolean).join(' · ') ||
+                              'Dato carriera'}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {[item.company, item.level, item.notes].filter(Boolean).join(' · ') ||
-                            'Dato carriera'}
-                        </div>
+                        {!readOnly && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openRalHistoryModal(item)}
+                              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                              title="Modifica anno RAL"
+                            >
+                              <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('warning');
+                                setPendingDeleteRalYear(item.year);
+                              }}
+                              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                              title="Rimuovi anno RAL"
+                            >
+                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      {!readOnly && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => openRalHistoryModal(item)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
-                            title="Modifica anno RAL"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveRalYear(item.year)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
-                            title="Rimuovi anno RAL"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
               </div>
             )}
           </div>
@@ -2743,8 +3167,8 @@ export function WorkCareerView({
         onSignIn={onSignIn}
         pageName="Lavoro"
         unlockedFeatures={[
-          'Analisi locale dei Cedolini PDF criptati nel Vault',
-          'Inserimento buste paga, storico RAL/CUD e simulatore pensione INPS',
+          'Lettura automatica dai cedolini PDF criptati nel Vault',
+          'Storico RAL/CUD, Ticket Buoni Pasto e simulatore pensione',
         ]}
       />
 
@@ -2807,6 +3231,14 @@ export function WorkCareerView({
 
         {/* Action Buttons */}
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+          <input
+            ref={officialUploadInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            multiple
+            className="hidden"
+            onChange={handleOfficialFileInputChange}
+          />
           <button
             type="button"
             onClick={() => {
@@ -2824,11 +3256,19 @@ export function WorkCareerView({
             <>
               <button
                 type="button"
-                onClick={openNewPayslipModal}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl sm:rounded-lg bg-brand-600 hover:bg-brand-500 text-white shadow-xs transition-colors whitespace-nowrap"
+                disabled={uploadingOfficialDocs}
+                onClick={() => {
+                  triggerHaptic('selection');
+                  triggerOfficialCareerFilePicker();
+                }}
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl sm:rounded-lg bg-brand-600 hover:bg-brand-500 text-white shadow-xs transition-colors whitespace-nowrap disabled:opacity-60"
               >
-                <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>+ Busta Paga</span>
+                {uploadingOfficialDocs ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <FileUp className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>Carica PDF (Cedolini / INPS / CU)</span>
               </button>
 
               <button
@@ -2859,7 +3299,7 @@ export function WorkCareerView({
         </div>
       </div>
 
-      {/* Vault Locked Callout when cedolini PDFs await automatic catch-up sync */}
+      {/* Vault Locked Callout when encrypted PDFs await automatic catch-up sync */}
       {!readOnly &&
         pendingAutoSyncCount > 0 &&
         vaultState.configured &&
@@ -2871,12 +3311,12 @@ export function WorkCareerView({
                 <div className="font-semibold">
                   {pendingAutoSyncCount}{' '}
                   {pendingAutoSyncCount === 1
-                    ? 'cedolino PDF in attesa di sincronizzazione automatica'
-                    : 'cedolini PDF in attesa di sincronizzazione automatica'}
+                    ? 'documento PDF (Cedolino / INPS / CU) in attesa di sincronizzazione automatica'
+                    : 'documenti PDF (Cedolini / INPS / CU) in attesa di sincronizzazione automatica'}
                 </div>
                 <div className="text-[11px] opacity-90">
-                  Sblocca il Vault per decifrare in RAM ed estrarre automaticamente tutte le voci
-                  e i dati contrattuali in Lavoro senza alcuna operazione manuale.
+                  Sblocca il Vault per decifrare in RAM ed estrarre automaticamente tutte le voci,
+                  lo storico RAL e i dati INPS in Lavoro senza alcuna operazione manuale.
                 </div>
               </div>
             </div>
@@ -2942,8 +3382,8 @@ export function WorkCareerView({
         getDragSlotRef={getDragSlotRef}
       />
 
-      {/* Modal: Manual / Edit Payslip */}
-      {showPayslipModal && (
+      {/* Modal: Edit Legacy Manual Payslip (only if already saved without PDF) */}
+      {showPayslipModal && editingPayslipId && (
         <SwipeableSheet
           onDismiss={() => {
             if (!savingPayslip) setShowPayslipModal(false);
@@ -3218,19 +3658,24 @@ export function WorkCareerView({
                   />
                 </label>
               </div>
-              <label className="block space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">
-                  Netto Annuo Reale (€ opzionale)
-                </span>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="Lascia vuoto per stimarlo automaticamente"
-                  value={ralNetAnnual}
-                  onChange={(e) => setRalNetAnnual(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                />
-              </label>
+              <div className="rounded-xl border border-sky-200/80 dark:border-sky-500/25 bg-sky-50/70 dark:bg-sky-500/10 px-3 py-2.5 space-y-2 text-[11px] text-sky-900 dark:text-sky-200">
+                <p className="leading-relaxed">
+                  <strong>Netto annuo calcolato automaticamente:</strong> per gli anni con buste paga
+                  caricate, il netto in tasca arriva dai tuoi cedolini; per gli anni passati senza
+                  cedolini viene stimato dalla RAL lorda.
+                </p>
+                {onUploadOfficialCareerDocument && (
+                  <button
+                    type="button"
+                    disabled={uploadingOfficialDocs}
+                    onClick={triggerOfficialCareerFilePicker}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold"
+                  >
+                    <FileUp className="w-3.5 h-3.5" />
+                    <span>Oppure importa da PDF Certificazione Unica (CU / INPS)</span>
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="space-y-1">
                   <span className="font-semibold text-slate-700 dark:text-slate-300">Azienda</span>
@@ -3324,22 +3769,101 @@ export function WorkCareerView({
                   setGlossaryCategory('all');
                   setShowGlossaryModal(true);
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
               >
                 <HelpCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>Significato voci</span>
               </button>
               <button
                 type="button"
+                aria-label="Chiudi scheda cedolino"
                 onClick={() => setInspectingPayslipId(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+                className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
+          {/* Quick Month Switcher & PDF Document Link */}
+          {(adjacentInspectingPayslips.prev ||
+            adjacentInspectingPayslips.next ||
+            (inspectingPayslip.sourceDocId && onOpenDocuments)) && (
+            <div className="px-4 sm:px-5 py-2 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!adjacentInspectingPayslips.prev}
+                  onClick={() =>
+                    adjacentInspectingPayslips.prev &&
+                    openInspectPayslipModal(adjacentInspectingPayslips.prev)
+                  }
+                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Precedente</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!adjacentInspectingPayslips.next}
+                  onClick={() =>
+                    adjacentInspectingPayslips.next &&
+                    openInspectPayslipModal(adjacentInspectingPayslips.next)
+                  }
+                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40"
+                >
+                  <span>Successivo</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {inspectingPayslip.sourceDocId && onOpenDocuments && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectingPayslipId(null);
+                    onOpenDocuments();
+                  }}
+                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-500/30 bg-sky-50/80 dark:bg-sky-500/10 text-[11px] font-semibold text-sky-700 dark:text-sky-300"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Apri PDF in Documenti</span>
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-4 text-xs">
+            {/* Simple Equation Summary */}
+            {inspectingPayslip.grossPayEur !== undefined && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">
+                  Conto semplice del mese:
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono font-semibold tabular-nums">
+                  <span className="px-2 py-0.5 rounded bg-sky-100/80 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300">
+                    +{formatEur(inspectingPayslip.grossPayEur, 2)} lordo
+                  </span>
+                  <span className="text-slate-400">−</span>
+                  <span className="px-2 py-0.5 rounded bg-rose-100/80 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300">
+                    {formatEur(
+                      inspectingPayslip.totalDeductionsEur ??
+                        Math.max(
+                          0,
+                          Math.round((inspectingPayslip.grossPayEur - inspectingPayslip.netPayEur) * 100) /
+                            100
+                        ),
+                      2
+                    )}{' '}
+                    tasse/INPS
+                  </span>
+                  <span className="text-slate-400">=</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-100/80 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 font-bold">
+                    {formatEur(inspectingPayslip.netPayEur, 2)} in banca
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* Economic Highlights */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/25 bg-emerald-50/60 dark:bg-emerald-500/5 p-2.5">
@@ -3587,13 +4111,24 @@ export function WorkCareerView({
                 (li.trattenuteEur !== undefined && li.competenzeEur === undefined
                   ? 'trattenuta'
                   : 'competenza');
+              const normalizedLineQ = inspectLineQuery
+                .trim()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase();
               const filteredLines = allLines.filter((li) => {
                 const k = resolveKind(li);
-                if (inspectLineFilter === 'all') return true;
                 if (inspectLineFilter === 'ticket_info') {
-                  return k === 'ticket' || k === 'informativa';
+                  if (k !== 'ticket' && k !== 'informativa') return false;
+                } else if (inspectLineFilter !== 'all' && k !== inspectLineFilter) {
+                  return false;
                 }
-                return k === inspectLineFilter;
+                if (!normalizedLineQ) return true;
+                const hay = `${li.code || ''} ${li.description} ${li.quantityOrBase || ''}`
+                  .normalize('NFD')
+                  .replace(/[\u0300-\u036f]/g, '')
+                  .toLowerCase();
+                return hay.includes(normalizedLineQ);
               });
               const countByKind = {
                 competenza: allLines.filter((li) => resolveKind(li) === 'competenza').length,
@@ -3643,46 +4178,58 @@ export function WorkCareerView({
                     </div>
 
                     {allLines.length > 0 && (
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                        {(
-                          [
-                            { id: 'all', label: `Tutte (${allLines.length})` },
-                            { id: 'competenza', label: `+ Guadagni (${countByKind.competenza})` },
-                            { id: 'trattenuta', label: `- Tolti (${countByKind.trattenuta})` },
-                            ...(countByKind.ticketInfo > 0
-                              ? [
-                                  {
-                                    id: 'ticket_info' as const,
-                                    label: `Ticket & Info (${countByKind.ticketInfo})`,
-                                  },
-                                ]
-                              : []),
-                          ] as const
-                        ).map((tab) => (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('selection');
-                              setInspectLineFilter(tab.id);
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                              inspectLineFilter === tab.id
-                                ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
-                                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                            }`}
-                          >
-                            {tab.label}
-                          </button>
-                        ))}
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                          {(
+                            [
+                              { id: 'all', label: `Tutte (${allLines.length})` },
+                              { id: 'competenza', label: `+ Guadagni (${countByKind.competenza})` },
+                              { id: 'trattenuta', label: `- Tolti (${countByKind.trattenuta})` },
+                              ...(countByKind.ticketInfo > 0
+                                ? [
+                                    {
+                                      id: 'ticket_info' as const,
+                                      label: `Ticket & Info (${countByKind.ticketInfo})`,
+                                    },
+                                  ]
+                                : []),
+                            ] as const
+                          ).map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setInspectLineFilter(tab.id);
+                              }}
+                              className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                                inspectLineFilter === tab.id
+                                  ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="search"
+                            value={inspectLineQuery}
+                            onChange={(e) => setInspectLineQuery(e.target.value)}
+                            placeholder="Cerca voce o codice (es. IRPEF, ticket, ferie, 1001...)"
+                            className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-[11px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>
 
                   {filteredLines.length > 0 ? (
                     <>
-                      {/* Smartphone Line Cards */}
-                      <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800/80 max-h-[42dvh] overflow-y-auto">
+                      {/* Smartphone Line Cards (no nested scroll trap) */}
+                      <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
                         {filteredLines.map((li, i) => {
                           const k = resolveKind(li);
                           const isDed = k === 'trattenuta';
@@ -4122,7 +4669,7 @@ export function WorkCareerView({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <label className="space-y-1">
                   <span className="font-semibold text-slate-700 dark:text-slate-300">
                     Anno Nascita
@@ -4177,25 +4724,6 @@ export function WorkCareerView({
                       {activeProfileLocks.workStartYear.sourceLabel}
                     </span>
                   )}
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">
-                    Anni Extra Pregressi
-                  </span>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min={0}
-                    max={40}
-                    value={profileDraft.priorContributiveYears}
-                    onChange={(e) =>
-                      setProfileDraft((p) => ({
-                        ...p,
-                        priorContributiveYears: Number(e.target.value) || 0,
-                      }))
-                    }
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
                 </label>
               </div>
 
@@ -4360,30 +4888,80 @@ export function WorkCareerView({
                 </label>
               </div>
 
-              <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/40 dark:bg-indigo-500/5 p-3 space-y-2.5">
-                <div className="font-bold text-indigo-800 dark:text-indigo-200">
-                  Dati INPS & TFR / Fondo Pensione
+              <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/40 dark:bg-indigo-500/5 p-3.5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-indigo-800 dark:text-indigo-200">
+                      Dati INPS, CU & Fondo Pensione dai Documenti Ufficiali
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      Carica <strong>Estratto Conto Contributivo INPS / La mia pensione futura</strong>,{' '}
+                      <strong>Certificazione Unica (CU)</strong> e <strong>Prospetto Fondo Pensione</strong>{' '}
+                      per impostare questi valori in automatico.
+                    </p>
+                  </div>
+                  {onUploadOfficialCareerDocument && (
+                    <button
+                      type="button"
+                      disabled={uploadingOfficialDocs}
+                      onClick={triggerOfficialCareerFilePicker}
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold shrink-0"
+                    >
+                      {uploadingOfficialDocs ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileUp className="w-3.5 h-3.5" />
+                      )}
+                      <span>Carica PDF Ufficiali</span>
+                    </button>
+                  )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <label className="space-y-1">
-                    <span className="font-semibold text-slate-700 dark:text-slate-300">
-                      Montante INPS Reale (€)
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      step="100"
-                      placeholder="0 = stimato"
-                      value={profileDraft.priorInpsMontanteEur || ''}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({
-                          ...p,
-                          priorInpsMontanteEur: Number(e.target.value) || 0,
-                        }))
-                      }
-                      className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                    />
-                  </label>
+
+                {/* Read-only extracted summary badges */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                  <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-slate-500">Montante INPS</div>
+                    <div className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
+                      {profileDraft.priorInpsMontanteEur > 0
+                        ? formatEur(profileDraft.priorInpsMontanteEur, 0)
+                        : 'Stimato automaticamente'}
+                    </div>
+                    <div className="text-[10px] text-slate-500 truncate">
+                      {profileDraft.inpsSourceDocLabel ||
+                        (profileDraft.priorInpsMontanteEur > 0 ? 'Valore impostato' : 'In attesa di PDF INPS')}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-slate-500">Contributi INPS rilevati</div>
+                    <div className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
+                      {profileDraft.inpsTotalContributiveYears
+                        ? `${profileDraft.inpsTotalContributiveYears} anni`
+                        : `${analytics.totalContributiveYearsToday} anni (stima)`}
+                    </div>
+                    <div className="text-[10px] text-slate-500 truncate">
+                      {profileDraft.inpsMontanteRefDate
+                        ? `Aggiornato al ${profileDraft.inpsMontanteRefDate}`
+                        : 'Da anno inizio carriera'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-0.5">
+                    <div className="text-[10px] text-slate-500">Saldo Fondo / TFR</div>
+                    <div className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                      {profileDraft.fondoPensioneBalanceEur > 0
+                        ? formatEur(profileDraft.fondoPensioneBalanceEur, 0)
+                        : analytics.latestTfrFundTotalEur !== null
+                          ? formatEur(analytics.latestTfrFundTotalEur, 0)
+                          : 'Da prospetto / cedolino'}
+                    </div>
+                    <div className="text-[10px] text-slate-500 truncate">
+                      {profileDraft.fondoSourceDocLabel ||
+                        profileDraft.fondoPensioneName ||
+                        'Da Prospetto Fondo Pensione'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <label className="space-y-1">
                     <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-1">
                       <span>Destinazione TFR</span>
@@ -4409,32 +4987,7 @@ export function WorkCareerView({
                       <option value="inps_tesoreria">INPS Tesoreria</option>
                       <option value="fondo_pensione">Fondo Pensione</option>
                     </select>
-                    {activeProfileLocks.tfrDestination && (
-                      <span className="block text-[10px] text-sky-700 dark:text-sky-300 truncate">
-                        {activeProfileLocks.tfrDestination.sourceLabel}
-                      </span>
-                    )}
                   </label>
-                  <label className="space-y-1">
-                    <span className="font-semibold text-slate-700 dark:text-slate-300">
-                      Saldo TFR / Fondo Attuale (€)
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      step="100"
-                      value={profileDraft.fondoPensioneBalanceEur || ''}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({
-                          ...p,
-                          fondoPensioneBalanceEur: Number(e.target.value) || 0,
-                        }))
-                      }
-                      className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                    />
-                  </label>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <label className="space-y-1">
                     <span className="text-slate-600 dark:text-slate-400 flex items-center justify-between gap-1">
                       <span>Nome Fondo</span>
@@ -4454,23 +5007,6 @@ export function WorkCareerView({
                         setProfileDraft((p) => ({ ...p, fondoPensioneName: e.target.value }))
                       }
                       className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 disabled:opacity-75 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-900"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-slate-600 dark:text-slate-400">Extra Fondo %</span>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min={0}
-                      max={20}
-                      value={profileDraft.fondoPensioneExtraPct}
-                      onChange={(e) =>
-                        setProfileDraft((p) => ({
-                          ...p,
-                          fondoPensioneExtraPct: Number(e.target.value) || 0,
-                        }))
-                      }
-                      className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                     />
                   </label>
                   <label className="space-y-1">
@@ -4507,6 +5043,99 @@ export function WorkCareerView({
                       className="w-full px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                     />
                   </label>
+                </div>
+
+                {/* Collapsed optional manual fallback only for unreadable scans */}
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowManualInpsOverride((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
+                  >
+                    {showManualInpsOverride ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                    <span>Inserimento o correzione manuale (opzionale, se non hai il PDF)</span>
+                  </button>
+                  {showManualInpsOverride && (
+                    <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-indigo-200/70 dark:border-indigo-500/20">
+                      <label className="space-y-1">
+                        <span className="text-slate-600 dark:text-slate-400">
+                          Montante INPS (€)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="100"
+                          placeholder="0 = stimato"
+                          value={profileDraft.priorInpsMontanteEur || ''}
+                          onChange={(e) =>
+                            setProfileDraft((p) => ({
+                              ...p,
+                              priorInpsMontanteEur: Number(e.target.value) || 0,
+                            }))
+                          }
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-slate-600 dark:text-slate-400">
+                          Anni Extra Pregressi
+                        </span>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min={0}
+                          max={40}
+                          value={profileDraft.priorContributiveYears}
+                          onChange={(e) =>
+                            setProfileDraft((p) => ({
+                              ...p,
+                              priorContributiveYears: Number(e.target.value) || 0,
+                            }))
+                          }
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-slate-600 dark:text-slate-400">
+                          Saldo Fondo / TFR (€)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="100"
+                          value={profileDraft.fondoPensioneBalanceEur || ''}
+                          onChange={(e) =>
+                            setProfileDraft((p) => ({
+                              ...p,
+                              fondoPensioneBalanceEur: Number(e.target.value) || 0,
+                            }))
+                          }
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-slate-600 dark:text-slate-400">Extra Fondo %</span>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min={0}
+                          max={20}
+                          value={profileDraft.fondoPensioneExtraPct}
+                          onChange={(e) =>
+                            setProfileDraft((p) => ({
+                              ...p,
+                              fondoPensioneExtraPct: Number(e.target.value) || 0,
+                            }))
+                          }
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                        />
+                      </label>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -4569,24 +5198,74 @@ export function WorkCareerView({
         </div>
       )}
 
-      {/* Vault Unlock Modal (for encrypted cedolini PDFs awaiting automatic sync) */}
+      {/* Delete RAL year confirmation modal */}
+      {pendingDeleteRalYear !== null && (
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Rimuovere la RAL dell’anno {pendingDeleteRalYear}?
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  L’anno verrà tolto dallo storico RAL manuale (puoi reinserirlo in qualsiasi
+                  momento con + Lordo Anno).
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setPendingDeleteRalYear(null)}
+                className="min-h-[40px] sm:min-h-0 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDeleteRalYear}
+                className="min-h-[40px] sm:min-h-0 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                {deleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Rimuovi</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Vault Unlock Modal (for encrypted PDFs awaiting sync or direct encrypted uploads) */}
       {!readOnly && onSaveVaultE2eeConfig && (
         <VaultLockModal
           open={vaultModalOpen}
           mode={vaultModalMode}
           uid={ownerUid}
           userEmail={userEmail}
-          reasonMessage="Sblocca il Vault per decifrare in RAM e sincronizzare automaticamente i dati dai tuoi cedolini PDF."
+          reasonMessage={
+            pendingOfficialUploadFiles.length > 0
+              ? 'Sblocca il Vault per cifrare in sicurezza i tuoi documenti prima di archiviarli.'
+              : 'Sblocca il Vault per decifrare in RAM e sincronizzare automaticamente i dati dai tuoi PDF.'
+          }
           onSaveConfig={onSaveVaultE2eeConfig}
           onUnlocked={() => {
             setVaultModalOpen(false);
-            setNotice({
-              tone: 'ok',
-              text: 'Vault sbloccato: sincronizzazione automatica dei cedolini in corso.',
-            });
+            if (pendingOfficialUploadFiles.length > 0) {
+              const queued = [...pendingOfficialUploadFiles];
+              setPendingOfficialUploadFiles([]);
+              void processOfficialCareerFiles(queued);
+            } else {
+              setNotice({
+                tone: 'ok',
+                text: 'Vault sbloccato: sincronizzazione automatica dei documenti in corso.',
+              });
+            }
           }}
           onClose={() => {
             setVaultModalOpen(false);
+            setPendingOfficialUploadFiles([]);
           }}
         />
       )}

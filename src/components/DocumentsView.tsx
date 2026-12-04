@@ -119,15 +119,17 @@ import {
   canEncryptVaultFilesNow,
   canPromptVaultBiometricsNow,
   classifySensitiveDocumentLocally,
+  createGoogleAccountVaultSetup,
   getVaultCryptoState,
   isSensitiveDocumentCandidate,
   isVaultLockedError,
-  needsVaultSealKeyUpgrade,
+  needsVaultAccountAutoUpgrade,
   unlockVaultWithBiometrics,
-  upgradeActiveVaultConfigWithSealKey,
+  upgradeUnlockedVaultToAccountAuto,
   VaultBiometricCancelledError,
   VaultE2eeConfig,
   VaultLockedReason,
+  waitForPendingAccountAutoUnlock,
 } from '../utils/vaultCrypto';
 import {
   BillImportIdentityCandidate,
@@ -166,7 +168,9 @@ import {
   formatCedolinoHolderLabel,
   formatCedolinoTitle,
   getCedolinoHolder,
+  getOfficialCareerDocKind,
   isCedolinoDocument,
+  isOfficialCareerDocument,
   ITALIAN_MONTHS,
   parseCedolinoHolderFromRef,
   ParsedPayslipMetadata,
@@ -1101,13 +1105,13 @@ export function DocumentsView({
   useEffect(() => {
     if (readOnly || !onSaveVaultE2eeConfig) return;
     if (!vaultCryptoState.configured || !vaultCryptoState.unlocked) return;
-    if (!needsVaultSealKeyUpgrade()) return;
+    if (!needsVaultAccountAutoUpgrade()) return;
     const activeVaultUid = ownerUid || auth.currentUser?.uid || vaultCryptoState.uid || null;
     if (!activeVaultUid) return;
     if (attemptedSealUpgradeRef.current === activeVaultUid) return;
     attemptedSealUpgradeRef.current = activeVaultUid;
     let active = true;
-    void upgradeActiveVaultConfigWithSealKey(activeVaultUid)
+    void upgradeUnlockedVaultToAccountAuto(activeVaultUid)
       .then((upgraded) => {
         if (!active || !upgraded) return;
         return onSaveVaultE2eeConfig(upgraded);
@@ -1619,10 +1623,25 @@ export function DocumentsView({
         reasonMessage:
           reasonMessage ||
           (reason === 'setup_required' || !snap.configured
-            ? 'Imposta la tua Chiave Segreta Vault per cifrare e proteggere i documenti sensibili con AES-256-GCM.'
-            : 'Inserisci la tua Chiave Segreta Vault per sbloccare questo documento cifrato.'),
+            ? 'Attiva la cifratura automatica AES-256-GCM legata al tuo Account Google.'
+            : 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google.'),
       });
     });
+  }
+
+  async function ensureCanEncryptVaultFile(reasonMessage: string): Promise<boolean> {
+    const activeVaultUid = ownerUid || auth.currentUser?.uid || getVaultCryptoState().uid || null;
+    await waitForPendingAccountAutoUnlock(activeVaultUid);
+    if (canEncryptVaultFilesNow(activeVaultUid)) return true;
+
+    const snap = getVaultCryptoState();
+    if (!snap.configured && activeVaultUid && onSaveVaultE2eeConfig) {
+      const { config } = await createGoogleAccountVaultSetup({ uid: activeVaultUid });
+      await onSaveVaultE2eeConfig(config);
+      return true;
+    }
+
+    return requestVaultUnlockAsync(snap.configured ? 'locked' : 'setup_required', reasonMessage);
   }
 
   const autoSensitiveDetected = useMemo(
@@ -1787,21 +1806,12 @@ export function DocumentsView({
         });
         const holderLabel = formatCedolinoHolderLabel(resolvedHolder);
 
-        const activeVaultUid = ownerUid || auth.currentUser?.uid || null;
-        if (!canEncryptVaultFilesNow(activeVaultUid)) {
-          const snap = getVaultCryptoState();
-          const unlockedOk = await requestVaultUnlockAsync(
-            snap.configured ? 'locked' : 'setup_required',
-            snap.configured
-              ? `Sblocca il Vault una sola volta per attivare la cifratura asimmetrica e salvare "${resolvedTitle}" (d’ora in poi non ti verrà più chiesto per inserire cedolini).`
-              : `Imposta la Chiave Vault per cifrare "${resolvedTitle}" prima del salvataggio.`
-          );
-          if (!unlockedOk) {
-            setStatusNotice(
-              'Caricamento annullato: sblocca una sola volta la Chiave Vault per abilitare la cifratura automatica.'
-            );
-            return;
-          }
+        const canEncryptNow = await ensureCanEncryptVaultFile(
+          `Conferma una sola volta la tua chiave Vault precedente per cifrare "${resolvedTitle}" e collegarla al tuo Account Google.`
+        );
+        if (!canEncryptNow) {
+          setStatusNotice('Caricamento annullato.');
+          return;
         }
 
         const attachmentKey = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -2158,17 +2168,12 @@ export function DocumentsView({
           provider: existingDoc.provider,
         })
     );
-    const activeVaultUid = ownerUid || auth.currentUser?.uid || null;
-    if (shouldEncryptTrimmed && !canEncryptVaultFilesNow(activeVaultUid)) {
-      const snap = getVaultCryptoState();
-      const ok = await requestVaultUnlockAsync(
-        snap.configured ? 'locked' : 'setup_required',
-        snap.configured
-          ? 'Sblocca il Vault una sola volta per abilitare la cifratura asimmetrica dei file caricati.'
-          : 'Imposta la Chiave Vault per cifrare il PDF ridotto prima di salvarlo.'
+    if (shouldEncryptTrimmed) {
+      const ok = await ensureCanEncryptVaultFile(
+        'Conferma una sola volta la tua chiave Vault precedente per cifrare il PDF ridotto e collegarla al tuo Account Google.'
       );
       if (!ok) {
-        throw new Error('Operazione annullata: Chiave Vault necessaria per salvare documenti protetti.');
+        throw new Error('Operazione annullata: chiave Vault necessaria per salvare documenti protetti.');
       }
     }
     const stored = await saveVaultFile(
@@ -2251,8 +2256,20 @@ export function DocumentsView({
           provider,
         });
 
+      const isOfficialCareerSubmit =
+        !isCedolinoSubmit &&
+        (category === 'Identità & Fisco' ||
+          isOfficialCareerDocument({
+            referenceCode: preservedInternalRef || referenceCode,
+            title,
+            fileName: pendingFile?.name || editingDoc?.fileName,
+            notes,
+            provider,
+          }));
+
       const isSensitiveUpload =
         isCedolinoSubmit ||
+        isOfficialCareerSubmit ||
         docEncrypted ||
         isSensitiveDocumentCandidate({
           category,
@@ -2262,20 +2279,17 @@ export function DocumentsView({
           notes,
           provider,
         });
-      const shouldEncryptAttachment = Boolean(pendingFile && (docEncrypted || isCedolinoSubmit));
+      const shouldEncryptAttachment = Boolean(
+        pendingFile && (docEncrypted || isCedolinoSubmit || isOfficialCareerSubmit)
+      );
 
       if (pendingFile) {
-        const activeVaultUid = ownerUid || auth.currentUser?.uid || null;
-        if (shouldEncryptAttachment && !canEncryptVaultFilesNow(activeVaultUid)) {
-          const snap = getVaultCryptoState();
-          const unlockedOk = await requestVaultUnlockAsync(
-            snap.configured ? 'locked' : 'setup_required',
-            snap.configured
-              ? 'Sblocca il Vault una sola volta per attivare la cifratura asimmetrica (d’ora in poi potrai inserire documenti cifrati anche a Vault bloccato).'
-              : 'Imposta la Chiave Segreta Vault per cifrare questo documento sensibile prima dell’invio.'
+        if (shouldEncryptAttachment) {
+          const unlockedOk = await ensureCanEncryptVaultFile(
+            'Conferma una sola volta la tua chiave Vault precedente per cifrare questo documento e collegarla al tuo Account Google.'
           );
           if (!unlockedOk) {
-            setStatusNotice('Salvataggio annullato: sblocca la Chiave Vault per cifrare il file.');
+            setStatusNotice('Salvataggio annullato.');
             return;
           }
         }
@@ -2285,12 +2299,12 @@ export function DocumentsView({
           pendingFile.type === 'application/pdf' || /\.pdf$/i.test(pendingFile.name);
         const isImage = pendingFile.type.startsWith('image/');
         let scannedCarImageBase64 = '';
-        if (isPdf && (isCarCandidateForUpload || isCedolinoSubmit)) {
+        if (isPdf && (isCarCandidateForUpload || isCedolinoSubmit || isOfficialCareerSubmit)) {
           try {
             const bytes = new Uint8Array(await pendingFile.arrayBuffer());
             const inspected = await extractPdfTextAndMetadataFromBytes(
               bytes,
-              isCedolinoSubmit ? 6 : 10
+              isCedolinoSubmit ? 6 : 12
             );
             extractedCarPdfText = inspected.text.trim();
             extractedDensePdfText = inspected.denseText.trim();
@@ -3252,17 +3266,12 @@ export function DocumentsView({
         textContent: extractedText,
       });
 
-    const activeVaultUid = ownerUid || auth.currentUser?.uid || null;
-    if (shouldEncryptDoc && !canEncryptVaultFilesNow(activeVaultUid)) {
-      const snap = getVaultCryptoState();
-      const unlockedOk = await requestVaultUnlockAsync(
-        snap.configured ? 'locked' : 'setup_required',
-        snap.configured
-          ? `"${cleanTitle}" contiene dati sensibili: sblocca il Vault una sola volta per abilitare i caricamenti cifrati automatici anche a Vault bloccato.`
-          : `"${cleanTitle}" contiene dati sensibili: imposta la Chiave Vault per cifrarlo prima di salvarlo.`
+    if (shouldEncryptDoc) {
+      const unlockedOk = await ensureCanEncryptVaultFile(
+        `"${cleanTitle}" contiene dati sensibili: conferma una sola volta la tua chiave precedente per cifrarlo e collegarla al tuo Account Google.`
       );
       if (!unlockedOk) {
-        throw new Error('Salvataggio annullato: sblocca la Chiave Vault per proteggere i documenti sensibili.');
+        throw new Error('Salvataggio annullato.');
       }
     }
 
@@ -3390,7 +3399,7 @@ export function DocumentsView({
             try {
               const buffer = await file.arrayBuffer();
               const pdfBytes = new Uint8Array(buffer);
-              const inspected = await extractPdfTextAndMetadataFromBytes(pdfBytes, 6);
+              const inspected = await extractPdfTextAndMetadataFromBytes(pdfBytes, 12);
               extractedText = inspected.text;
               denseText = inspected.denseText;
               metadataText = inspected.metadataText;
@@ -3632,12 +3641,26 @@ export function DocumentsView({
                       })
                   )
                 : '';
+            const careerKind = getOfficialCareerDocKind({
+              referenceCode: classification.referenceCode,
+              title: savedInfo.docTitle,
+              fileName: file.name,
+              provider: savedInfo.provider,
+            });
+            const careerDestLabel =
+              careerKind === 'inps_estratto'
+                ? 'Periodici · INPS & Lavoro · Vault E2EE'
+                : careerKind === 'cu_cud'
+                  ? 'Periodici · CU / CUD & Lavoro · Vault E2EE'
+                  : careerKind === 'fondo_pensione'
+                    ? 'Periodici · Fondo Pensione & Lavoro · Vault E2EE'
+                    : null;
             summary.push({
               fileName: file.name,
               destination:
                 parseRecurringDocumentRef(classification.referenceCode) === 'cedolino'
                   ? `Periodici · Cedolini${smartCedolinoHolderLabel ? ` · ${smartCedolinoHolderLabel}` : ''} · Vault E2EE`
-                  : `Documenti · ${savedInfo.category}${importSyncTag}`,
+                  : careerDestLabel || `Documenti · ${savedInfo.category}${importSyncTag}`,
               detail: `${savedInfo.docTitle} (${savedInfo.provider})${carFieldsSuffix}`,
               status: 'ok',
             });
@@ -5049,15 +5072,10 @@ export function DocumentsView({
       setStatusNotice('Tutti i documenti sensibili risultano già cifrati con Vault E2EE.');
       return;
     }
-    const snap = getVaultCryptoState();
-    const activeVaultUid = ownerUid || auth.currentUser?.uid || snap.uid || null;
-    if (!canEncryptVaultFilesNow(activeVaultUid)) {
-      const ok = await requestVaultUnlockAsync(
-        !snap.configured ? 'setup_required' : 'locked',
-        'Sblocca o imposta la Chiave Segreta Vault per cifrare in blocco i documenti sensibili esistenti.'
-      );
-      if (!ok) return;
-    }
+    const ok = await ensureCanEncryptVaultFile(
+      'Conferma una sola volta la tua chiave Vault precedente per cifrare in blocco i documenti sensibili esistenti.'
+    );
+    if (!ok) return;
     setBatchEncrypting(true);
     setStatusNotice(null);
     let encryptedCount = 0;
@@ -5542,29 +5560,24 @@ export function DocumentsView({
               <button
                 type="button"
                 onClick={() => openVaultModal()}
+                title="I documenti sensibili sono cifrati AES-256-GCM sul database e protetti dal tuo accesso Google"
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold transition-colors whitespace-nowrap ${
-                  !vaultCryptoState.configured
-                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
-                    : vaultCryptoState.unlocked
-                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-300 dark:border-emerald-500/30'
-                      : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200/80 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:text-sky-300 dark:border-sky-500/30'
+                  !vaultCryptoState.configured || vaultCryptoState.unlocked
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-300 dark:border-emerald-500/30'
+                    : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200/80 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:text-sky-300 dark:border-sky-500/30'
                 }`}
               >
-                {!vaultCryptoState.configured ? (
-                  <Shield className="w-3.5 h-3.5" />
-                ) : vaultCryptoState.unlocked ? (
+                {!vaultCryptoState.configured || vaultCryptoState.unlocked ? (
                   <ShieldCheck className="w-3.5 h-3.5" />
                 ) : (
                   <Lock className="w-3.5 h-3.5" />
                 )}
                 <span>
                   {!vaultCryptoState.configured
-                    ? 'Imposta Chiave Vault'
+                    ? 'Cifratura AES-256 · Attiva'
                     : vaultCryptoState.unlocked
-                      ? `Vault Attivo · Gestisci${vaultStats.encryptedCount > 0 ? ` (${vaultStats.encryptedCount})` : ''}`
-                      : vaultCryptoState.biometricsEnrolled
-                        ? 'Vault Bloccato · Sblocca con Biometria'
-                        : 'Vault Bloccato · Sblocca'}
+                      ? `Dati cifrati AES-256${vaultStats.encryptedCount > 0 ? ` (${vaultStats.encryptedCount})` : ''}`
+                      : 'Conferma chiave (1 volta)'}
                 </span>
               </button>
             </div>
@@ -9896,14 +9909,12 @@ export function DocumentsView({
               {!readOnly && (
                 <div className="py-3 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 text-slate-700 dark:text-slate-200">
-                    {!vaultCryptoState.configured ? (
-                      <Shield className="w-4 h-4 text-slate-400 shrink-0" />
-                    ) : vaultCryptoState.unlocked ? (
+                    {!vaultCryptoState.configured || vaultCryptoState.unlocked ? (
                       <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     ) : (
                       <Lock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                     )}
-                    <span>Cifratura Vault E2EE</span>
+                    <span>Cifratura DB AES-256</span>
                   </div>
                   <button
                     type="button"
@@ -9912,18 +9923,18 @@ export function DocumentsView({
                       openVaultModal();
                     }}
                     className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold ${
-                      !vaultCryptoState.configured
-                        ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
-                        : vaultCryptoState.unlocked
-                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                          : 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'
+                      !vaultCryptoState.configured || vaultCryptoState.unlocked
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                        : 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'
                     }`}
                   >
                     {!vaultCryptoState.configured
-                      ? 'Imposta Chiave'
+                      ? 'Automatica'
                       : vaultCryptoState.unlocked
-                        ? 'Attivo · Gestisci'
-                        : 'Bloccato · Sblocca'}
+                        ? vaultCryptoState.accountAutoUnlock
+                          ? 'Attiva · Google'
+                          : 'Attiva · Manuale'
+                        : 'Conferma 1 volta'}
                   </button>
                 </div>
               )}

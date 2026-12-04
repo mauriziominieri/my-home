@@ -12,14 +12,17 @@ import {
   WorkRalHistoryItem,
 } from '../types/home';
 import {
+  detectPayslipHolderFromText,
   formatCedolinoHolderLabel,
+  getOfficialCareerDocKind,
   ITALIAN_MONTHS,
   ITALIAN_MONTHS_SHORT,
+  OfficialCareerDocKind,
   parsePayslipDocumentText,
 } from './recurringDocuments';
 
 export const SYSTEM_ROOM_LAVORO = '__lavoro__';
-export const CURRENT_PAYSLIP_DEEP_VERSION = 3;
+export const CURRENT_PAYSLIP_DEEP_VERSION = 4;
 
 export function getWorkProfileDocId(holder: WorkHolderId): string {
   return `lavoro_profile_${holder}`;
@@ -164,6 +167,12 @@ export function articleToWorkProfile(
     const tfrDestination: WorkCareerProfile['tfrDestination'] =
       tfrRaw === 'inps_tesoreria' || tfrRaw === 'fondo_pensione' ? tfrRaw : 'azienda';
 
+    const syncedCareerDocIds = Array.isArray(parsed.syncedCareerDocIds)
+      ? parsed.syncedCareerDocIds
+          .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+          .slice(-30)
+      : undefined;
+
     return {
       holder,
       birthYear: Math.round(sanitizeFiniteNumber(parsed.birthYear, def.birthYear, 1945, 2012)),
@@ -183,6 +192,24 @@ export function articleToWorkProfile(
         0,
         5_000_000
       ),
+      inpsTotalContributiveYears:
+        typeof parsed.inpsTotalContributiveYears === 'number' &&
+        Number.isFinite(parsed.inpsTotalContributiveYears) &&
+        parsed.inpsTotalContributiveYears > 0
+          ? sanitizeFiniteNumber(parsed.inpsTotalContributiveYears, 0, 0, 55)
+          : undefined,
+      inpsMontanteRefDate:
+        typeof parsed.inpsMontanteRefDate === 'string' && parsed.inpsMontanteRefDate.trim()
+          ? parsed.inpsMontanteRefDate.trim().slice(0, 20)
+          : undefined,
+      inpsSourceDocId:
+        typeof parsed.inpsSourceDocId === 'string' && parsed.inpsSourceDocId.trim()
+          ? parsed.inpsSourceDocId.trim().slice(0, 80)
+          : undefined,
+      inpsSourceDocLabel:
+        typeof parsed.inpsSourceDocLabel === 'string' && parsed.inpsSourceDocLabel.trim()
+          ? parsed.inpsSourceDocLabel.trim().slice(0, 80)
+          : undefined,
       contractType,
       ccnlName:
         typeof parsed.ccnlName === 'string' ? parsed.ccnlName.trim().slice(0, 60) : def.ccnlName,
@@ -212,6 +239,16 @@ export function articleToWorkProfile(
         0,
         25
       ),
+      fondoSourceDocId:
+        typeof parsed.fondoSourceDocId === 'string' && parsed.fondoSourceDocId.trim()
+          ? parsed.fondoSourceDocId.trim().slice(0, 80)
+          : undefined,
+      fondoSourceDocLabel:
+        typeof parsed.fondoSourceDocLabel === 'string' && parsed.fondoSourceDocLabel.trim()
+          ? parsed.fondoSourceDocLabel.trim().slice(0, 80)
+          : undefined,
+      syncedCareerDocIds:
+        syncedCareerDocIds && syncedCareerDocIds.length > 0 ? syncedCareerDocIds : undefined,
       expectedSalaryGrowthPct: sanitizeFiniteNumber(
         parsed.expectedSalaryGrowthPct,
         def.expectedSalaryGrowthPct,
@@ -245,12 +282,27 @@ export function workProfileToArticlePayload(
 ): Omit<HomeArticleRecord, 'id'> {
   const holderLabel = formatCedolinoHolderLabel(profile.holder) || 'Titolare';
   const sortedHistory = [...profile.ralHistory].sort((a, b) => a.year - b.year);
+  const cleanSyncedIds = Array.isArray(profile.syncedCareerDocIds)
+    ? Array.from(new Set(profile.syncedCareerDocIds.filter((s) => s.trim()))).slice(-30)
+    : undefined;
   const cleanProfile: WorkCareerProfile = {
     ...profile,
     ccnlName: profile.ccnlName?.trim().slice(0, 60) || undefined,
     companyName: profile.companyName?.trim().slice(0, 60) || undefined,
     currentLevel: profile.currentLevel?.trim().slice(0, 40) || undefined,
     fondoPensioneName: profile.fondoPensioneName?.trim().slice(0, 60) || undefined,
+    inpsTotalContributiveYears:
+      typeof profile.inpsTotalContributiveYears === 'number' &&
+      Number.isFinite(profile.inpsTotalContributiveYears) &&
+      profile.inpsTotalContributiveYears > 0
+        ? Math.round(profile.inpsTotalContributiveYears * 100) / 100
+        : undefined,
+    inpsMontanteRefDate: profile.inpsMontanteRefDate?.trim().slice(0, 20) || undefined,
+    inpsSourceDocId: profile.inpsSourceDocId?.trim().slice(0, 80) || undefined,
+    inpsSourceDocLabel: profile.inpsSourceDocLabel?.trim().slice(0, 80) || undefined,
+    fondoSourceDocId: profile.fondoSourceDocId?.trim().slice(0, 80) || undefined,
+    fondoSourceDocLabel: profile.fondoSourceDocLabel?.trim().slice(0, 80) || undefined,
+    syncedCareerDocIds: cleanSyncedIds && cleanSyncedIds.length > 0 ? cleanSyncedIds : undefined,
     ralHistory: sortedHistory.map((r) => ({
       year: Math.round(r.year),
       ralEur: Math.round(r.ralEur * 100) / 100,
@@ -1148,6 +1200,7 @@ function extractTicketFromTextFragment(
   norm: string
 ): { count?: number; unitEur?: number; totalEur?: number; rateLabel?: string } | null {
   if (!/\bticket\b|\bbuon[oi]\s*past|\bindennit[aà]\s*mensa\b/.test(norm)) return null;
+  if (/\b(trattenut|recuper|addebit|storno)\b/.test(norm)) return null;
 
   // Match 5-decimal unit compensation (e.g. "7,00000") and 2-decimal amounts
   const fiveDecM = rawLine.match(/\b(\d{1,2},\d{4,5})\b/);
@@ -1163,6 +1216,10 @@ function extractTicketFromTextFragment(
     .map((t) => parseItalianEuroNumber(t))
     .filter((v): v is number => v !== null && v > 0 && v < 10_000);
 
+  // Also capture integer ticket day count written next to gg/giorni/buoni/ticket/x
+  const bareDayM = rawLine.match(/\b(\d{1,2})\s*(?:gg|giorni|buon[oi]|ticket|[×x])\b/i);
+  const bareDayCount = bareDayM ? Number(bareDayM[1]) : undefined;
+
   // Example: "0 0 2308 TICKET PASTO E 147,00 21,00 7,00000"
   let count: number | undefined;
   let unitEur = fiveDecUnit;
@@ -1174,6 +1231,7 @@ function extractTicketFromTextFragment(
       (v) => v >= 1 && v <= 35 && Math.abs(v - Math.round(v)) < 0.01 && Math.abs(v - unitEur!) > 0.05
     );
     if (possibleCount) count = Math.round(possibleCount);
+    else if (bareDayCount && bareDayCount >= 1 && bareDayCount <= 35) count = bareDayCount;
     const possibleTotal = twoDecTokens.find((v) =>
       count ? Math.abs(v - count * unitEur!) <= 0.5 : v > 35
     );
@@ -1181,7 +1239,9 @@ function extractTicketFromTextFragment(
   } else if (twoDecTokens.length >= 2) {
     const sorted = [...twoDecTokens].sort((a, b) => a - b);
     const smallUnit = sorted.find((v) => v >= 2 && v <= 15);
-    const dayCount = sorted.find((v) => v >= 1 && v <= 35 && v !== smallUnit && Math.abs(v - Math.round(v)) < 0.01);
+    const dayCount =
+      sorted.find((v) => v >= 1 && v <= 35 && v !== smallUnit && Math.abs(v - Math.round(v)) < 0.01) ??
+      (bareDayCount && bareDayCount >= 1 && bareDayCount <= 35 ? bareDayCount : undefined);
     const bigTotal = sorted[sorted.length - 1];
     if (smallUnit && dayCount && Math.abs(smallUnit * dayCount - bigTotal) <= 1) {
       unitEur = smallUnit;
@@ -1189,9 +1249,16 @@ function extractTicketFromTextFragment(
       totalEur = bigTotal;
     } else {
       totalEur = bigTotal;
+      if (smallUnit && smallUnit !== bigTotal) unitEur = smallUnit;
+      if (dayCount && !count) count = Math.round(dayCount);
     }
   } else if (twoDecTokens.length === 1) {
     totalEur = twoDecTokens[0];
+    if (bareDayCount && bareDayCount >= 1 && bareDayCount <= 35) {
+      count = bareDayCount;
+      const impliedUnit = Math.round((totalEur / count) * 100) / 100;
+      if (impliedUnit >= 2 && impliedUnit <= 20) unitEur = impliedUnit;
+    }
   }
 
   if (totalEur === undefined && (!count || !unitEur)) return null;
@@ -1624,14 +1691,18 @@ export function parsePayslipFinancialsFromText(
     { minEur: 5, maxEur: 15_000, preferSmallerMultiple: true }
   );
 
-  // Ticket / Buoni Pasto summary
+  // Ticket / Buoni Pasto summary (deduplicated across denseText + textContent)
   let mealVouchersCount: number | undefined;
   let mealVoucherUnitEur: number | undefined;
   let mealVouchersTotalEur: number | undefined;
+  const seenTicketKeys = new Set<string>();
   for (const rawLine of lines) {
     const norm = rawLine.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const t = extractTicketFromTextFragment(rawLine, norm);
     if (t && typeof t.totalEur === 'number' && t.totalEur > 0) {
+      const ticketKey = `${t.totalEur.toFixed(2)}|${t.count || 0}|${t.unitEur?.toFixed(2) || ''}`;
+      if (seenTicketKeys.has(ticketKey)) continue;
+      seenTicketKeys.add(ticketKey);
       mealVouchersTotalEur = Math.round(((mealVouchersTotalEur || 0) + t.totalEur) * 100) / 100;
       if (t.count) mealVouchersCount = (mealVouchersCount || 0) + t.count;
       if (t.unitEur && !mealVoucherUnitEur) mealVoucherUnitEur = t.unitEur;
@@ -1904,12 +1975,24 @@ export function computeLockedProfileFromPayslips(
       lockedFields.currentLevel = { value: p.level, sourceLabel: label, sourceDocId: p.sourceDocId };
     }
     if (!lockedFields.workStartYear && typeof p.hireYear === 'number' && p.hireYear >= 1965) {
-      effectiveProfile.workStartYear = p.hireYear;
-      lockedFields.workStartYear = {
-        value: p.hireYear,
-        sourceLabel: p.hireDate ? `${label} (ass. ${p.hireDate})` : label,
-        sourceDocId: p.sourceDocId,
-      };
+      const hasEarlierInpsStart =
+        Boolean(baseProfile.inpsSourceDocId) &&
+        baseProfile.workStartYear >= 1965 &&
+        baseProfile.workStartYear < p.hireYear;
+      if (hasEarlierInpsStart) {
+        lockedFields.workStartYear = {
+          value: baseProfile.workStartYear,
+          sourceLabel: baseProfile.inpsSourceDocLabel || 'Estratto Conto INPS',
+          sourceDocId: baseProfile.inpsSourceDocId,
+        };
+      } else {
+        effectiveProfile.workStartYear = p.hireYear;
+        lockedFields.workStartYear = {
+          value: p.hireYear,
+          sourceLabel: p.hireDate ? `${label} (ass. ${p.hireDate})` : label,
+          sourceDocId: p.sourceDocId,
+        };
+      }
     }
     if (!lockedFields.tfrDestination && p.tfrDestinationDetected) {
       effectiveProfile.tfrDestination = p.tfrDestinationDetected;
@@ -1993,6 +2076,37 @@ export function estimateItalianNetAnnualFromGrossPension(grossAnnual: number): n
   return Math.max(0, Math.round((grossAnnual - totalTax) * 100) / 100);
 }
 
+export function estimateItalianNetAnnualFromRal(ralEur: number): number {
+  if (ralEur <= 0) return 0;
+  // Employee INPS contribution ~9.19%
+  const inpsEmployee = ralEur * 0.0919;
+  const imponibile = Math.max(0, ralEur - inpsEmployee);
+
+  // IRPEF 2025/2026 brackets: 23% <= 28k, 35% 28-50k, 43% > 50k
+  let irpef = 0;
+  if (imponibile <= 28_000) {
+    irpef = imponibile * 0.23;
+  } else if (imponibile <= 50_000) {
+    irpef = 28_000 * 0.23 + (imponibile - 28_000) * 0.35;
+  } else {
+    irpef = 28_000 * 0.23 + 22_000 * 0.35 + (imponibile - 50_000) * 0.43;
+  }
+
+  // Standard employee deduction (Art. 13 TUIR, lavoro dipendente)
+  let detrazione = 0;
+  if (imponibile <= 15_000) {
+    detrazione = 1_955;
+  } else if (imponibile <= 28_000) {
+    detrazione = 1_910 + 1_190 * ((28_000 - imponibile) / 13_000);
+  } else if (imponibile <= 50_000) {
+    detrazione = 1_910 * ((50_000 - imponibile) / 22_000);
+  }
+
+  const netIrpef = Math.max(0, irpef - detrazione);
+  const addizionali = netIrpef > 0 ? imponibile * 0.019 : 0; // ~1.9% regional + municipal average
+  return Math.max(0, Math.round((imponibile - netIrpef - addizionali) * 100) / 100);
+}
+
 export function estimateRalFromMonthlyNet(monthlyNetEur: number, mensilitaCount: number): number {
   if (monthlyNetEur <= 0) return 0;
   const annualNet = monthlyNetEur * mensilitaCount;
@@ -2030,6 +2144,7 @@ export interface WorkAnnualSeriesPoint {
   year: number;
   ralEur: number;
   netAnnualEur: number;
+  netSource: 'cedolini' | 'stima_ral' | 'legacy_manual';
   avgMonthlyNetEur: number;
   totalIrpefEur: number;
   totalInpsWorkerEur: number;
@@ -2091,7 +2206,8 @@ export interface WorkCareerAnalytics {
   oldAgeRetirementAge: number;
   oldAgeRetirementYear: number;
   targetRetirementYear: number;
-  inpsMontanteSource: 'manuale_inps' | 'stimato_carriera';
+  inpsMontanteSource: 'documento_inps' | 'manuale_inps' | 'stimato_carriera';
+  inpsContributiveSource: 'documento_inps' | 'stimato_carriera';
   currentEstimatedInpsMontanteEur: number;
   currentRalEur: number;
   startingRalEur: number;
@@ -2134,8 +2250,23 @@ export function computeWorkCareerAnalytics(
   const currentYear = now.getFullYear();
   const currentAge = Math.max(18, currentYear - profile.birthYear);
   const yearsWorkedSinceStart = Math.max(0, currentYear - profile.workStartYear + 1);
-  const totalContributiveYearsToday =
+  let inpsContributiveSource: 'documento_inps' | 'stimato_carriera' = 'stimato_carriera';
+  let totalContributiveYearsToday =
     yearsWorkedSinceStart + Math.max(0, profile.priorContributiveYears || 0);
+  if (
+    typeof profile.inpsTotalContributiveYears === 'number' &&
+    profile.inpsTotalContributiveYears > 0
+  ) {
+    inpsContributiveSource = 'documento_inps';
+    const refYearMatch = (profile.inpsMontanteRefDate || '').match(/\b(20\d{2})\b/);
+    const refYear = refYearMatch ? Number(refYearMatch[1]) : currentYear;
+    const elapsedSinceDoc =
+      Number.isFinite(refYear) && refYear >= 2000 && refYear < currentYear
+        ? Math.max(0, currentYear - refYear)
+        : 0;
+    totalContributiveYearsToday =
+      Math.round((profile.inpsTotalContributiveYears + elapsedSinceDoc) * 10) / 10;
+  }
 
   // Build sorted monthly payslip points
   const holderPayslips = payslips
@@ -2181,14 +2312,24 @@ export function computeWorkCareerAnalytics(
     const ticketFallbackLine = p.lineItems?.find(
       (li) => li.kind === 'ticket' || /\bticket\s*pasto|\bbuon[oi]\s*past/i.test(li.description)
     );
-    const vouchersTotal =
-      typeof p.mealVouchersTotalEur === 'number' && p.mealVouchersTotalEur > 0
+    const ticketLineEur =
+      typeof ticketFallbackLine?.informativeEur === 'number' && ticketFallbackLine.informativeEur > 0
+        ? Math.round(ticketFallbackLine.informativeEur * 100) / 100
+        : typeof ticketFallbackLine?.competenzeEur === 'number' && ticketFallbackLine.competenzeEur > 0
+          ? Math.round(ticketFallbackLine.competenzeEur * 100) / 100
+          : 0;
+    const isPreV4Doubled =
+      Boolean(p.parsedFromPdf) &&
+      (p.deepVersion || 0) < 4 &&
+      typeof p.mealVouchersTotalEur === 'number' &&
+      ticketLineEur > 0 &&
+      Math.abs(p.mealVouchersTotalEur - ticketLineEur * 2) <= 0.1;
+
+    const vouchersTotal = isPreV4Doubled
+      ? ticketLineEur
+      : typeof p.mealVouchersTotalEur === 'number' && p.mealVouchersTotalEur > 0
         ? Math.round(p.mealVouchersTotalEur * 100) / 100
-        : typeof ticketFallbackLine?.informativeEur === 'number' && ticketFallbackLine.informativeEur > 0
-          ? Math.round(ticketFallbackLine.informativeEur * 100) / 100
-          : typeof ticketFallbackLine?.competenzeEur === 'number' && ticketFallbackLine.competenzeEur > 0
-            ? Math.round(ticketFallbackLine.competenzeEur * 100) / 100
-            : 0;
+        : ticketLineEur;
     const rateMatch = ticketFallbackLine?.quantityOrBase?.match(
       /^(\d{1,3})\s*[×x]\s*(\d{1,3}(?:[.,]\d{1,2})?)/i
     );
@@ -2205,8 +2346,15 @@ export function computeWorkCareerAnalytics(
         : parsedUnit && Number.isFinite(parsedUnit) && parsedUnit > 0
           ? Math.round(parsedUnit * 100) / 100
           : null;
-    const vouchersCount =
-      typeof p.mealVouchersCount === 'number' && p.mealVouchersCount > 0
+    const vouchersCount = isPreV4Doubled
+      ? parsedCount && Number.isFinite(parsedCount) && parsedCount > 0
+        ? Math.round(parsedCount)
+        : typeof p.mealVouchersCount === 'number' && p.mealVouchersCount > 0
+          ? Math.round(p.mealVouchersCount / 2)
+          : vouchersTotal > 0 && vouchersUnit
+            ? Math.round(vouchersTotal / vouchersUnit)
+            : 0
+      : typeof p.mealVouchersCount === 'number' && p.mealVouchersCount > 0
         ? Math.round(p.mealVouchersCount)
         : parsedCount && Number.isFinite(parsedCount) && parsedCount > 0
           ? Math.round(parsedCount)
@@ -2273,18 +2421,25 @@ export function computeWorkCareerAnalytics(
     const annualizeFactor =
       count > 0 && count < profile.mensilitaCount ? profile.mensilitaCount / count : 1;
     const estimatedNetAnnual =
-      count > 0
-        ? Math.round(sumNet * annualizeFactor * 100) / 100
-        : explicit?.netAnnualEur ?? 0;
+      count > 0 ? Math.round(sumNet * annualizeFactor * 100) / 100 : 0;
 
+    // Net annual is ALWAYS calculated strictly from uploaded cedolini when present;
+    // for historical years without payslips (e.g. from CUD/RAL history), estimate progressively via Italian IRPEF rules.
     const netAnnualEur =
-      explicit?.netAnnualEur && explicit.netAnnualEur > 0
-        ? explicit.netAnnualEur
-        : estimatedNetAnnual > 0
-          ? estimatedNetAnnual
+      count > 0 && estimatedNetAnnual > 0
+        ? estimatedNetAnnual
+        : explicit?.netAnnualEur && explicit.netAnnualEur > 0
+          ? explicit.netAnnualEur
           : explicit
-            ? Math.round((explicit.ralEur / 1.44) * 100) / 100
+            ? estimateItalianNetAnnualFromRal(explicit.ralEur)
             : 0;
+
+    const netSource: WorkAnnualSeriesPoint['netSource'] =
+      count > 0 && estimatedNetAnnual > 0
+        ? 'cedolini'
+        : explicit?.netAnnualEur && explicit.netAnnualEur > 0
+          ? 'legacy_manual'
+          : 'stima_ral';
 
     const estimatedRalFromPayslips =
       sumGross > 0 && count > 0
@@ -2302,6 +2457,7 @@ export function computeWorkCareerAnalytics(
       year: yr,
       ralEur,
       netAnnualEur,
+      netSource,
       avgMonthlyNetEur:
         avgMonthNet > 0
           ? avgMonthNet
@@ -2319,7 +2475,7 @@ export function computeWorkCareerAnalytics(
       totalMealVouchersEur: sumTicketsEur,
       totalMealVouchersCount: sumTicketsCount,
       payslipCount: count,
-      isEstimated: !explicit && count > 0 && count < profile.mensilitaCount,
+      isEstimated: count > 0 && count < profile.mensilitaCount,
       hasExplicitRal: Boolean(explicit),
       company: explicit?.company || rows[rows.length - 1]?.company || profile.companyName,
       level: explicit?.level || profile.currentLevel,
@@ -2442,12 +2598,13 @@ export function computeWorkCareerAnalytics(
           ) / 10
         : 0;
 
-  // Estimate starting INPS Montante if user didn't paste it from Estratto Conto INPS
+  // Estimate starting INPS Montante if no official Estratto Conto INPS / value is present
   const baseRalForMontante = currentRalEur > 0 ? currentRalEur : 28_000;
-  let inpsMontanteSource: 'manuale_inps' | 'stimato_carriera' = 'stimato_carriera';
+  let inpsMontanteSource: 'documento_inps' | 'manuale_inps' | 'stimato_carriera' =
+    'stimato_carriera';
   let currentEstimatedInpsMontanteEur = 0;
   if (profile.priorInpsMontanteEur > 0) {
-    inpsMontanteSource = 'manuale_inps';
+    inpsMontanteSource = profile.inpsSourceDocId ? 'documento_inps' : 'manuale_inps';
     currentEstimatedInpsMontanteEur = profile.priorInpsMontanteEur;
   } else {
     // Reconstruct past contributions year by year from workStartYear - priorContributiveYears
@@ -2686,6 +2843,7 @@ export function computeWorkCareerAnalytics(
     oldAgeRetirementYear,
     targetRetirementYear,
     inpsMontanteSource,
+    inpsContributiveSource,
     currentEstimatedInpsMontanteEur,
     currentRalEur,
     startingRalEur,
@@ -2720,3 +2878,593 @@ export function computeWorkCareerAnalytics(
     scenarios,
   };
 }
+
+// ---------------------------------------------------------------------------
+// 0-AI Local Parsers for Official INPS, CU / CUD & Fondo Pensione PDFs
+// ---------------------------------------------------------------------------
+
+export interface ParsedOfficialCareerDocument {
+  kind: OfficialCareerDocKind | null;
+  holder: WorkHolderId | null;
+  birthYear?: number;
+  gender?: 'M' | 'F';
+  // INPS Estratto Conto / La mia pensione futura
+  montanteEur?: number;
+  totalContributiveYears?: number;
+  totalContributiveWeeks?: number;
+  earliestWorkYear?: number;
+  refDate?: string;
+  // CU / CUD & INPS historical wages
+  annualRals: { year: number; ralEur: number; company?: string; notes?: string }[];
+  tfrAccruedEur?: number;
+  // Fondo Pensione Prospetto Annuale
+  fondoName?: string;
+  fondoBalanceEur?: number;
+  fondoExtraPct?: number;
+  summaryHighlights: string[];
+}
+
+function extractBirthGenderFromCodiceFiscale(
+  text: string,
+  expectedHolder?: WorkHolderId | null
+): { birthYear?: number; gender?: 'M' | 'F' } {
+  const matches =
+    text.match(/\b([A-Z]{6})(\d{2})([A-EHLMPRST])(\d{2})([A-Z]\d{3}[A-Z])\b/gi) || [];
+  if (matches.length === 0) return {};
+
+  const currentYY = new Date().getFullYear() % 100;
+  for (const cfRaw of matches) {
+    const cf = cfRaw.toUpperCase();
+    if (expectedHolder === 'maurizio' && !cf.startsWith('MNRMRZ')) continue;
+    if (expectedHolder === 'roberta' && !cf.startsWith('DLLRRT')) continue;
+    const yy = Number(cf.slice(6, 8));
+    const dayRaw = Number(cf.slice(9, 11));
+    if (!Number.isFinite(yy) || !Number.isFinite(dayRaw)) continue;
+    const day = dayRaw > 40 ? dayRaw - 40 : dayRaw;
+    if (day < 1 || day > 31) continue;
+    const gender: 'M' | 'F' = dayRaw > 40 ? 'F' : 'M';
+    const birthYear = yy <= Math.max(8, currentYY - 12) ? 2000 + yy : 1900 + yy;
+    if (birthYear >= 1945 && birthYear <= 2012) {
+      return { birthYear, gender };
+    }
+  }
+  return {};
+}
+
+export function parseOfficialCareerDocumentText(
+  rawText: string,
+  fileName = '',
+  opts?: {
+    denseText?: string;
+    title?: string;
+    provider?: string;
+    notes?: string;
+    referenceCode?: string;
+    preferredHolder?: WorkHolderId | null;
+  }
+): ParsedOfficialCareerDocument {
+  const combined = [rawText || '', opts?.denseText || ''].filter(Boolean).join('\n');
+  const lines = combined
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const normAll = [
+    opts?.title || '',
+    opts?.provider || '',
+    opts?.notes || '',
+    fileName,
+    combined,
+  ]
+    .filter(Boolean)
+    .join('\n')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  let kind = getOfficialCareerDocKind({
+    referenceCode: opts?.referenceCode,
+    title: opts?.title,
+    fileName,
+    provider: opts?.provider,
+    notes: opts?.notes,
+  });
+
+  if (!kind) {
+    if (
+      /estratto\s*conto\s*(?:contributivo|certificativo|unificato)|la\s*mia\s*pensione\s*futura|montante\s*contributivo|settimane\s*utili.*pensione/.test(
+        normAll
+      )
+    ) {
+      kind = 'inps_estratto';
+    } else if (
+      /\bcud\b|certificazione\s*unica|\bcu\s*20\d{2}\b|redditi\s*di\s*lavoro\s*dipendente/.test(
+        normAll
+      )
+    ) {
+      kind = 'cu_cud';
+    } else if (
+      /fondo\s*pensione|previdenza\s*complementare|posizione\s*individuale\s*maturata|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|\bcometa\b|\bfon\.?\s*te\b|\bsecondapensione\b/.test(
+        normAll
+      )
+    ) {
+      kind = 'fondo_pensione';
+    }
+  }
+
+  const detectedHolder =
+    detectPayslipHolderFromText(combined, [fileName, opts?.title || ''].join(' ')) ||
+    opts?.preferredHolder ||
+    null;
+
+  const cfMeta = extractBirthGenderFromCodiceFiscale(combined, detectedHolder);
+  const summaryHighlights: string[] = [];
+
+  if (!kind) {
+    return {
+      kind: null,
+      holder: detectedHolder,
+      ...cfMeta,
+      annualRals: [],
+      summaryHighlights,
+    };
+  }
+
+  const currentYear = new Date().getFullYear();
+  const annualRalsMap = new Map<
+    number,
+    { year: number; ralEur: number; company?: string; notes?: string }
+  >();
+
+  // 1) Estratto Conto Contributivo INPS / La mia pensione futura
+  if (kind === 'inps_estratto') {
+    const montanteEur = pickLabeledValueAdjacent(
+      lines,
+      [
+        /\bmontante\s*(?:contributivo|complessivo|individuale|maturato)?(?:\s*al\s*\d{2}[\/\-.]\d{2}[\/\-.]\d{4})?\b/,
+        /\btotale\s*montante\b/,
+        /\bvalore\s*(?:del\s*)?montante\b/,
+        /\bcontributi\s*accumulati\b/,
+      ],
+      { minEur: 400, maxEur: 3_000_000 }
+    );
+
+    // Reference date near header/montante
+    let refDate: string | undefined;
+    const refMatch = combined.match(
+      /(?:aggiornato\s*al|situazione\s*al|montante\s*(?:contributivo\s*)?al|estratto\s*conto\s*al|data\s*elaborazione)\s*[:\-]?\s*(\d{2}[\/\-.]\d{2}[\/\-.](?:20\d{2}))/i
+    );
+    if (refMatch) {
+      refDate = refMatch[1].replace(/[.\-]/g, '/');
+    } else {
+      const anyDate = combined.slice(0, 1200).match(/\b(\d{2}\/\d{2}\/(20[1-3]\d))\b/);
+      if (anyDate) refDate = anyDate[1];
+    }
+
+    // Total weeks OR years + months
+    let totalContributiveWeeks: number | undefined;
+    const weeksMatch =
+      normAll.match(
+        /totale\s*settimane(?:\s*utili)?(?:\s*(?:ai\s*fini|per)\s*(?:il\s*)?(?:diritto|calcolo|pensione))?\s*[:\-]?\s*(\d{1,4})\b/
+      ) ||
+      normAll.match(/\bsettimane\s*(?:complessive|totali|utili)\s*[:\-]?\s*(\d{1,4})\b/) ||
+      normAll.match(/\b(\d{2,4})\s*settimane\s*(?:utili|contributive|complessive)\b/);
+    if (weeksMatch) {
+      const w = Number(weeksMatch[1]);
+      if (Number.isFinite(w) && w >= 1 && w <= 2600) {
+        totalContributiveWeeks = w;
+      }
+    }
+
+    let totalContributiveYears: number | undefined;
+    const ymMatch = normAll.match(
+      /(?:anzianita\s*contributiva|contributi\s*(?:versati|maturati)|totale\s*contributi)\s*[:\-]?\s*(\d{1,2})\s*anni(?:\s*(?:e\s*)?(\d{1,2})\s*mesi)?/
+    );
+    if (ymMatch) {
+      const yrs = Number(ymMatch[1]);
+      const mos = ymMatch[2] ? Number(ymMatch[2]) : 0;
+      if (Number.isFinite(yrs) && yrs >= 0 && yrs <= 50) {
+        totalContributiveYears = Math.round((yrs + Math.min(11, mos) / 12) * 10) / 10;
+      }
+    } else if (totalContributiveWeeks !== undefined) {
+      totalContributiveYears = Math.round((totalContributiveWeeks / 52) * 10) / 10;
+    }
+
+    // Earliest work year & annual retributions from INPS rows
+    let earliestWorkYear: number | undefined;
+    const minValidYear = cfMeta.birthYear ? Math.max(1970, cfMeta.birthYear + 14) : 1975;
+    for (const line of lines) {
+      const ascii = stripDiacriticsPreserveLen(line).toLowerCase();
+      if (/nascita|data\s*di\s*nascita|stampato\s*il|elaborat/i.test(ascii)) continue;
+
+      const periodMatches = [
+        ...line.matchAll(/\b\d{2}[\/\-.]\d{2}[\/\-.](19[7-9]\d|20[0-3]\d)\b/g),
+      ];
+      const yearsOnLine: number[] = [];
+      for (const pm of periodMatches) {
+        const y = Number(pm[1]);
+        if (y >= minValidYear && y <= currentYear) {
+          yearsOnLine.push(y);
+        }
+      }
+      if (
+        yearsOnLine.length > 0 &&
+        /dal|al\b|dipendent|lavoro|imponibile|retribuz|settiman|sett\.|contrib|aziend/.test(ascii)
+      ) {
+        for (const y of yearsOnLine) {
+          if (earliestWorkYear === undefined || y < earliestWorkYear) {
+            earliestWorkYear = y;
+          }
+        }
+      }
+
+      // Row representing annual taxable wage (e.g. "01/01/2023 31/12/2023 Lavoro Dipendente 52 sett. 38.420,00")
+      const fullYearPeriod = line.match(
+        /\b\d{2}[\/\-.]\d{2}[\/\-.](20[0-3]\d)\b[^\n]{0,25}\b\d{2}[\/\-.]\d{2}[\/\-.](20[0-3]\d)\b/
+      );
+      if (fullYearPeriod && fullYearPeriod[1] === fullYearPeriod[2]) {
+        const yr = Number(fullYearPeriod[1]);
+        if (yr >= 1995 && yr <= currentYear) {
+          const moneyVals = extractMoneyCandidatesFromLine(line).filter(
+            (v) => v >= 2_500 && v <= 400_000
+          );
+          if (moneyVals.length > 0 && (!montanteEur || moneyVals[0] !== montanteEur)) {
+            const wage = moneyVals[moneyVals.length - 1];
+            const prev = annualRalsMap.get(yr);
+            if (!prev) {
+              annualRalsMap.set(yr, {
+                year: yr,
+                ralEur: wage,
+                notes: 'Da Estratto Conto INPS',
+              });
+            } else if (wage > prev.ralEur && prev.ralEur + wage < 400_000) {
+              annualRalsMap.set(yr, {
+                year: yr,
+                ralEur: Math.round((prev.ralEur + wage) * 100) / 100,
+                notes: 'Da Estratto Conto INPS',
+              });
+            }
+          }
+        }
+      }
+    }
+
+    if (typeof montanteEur === 'number' && montanteEur > 0) {
+      summaryHighlights.push(
+        `Montante INPS: ${new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(montanteEur)}`
+      );
+    }
+    if (typeof totalContributiveYears === 'number' && totalContributiveYears > 0) {
+      summaryHighlights.push(
+        `Contributi: ${totalContributiveYears.toFixed(1).replace('.', ',')} anni${totalContributiveWeeks ? ` (${totalContributiveWeeks} sett.)` : ''}`
+      );
+    }
+    if (earliestWorkYear) {
+      summaryHighlights.push(`Inizio carriera: ${earliestWorkYear}`);
+    }
+    if (annualRalsMap.size > 0) {
+      summaryHighlights.push(`${annualRalsMap.size} anni di retribuzioni rilevati`);
+    }
+
+    return {
+      kind,
+      holder: detectedHolder,
+      ...cfMeta,
+      montanteEur,
+      totalContributiveYears,
+      totalContributiveWeeks,
+      earliestWorkYear,
+      refDate,
+      annualRals: Array.from(annualRalsMap.values()).sort((a, b) => a.year - b.year),
+      summaryHighlights,
+    };
+  }
+
+  // 2) Certificazione Unica (CU / ex CUD)
+  if (kind === 'cu_cud') {
+    let incomeYear: number | null = null;
+    const explicitIncomeYear =
+      combined.match(/redditi\s*(?:percepit[oi]\s*(?:nell['’]?\s*anno|nel)\s*|anno\s*)(20[0-3]\d)/i) ||
+      combined.match(/anno\s*d['’]?imposta\s*[:\-]?\s*(20[0-3]\d)/i) ||
+      combined.match(/periodo\s*(?:di\s*lavoro\s*)?(?:dal\s*)?01[\/\-.]01[\/\-.](20[0-3]\d)/i);
+    if (explicitIncomeYear) {
+      incomeYear = Number(explicitIncomeYear[1]);
+    } else {
+      // Standard Agenzia Entrate rule: "Certificazione Unica 2025" certifies 2024 income
+      const cuHeader =
+        combined.match(/(?:certificazione\s*unica|modello\s*cu|\bcud)\s*(20[0-3]\d)/i) ||
+        fileName.match(/(?:cu|cud)[_\-\s]*(20[0-3]\d)/i);
+      if (cuHeader) {
+        const y = Number(cuHeader[1]);
+        incomeYear = y > 2000 && y <= currentYear + 1 ? y - 1 : y;
+      }
+    }
+
+    const ralEur = pickLabeledValueAdjacent(
+      lines,
+      [
+        /\bredditi\s*(?:di\s*)?lavoro\s*dipendente(?:\s*e\s*assimilati)?(?:\s*a\s*tempo\s*(?:in)?determinato)?\b/,
+        /\b1\s+redditi\s*di\s*lavoro\s*dipendente\b/,
+        /\bimponibile\s*(?:previdenziale|inps|fiscale)\b/,
+        /\btotale\s*compensi\b/,
+      ],
+      { minEur: 1_000, maxEur: 500_000 }
+    );
+
+    const tfrAccruedEur = pickLabeledValueAdjacent(
+      lines,
+      [
+        /\bt\.?f\.?r\.?\s*(?:accantonato|maturato|fondo|complessivo)\b/,
+        /\bfondo\s*t\.?f\.?r\.?\b/,
+        /\bindennita\s*(?:di\s*)?fine\s*rapporto\b/,
+      ],
+      { minEur: 100, maxEur: 500_000 }
+    );
+
+    let company =
+      opts?.provider && !/agenzia|datore\s*di\s*lavoro|inps/i.test(opts.provider)
+        ? opts.provider
+        : undefined;
+    if (!company) {
+      const empIdx = lines.findIndex((l) =>
+        /sostituto\s*d['’]?imposta|datore\s*di\s*lavoro|denominazione\s*(?:o\s*ragione)?/i.test(l)
+      );
+      if (empIdx >= 0) {
+        const cand = lines[empIdx]
+          .replace(/.*?(?:denominazione|ragione\s*sociale|sostituto\s*d['’]?imposta)\s*[:\-]?\s*/i, '')
+          .trim();
+        const nextCand = cand.length >= 3 ? cand : lines[empIdx + 1] || '';
+        const cleaned = nextCand
+          .replace(/\b\d{11}\b/g, '')
+          .replace(/codice\s*fiscale.*$/i, '')
+          .trim()
+          .slice(0, 60);
+        if (cleaned.length >= 3 && !/percipiente|dati\s*relativi/i.test(cleaned)) {
+          company = cleaned;
+        }
+      }
+    }
+
+    if (incomeYear && typeof ralEur === 'number' && ralEur > 0) {
+      annualRalsMap.set(incomeYear, {
+        year: incomeYear,
+        ralEur,
+        company,
+        notes: 'Da Certificazione Unica (CU)',
+      });
+      summaryHighlights.push(
+        `RAL ${incomeYear} (CU): ${new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(ralEur)}`
+      );
+    }
+    if (typeof tfrAccruedEur === 'number' && tfrAccruedEur > 0) {
+      summaryHighlights.push(
+        `TFR in CU: ${new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(tfrAccruedEur)}`
+      );
+    }
+
+    return {
+      kind,
+      holder: detectedHolder,
+      ...cfMeta,
+      tfrAccruedEur,
+      annualRals: Array.from(annualRalsMap.values()),
+      summaryHighlights,
+    };
+  }
+
+  // 3) Prospetto / Rendiconto Annuale Fondo Pensione
+  let fondoName =
+    opts?.provider && !/fondo\s*pensione|archivio|casa/i.test(opts.provider)
+      ? opts.provider
+      : undefined;
+  if (!fondoName) {
+    const knownFunds: [RegExp, string][] = [
+      [/\bcometa\b/i, 'Fondo Cometa'],
+      [/\bfon\.?\s*te\b/i, 'Fondo Fon.Te.'],
+      [/\bsecondapensione\b/i, 'Amundi SecondaPensione'],
+      [/\ballianz\s*insieme\b/i, 'Allianz Insieme'],
+      [/\bmefop\b|\bmetafondo\b/i, 'Metafondo'],
+      [/\bprevindai\b/i, 'Previndai'],
+      [/\bfopen\b/i, 'Fopen'],
+      [/\bprevaer\b/i, 'Prevaer'],
+      [/\bpriamo\b/i, 'Fondo Priamo'],
+      [/\balifond\b/i, 'Alifond'],
+      [/\bprevimoda\b/i, 'Previmoda'],
+      [/\blaborfonds\b/i, 'Laborfonds'],
+      [/\bsolidarieta\s*veneto\b/i, 'Solidarietà Veneto'],
+      [/\barca\s*previdenza\b/i, 'Arca Previdenza'],
+      [/\bgenerali\b/i, 'Generali Fondo Pensione'],
+    ];
+    for (const [rx, name] of knownFunds) {
+      if (rx.test(combined)) {
+        fondoName = name;
+        break;
+      }
+    }
+    if (!fondoName) {
+      const fnMatch = combined.match(/fondo\s*pensione\s+([A-Za-zÀ-ü0-9'\-\s]{3,32})/i);
+      if (fnMatch) fondoName = `Fondo ${fnMatch[1].trim()}`.slice(0, 60);
+    }
+  }
+
+  const fondoBalanceEur = pickLabeledValueAdjacent(
+    lines,
+    [
+      /\bposizione\s*individuale(?:\s*maturata)?(?:\s*al\s*\d{2}[\/\-.]\d{2}[\/\-.]\d{4})?\b/,
+      /\bcontrovalore\s*(?:della\s*)?posizione\b/,
+      /\bsaldo\s*(?:finale|complessivo|al\s*31[\/\-.]12(?:\.\d{4})?|maturato)\b/,
+      /\bcapitale\s*maturato\b/,
+      /\bvalore\s*(?:complessivo\s*)?(?:maturato|della\s*posizione)\b/,
+    ],
+    { minEur: 50, maxEur: 2_000_000 }
+  );
+
+  let fondoExtraPct: number | undefined;
+  const pctMatch = combined.match(
+    /(?:contributo\s*(?:a\s*carico\s*)?(?:aderente|lavoratore|volontario)|aliquota\s*aderente)\s*[:\-]?\s*(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i
+  );
+  if (pctMatch) {
+    const pNum = Number(pctMatch[1].replace(',', '.'));
+    if (Number.isFinite(pNum) && pNum >= 0 && pNum <= 20) {
+      fondoExtraPct = Math.round(pNum * 100) / 100;
+    }
+  }
+
+  if (fondoName) summaryHighlights.push(`Fondo: ${fondoName}`);
+  if (typeof fondoBalanceEur === 'number' && fondoBalanceEur > 0) {
+    summaryHighlights.push(
+      `Saldo maturato: ${new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(fondoBalanceEur)}`
+    );
+  }
+  if (typeof fondoExtraPct === 'number' && fondoExtraPct > 0) {
+    summaryHighlights.push(`Contributo extra: ${fondoExtraPct.toFixed(1).replace('.', ',')}%`);
+  }
+
+  return {
+    kind,
+    holder: detectedHolder,
+    ...cfMeta,
+    fondoName,
+    fondoBalanceEur,
+    fondoExtraPct,
+    annualRals: [],
+    summaryHighlights,
+  };
+}
+
+export function applyParsedOfficialCareerDocToProfile(
+  profile: WorkCareerProfile,
+  parsed: ParsedOfficialCareerDocument,
+  docMeta: { docId: string; docLabel: string }
+): { nextProfile: WorkCareerProfile; changed: boolean } {
+  const alreadySynced = Boolean(profile.syncedCareerDocIds?.includes(docMeta.docId));
+  let changed = false;
+  let next: WorkCareerProfile = { ...profile };
+
+  if (parsed.birthYear && parsed.birthYear !== next.birthYear) {
+    next.birthYear = parsed.birthYear;
+    changed = true;
+  }
+  if (parsed.gender && parsed.gender !== next.gender) {
+    next.gender = parsed.gender;
+    changed = true;
+  }
+
+  if (parsed.kind === 'inps_estratto') {
+    if (
+      typeof parsed.montanteEur === 'number' &&
+      parsed.montanteEur > 0 &&
+      parsed.montanteEur !== next.priorInpsMontanteEur
+    ) {
+      next.priorInpsMontanteEur = parsed.montanteEur;
+      changed = true;
+    }
+    if (
+      typeof parsed.totalContributiveYears === 'number' &&
+      parsed.totalContributiveYears > 0 &&
+      parsed.totalContributiveYears !== next.inpsTotalContributiveYears
+    ) {
+      next.inpsTotalContributiveYears = parsed.totalContributiveYears;
+      changed = true;
+    }
+    if (parsed.refDate && parsed.refDate !== next.inpsMontanteRefDate) {
+      next.inpsMontanteRefDate = parsed.refDate;
+      changed = true;
+    }
+    if (
+      typeof parsed.earliestWorkYear === 'number' &&
+      parsed.earliestWorkYear >= 1965 &&
+      parsed.earliestWorkYear < next.workStartYear
+    ) {
+      next.workStartYear = parsed.earliestWorkYear;
+      changed = true;
+    }
+    if (next.inpsSourceDocId !== docMeta.docId) {
+      next.inpsSourceDocId = docMeta.docId;
+      next.inpsSourceDocLabel = docMeta.docLabel.slice(0, 80);
+      changed = true;
+    }
+  }
+
+  if (parsed.kind === 'fondo_pensione') {
+    if (next.tfrDestination !== 'fondo_pensione') {
+      next.tfrDestination = 'fondo_pensione';
+      changed = true;
+    }
+    if (parsed.fondoName && parsed.fondoName !== next.fondoPensioneName) {
+      next.fondoPensioneName = parsed.fondoName;
+      changed = true;
+    }
+    if (
+      typeof parsed.fondoBalanceEur === 'number' &&
+      parsed.fondoBalanceEur > 0 &&
+      parsed.fondoBalanceEur !== next.fondoPensioneBalanceEur
+    ) {
+      next.fondoPensioneBalanceEur = parsed.fondoBalanceEur;
+      changed = true;
+    }
+    if (
+      typeof parsed.fondoExtraPct === 'number' &&
+      parsed.fondoExtraPct > 0 &&
+      parsed.fondoExtraPct !== next.fondoPensioneExtraPct
+    ) {
+      next.fondoPensioneExtraPct = parsed.fondoExtraPct;
+      changed = true;
+    }
+    if (next.fondoSourceDocId !== docMeta.docId) {
+      next.fondoSourceDocId = docMeta.docId;
+      next.fondoSourceDocLabel = docMeta.docLabel.slice(0, 80);
+      changed = true;
+    }
+  }
+
+  if (parsed.kind === 'cu_cud' && typeof parsed.tfrAccruedEur === 'number' && parsed.tfrAccruedEur > 0) {
+    if (next.fondoPensioneBalanceEur <= 0) {
+      next.fondoPensioneBalanceEur = parsed.tfrAccruedEur;
+      changed = true;
+    }
+  }
+
+  if (parsed.annualRals.length > 0) {
+    const mergedMap = new Map<number, WorkRalHistoryItem>(
+      next.ralHistory.map((item) => [item.year, { ...item }])
+    );
+    let ralModified = false;
+    for (const r of parsed.annualRals) {
+      const existing = mergedMap.get(r.year);
+      if (!existing || parsed.kind === 'cu_cud' || existing.ralEur <= 0) {
+        if (
+          !existing ||
+          Math.abs(existing.ralEur - r.ralEur) > 1 ||
+          (r.company && !existing.company)
+        ) {
+          mergedMap.set(r.year, {
+            year: r.year,
+            ralEur: r.ralEur,
+            company: r.company || existing?.company || next.companyName || undefined,
+            level: existing?.level,
+            notes: r.notes || existing?.notes,
+          });
+          ralModified = true;
+        }
+      }
+    }
+    if (ralModified) {
+      next = {
+        ...next,
+        ralHistory: Array.from(mergedMap.values()).sort((a, b) => a.year - b.year),
+      };
+      changed = true;
+    }
+  }
+
+  if (!alreadySynced) {
+    const nextIds = Array.from(
+      new Set([...(next.syncedCareerDocIds || []), docMeta.docId])
+    ).slice(-30);
+    next.syncedCareerDocIds = nextIds;
+    changed = true;
+  }
+
+  return { nextProfile: next, changed };
+}
+

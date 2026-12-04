@@ -1,7 +1,10 @@
 import { HomeArticleRecord, HomeDocumentCategory, HomeDocumentRecord } from '../types/home';
 import {
   buildRecurringDocumentRef,
+  detectPayslipHolderFromText,
+  formatCedolinoHolderLabel,
   isCedolinoDocument,
+  isOfficialCareerDocument,
   parsePayslipDocumentText,
 } from './recurringDocuments';
 
@@ -9,7 +12,10 @@ export const VAULT_E2EE_CONFIG_DOC_ID = 'doc_vault_e2ee_config';
 export const SYSTEM_ROOM_DOCUMENTS_CRYPTO = '__documenti__';
 
 const PBKDF2_ITERATIONS = 600_000;
-const DEFAULT_AUTO_LOCK_MINUTES = 15;
+const ACCOUNT_WRAP_ITERATIONS = 100_000;
+const ACCOUNT_WRAP_PEPPER = 'my-home-google-account-vault-v1';
+const DEFAULT_AUTO_LOCK_MINUTES = 0; // 0 = resta sbloccato finché sei loggato con Google
+const DEFAULT_MANUAL_AUTO_LOCK_MINUTES = 15;
 const ENVELOPE_MAGIC = [0x4d, 0x48, 0x45, 0x31] as const; // "MHE1" (masterKey symmetric AES-GCM)
 const ENVELOPE_VERSION = 1;
 const SEAL_ENVELOPE_MAGIC = [0x4d, 0x48, 0x45, 0x32] as const; // "MHE2" (sealed-box ECDH P-256 + HKDF + AES-GCM)
@@ -75,12 +81,16 @@ export interface VaultE2eeConfig {
   version: 1;
   kdf: 'PBKDF2-SHA256';
   iterations: number;
-  saltPassphrase: string;
-  ivPassphrase: string;
-  wrappedKeyPassphrase: string;
-  saltRecovery: string;
-  ivRecovery: string;
-  wrappedKeyRecovery: string;
+  saltPassphrase?: string;
+  ivPassphrase?: string;
+  wrappedKeyPassphrase?: string;
+  saltRecovery?: string;
+  ivRecovery?: string;
+  wrappedKeyRecovery?: string;
+  accountAutoUnlock?: boolean;
+  accountWrapSalt?: string;
+  accountWrapIv?: string;
+  wrappedKeyAccount?: string;
   verifierIv: string;
   verifierCipher: string;
   sealPublicKeyJwk?: JsonWebKey;
@@ -94,6 +104,8 @@ export interface VaultCryptoStateSnapshot {
   configured: boolean;
   unlocked: boolean;
   canEncryptWhileLocked: boolean;
+  accountAutoUnlock: boolean;
+  hasPassphrase: boolean;
   uid: string | null;
   autoLockMinutes: number;
   lastActivityAtMs: number | null;
@@ -130,6 +142,14 @@ interface StoredBiometricRecord {
 
 const BIOMETRICS_IDB_NAME = 'myhome_vault_biometrics_v1';
 const BIOMETRICS_IDB_STORE = 'credentials';
+const SESSION_IDB_NAME = 'myhome_vault_session_v1';
+const SESSION_IDB_STORE = 'sessions';
+
+interface StoredSessionRecord {
+  uid: string;
+  masterKey: CryptoKey;
+  updatedAtMs: number;
+}
 
 function detectBiometricsSupportSync(): boolean {
   return (
@@ -152,6 +172,8 @@ let idleTimerId: ReturnType<typeof setTimeout> | null = null;
 let biometricsSupportedFlag: boolean = detectBiometricsSupportSync();
 let cachedBiometricRecord: StoredBiometricRecord | null = null;
 let biometricsHydrationUid: string | null = null;
+let pendingAutoUnlockUid: string | null = null;
+let pendingAutoUnlockPromise: Promise<boolean> | null = null;
 
 const stateListeners = new Set<() => void>();
 
@@ -226,6 +248,79 @@ async function idbDeleteBiometricRecord(uid: string): Promise<void> {
   }
 }
 
+function openSessionDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof globalThis.indexedDB === 'undefined') {
+      reject(new Error('IndexedDB non disponibile'));
+      return;
+    }
+    const req = globalThis.indexedDB.open(SESSION_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(SESSION_IDB_STORE)) {
+        db.createObjectStore(SESSION_IDB_STORE, { keyPath: 'uid' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Errore apertura sessione Vault'));
+  });
+}
+
+async function idbGetSessionKey(uid: string): Promise<CryptoKey | null> {
+  try {
+    const db = await openSessionDb();
+    return await new Promise<CryptoKey | null>((resolve) => {
+      const tx = db.transaction(SESSION_IDB_STORE, 'readonly');
+      const req = tx.objectStore(SESSION_IDB_STORE).get(uid);
+      req.onsuccess = () => {
+        const res = req.result as StoredSessionRecord | undefined;
+        resolve(res && res.uid === uid && res.masterKey ? res.masterKey : null);
+      };
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbPutSessionKey(uid: string, masterKey: CryptoKey): Promise<void> {
+  try {
+    const db = await openSessionDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(SESSION_IDB_STORE, 'readwrite');
+      const rec: StoredSessionRecord = {
+        uid,
+        masterKey,
+        updatedAtMs: Date.now(),
+      };
+      tx.objectStore(SESSION_IDB_STORE).put(rec);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // non-blocking
+  }
+}
+
+export async function clearVaultDeviceSession(uid?: string | null): Promise<void> {
+  try {
+    const db = await openSessionDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(SESSION_IDB_STORE, 'readwrite');
+      const store = tx.objectStore(SESSION_IDB_STORE);
+      if (uid) {
+        store.delete(uid);
+      } else {
+        store.clear();
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
 export async function refreshVaultBiometricsState(uid: string | null): Promise<void> {
   if (!uid) {
     const changed = Boolean(cachedBiometricRecord);
@@ -290,6 +385,7 @@ function clearIdleTimer(): void {
 function scheduleIdleAutoLock(): void {
   clearIdleTimer();
   if (!activeMasterKey) return;
+  if (activeConfig?.accountAutoUnlock !== false) return;
   const mins = activeConfig?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES;
   if (!Number.isFinite(mins) || mins <= 0) return;
   idleTimerId = setTimeout(() => {
@@ -312,6 +408,24 @@ function hasCompleteSealConfig(cfg: VaultE2eeConfig | null | undefined): boolean
   );
 }
 
+function hasCompleteAccountWrap(cfg: VaultE2eeConfig | null | undefined): boolean {
+  return Boolean(
+    cfg &&
+      cfg.accountWrapSalt &&
+      cfg.accountWrapIv &&
+      cfg.wrappedKeyAccount
+  );
+}
+
+function hasPassphraseProtection(cfg: VaultE2eeConfig | null | undefined): boolean {
+  return Boolean(
+    cfg &&
+      cfg.saltPassphrase &&
+      cfg.ivPassphrase &&
+      cfg.wrappedKeyPassphrase
+  );
+}
+
 export function canEncryptVaultFilesNow(uid?: string | null): boolean {
   if (!activeConfig) return false;
   if (uid && activeConfigUid && activeConfigUid !== uid) return false;
@@ -325,12 +439,20 @@ export function needsVaultSealKeyUpgrade(): boolean {
   return Boolean(activeConfig && !hasCompleteSealConfig(activeConfig));
 }
 
+export function needsVaultAccountAutoUpgrade(): boolean {
+  if (!activeConfig) return false;
+  if (!hasCompleteSealConfig(activeConfig)) return true;
+  return activeConfig.accountAutoUnlock !== false && !hasCompleteAccountWrap(activeConfig);
+}
+
 export function getVaultCryptoState(): VaultCryptoStateSnapshot {
   const currentUid = activeKeyUid || activeConfigUid;
   return {
     configured: Boolean(activeConfig),
     unlocked: Boolean(activeMasterKey),
     canEncryptWhileLocked: hasCompleteSealConfig(activeConfig),
+    accountAutoUnlock: activeConfig ? activeConfig.accountAutoUnlock !== false : true,
+    hasPassphrase: hasPassphraseProtection(activeConfig),
     uid: currentUid,
     autoLockMinutes: activeConfig?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES,
     lastActivityAtMs,
@@ -350,13 +472,94 @@ export function subscribeVaultCryptoState(listener: () => void): () => void {
 
 export function lockVaultCrypto(): void {
   clearIdleTimer();
+  const prevUid = activeKeyUid;
   const wasUnlocked = Boolean(activeMasterKey);
   activeMasterKey = null;
   activeKeyUid = null;
   lastActivityAtMs = null;
+  if (prevUid && activeConfig?.accountAutoUnlock === false) {
+    void clearVaultDeviceSession(prevUid);
+  }
   if (wasUnlocked) {
     notifyCryptoStateChanged();
   }
+}
+
+function deriveAccountWrapSecret(uid: string): string {
+  return `${uid}::${ACCOUNT_WRAP_PEPPER}`;
+}
+
+async function tryAutoUnlockVaultForAccount(
+  uid: string,
+  cfg: VaultE2eeConfig
+): Promise<boolean> {
+  if (activeMasterKey && activeKeyUid === uid) return true;
+  if (cfg.accountAutoUnlock === false) return false;
+  if (pendingAutoUnlockPromise && pendingAutoUnlockUid === uid) {
+    return pendingAutoUnlockPromise;
+  }
+
+  const run = (async (): Promise<boolean> => {
+    try {
+      const sessionKey = await idbGetSessionKey(uid);
+      if (sessionKey) {
+        const ok = await verifyMasterKey(sessionKey, cfg.verifierIv, cfg.verifierCipher);
+        if (ok && activeConfigUid === uid) {
+          activeMasterKey = sessionKey;
+          activeKeyUid = uid;
+          lastActivityAtMs = Date.now();
+          scheduleIdleAutoLock();
+          notifyCryptoStateChanged();
+          return true;
+        }
+      }
+
+      if (hasCompleteAccountWrap(cfg)) {
+        const unwrapped = await unwrapMasterKeyWithSecret(
+          deriveAccountWrapSecret(uid),
+          cfg.accountWrapSalt!,
+          cfg.accountWrapIv!,
+          cfg.wrappedKeyAccount!,
+          ACCOUNT_WRAP_ITERATIONS
+        );
+        const ok = await verifyMasterKey(unwrapped, cfg.verifierIv, cfg.verifierCipher);
+        if (ok && activeConfigUid === uid) {
+          activeMasterKey = unwrapped;
+          activeKeyUid = uid;
+          lastActivityAtMs = Date.now();
+          await idbPutSessionKey(uid, unwrapped);
+          scheduleIdleAutoLock();
+          notifyCryptoStateChanged();
+          return true;
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      if (pendingAutoUnlockUid === uid) {
+        pendingAutoUnlockPromise = null;
+        pendingAutoUnlockUid = null;
+      }
+    }
+  })();
+
+  pendingAutoUnlockUid = uid;
+  pendingAutoUnlockPromise = run;
+  return run;
+}
+
+export async function waitForPendingAccountAutoUnlock(uid?: string | null): Promise<boolean> {
+  const targetUid = uid || activeConfigUid;
+  if (!targetUid) return false;
+  if (activeMasterKey && activeKeyUid === targetUid) return true;
+  if (pendingAutoUnlockPromise && pendingAutoUnlockUid === targetUid) {
+    return pendingAutoUnlockPromise;
+  }
+  if (activeConfig && activeConfigUid === targetUid && activeConfig.accountAutoUnlock !== false) {
+    return tryAutoUnlockVaultForAccount(targetUid, activeConfig);
+  }
+  return false;
 }
 
 export function syncVaultE2eeContextFromArticles(
@@ -375,6 +578,8 @@ export function syncVaultE2eeContextFromArticles(
     lastActivityAtMs = null;
     cachedBiometricRecord = null;
     biometricsHydrationUid = null;
+    pendingAutoUnlockUid = null;
+    pendingAutoUnlockPromise = null;
     if (changed) notifyCryptoStateChanged();
     return;
   }
@@ -399,6 +604,10 @@ export function syncVaultE2eeContextFromArticles(
       lastActivityAtMs = null;
     }
     notifyCryptoStateChanged();
+  }
+
+  if (parsed && parsed.accountAutoUnlock !== false && (!activeMasterKey || activeKeyUid !== uid)) {
+    void tryAutoUnlockVaultForAccount(uid, parsed);
   }
 
   if (biometricsHydrationUid !== uid) {
@@ -650,28 +859,118 @@ async function deriveSealAesKey(
 export async function upgradeActiveVaultConfigWithSealKey(
   uid: string
 ): Promise<VaultE2eeConfig | null> {
+  return upgradeUnlockedVaultToAccountAuto(uid);
+}
+
+export async function upgradeUnlockedVaultToAccountAuto(
+  uid: string
+): Promise<VaultE2eeConfig | null> {
   if (!activeConfig || !activeMasterKey || activeKeyUid !== uid) {
     return null;
   }
-  if (hasCompleteSealConfig(activeConfig)) {
+  const needSeal = !hasCompleteSealConfig(activeConfig);
+  const wantAccountAuto = activeConfig.accountAutoUnlock !== false;
+  const needAccountWrap = wantAccountAuto && !hasCompleteAccountWrap(activeConfig);
+  if (!needSeal && !needAccountWrap) {
     return null;
   }
-  const sealFields = await generateSealKeyPairWrapped(activeMasterKey);
+
+  const [sealFields, accountWrapped] = await Promise.all([
+    needSeal ? generateSealKeyPairWrapped(activeMasterKey) : Promise.resolve(null),
+    needAccountWrap
+      ? wrapMasterKeyWithSecret(
+          activeMasterKey,
+          deriveAccountWrapSecret(uid),
+          ACCOUNT_WRAP_ITERATIONS
+        )
+      : Promise.resolve(null),
+  ]);
+
   const nextConfig: VaultE2eeConfig = {
     ...activeConfig,
-    ...sealFields,
+    ...(sealFields || {}),
+    ...(accountWrapped
+      ? {
+          accountAutoUnlock: true,
+          accountWrapSalt: accountWrapped.salt,
+          accountWrapIv: accountWrapped.iv,
+          wrappedKeyAccount: accountWrapped.wrappedKey,
+          autoLockMinutes: 0,
+        }
+      : {}),
     updatedAtMs: Date.now(),
   };
+
   activeConfig = nextConfig;
   activeConfigUid = uid;
+  if (nextConfig.accountAutoUnlock !== false) {
+    await idbPutSessionKey(uid, activeMasterKey);
+  }
+  scheduleIdleAutoLock();
   notifyCryptoStateChanged();
   return nextConfig;
+}
+
+export async function createGoogleAccountVaultSetup(params: {
+  uid: string;
+}): Promise<{ config: VaultE2eeConfig }> {
+  const subtle = requireSubtleCrypto();
+  const masterKey = (await subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    true,
+    ['encrypt', 'decrypt']
+  )) as CryptoKey;
+
+  const [accountWrapped, sealFields] = await Promise.all([
+    wrapMasterKeyWithSecret(
+      masterKey,
+      deriveAccountWrapSecret(params.uid),
+      ACCOUNT_WRAP_ITERATIONS
+    ),
+    generateSealKeyPairWrapped(masterKey),
+  ]);
+
+  const verifierIv = randomBytes(12);
+  const verifierCipher = await subtle.encrypt(
+    { name: 'AES-GCM', iv: toExactArrayBuffer(verifierIv) },
+    masterKey,
+    new TextEncoder().encode(VERIFIER_PLAINTEXT)
+  );
+
+  const config: VaultE2eeConfig = {
+    version: 1,
+    kdf: 'PBKDF2-SHA256',
+    iterations: PBKDF2_ITERATIONS,
+    accountAutoUnlock: true,
+    accountWrapSalt: accountWrapped.salt,
+    accountWrapIv: accountWrapped.iv,
+    wrappedKeyAccount: accountWrapped.wrappedKey,
+    verifierIv: bytesToBase64(verifierIv),
+    verifierCipher: bytesToBase64(new Uint8Array(verifierCipher)),
+    sealPublicKeyJwk: sealFields.sealPublicKeyJwk,
+    sealPrivateKeyIv: sealFields.sealPrivateKeyIv,
+    sealWrappedPrivateKey: sealFields.sealWrappedPrivateKey,
+    autoLockMinutes: 0,
+    updatedAtMs: Date.now(),
+  };
+
+  activeConfig = config;
+  activeConfigUid = params.uid;
+  activeMasterKey = masterKey;
+  activeKeyUid = params.uid;
+  lastActivityAtMs = Date.now();
+  await idbPutSessionKey(params.uid, masterKey);
+  scheduleIdleAutoLock();
+  notifyCryptoStateChanged();
+
+  return { config };
 }
 
 export async function createVaultE2eeSetup(params: {
   uid: string;
   passphrase: string;
   autoLockMinutes?: number;
+  accountAutoUnlock?: boolean;
 }): Promise<{ config: VaultE2eeConfig; recoveryKey: string }> {
   const subtle = requireSubtleCrypto();
   const cleanPass = params.passphrase;
@@ -687,11 +986,19 @@ export async function createVaultE2eeSetup(params: {
 
   const recoveryKeyFormatted = generateFormattedRecoveryKey();
   const recoveryNormalized = normalizeRecoveryKeyInput(recoveryKeyFormatted);
+  const enableAuto = params.accountAutoUnlock !== false;
 
-  const [passWrapped, recWrapped, sealFields] = await Promise.all([
+  const [passWrapped, recWrapped, sealFields, accountWrapped] = await Promise.all([
     wrapMasterKeyWithSecret(masterKey, cleanPass, PBKDF2_ITERATIONS),
     wrapMasterKeyWithSecret(masterKey, recoveryNormalized, PBKDF2_ITERATIONS),
     generateSealKeyPairWrapped(masterKey),
+    enableAuto
+      ? wrapMasterKeyWithSecret(
+          masterKey,
+          deriveAccountWrapSecret(params.uid),
+          ACCOUNT_WRAP_ITERATIONS
+        )
+      : Promise.resolve(null),
   ]);
 
   const verifierIv = randomBytes(12);
@@ -711,12 +1018,22 @@ export async function createVaultE2eeSetup(params: {
     saltRecovery: recWrapped.salt,
     ivRecovery: recWrapped.iv,
     wrappedKeyRecovery: recWrapped.wrappedKey,
+    accountAutoUnlock: enableAuto,
+    ...(accountWrapped
+      ? {
+          accountWrapSalt: accountWrapped.salt,
+          accountWrapIv: accountWrapped.iv,
+          wrappedKeyAccount: accountWrapped.wrappedKey,
+        }
+      : {}),
     verifierIv: bytesToBase64(verifierIv),
     verifierCipher: bytesToBase64(new Uint8Array(verifierCipher)),
     sealPublicKeyJwk: sealFields.sealPublicKeyJwk,
     sealPrivateKeyIv: sealFields.sealPrivateKeyIv,
     sealWrappedPrivateKey: sealFields.sealWrappedPrivateKey,
-    autoLockMinutes: Math.max(1, Math.min(120, params.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES)),
+    autoLockMinutes: enableAuto
+      ? 0
+      : Math.max(1, Math.min(120, params.autoLockMinutes ?? DEFAULT_MANUAL_AUTO_LOCK_MINUTES)),
     updatedAtMs: Date.now(),
   };
 
@@ -727,6 +1044,9 @@ export async function createVaultE2eeSetup(params: {
   lastActivityAtMs = Date.now();
   cachedBiometricRecord = null;
   void idbDeleteBiometricRecord(params.uid);
+  if (enableAuto) {
+    await idbPutSessionKey(params.uid, masterKey);
+  }
   scheduleIdleAutoLock();
   notifyCryptoStateChanged();
 
@@ -1005,6 +1325,9 @@ export async function unlockVaultWithBiometrics(params: {
   activeMasterKey = unwrapped;
   activeKeyUid = params.uid;
   lastActivityAtMs = Date.now();
+  if (cfg.accountAutoUnlock !== false) {
+    await idbPutSessionKey(params.uid, unwrapped);
+  }
   scheduleIdleAutoLock();
   notifyCryptoStateChanged();
 }
@@ -1026,6 +1349,13 @@ export async function unlockVaultWithPassphrase(params: {
   const cleanPass = params.passphrase;
   if (!cleanPass) {
     throw new Error('Inserisci la Chiave Segreta Vault.');
+  }
+  if (
+    !params.config.saltPassphrase ||
+    !params.config.ivPassphrase ||
+    !params.config.wrappedKeyPassphrase
+  ) {
+    throw new Error('Questo Vault usa l’accesso automatico con Account Google senza chiave manuale.');
   }
 
   let unwrapped: CryptoKey;
@@ -1055,6 +1385,9 @@ export async function unlockVaultWithPassphrase(params: {
   activeMasterKey = unwrapped;
   activeKeyUid = params.uid;
   lastActivityAtMs = Date.now();
+  if (params.config.accountAutoUnlock !== false) {
+    await idbPutSessionKey(params.uid, unwrapped);
+  }
   scheduleIdleAutoLock();
   notifyCryptoStateChanged();
 }
@@ -1067,6 +1400,13 @@ export async function unlockVaultWithRecoveryKey(params: {
   const normalized = normalizeRecoveryKeyInput(params.recoveryKey);
   if (normalized.length < 16) {
     throw new Error('Chiave di emergenza non valida.');
+  }
+  if (
+    !params.config.saltRecovery ||
+    !params.config.ivRecovery ||
+    !params.config.wrappedKeyRecovery
+  ) {
+    throw new Error('Chiave di emergenza non configurata per questo Vault.');
   }
 
   let unwrapped: CryptoKey;
@@ -1096,6 +1436,9 @@ export async function unlockVaultWithRecoveryKey(params: {
   activeMasterKey = unwrapped;
   activeKeyUid = params.uid;
   lastActivityAtMs = Date.now();
+  if (params.config.accountAutoUnlock !== false) {
+    await idbPutSessionKey(params.uid, unwrapped);
+  }
   scheduleIdleAutoLock();
   notifyCryptoStateChanged();
 }
@@ -1105,6 +1448,8 @@ export async function changeVaultPassphrase(params: {
   config: VaultE2eeConfig;
   newPassphrase: string;
   regenerateRecoveryKey?: boolean;
+  accountAutoUnlock?: boolean;
+  autoLockMinutes?: number;
 }): Promise<{ config: VaultE2eeConfig; newRecoveryKey?: string }> {
   if (!activeMasterKey || activeKeyUid !== params.uid) {
     throw new VaultLockedError('locked');
@@ -1125,7 +1470,7 @@ export async function changeVaultPassphrase(params: {
     wrappedKey: params.config.wrappedKeyRecovery,
   };
   let generatedRecovery: string | undefined;
-  if (params.regenerateRecoveryKey) {
+  if (params.regenerateRecoveryKey || !nextRecovery.salt || !nextRecovery.wrappedKey) {
     generatedRecovery = generateFormattedRecoveryKey();
     nextRecovery = await wrapMasterKeyWithSecret(
       activeMasterKey,
@@ -1133,6 +1478,25 @@ export async function changeVaultPassphrase(params: {
       PBKDF2_ITERATIONS
     );
   }
+
+  const nextAutoUnlock =
+    typeof params.accountAutoUnlock === 'boolean'
+      ? params.accountAutoUnlock
+      : params.config.accountAutoUnlock !== false;
+
+  const accountWrapped = nextAutoUnlock
+    ? hasCompleteAccountWrap(params.config)
+      ? {
+          salt: params.config.accountWrapSalt!,
+          iv: params.config.accountWrapIv!,
+          wrappedKey: params.config.wrappedKeyAccount!,
+        }
+      : await wrapMasterKeyWithSecret(
+          activeMasterKey,
+          deriveAccountWrapSecret(params.uid),
+          ACCOUNT_WRAP_ITERATIONS
+        )
+    : null;
 
   const nextConfig: VaultE2eeConfig = {
     ...params.config,
@@ -1143,8 +1507,38 @@ export async function changeVaultPassphrase(params: {
     saltRecovery: nextRecovery.salt,
     ivRecovery: nextRecovery.iv,
     wrappedKeyRecovery: nextRecovery.wrappedKey,
+    accountAutoUnlock: nextAutoUnlock,
+    ...(nextAutoUnlock && accountWrapped
+      ? {
+          accountWrapSalt: accountWrapped.salt,
+          accountWrapIv: accountWrapped.iv,
+          wrappedKeyAccount: accountWrapped.wrappedKey,
+        }
+      : {
+          accountWrapSalt: undefined,
+          accountWrapIv: undefined,
+          wrappedKeyAccount: undefined,
+        }),
+    autoLockMinutes: nextAutoUnlock
+      ? 0
+      : Math.max(
+          1,
+          Math.min(
+            120,
+            params.autoLockMinutes ??
+              (params.config.autoLockMinutes > 0
+                ? params.config.autoLockMinutes
+                : DEFAULT_MANUAL_AUTO_LOCK_MINUTES)
+          )
+        ),
     updatedAtMs: Date.now(),
   };
+
+  if (!nextAutoUnlock) {
+    await clearVaultDeviceSession(params.uid);
+  } else {
+    await idbPutSessionKey(params.uid, activeMasterKey);
+  }
 
   activeConfig = nextConfig;
   activeConfigUid = params.uid;
@@ -1153,9 +1547,46 @@ export async function changeVaultPassphrase(params: {
   return { config: nextConfig, newRecoveryKey: generatedRecovery };
 }
 
+export async function enableGoogleAccountAutoUnlock(uid: string): Promise<VaultE2eeConfig> {
+  if (!activeConfig || !activeMasterKey || activeKeyUid !== uid) {
+    throw new VaultLockedError('locked');
+  }
+  const accountWrapped = hasCompleteAccountWrap(activeConfig)
+    ? {
+        salt: activeConfig.accountWrapSalt!,
+        iv: activeConfig.accountWrapIv!,
+        wrappedKey: activeConfig.wrappedKeyAccount!,
+      }
+    : await wrapMasterKeyWithSecret(
+        activeMasterKey,
+        deriveAccountWrapSecret(uid),
+        ACCOUNT_WRAP_ITERATIONS
+      );
+  const sealFields = hasCompleteSealConfig(activeConfig)
+    ? {}
+    : await generateSealKeyPairWrapped(activeMasterKey);
+
+  const nextConfig: VaultE2eeConfig = {
+    ...activeConfig,
+    ...sealFields,
+    accountAutoUnlock: true,
+    accountWrapSalt: accountWrapped.salt,
+    accountWrapIv: accountWrapped.iv,
+    wrappedKeyAccount: accountWrapped.wrappedKey,
+    autoLockMinutes: 0,
+    updatedAtMs: Date.now(),
+  };
+  await idbPutSessionKey(uid, activeMasterKey);
+  activeConfig = nextConfig;
+  activeConfigUid = uid;
+  scheduleIdleAutoLock();
+  notifyCryptoStateChanged();
+  return nextConfig;
+}
+
 export function updateVaultAutoLockLocal(minutes: number, uid?: string | null): VaultE2eeConfig | null {
   if (!activeConfig) return null;
-  const clamped = Math.max(1, Math.min(120, Math.round(minutes)));
+  const clamped = minutes <= 0 ? 0 : Math.max(1, Math.min(120, Math.round(minutes)));
   const next: VaultE2eeConfig = {
     ...activeConfig,
     autoLockMinutes: clamped,
@@ -1182,17 +1613,21 @@ export function articleToVaultE2eeConfig(
   if (!rawJson.trim()) return null;
   try {
     const parsed = JSON.parse(rawJson) as Partial<VaultE2eeConfig>;
-    if (
-      parsed.version !== 1 ||
-      !parsed.saltPassphrase ||
-      !parsed.ivPassphrase ||
-      !parsed.wrappedKeyPassphrase ||
-      !parsed.saltRecovery ||
-      !parsed.ivRecovery ||
-      !parsed.wrappedKeyRecovery ||
-      !parsed.verifierIv ||
-      !parsed.verifierCipher
-    ) {
+    if (parsed.version !== 1 || !parsed.verifierIv || !parsed.verifierCipher) {
+      return null;
+    }
+    const hasPassFields = Boolean(
+      parsed.saltPassphrase &&
+        parsed.ivPassphrase &&
+        parsed.wrappedKeyPassphrase &&
+        parsed.saltRecovery &&
+        parsed.ivRecovery &&
+        parsed.wrappedKeyRecovery
+    );
+    const hasAccFields = Boolean(
+      parsed.accountWrapSalt && parsed.accountWrapIv && parsed.wrappedKeyAccount
+    );
+    if (!hasPassFields && !hasAccFields) {
       return null;
     }
     const hasSealFields = Boolean(
@@ -1203,6 +1638,8 @@ export function articleToVaultE2eeConfig(
         typeof parsed.sealWrappedPrivateKey === 'string' &&
         parsed.sealWrappedPrivateKey
     );
+    const resolvedAccountAutoUnlock =
+      typeof parsed.accountAutoUnlock === 'boolean' ? parsed.accountAutoUnlock : true;
 
     return {
       version: 1,
@@ -1211,12 +1648,24 @@ export function articleToVaultE2eeConfig(
         typeof parsed.iterations === 'number' && parsed.iterations >= 100_000
           ? parsed.iterations
           : PBKDF2_ITERATIONS,
-      saltPassphrase: parsed.saltPassphrase,
-      ivPassphrase: parsed.ivPassphrase,
-      wrappedKeyPassphrase: parsed.wrappedKeyPassphrase,
-      saltRecovery: parsed.saltRecovery,
-      ivRecovery: parsed.ivRecovery,
-      wrappedKeyRecovery: parsed.wrappedKeyRecovery,
+      ...(hasPassFields
+        ? {
+            saltPassphrase: parsed.saltPassphrase,
+            ivPassphrase: parsed.ivPassphrase,
+            wrappedKeyPassphrase: parsed.wrappedKeyPassphrase,
+            saltRecovery: parsed.saltRecovery,
+            ivRecovery: parsed.ivRecovery,
+            wrappedKeyRecovery: parsed.wrappedKeyRecovery,
+          }
+        : {}),
+      accountAutoUnlock: resolvedAccountAutoUnlock,
+      ...(hasAccFields
+        ? {
+            accountWrapSalt: parsed.accountWrapSalt,
+            accountWrapIv: parsed.accountWrapIv,
+            wrappedKeyAccount: parsed.wrappedKeyAccount,
+          }
+        : {}),
       verifierIv: parsed.verifierIv,
       verifierCipher: parsed.verifierCipher,
       ...(hasSealFields
@@ -1227,9 +1676,11 @@ export function articleToVaultE2eeConfig(
           }
         : {}),
       autoLockMinutes:
-        typeof parsed.autoLockMinutes === 'number' && parsed.autoLockMinutes > 0
-          ? parsed.autoLockMinutes
-          : DEFAULT_AUTO_LOCK_MINUTES,
+        resolvedAccountAutoUnlock
+          ? 0
+          : typeof parsed.autoLockMinutes === 'number' && parsed.autoLockMinutes > 0
+            ? parsed.autoLockMinutes
+            : DEFAULT_MANUAL_AUTO_LOCK_MINUTES,
       updatedAtMs: typeof parsed.updatedAtMs === 'number' ? parsed.updatedAtMs : Date.now(),
     };
   } catch {
@@ -1361,6 +1812,7 @@ export async function encryptVaultFileBlob(params: {
   mimeType: string;
   uid?: string;
 }): Promise<{ encryptedBlob: Blob; encryptedSize: number }> {
+  await waitForPendingAccountAutoUnlock(params.uid);
   if (!activeConfig) {
     throw new VaultLockedError('setup_required');
   }
@@ -1470,6 +1922,7 @@ export async function decryptVaultFileBlob(
   if (!isEncryptedVaultEnvelopeBytes(bytes)) {
     throw new Error('Formato file cifrato non riconosciuto.');
   }
+  await waitForPendingAccountAutoUnlock(uid);
   const key = getUnlockedMasterKeyOrThrow(uid);
   const subtle = requireSubtleCrypto();
 
@@ -1613,7 +2066,7 @@ export async function decryptNoteIfPossible(raw?: string): Promise<string> {
 // ---------- Sensitive Document Classification & Local Zero-AI Pre-Classifier ----------
 
 const SENSITIVE_TEXT_REGEX =
-  /(?:carta\s*(?:d['’]?\s*)?identit|passaport|patente\s*(?:di\s*guida)?|tessera\s*sanitaria|codice\s*fiscale|\bcie\b|\bcud\b|\bcu\s*20\d{2}\b|certificazione\s*unica|cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|prospetto\s*(?:di\s*)?paga|libro\s*unico\s*(?:del\s*lavoro)?|netto\s*a\s*pagare|netto\s*in\s*busta|totale\s*competenze|mese\s*di\s*retribuzione|periodo\s*di\s*paga|noipa|stipendio|\bisee\b|\bdsu\b|giacenza\s*media|saldo\s*al\s*31|\b730\b|dichiarazione\s*(?:dei\s*)?redditi|modello\s*redditi|\bf24\b|\banpr\b|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale|certificato\s*anagrafic|visura\s*catastale|rogito|mutuo|\biban\b|estratto\s*conto|cassetto\s*fiscale|agenzia\s*(?:delle\s*)?entrate|referto|analisi\s*(?:del\s*)?sangue)/i;
+  /(?:carta\s*(?:d['’]?\s*)?identit|passaport|patente\s*(?:di\s*guida)?|tessera\s*sanitaria|codice\s*fiscale|\bcie\b|\bcud\b|\bcu\s*20\d{2}\b|certificazione\s*unica|cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|prospetto\s*(?:di\s*)?paga|libro\s*unico\s*(?:del\s*lavoro)?|netto\s*a\s*pagare|netto\s*in\s*busta|totale\s*competenze|mese\s*di\s*retribuzione|periodo\s*di\s*paga|noipa|stipendio|\bisee\b|\bdsu\b|giacenza\s*media|saldo\s*al\s*31|\b730\b|dichiarazione\s*(?:dei\s*)?redditi|modello\s*redditi|\bf24\b|\banpr\b|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale|certificato\s*anagrafic|visura\s*catastale|rogito|mutuo|\biban\b|estratto\s*conto|estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|la\s*mia\s*pensione\s*futura|montante\s*contributivo|fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|cassetto\s*fiscale|agenzia\s*(?:delle\s*)?entrate|referto|analisi\s*(?:del\s*)?sangue)/i;
 
 export function isSensitiveDocumentCandidate(doc: {
   category?: HomeDocumentCategory | string;
@@ -1627,6 +2080,7 @@ export function isSensitiveDocumentCandidate(doc: {
   if (doc.category === 'Identità & Fisco') return true;
   if (/^REC:/i.test((doc.referenceCode || '').trim())) return true;
   if (isCedolinoDocument(doc)) return true;
+  if (isOfficialCareerDocument(doc)) return true;
   if (doc.textContent && parsePayslipDocumentText(doc.textContent, doc.fileName).isPayslip) {
     return true;
   }
@@ -1705,6 +2159,53 @@ export function classifySensitiveDocumentLocally(params: {
 
   const yearMatch = hay.match(/\b(20[1-3]\d)\b/);
   const yearTag = yearMatch ? yearMatch[1] : '';
+  const detectedHolder = detectPayslipHolderFromText(hayRaw, params.fileName);
+  const holderSuffix = detectedHolder ? ` · ${formatCedolinoHolderLabel(detectedHolder)}` : '';
+
+  if (
+    /estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|posizione\s*assicurativa|la\s*mia\s*pensione\s*futura|simulazione\s*pensione\s*inps|montante\s*contributivo\s*(?:inps|complessivo)?|\binps\b.*(?:settimane\s*utili|estratto\s*conto|pensione\s*futura|montante)/.test(
+      hay
+    )
+  ) {
+    const isSim = /la\s*mia\s*pensione\s*futura|simulazione\s*pensione/.test(hay);
+    return {
+      target: 'document',
+      confidence: 'alta',
+      documentCategory: 'Identità & Fisco',
+      title: `${isSim ? 'Simulazione Pensione INPS' : 'Estratto Conto Contributivo INPS'}${yearTag ? ` ${yearTag}` : ''}${holderSuffix}`.slice(
+        0,
+        80
+      ),
+      provider: 'INPS',
+      referenceCode: 'REC:inps_estratto',
+    };
+  }
+
+  if (
+    /fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|rendiconto\s*annuale.*(?:fondo|previdenza)|\bcometa\b|\bfon\.?\s*te\b|\bsecondapensione\b|\bmetafondo\b/.test(
+      hay
+    )
+  ) {
+    const fundProvider = /cometa/i.test(hayRaw)
+      ? 'Fondo Cometa'
+      : /\bfon\.?\s*te\b/i.test(hayRaw)
+        ? 'Fondo Fon.Te.'
+        : /secondapensione/i.test(hayRaw)
+          ? 'Amundi SecondaPensione'
+          : /allianz\s*insieme/i.test(hayRaw)
+            ? 'Allianz Insieme'
+            : /generali/i.test(hayRaw)
+              ? 'Generali Fondo Pensione'
+              : 'Fondo Pensione';
+    return {
+      target: 'document',
+      confidence: 'alta',
+      documentCategory: 'Identità & Fisco',
+      title: `Prospetto Fondo Pensione${yearTag ? ` ${yearTag}` : ''}${holderSuffix}`.slice(0, 80),
+      provider: fundProvider,
+      referenceCode: 'REC:fondo_pensione',
+    };
+  }
 
   if (/carta\s*(?:d['’]?\s*)?identit|\bcie\b/.test(hay)) {
     return {
@@ -1770,7 +2271,7 @@ export function classifySensitiveDocumentLocally(params: {
       target: 'document',
       confidence: 'alta',
       documentCategory: 'Identità & Fisco',
-      title: `Certificazione Unica (CU)${yearTag ? ` ${yearTag}` : ''}`,
+      title: `Certificazione Unica (CU)${yearTag ? ` ${yearTag}` : ''}${holderSuffix}`.slice(0, 80),
       provider: 'Datore di Lavoro / Agenzia Entrate',
       referenceCode: 'REC:cu_cud',
     };

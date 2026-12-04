@@ -39,26 +39,26 @@ export const BILL_INGESTION_SPECS: Record<BillIngestionUtilityKey, UtilityIngest
     label: 'Luce',
     modeBadge: 'Auto ogni 30 min (INBOX) + PDF manuale',
     compactSummary:
-      'Cerca in INBOX Gmail ogni 30 min email da Edison, Octopus, Enel, Plenitude, ENGIE o Sorgenia (es. oggetti «Fattura Edison», «Octopus», «bolletta», «fattura luce»). Puoi anche caricare il PDF a mano.',
+      'Cerca in INBOX Gmail ogni 30 min le email Edison da fatturazione.edison@intesa.it (anche allegati PDF sintetici / non dettagliati), più altri fornitori luce e dal 2027 Octopus Energy. Puoi anche caricare il PDF a mano.',
     senders: [
-      'edisonenergia.it (browser: fatturazione@edisonenergia.it)',
-      'octopusenergy.it',
+      'fatturazione.edison@intesa.it (Edison attuale + fallback edisonenergia.it)',
+      'octopusenergy.it (dal 2027 — mittente e allegati verranno affinati alle prime email)',
       'enel.com · eniplenitude.com · engie.it · sorgenia.it',
     ],
     subjects: [
-      '"Fattura Edison" / "Fattura Edison Energia"',
-      '"Octopus" / "Octopus Energy"',
+      '"Fattura Edison" / "Bolletta Edison"',
+      '"Octopus" / "Octopus Energy" (dal 2027)',
       '"bolletta"',
       '"fattura luce"',
     ],
     formats:
-      'PDF (anche dentro ZIP), XML FatturaPA, CSV/TSV, HTML/TXT o testo email (genera un PDF riepilogativo se manca il PDF).',
+      'PDF originali Edison (sia bolletta sintetica / non dettagliata che dettagliata, anche in ZIP), XML FatturaPA, CSV/TSV, HTML/TXT o testo email (genera un PDF riepilogativo se manca il PDF).',
     exclusions:
       'Esclude automaticamente le email di e-distribuzione ("curve di carico" / notifichemailped@enel.com), che alimentano invece i consumi giornalieri in kWh.',
     manualHow:
       'Premi "Importa bolletta" e carica il PDF originale: estrae automaticamente fornitore, n° fattura, periodo, kWh, Canone TV e totale.',
     extraNote:
-      'Il monitoraggio tariffe gira 2 volte al giorno (07:00 e 19:00 UTC) confrontando 7 fornitori con la tua Octopus Fissa 24M.',
+      'Nel 2027 al passaggio ad Octopus Energy aggiorneremo eventuali nuovi mittenti o formati allegati. Il monitoraggio tariffe gira 2 volte al giorno (07:00 e 19:00 UTC) confrontando 7 fornitori con la tua Octopus Fissa 24M.',
   },
   acqua: {
     key: 'acqua',

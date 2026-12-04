@@ -21,17 +21,19 @@ import { useVaultCryptoState } from '../hooks/useVaultCryptoState';
 import { triggerBlobDownload } from '../utils/documentVault';
 import {
   changeVaultPassphrase,
+  createGoogleAccountVaultSetup,
   createVaultE2eeSetup,
   disableVaultBiometrics,
+  enableGoogleAccountAutoUnlock,
   enrollVaultBiometrics,
   getActiveVaultE2eeConfig,
   lockVaultCrypto,
-  needsVaultSealKeyUpgrade,
+  needsVaultAccountAutoUpgrade,
   unlockVaultWithBiometrics,
   unlockVaultWithPassphrase,
   unlockVaultWithRecoveryKey,
   updateVaultAutoLockLocal,
-  upgradeActiveVaultConfigWithSealKey,
+  upgradeUnlockedVaultToAccountAuto,
   VaultBiometricCancelledError,
   VaultE2eeConfig,
 } from '../utils/vaultCrypto';
@@ -102,6 +104,8 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
   const [copiedRecovery, setCopiedRecovery] = useState(false);
 
   const [showChangePassForm, setShowChangePassForm] = useState(false);
+  const [showAdvancedSetup, setShowAdvancedSetup] = useState(false);
+  const [showAdvancedManage, setShowAdvancedManage] = useState(false);
   const [newPassphrase, setNewPassphrase] = useState('');
   const [confirmNewPassphrase, setConfirmNewPassphrase] = useState('');
   const [regenRecoveryOnChange, setRegenRecoveryOnChange] = useState(false);
@@ -126,6 +130,8 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
     setRecoverySavedConfirmed(false);
     setCopiedRecovery(false);
     setShowChangePassForm(false);
+    setShowAdvancedSetup(false);
+    setShowAdvancedManage(false);
     setNewPassphrase('');
     setConfirmNewPassphrase('');
     setRegenRecoveryOnChange(false);
@@ -179,6 +185,43 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
     triggerBlobDownload(blob, 'my-home-chiave-emergenza-vault.txt');
   }
 
+  async function handleGoogleAccountQuickSetup() {
+    if (!uid) {
+      setError('Accedi con Google per attivare la cifratura automatica.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const { config } = await createGoogleAccountVaultSetup({ uid });
+      await onSaveConfig(config);
+      onUnlocked?.();
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Errore nell’attivazione della cifratura automatica.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleEnableAccountAutoUnlock() {
+    if (!uid) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const nextCfg = await enableGoogleAccountAutoUnlock(uid);
+      await onSaveConfig(nextCfg);
+      setNotice('Accesso automatico con Account Google attivato: non ti chiederà più lo sblocco ad ogni avvio.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Impossibile attivare l’accesso automatico.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSetupSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!uid) {
@@ -200,7 +243,8 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
       const { config, recoveryKey } = await createVaultE2eeSetup({
         uid,
         passphrase,
-        autoLockMinutes: 15,
+        accountAutoUnlock: true,
+        autoLockMinutes: 0,
       });
       await onSaveConfig(config);
       setGeneratedRecoveryKey(recoveryKey);
@@ -240,9 +284,9 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
           passphrase,
         });
       }
-      if (needsVaultSealKeyUpgrade()) {
+      if (needsVaultAccountAutoUpgrade()) {
         try {
-          const upgraded = await upgradeActiveVaultConfigWithSealKey(uid);
+          const upgraded = await upgradeUnlockedVaultToAccountAuto(uid);
           if (upgraded) {
             await onSaveConfig(upgraded);
           }
@@ -283,17 +327,24 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
     setError(null);
     setNotice(null);
     try {
+      const switchingToManual = cfg.accountAutoUnlock !== false;
       const res = await changeVaultPassphrase({
         uid,
         config: cfg,
         newPassphrase,
         regenerateRecoveryKey: regenRecoveryOnChange,
+        accountAutoUnlock: false,
+        autoLockMinutes: cfg.autoLockMinutes > 0 ? cfg.autoLockMinutes : 15,
       });
       await onSaveConfig(res.config);
       setShowChangePassForm(false);
       setNewPassphrase('');
       setConfirmNewPassphrase('');
-      setNotice('Chiave Segreta Vault aggiornata su tutti i dispositivi.');
+      setNotice(
+        switchingToManual
+          ? 'Blocco manuale con Chiave Segreta attivato.'
+          : 'Chiave Segreta Vault aggiornata su tutti i dispositivi.'
+      );
       if (res.newRecoveryKey) {
         setGeneratedRecoveryKey(res.newRecoveryKey);
         setRecoverySavedConfirmed(false);
@@ -328,9 +379,9 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
     setNotice(null);
     try {
       await unlockVaultWithBiometrics({ uid, config: cfg });
-      if (needsVaultSealKeyUpgrade()) {
+      if (needsVaultAccountAutoUpgrade()) {
         try {
-          const upgraded = await upgradeActiveVaultConfigWithSealKey(uid);
+          const upgraded = await upgradeUnlockedVaultToAccountAuto(uid);
           if (upgraded) {
             await onSaveConfig(upgraded);
           }
@@ -406,10 +457,10 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
   const headerTitle = generatedRecoveryKey
     ? 'Salva la Chiave di Emergenza'
     : effectiveMode === 'setup'
-      ? 'Proteggi i documenti con Cifratura E2EE'
+      ? 'Cifratura Documenti AES-256'
       : effectiveMode === 'unlock'
-        ? 'Sblocca il Vault Documenti'
-        : 'Sicurezza Vault Documenti';
+        ? 'Conferma Chiave Precedente (1 volta)'
+        : 'Sicurezza Documenti (Cifratura DB)';
 
   return (
     <SwipeableSheet
@@ -440,7 +491,7 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
               {headerTitle}
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              AES-256-GCM Zero-Knowledge · solo sul tuo dispositivo
+              AES-256-GCM · cifrati sul DB e legati al tuo account Google
             </p>
           </div>
         </div>
@@ -558,101 +609,127 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
             </button>
           </div>
         ) : effectiveMode === 'setup' ? (
-          <form onSubmit={(e) => void handleSetupSubmit(e)} className="space-y-4">
-            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 space-y-1.5 leading-relaxed">
-              <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>Come funziona la protezione Zero-Knowledge</span>
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-xs text-emerald-900 dark:text-emerald-200 space-y-1.5 leading-relaxed">
+              <div className="font-semibold flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>Cifratura automatica con il tuo Account Google</span>
               </div>
               <p>
-                Documenti d’identità, CUD, cedolini, ISEE e file sensibili vengono cifrati nel browser prima dell’upload. Puoi <strong>caricare e proteggere nuovi cedolini anche a Vault bloccato</strong> (cifratura a chiave pubblica); per aprirli o scaricarli serve invece sbloccare questa chiave.
+                Cedolini, CU, dati INPS, ISEE e documenti d’identità vengono cifrati nel browser con <strong>AES-256-GCM</strong> prima di essere salvati su Firestore e restano accessibili automaticamente finché sei loggato con Google.
               </p>
             </div>
 
-            <input
-              type="text"
-              autoComplete="username"
-              value={userEmail || 'my-home-vault'}
-              readOnly
-              tabIndex={-1}
-              aria-hidden="true"
-              className="sr-only"
-            />
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Crea Chiave Segreta Vault *
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassphrase ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  required
-                  minLength={6}
-                  autoFocus={isDesktopAutofocus}
-                  value={passphrase}
-                  onChange={(e) => setPassphrase(e.target.value)}
-                  placeholder="Minimo 6 caratteri (consigliata frase lunga)"
-                  className="w-full min-h-[46px] md:min-h-[40px] pl-3.5 pr-11 py-2 text-base md:text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassphrase((v) => !v)}
-                  aria-label={showPassphrase ? 'Nascondi chiave' : 'Mostra chiave'}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg"
-                >
-                  {showPassphrase ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-              {strength.label && (
-                <div className="space-y-1 pt-0.5">
-                  <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-200 ${strength.barClass}`}
-                      style={{ width: `${strength.widthPct}%` }}
-                    />
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Robustezza: <strong className="text-slate-700 dark:text-slate-200">{strength.label}</strong>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Conferma Chiave Segreta Vault *
-              </label>
-              <input
-                type={showPassphrase ? 'text' : 'password'}
-                autoComplete="new-password"
-                required
-                minLength={6}
-                value={confirmPassphrase}
-                onChange={(e) => setConfirmPassphrase(e.target.value)}
-                placeholder="Ripeti la chiave segreta"
-                className="w-full min-h-[46px] md:min-h-[40px] px-3.5 py-2 text-base md:text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
-              />
-            </div>
-
             <button
-              type="submit"
-              disabled={busy || passphrase.length < 6 || passphrase !== confirmPassphrase}
+              type="button"
+              disabled={busy}
+              onClick={() => void handleGoogleAccountQuickSetup()}
               className="min-h-[46px] w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl transition-colors"
             >
               {busy ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Generazione chiavi AES-256...</span>
+                  <span>Attivazione cifratura...</span>
                 </>
               ) : (
                 <>
                   <ShieldCheck className="w-4 h-4" />
-                  <span>Attiva Cifratura Vault</span>
+                  <span>Attiva Cifratura Automatica (Consigliato)</span>
                 </>
               )}
             </button>
-          </form>
+
+            <div className="pt-1 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedSetup((v) => !v)}
+                className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+              >
+                {showAdvancedSetup
+                  ? '▾ Nascondi opzione chiave manuale aggiuntiva'
+                  : '▸ Opzionale: aggiungi anche una chiave di emergenza personalizzata'}
+              </button>
+            </div>
+
+            {showAdvancedSetup && (
+              <form onSubmit={(e) => void handleSetupSubmit(e)} className="space-y-3 pt-1">
+                <input
+                  type="text"
+                  autoComplete="username"
+                  value={userEmail || 'my-home-vault'}
+                  readOnly
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className="sr-only"
+                />
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Chiave Segreta aggiuntiva *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPassphrase ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={6}
+                      autoFocus={isDesktopAutofocus}
+                      value={passphrase}
+                      onChange={(e) => setPassphrase(e.target.value)}
+                      placeholder="Minimo 6 caratteri"
+                      className="w-full min-h-[46px] md:min-h-[40px] pl-3.5 pr-11 py-2 text-base md:text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassphrase((v) => !v)}
+                      aria-label={showPassphrase ? 'Nascondi chiave' : 'Mostra chiave'}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg"
+                    >
+                      {showPassphrase ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  {strength.label && (
+                    <div className="space-y-1 pt-0.5">
+                      <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-200 ${strength.barClass}`}
+                          style={{ width: `${strength.widthPct}%` }}
+                        />
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Robustezza: <strong className="text-slate-700 dark:text-slate-200">{strength.label}</strong>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Conferma Chiave *
+                  </label>
+                  <input
+                    type={showPassphrase ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={6}
+                    value={confirmPassphrase}
+                    onChange={(e) => setConfirmPassphrase(e.target.value)}
+                    placeholder="Ripeti la chiave"
+                    className="w-full min-h-[46px] md:min-h-[40px] px-3.5 py-2 text-base md:text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy || passphrase.length < 6 || passphrase !== confirmPassphrase}
+                  className="min-h-[42px] w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-200 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 disabled:opacity-50 rounded-xl transition-colors"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Attiva con Chiave + Sblocco Google</span>
+                </button>
+              </form>
+            )}
+          </div>
         ) : effectiveMode === 'unlock' ? (
           <form onSubmit={(e) => void handleUnlockSubmit(e)} className="space-y-4">
             <input
@@ -718,8 +795,10 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                     {showPassphrase ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  La chiave resta sbloccata in RAM fino al blocco o dopo {vaultState.autoLockMinutes} min di inattività. Per inserire nuovi cedolini non serve sbloccare: vengono cifrati automaticamente.
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {vaultState.accountAutoUnlock
+                    ? 'Hai impostato una chiave in precedenza: confermala quest’unica volta per collegarla al tuo Account Google. Da ora in poi non ti chiederà più lo sblocco.'
+                    : `Modalità blocco manuale attiva: la chiave resta in memoria per ${vaultState.autoLockMinutes} min di inattività.`}
                 </p>
               </div>
             ) : (
@@ -773,33 +852,51 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
             </div>
           </form>
         ) : (
-          /* MANAGE MODE (unlocked) */
+          /* MANAGE / INFO MODE (unlocked) */
           <div className="space-y-4">
-            <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-emerald-900 dark:text-emerald-100">
-                    Vault sbloccato in memoria
-                  </div>
-                  <div className="text-[11px] text-emerald-800/80 dark:text-emerald-300/90">
-                    {vaultState.canEncryptWhileLocked
-                      ? 'E2EE AES-256 attiva · nuovi cedolini protetti anche a Vault bloccato'
-                      : 'Cifratura E2EE attiva (PBKDF2 600k + AES-256-GCM)'}
+            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 space-y-2">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0 space-y-1">
+                    <div className="text-xs font-bold text-emerald-900 dark:text-emerald-100">
+                      {vaultState.accountAutoUnlock
+                        ? 'File salvati e cifrati AES-256-GCM sul database'
+                        : 'Cifratura AES-256-GCM attiva (blocco manuale)'}
+                    </div>
+                    <p className="text-[11px] text-emerald-800/90 dark:text-emerald-200/90 leading-relaxed">
+                      {vaultState.accountAutoUnlock
+                        ? `Documenti d’identità, cedolini, CU, ISEE e PDF INPS sono cifrati nel browser prima di essere salvati su Firestore e accessibili automaticamente finché sei loggato con ${userEmail || 'il tuo account Google'}.`
+                        : 'I file sono cifrati prima dell’upload e protetti da blocco manuale extra.'}
+                    </p>
                   </div>
                 </div>
+                {!vaultState.accountAutoUnlock && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      lockVaultCrypto();
+                      onClose();
+                    }}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 dark:text-emerald-100 bg-white/80 dark:bg-slate-900/80 border border-emerald-300/70 dark:border-emerald-500/40 rounded-xl shrink-0 hover:bg-white dark:hover:bg-slate-900"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Blocca ora</span>
+                  </button>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  lockVaultCrypto();
-                  onClose();
-                }}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 dark:text-emerald-100 bg-white/80 dark:bg-slate-900/80 border border-emerald-300/70 dark:border-emerald-500/40 rounded-xl shrink-0 hover:bg-white dark:hover:bg-slate-900"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Blocca ora</span>
-              </button>
+
+              {!vaultState.accountAutoUnlock && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleEnableAccountAutoUnlock()}
+                  className="min-h-[40px] w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl transition-colors"
+                >
+                  {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                  <span>Attiva accesso automatico con Google (non chiedere più lo sblocco)</span>
+                </button>
+              )}
             </div>
 
             {unencryptedSensitiveCount > 0 && onEncryptSensitiveBatch && (
@@ -811,7 +908,7 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                       {unencryptedSensitiveCount} {unencryptedSensitiveCount === 1 ? 'documento sensibile' : 'documenti sensibili'} non ancora cifrati
                     </span>
                     <p className="text-[11px] opacity-85 mt-0.5">
-                      Identità, CUD, cedolini, ISEE o file fiscali caricati prima dell’attivazione possono essere cifrati ora con 1 click.
+                      Identità, CUD, cedolini, ISEE o file fiscali possono essere cifrati AES-256-GCM sul DB con 1 click.
                     </p>
                   </div>
                 </div>
@@ -824,7 +921,7 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
                       setError(null);
                       try {
                         await onEncryptSensitiveBatch();
-                        setNotice('Tutti i documenti sensibili rilevati sono ora cifrati E2EE.');
+                        setNotice('Tutti i documenti sensibili rilevati sono ora cifrati AES-256 sul database.');
                       } catch (err) {
                         setError(
                           err instanceof Error ? err.message : 'Errore durante la cifratura massiva.'
@@ -851,152 +948,184 @@ export const VaultLockModal: React.FC<VaultLockModalProps> = ({
               </div>
             )}
 
-            {vaultState.biometricsSupported && (
-              <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                    <Fingerprint className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                      Face ID / Touch ID
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {vaultState.biometricsEnrolled
-                        ? 'Attivo su questo dispositivo per sblocco istantaneo'
-                        : 'Sblocca il Vault con un tocco senza digitare la chiave'}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={biometricBusy}
-                  onClick={() =>
-                    void (vaultState.biometricsEnrolled
-                      ? handleDisableBiometrics()
-                      : handleEnrollBiometrics())
-                  }
-                  className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl border shrink-0 transition-colors disabled:opacity-50 ${
-                    vaultState.biometricsEnrolled
-                      ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                      : 'bg-sky-600 hover:bg-sky-700 text-white border-sky-600'
-                  }`}
-                >
-                  {biometricBusy ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : vaultState.biometricsEnrolled ? (
-                    'Disattiva'
-                  ) : (
-                    'Attiva'
-                  )}
-                </button>
-              </div>
-            )}
-
-            <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-medium text-slate-700 dark:text-slate-300">
-                  Blocco automatico per inattività
-                </span>
-                <select
-                  value={vaultState.autoLockMinutes}
-                  onChange={(e) => void handleAutoLockChange(Number(e.target.value))}
-                  aria-label="Timer blocco automatico Vault"
-                  className="px-2.5 py-1.5 text-base md:text-xs font-semibold rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
-                >
-                  <option value={5}>5 min</option>
-                  <option value={15}>15 min</option>
-                  <option value={30}>30 min</option>
-                </select>
-              </div>
-            </div>
-
-            {!showChangePassForm ? (
+            <div className="pt-1 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => {
-                  setShowChangePassForm(true);
-                  setError(null);
-                  setNotice(null);
-                }}
-                className="min-h-[42px] w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
+                onClick={() => setShowAdvancedManage((v) => !v)}
+                className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Cambia Chiave Segreta Vault</span>
+                {showAdvancedManage
+                  ? '▾ Nascondi opzioni avanzate'
+                  : '▸ Opzioni avanzate (blocco manuale extra, Face ID, chiave)'}
               </button>
-            ) : (
-              <form
-                onSubmit={(e) => void handleChangePassSubmit(e)}
-                className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                    Nuova Chiave Segreta Vault
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowChangePassForm(false)}
-                    className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                  >
-                    Annulla
-                  </button>
-                </div>
+            </div>
 
-                <input
-                  type="text"
-                  autoComplete="username"
-                  value={userEmail || 'my-home-vault'}
-                  readOnly
-                  tabIndex={-1}
-                  aria-hidden="true"
-                  className="sr-only"
-                />
-
-                <input
-                  type={showPassphrase ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  required
-                  minLength={6}
-                  value={newPassphrase}
-                  onChange={(e) => setNewPassphrase(e.target.value)}
-                  placeholder="Nuova chiave (min. 6 caratteri)"
-                  className="w-full min-h-[44px] md:min-h-[40px] px-3 py-1.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
-                />
-                <input
-                  type={showPassphrase ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  required
-                  minLength={6}
-                  value={confirmNewPassphrase}
-                  onChange={(e) => setConfirmNewPassphrase(e.target.value)}
-                  placeholder="Conferma nuova chiave"
-                  className="w-full min-h-[44px] md:min-h-[40px] px-3 py-1.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
-                />
-                {strength.label && (
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Robustezza: <strong>{strength.label}</strong>
+            {showAdvancedManage && (
+              <div className="space-y-3 pt-1">
+                {vaultState.accountAutoUnlock && (
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    L’accesso automatico tramite il tuo account Google è attivo (nessun blocco a tempo). Se preferisci invece dover sbloccare manualmente i file ad ogni apertura, imposta una chiave segreta qui sotto.
                   </div>
                 )}
 
-                <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={regenRecoveryOnChange}
-                    onChange={(e) => setRegenRecoveryOnChange(e.target.checked)}
-                    className="h-4 w-4 rounded accent-emerald-600"
-                  />
-                  <span>Rigenera anche una nuova Chiave di Emergenza</span>
-                </label>
+                {!vaultState.accountAutoUnlock && vaultState.biometricsSupported && (
+                  <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                        <Fingerprint className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                          Face ID / Touch ID
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {vaultState.biometricsEnrolled
+                            ? 'Attivo su questo dispositivo per sblocco istantaneo'
+                            : 'Sblocca il Vault con un tocco senza digitare la chiave'}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={biometricBusy}
+                      onClick={() =>
+                        void (vaultState.biometricsEnrolled
+                          ? handleDisableBiometrics()
+                          : handleEnrollBiometrics())
+                      }
+                      className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl border shrink-0 transition-colors disabled:opacity-50 ${
+                        vaultState.biometricsEnrolled
+                          ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                          : 'bg-sky-600 hover:bg-sky-700 text-white border-sky-600'
+                      }`}
+                    >
+                      {biometricBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : vaultState.biometricsEnrolled ? (
+                        'Disattiva'
+                      ) : (
+                        'Attiva'
+                      )}
+                    </button>
+                  </div>
+                )}
 
-                <button
-                  type="submit"
-                  disabled={busy || newPassphrase.length < 6 || newPassphrase !== confirmNewPassphrase}
-                  className="min-h-[42px] w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl"
-                >
-                  {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                  <span>Salva nuova chiave</span>
-                </button>
-              </form>
+                {!vaultState.accountAutoUnlock && (
+                  <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-slate-700 dark:text-slate-300">
+                        Blocco automatico per inattività
+                      </span>
+                      <select
+                        value={vaultState.autoLockMinutes || 15}
+                        onChange={(e) => void handleAutoLockChange(Number(e.target.value))}
+                        aria-label="Timer blocco automatico Vault"
+                        className="px-2.5 py-1.5 text-base md:text-xs font-semibold rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
+                      >
+                        <option value={5}>5 min</option>
+                        <option value={15}>15 min</option>
+                        <option value={30}>30 min</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {!showChangePassForm ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowChangePassForm(true);
+                      setError(null);
+                      setNotice(null);
+                    }}
+                    className="min-h-[42px] w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>
+                      {vaultState.accountAutoUnlock
+                        ? 'Attiva blocco manuale con Chiave Segreta'
+                        : 'Cambia Chiave Segreta Vault'}
+                    </span>
+                  </button>
+                ) : (
+                  <form
+                    onSubmit={(e) => void handleChangePassSubmit(e)}
+                    className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                        {vaultState.accountAutoUnlock
+                          ? 'Imposta Chiave per blocco manuale'
+                          : 'Nuova Chiave Segreta Vault'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowChangePassForm(false)}
+                        className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                      >
+                        Annulla
+                      </button>
+                    </div>
+
+                    <input
+                      type="text"
+                      autoComplete="username"
+                      value={userEmail || 'my-home-vault'}
+                      readOnly
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      className="sr-only"
+                    />
+
+                    <input
+                      type={showPassphrase ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={6}
+                      value={newPassphrase}
+                      onChange={(e) => setNewPassphrase(e.target.value)}
+                      placeholder="Nuova chiave (min. 6 caratteri)"
+                      className="w-full min-h-[44px] md:min-h-[40px] px-3 py-1.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                    />
+                    <input
+                      type={showPassphrase ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={6}
+                      value={confirmNewPassphrase}
+                      onChange={(e) => setConfirmNewPassphrase(e.target.value)}
+                      placeholder="Conferma nuova chiave"
+                      className="w-full min-h-[44px] md:min-h-[40px] px-3 py-1.5 text-base md:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                    />
+                    {strength.label && (
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Robustezza: <strong>{strength.label}</strong>
+                      </div>
+                    )}
+
+                    <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={regenRecoveryOnChange}
+                        onChange={(e) => setRegenRecoveryOnChange(e.target.checked)}
+                        className="h-4 w-4 rounded accent-emerald-600"
+                      />
+                      <span>Rigenera anche una nuova Chiave di Emergenza</span>
+                    </label>
+
+                    <button
+                      type="submit"
+                      disabled={busy || newPassphrase.length < 6 || newPassphrase !== confirmNewPassphrase}
+                      className="min-h-[42px] w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl"
+                    >
+                      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                      <span>
+                        {vaultState.accountAutoUnlock ? 'Attiva blocco manuale' : 'Salva nuova chiave'}
+                      </span>
+                    </button>
+                  </form>
+                )}
+              </div>
             )}
           </div>
         )}

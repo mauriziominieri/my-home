@@ -734,8 +734,8 @@ export function InfoGuideView() {
 
           <GuideAccordionCard
             id="edist_senders"
-            title="Caselle e oggetti Gmail monitorati ogni 10 minuti"
-            subtitle="e-distribuzione, Edison, Octopus Energy, Acegas Acqua & TARI"
+            title="Caselle e oggetti Gmail monitorati (kWh ogni 10 min · Bollette ogni 30 min)"
+            subtitle="e-distribuzione, Edison (fatturazione.edison@intesa.it), Octopus dal 2027, Acqua & TARI"
             icon={Info}
             iconColorClass="text-slate-500 dark:text-slate-400"
             isOpen={Boolean(q) || Boolean(openCards.edist_senders)}
@@ -748,27 +748,27 @@ export function InfoGuideView() {
                   notifichemailped@enel.com
                 </div>
                 <div className="text-slate-600 dark:text-slate-400">
-                  &quot;Dettaglio curve di carico&quot; · CSV/ZIP · Spostata nel Cestino
+                  &quot;Dettaglio curve di carico&quot; · Ogni 10 min · CSV/ZIP · Spostata nel Cestino
                 </div>
               </div>
 
               <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 space-y-0.5">
-                <div className="font-semibold text-sky-700 dark:text-sky-300">Edison Energia (Luce)</div>
+                <div className="font-semibold text-sky-700 dark:text-sky-300">Edison Energia (Luce attuale)</div>
                 <div className="font-mono text-[10px] text-slate-800 dark:text-slate-200 break-all">
-                  fatturazione@edisonenergia.it
+                  fatturazione.edison@intesa.it (+ edisonenergia.it)
                 </div>
                 <div className="text-slate-600 dark:text-slate-400">
-                  PDF/CSV/XML/Email · Avviso Email+WA · Resta in INBOX
+                  PDF anche non dettagliato / ZIP · Ogni 30 min · Email+WA · Resta in INBOX
                 </div>
               </div>
 
               <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 space-y-0.5">
-                <div className="font-semibold text-emerald-700 dark:text-emerald-300">Octopus Energy (Luce)</div>
+                <div className="font-semibold text-emerald-700 dark:text-emerald-300">Octopus Energy (Luce dal 2027)</div>
                 <div className="font-mono text-[10px] text-slate-800 dark:text-slate-200 break-all">
                   octopusenergy.it
                 </div>
                 <div className="text-slate-600 dark:text-slate-400">
-                  PDF/CSV/XML/Email · Avviso Email+WA · Resta in INBOX
+                  Da verificare su email/allegati reali nel 2027 · Resta in INBOX
                 </div>
               </div>
 

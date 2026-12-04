@@ -12,7 +12,9 @@ export type BuiltinRecurringTemplateId =
   | 'isee_inps'
   | 'giacenza_banca'
   | 'cedolino'
+  | 'inps_estratto'
   | 'cu_cud'
+  | 'fondo_pensione'
   | 'modello_730'
   | 'anpr_certificati';
 
@@ -335,6 +337,72 @@ export function isCedolinoDocument(doc: {
   return /cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|prospetto\s*(?:di\s*)?paga|libro\s*unico\s*(?:del\s*lavoro)?|noipa|\bstipendi[oi]\b/.test(
     hay
   );
+}
+
+export type OfficialCareerDocKind = 'inps_estratto' | 'cu_cud' | 'fondo_pensione';
+
+export function getOfficialCareerDocKind(doc: {
+  referenceCode?: string;
+  title?: string;
+  fileName?: string;
+  notes?: string;
+  provider?: string;
+}): OfficialCareerDocKind | null {
+  const refId = parseRecurringDocumentRef(doc.referenceCode);
+  if (refId === 'inps_estratto' || refId === 'cu_cud' || refId === 'fondo_pensione') {
+    return refId;
+  }
+  if (/^(RES|AUTO|ART):/i.test((doc.referenceCode || '').trim())) return null;
+  if (isCedolinoDocument(doc)) return null;
+
+  const hay = [doc.title, doc.fileName, doc.provider, doc.notes]
+    .filter(Boolean)
+    .join(' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (!hay.trim()) return null;
+
+  if (
+    /\bisee\b|\bdsu\b/.test(hay) &&
+    !/estratto\s*conto\s*(?:contributivo|certificativo)|la\s*mia\s*pensione\s*futura/.test(hay)
+  ) {
+    return null;
+  }
+
+  if (
+    /estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|posizione\s*assicurativa|la\s*mia\s*pensione\s*futura|simulazione\s*pensione\s*inps|\binps\b.*(?:contributi|montante|pensione)/.test(
+      hay
+    )
+  ) {
+    return 'inps_estratto';
+  }
+
+  if (
+    /\bcud\b|certificazione\s*unica|\bcu\s*20\d{2}\b|\bmodello\s*cu\b/.test(hay)
+  ) {
+    return 'cu_cud';
+  }
+
+  if (
+    /fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|\bcometa\b|\bfon\.?\s*te\b|\bsecondapensione\b|\bmetafondo\b/.test(
+      hay
+    )
+  ) {
+    return 'fondo_pensione';
+  }
+
+  return null;
+}
+
+export function isOfficialCareerDocument(doc: {
+  referenceCode?: string;
+  title?: string;
+  fileName?: string;
+  notes?: string;
+  provider?: string;
+}): boolean {
+  return getOfficialCareerDocKind(doc) !== null;
 }
 
 function findMatchingDateInText(text: string, year: number, month: number): string | null {
@@ -842,6 +910,46 @@ export const BUILTIN_RECURRING_DOC_TEMPLATES: RecurringDocumentTemplate[] = [
     isBuiltIn: true,
   },
   {
+    id: 'inps_estratto',
+    title: 'Estratto Conto Contributivo & Pensione INPS',
+    shortLabel: 'Estratto INPS',
+    subtitle: 'Contributi versati, settimane e Montante INPS per la sezione Lavoro',
+    cadence: 'annuale',
+    recommendedWhen: '1 volta l’anno',
+    defaultProvider: 'INPS',
+    defaultCategory: 'Identità & Fisco',
+    defaultPortalLabel: 'Apri Servizi INPS',
+    defaultPortalUrl: 'https://servizi.inps.it/',
+    secondaryPortalLabel: 'Portale INPS',
+    secondaryPortalUrl: 'https://www.inps.it/',
+    defaultSteps: [
+      'Accedi con SPID o CIE su servizi.inps.it',
+      'Cerca "Estratto conto contributivo" → Stampa/Scarica PDF (e "La mia pensione futura" per il Montante)',
+      'Carica il PDF qui o nella pagina Lavoro per impostare in automatico anni contributi e Montante INPS',
+    ],
+    defaultExpiryPolicy: 'none',
+    isBuiltIn: true,
+  },
+  {
+    id: 'fondo_pensione',
+    title: 'Prospetto Annuale Fondo Pensione',
+    shortLabel: 'Fondo Pensione',
+    subtitle: 'Saldo posizione maturata e contribuzione (Cometa, Fon.Te., SecondaPensione, ecc.)',
+    cadence: 'richiesta',
+    recommendedWhen: 'Marzo – Aprile',
+    defaultProvider: 'Fondo Pensione',
+    defaultCategory: 'Identità & Fisco',
+    defaultPortalLabel: 'Area Riservata Fondo',
+    defaultPortalUrl: '',
+    defaultSteps: [
+      'Accedi all’area riservata del tuo fondo pensione integrativo',
+      'Scarica il "Prospetto delle prestazioni pensionistiche" o rendiconto annuale PDF',
+      'Carica il PDF qui o nella pagina Lavoro per aggiornare saldo e nome fondo',
+    ],
+    defaultExpiryPolicy: 'none',
+    isBuiltIn: true,
+  },
+  {
     id: 'cu_cud',
     title: 'Certificazione Unica (CU / ex CUD)',
     shortLabel: 'CU / CUD',
@@ -1259,6 +1367,28 @@ export function matchRecurringTemplateIdForDocument(
     return 'cedolino';
   }
 
+  // 3b. Estratto Conto INPS / La mia pensione futura
+  if (
+    (/estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|posizione\s*assicurativa|la\s*mia\s*pensione\s*futura|simulazione\s*pensione/.test(
+      hay
+    ) ||
+      /\binps\b.*(?:contribut|montante|settimane|pensione)/.test(hay)) &&
+    !/\bisee\b|\bdsu\b/.test(hay) &&
+    hasTemplate('inps_estratto')
+  ) {
+    return 'inps_estratto';
+  }
+
+  // 3c. Prospetto Annuale Fondo Pensione
+  if (
+    /fondo\s*pensione|previdenza\s*complementare|prospetto\s*(?:delle\s*)?prestazioni\s*pensionistiche|posizione\s*individuale\s*maturata|\bcometa\b|\bfon\.?\s*te\b|\bsecondapensione\b|\bmetafondo\b/.test(
+      hay
+    ) &&
+    hasTemplate('fondo_pensione')
+  ) {
+    return 'fondo_pensione';
+  }
+
   // 4. CU / CUD
   if (
     (/\bcud\b/.test(hay) ||
@@ -1561,6 +1691,10 @@ export function buildUploadPrefillForRecurringTemplate(
     title = `Giacenza Media ${template.provider !== 'Banca / Home Banking' ? template.provider : 'Banca'} ${year}`;
   } else if (template.id === 'cedolino') {
     title = formatCedolinoTitle({ month: now.getMonth() + 1, year, holder });
+  } else if (template.id === 'inps_estratto') {
+    title = `Estratto Conto INPS ${year}`;
+  } else if (template.id === 'fondo_pensione') {
+    title = `Prospetto Fondo Pensione ${year}`;
   } else if (template.id === 'cu_cud') {
     title = `Certificazione Unica (CU) ${year}`;
   } else if (template.id === 'modello_730') {

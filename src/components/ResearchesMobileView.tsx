@@ -3176,17 +3176,9 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     !isRoomCollapsed ? 'border-b border-slate-200/80 dark:border-slate-800' : ''
                   }`}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    {visibleRoomIds.length > 1 && (
-                      <span
-                        role="presentation"
-                        data-section-grip="true"
-                        onClick={(e) => e.stopPropagation()}
-                        aria-label={`Trascina per riordinare ${group.label}`}
-                        className="inline-flex items-center justify-center w-8 h-8 -ml-1.5 rounded-lg text-slate-400 dark:text-slate-500 touch-none shrink-0"
-                      >
-                        <GripVertical className="w-4 h-4" />
-                      </span>
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    {Boolean(roomDragState) && (
+                      <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
                     )}
                     <h3 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 truncate">
                       {group.label}
@@ -3200,20 +3192,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     <span className="text-[13px] font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
                       {formatEuroIt(group.listTotal)}
                     </span>
-                    {selectedRooms.length === 0 && (
-                      <button
-                        type="button"
-                        data-no-section-drag="true"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          triggerHaptic('selection');
-                          setSelectedRooms([group.key]);
-                        }}
-                        className="min-h-[36px] px-2 py-1 rounded-lg text-xs font-semibold text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40"
-                      >
-                        Solo
-                      </button>
-                    )}
                     <span className="w-7 h-7 -mr-1 inline-flex items-center justify-center text-slate-400 dark:text-slate-500">
                       {isRoomCollapsed ? (
                         <ChevronRight className="w-4 h-4" />

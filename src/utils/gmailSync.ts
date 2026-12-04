@@ -172,7 +172,7 @@ export async function scanGmailInbox(
   };
 
   const query =
-    'in:inbox (from:notifichemailped@enel.com OR from:e-distribuzione.it OR from:e-distribuzione.com OR subject:"curve di carico" OR from:fatturazione@edisonenergia.it OR subject:"Fattura Edison Energia" OR from:octopusenergy.it OR subject:"Octopus Energy" OR from:tassa_rifiuti@acegasapsamga.it OR from:acegasapsamga.it OR subject:"Avviso di pagamento TARI")';
+    'in:inbox (from:notifichemailped@enel.com OR from:e-distribuzione.it OR from:e-distribuzione.com OR subject:"curve di carico" OR from:fatturazione.edison@intesa.it OR from:fatturazione@edisonenergia.it OR from:edisonenergia.it OR subject:"Fattura Edison" OR subject:"Bolletta Edison" OR from:octopusenergy.it OR subject:"Octopus Energy" OR from:tassa_rifiuti@acegasapsamga.it OR from:acegasapsamga.it OR subject:"Avviso di pagamento TARI")';
 
   const listUrl = `${GMAIL_API_BASE}/messages?labelIds=INBOX&maxResults=20&q=${encodeURIComponent(query)}`;
   const listResp = await gmailFetchJson<{ messages?: { id: string }[] }>(
@@ -280,7 +280,7 @@ export async function scanGmailInbox(
           if (!isValidPdfBytes(bytes)) {
             continue;
           }
-          const pdfText = await extractPdfTextFromBytes(bytes.slice(), 4);
+          const pdfText = await extractPdfTextFromBytes(bytes.slice(), 6);
           const hay = `${from}\n${subject}\n${lowerName}\n${pdfText.slice(0, 3500)}`.toLowerCase();
           const safeFileName = att.filename || 'bolletta.pdf';
 
@@ -309,7 +309,7 @@ export async function scanGmailInbox(
               hay.includes('kwh'));
 
           if (isElectricityCandidate) {
-            const edisonBill = parseEdisonPdfText(pdfText);
+            const edisonBill = parseEdisonPdfText(pdfText, safeFileName);
             const bill =
               edisonBill ||
               (() => {

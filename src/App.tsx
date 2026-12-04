@@ -595,6 +595,12 @@ import {
   VAULT_UPDATED_EVENT,
 } from './utils/documentVault';
 import {
+  articleToVaultE2eeConfig,
+  canEncryptVaultFilesNow,
+  classifySensitiveDocumentLocally,
+  clearVaultDeviceSession,
+  createGoogleAccountVaultSetup,
+  getVaultCryptoState,
   isSensitiveDocumentCandidate,
   lockVaultCrypto,
   resolveDocumentDisplayFileName,
@@ -602,12 +608,18 @@ import {
   VAULT_E2EE_CONFIG_DOC_ID,
   VaultE2eeConfig,
   vaultE2eeConfigToArticlePayload,
+  waitForPendingAccountAutoUnlock,
 } from './utils/vaultCrypto';
 import {
   articleToRecurringConfig,
+  buildRecurringDocumentRef,
   extractMonthAndYearFromDoc,
+  formatCedolinoHolderLabel,
   getCedolinoHolder,
+  getOfficialCareerDocKind,
   isCedolinoDocument,
+  isOfficialCareerDocument,
+  parsePayslipDocumentText,
   RECURRING_DOCS_CONFIG_DOC_ID,
   recurringConfigToArticlePayload,
   RecurringDocumentsConfig,
@@ -702,6 +714,7 @@ import { GroceryView } from './components/GroceryView';
 import { DocumentsView } from './components/DocumentsView';
 import { RemindersView } from './components/RemindersView';
 import {
+  applyParsedOfficialCareerDocToProfile,
   articleToWorkPayslip,
   articleToWorkProfile,
   buildWorkPayslipDocId,
@@ -709,6 +722,8 @@ import {
   CURRENT_PAYSLIP_DEEP_VERSION,
   getWorkProfileDocId,
   isWorkPayslipArticle,
+  isWorkProfileArticle,
+  parseOfficialCareerDocumentText,
   parsePayslipFinancialsFromText,
   SYSTEM_ROOM_LAVORO,
   workPayslipToArticlePayload,
@@ -1474,6 +1489,9 @@ export default function App() {
   const [vaultRevision, setVaultRevision] = useState(0);
   const cedolinoAutoSyncAttemptedRef = useRef<Set<string>>(new Set());
   const cedolinoAutoSyncInFlightRef = useRef(false);
+  const officialCareerDocSyncAttemptedRef = useRef<Set<string>>(new Set());
+  const officialCareerDocSyncInFlightRef = useRef(false);
+  const autoVaultInitAttemptedRef = useRef<string | null>(null);
   const prevVaultUnlockedRef = useRef(vaultCryptoState.unlocked);
   const [detectedBillPod, setDetectedBillPod] = useState<{
     invoiceNumber: string;
@@ -3106,6 +3124,9 @@ export default function App() {
   async function handleSignOut() {
     const signingOutUid = user?.uid;
     lockVaultCrypto();
+    if (signingOutUid) {
+      void clearVaultDeviceSession(signingOutUid);
+    }
     clearVaultSessionMetadataCaches();
     syncVaultE2eeContextFromArticles(null, []);
     try {
@@ -6351,6 +6372,83 @@ export default function App() {
     await handleUpsertWorkPayslip(built.entry, built.id, { fromPdfParser: true });
   }
 
+  async function syncUploadedOfficialCareerDocToWork(
+    docRecord: HomeDocumentRecord,
+    source?: {
+      file?: File;
+      extractedText?: string;
+      denseText?: string;
+      preferredHolder?: WorkHolderId;
+    }
+  ) {
+    if (!user || !isOfficialCareerDocument(docRecord)) return null;
+    officialCareerDocSyncAttemptedRef.current.add(docRecord.id);
+
+    let rawText = source?.extractedText || '';
+    let denseText = source?.denseText || '';
+
+    if (!rawText && source?.file) {
+      const isPdf =
+        source.file.type === 'application/pdf' || /\.pdf$/i.test(source.file.name || '');
+      if (isPdf) {
+        try {
+          const bytes = new Uint8Array(await source.file.arrayBuffer());
+          const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 12);
+          rawText = inspected.text;
+          denseText = inspected.denseText;
+        } catch {
+          rawText = '';
+        }
+      }
+    }
+
+    if (!rawText && docRecord.attachmentKey && activeUid) {
+      if (!vaultCryptoState.configured || vaultCryptoState.unlocked) {
+        try {
+          const stored = await getVaultFile(docRecord.attachmentKey, activeUid);
+          if (stored) {
+            const bytes = new Uint8Array(await stored.blob.arrayBuffer());
+            const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 12);
+            rawText = inspected.text;
+            denseText = inspected.denseText;
+          }
+        } catch {
+          rawText = '';
+        }
+      }
+    }
+
+    if (!rawText.trim() && !denseText.trim()) return null;
+
+    const parsed = parseOfficialCareerDocumentText(
+      rawText,
+      docRecord.fileName || docRecord.title,
+      {
+        denseText,
+        title: docRecord.title,
+        provider: docRecord.provider,
+        notes: docRecord.notes,
+        referenceCode: docRecord.referenceCode,
+        preferredHolder: source?.preferredHolder,
+      }
+    );
+    if (!parsed.kind) return null;
+
+    const targetHolder: WorkHolderId = parsed.holder || source?.preferredHolder || 'maurizio';
+    const rawArt = latestHomeArticlesRef.current.find(
+      (a) => isWorkProfileArticle(a) && a.id === getWorkProfileDocId(targetHolder)
+    );
+    const currentProfile = articleToWorkProfile(rawArt, targetHolder);
+    const { nextProfile, changed } = applyParsedOfficialCareerDocToProfile(currentProfile, parsed, {
+      docId: docRecord.id,
+      docLabel: docRecord.title || docRecord.fileName || 'Documento ufficiale',
+    });
+    if (changed) {
+      await handleSaveWorkProfile(nextProfile);
+    }
+    return { holder: targetHolder, parsed };
+  }
+
   async function handleAddDocument(
     docItem: Omit<HomeDocumentRecord, 'id'>,
     options?: {
@@ -6395,6 +6493,13 @@ export default function App() {
         denseText: options?.denseText,
       }).catch((err) => {
         console.warn('Auto-sync cedolino verso Lavoro non riuscito:', err);
+      });
+    } else if (isOfficialCareerDocument(finalDocRecord)) {
+      await syncUploadedOfficialCareerDocToWork(finalDocRecord, {
+        extractedText: options?.extractedText,
+        denseText: options?.denseText,
+      }).catch((err) => {
+        console.warn('Auto-sync documento ufficiale verso Lavoro non riuscito:', err);
       });
     }
     return createdDocId;
@@ -6474,6 +6579,13 @@ export default function App() {
           }
         }
       }
+    } else if (isOfficialCareerDocument(updatedDocRecord)) {
+      await syncUploadedOfficialCareerDocToWork(updatedDocRecord, {
+        extractedText: options?.extractedText,
+        denseText: options?.denseText,
+      }).catch((err) => {
+        console.warn('Auto-sync aggiornamento documento ufficiale verso Lavoro non riuscito:', err);
+      });
     }
   }
 
@@ -6770,6 +6882,7 @@ export default function App() {
       extractedText?: string;
       denseText?: string;
       carData?: ParsedCarStructuredData;
+      preferredHolder?: WorkHolderId;
     }
   ): Promise<HomeDocumentRecord> {
     if (!user) throw new Error('Accedi per archiviare il documento su Firebase.');
@@ -6943,6 +7056,15 @@ export default function App() {
         }).catch((err) => {
           console.warn('Auto-sync cedolino PDF verso Lavoro non riuscito:', err);
         });
+      } else if (isOfficialCareerDocument(uploadedRecord)) {
+        await syncUploadedOfficialCareerDocToWork(uploadedRecord, {
+          file,
+          extractedText: options?.extractedText,
+          denseText: options?.denseText,
+          preferredHolder: options?.preferredHolder,
+        }).catch((err) => {
+          console.warn('Auto-sync documento ufficiale PDF verso Lavoro non riuscito:', err);
+        });
       }
       return uploadedRecord;
     } catch (error) {
@@ -6950,6 +7072,146 @@ export default function App() {
       handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
       throw error;
     }
+  }
+
+  async function handleUploadOfficialCareerDocFromWork(
+    file: File,
+    preferredHolder: WorkHolderId
+  ): Promise<{
+    kindLabel: string;
+    holder: WorkHolderId;
+    highlights: string[];
+    docTitle: string;
+  }> {
+    if (!user) throw new Error('Accedi per archiviare il documento.');
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+    if (!isPdf) {
+      throw new Error('Carica il file PDF ufficiale originale (es. Estratto Conto INPS, CU o Fondo Pensione).');
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 12);
+    const extractedText = inspected.text.trim();
+    const denseText = inspected.denseText.trim();
+    const fallbackDate = file.lastModified ? new Date(file.lastModified) : null;
+
+    if (!extractedText && !denseText) {
+      throw new Error(
+        `Il PDF "${file.name}" non contiene testo leggibile (potrebbe essere una scansione immagine).`
+      );
+    }
+
+    await waitForPendingAccountAutoUnlock(user.uid);
+    if (!getVaultCryptoState().configured) {
+      const { config } = await createGoogleAccountVaultSetup({ uid: user.uid });
+      await handleSaveVaultE2eeConfig(config);
+    }
+
+    const payslipMeta = parsePayslipDocumentText(extractedText, file.name, {
+      denseText,
+      metadataText: inspected.metadataText,
+      pdfDate: inspected.pdfDate,
+      fallbackDate,
+    });
+    if (payslipMeta.isPayslip) {
+      const targetHolder: WorkHolderId = payslipMeta.holder || preferredHolder;
+      const docTitle = payslipMeta.title || `Cedolino · ${formatCedolinoHolderLabel(targetHolder)}`;
+      await handleUploadLinkedDocument(
+        {
+          title: docTitle.slice(0, 80),
+          category: 'Identità & Fisco',
+          provider: payslipMeta.provider || 'Datore di Lavoro',
+          referenceCode: buildRecurringDocumentRef('cedolino', targetHolder),
+          issueDate: payslipMeta.issueDate || undefined,
+          encrypted: true,
+          pinned: false,
+        },
+        file,
+        { extractedText, denseText, preferredHolder: targetHolder }
+      );
+      return {
+        kindLabel: 'Cedolino PDF',
+        holder: targetHolder,
+        highlights: ['Busta paga analizzata e sincronizzata nei grafici e nelle voci'],
+        docTitle,
+      };
+    }
+
+    const localCls = classifySensitiveDocumentLocally({
+      fileName: file.name,
+      textContent: extractedText,
+      denseText,
+      metadataText: inspected.metadataText,
+      pdfDate: inspected.pdfDate,
+      fallbackDate,
+    });
+
+    const parsedOfficial = parseOfficialCareerDocumentText(extractedText, file.name, {
+      denseText,
+      title: localCls?.title,
+      provider: localCls?.provider,
+      referenceCode: localCls?.referenceCode,
+      preferredHolder,
+    });
+
+    const docKind =
+      parsedOfficial.kind ||
+      getOfficialCareerDocKind({
+        referenceCode: localCls?.referenceCode,
+        title: localCls?.title,
+        fileName: file.name,
+        provider: localCls?.provider,
+      });
+
+    if (!docKind) {
+      throw new Error(
+        `Non riesco a riconoscere "${file.name}" come Estratto Conto INPS, Certificazione Unica (CU/CUD), Prospetto Fondo Pensione o Cedolino.`
+      );
+    }
+
+    const targetHolder: WorkHolderId = parsedOfficial.holder || preferredHolder;
+    const refCode = buildRecurringDocumentRef(docKind);
+    const kindLabel =
+      docKind === 'inps_estratto'
+        ? 'Estratto Conto / Pensione INPS'
+        : docKind === 'cu_cud'
+          ? 'Certificazione Unica (CU)'
+          : 'Prospetto Fondo Pensione';
+    const docTitle = (
+      localCls?.title ||
+      `${kindLabel} · ${formatCedolinoHolderLabel(targetHolder)}`
+    ).slice(0, 80);
+    const provider =
+      localCls?.provider ||
+      (docKind === 'inps_estratto'
+        ? 'INPS'
+        : docKind === 'fondo_pensione'
+          ? parsedOfficial.fondoName || 'Fondo Pensione'
+          : 'Datore di Lavoro / Agenzia Entrate');
+
+    await handleUploadLinkedDocument(
+      {
+        title: docTitle,
+        category: 'Identità & Fisco',
+        provider: provider.slice(0, 80),
+        referenceCode: refCode,
+        issueDate: localCls?.issueDate || parsedOfficial.refDate || undefined,
+        encrypted: true,
+        pinned: false,
+        notes:
+          parsedOfficial.summaryHighlights.length > 0
+            ? parsedOfficial.summaryHighlights.join(' · ').slice(0, 180)
+            : undefined,
+      },
+      file,
+      { extractedText, denseText, preferredHolder: targetHolder }
+    );
+
+    return {
+      kindLabel,
+      holder: targetHolder,
+      highlights: parsedOfficial.summaryHighlights,
+      docTitle,
+    };
   }
 
 
@@ -7391,6 +7653,11 @@ export default function App() {
     [homeDocuments]
   );
 
+  const officialCareerDocuments = useMemo(
+    () => homeDocuments.filter((d) => isOfficialCareerDocument(d)),
+    [homeDocuments]
+  );
+
   const workPayslips = useMemo<WorkPayslipEntry[]>(
     () =>
       homeArticles
@@ -7433,10 +7700,39 @@ export default function App() {
   const workProfiles = workProfileResolution.profiles;
   const workProfileLocks = workProfileResolution.locks;
 
-  // Automatic catch-up & deep upgrade of Vault cedolini into Lavoro whenever Vault is unlocked
+  // Auto-initialize Google-account bound AES-256 Vault if user has never configured one yet
+  useEffect(() => {
+    if (
+      !authReady ||
+      !user ||
+      !canEdit ||
+      !homeArticlesLoaded ||
+      !homeArticlesServerSynced ||
+      isFirestoreQuotaExceededActive()
+    ) {
+      return;
+    }
+    const existingCfg = articleToVaultE2eeConfig(homeArticles);
+    if (existingCfg) {
+      autoVaultInitAttemptedRef.current = user.uid;
+      return;
+    }
+    if (autoVaultInitAttemptedRef.current === user.uid) return;
+    autoVaultInitAttemptedRef.current = user.uid;
+
+    void createGoogleAccountVaultSetup({ uid: user.uid })
+      .then(({ config }) => handleSaveVaultE2eeConfig(config))
+      .catch((err) => {
+        console.warn('Inizializzazione cifratura automatica account Google:', err);
+        autoVaultInitAttemptedRef.current = null;
+      });
+  }, [authReady, user, canEdit, homeArticlesLoaded, homeArticlesServerSynced, homeArticles]);
+
+  // Automatic catch-up & deep upgrade of Vault cedolini & official career docs into Lavoro whenever Vault is unlocked
   useEffect(() => {
     if (vaultCryptoState.unlocked && !prevVaultUnlockedRef.current) {
       cedolinoAutoSyncAttemptedRef.current.clear();
+      officialCareerDocSyncAttemptedRef.current.clear();
     }
     prevVaultUnlockedRef.current = vaultCryptoState.unlocked;
   }, [vaultCryptoState.unlocked]);
@@ -7500,6 +7796,65 @@ export default function App() {
     homeArticlesLoaded,
     cedolinoDocuments,
     workPayslips,
+    vaultCryptoState.configured,
+    vaultCryptoState.unlocked,
+    vaultRevision,
+  ]);
+
+  // Automatic catch-up of INPS / CU / Fondo Pensione official docs from Vault into Lavoro
+  useEffect(() => {
+    if (
+      !authReady ||
+      !user ||
+      !canEdit ||
+      !homeArticlesLoaded ||
+      officialCareerDocuments.length === 0 ||
+      isFirestoreQuotaExceededActive()
+    ) {
+      return;
+    }
+    if (vaultCryptoState.configured && !vaultCryptoState.unlocked) {
+      return;
+    }
+    if (officialCareerDocSyncInFlightRef.current) return;
+
+    const syncedIds = new Set<string>([
+      ...(workProfiles.maurizio.syncedCareerDocIds || []),
+      ...(workProfiles.roberta.syncedCareerDocIds || []),
+    ]);
+
+    const candidates = officialCareerDocuments.filter((d) => {
+      if (!d.attachmentKey) return false;
+      if (officialCareerDocSyncAttemptedRef.current.has(d.id)) return false;
+      return !syncedIds.has(d.id);
+    });
+
+    if (candidates.length === 0) return;
+
+    officialCareerDocSyncInFlightRef.current = true;
+    for (const c of candidates) {
+      officialCareerDocSyncAttemptedRef.current.add(c.id);
+    }
+
+    void (async () => {
+      try {
+        for (const docRec of candidates) {
+          await syncUploadedOfficialCareerDocToWork(docRec);
+        }
+      } catch (err) {
+        console.warn('Sync automatico documenti ufficiali Vault → Lavoro:', err);
+      } finally {
+        officialCareerDocSyncInFlightRef.current = false;
+      }
+    })();
+  }, [
+    authReady,
+    user,
+    canEdit,
+    homeArticlesLoaded,
+    officialCareerDocuments,
+    workProfiles.maurizio.syncedCareerDocIds,
+    workProfiles.roberta.syncedCareerDocIds,
     vaultCryptoState.configured,
     vaultCryptoState.unlocked,
     vaultRevision,
@@ -9369,6 +9724,7 @@ export default function App() {
               profileLocks={workProfileLocks}
               payslips={workPayslips}
               cedolinoDocuments={cedolinoDocuments}
+              officialCareerDocuments={officialCareerDocuments}
               ownerUid={activeUid}
               userEmail={user?.email || null}
               readOnly={!canEdit}
@@ -9377,6 +9733,7 @@ export default function App() {
               onUpsertPayslip={handleUpsertWorkPayslip}
               onDeleteEntry={handleDeleteArticle}
               onSaveVaultE2eeConfig={handleSaveVaultE2eeConfig}
+              onUploadOfficialCareerDocument={handleUploadOfficialCareerDocFromWork}
               onOpenDocuments={() => navigateToSection('documenti')}
             />
           )}

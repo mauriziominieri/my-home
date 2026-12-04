@@ -75,6 +75,16 @@ export const PAYSLIP_GLOSSARY_ENTRIES: PayslipGlossaryEntry[] = [
     detail:
       'Alcuni lavori danno un piccolo extra ogni mese per responsabilità particolari (per esempio chi maneggia soldi o coordina altre persone) oppure per accordi validi nella tua regione.',
   },
+  {
+    id: 'ral',
+    term: 'RAL (Lo Stipendio Lordo di Tutto l’Anno)',
+    aliases: ['Retribuzione Annua Lorda', 'RAL annua'],
+    category: 'testata',
+    shortMeaning: 'La somma di tutto ciò che guadagni in un anno intero prima delle tasse.',
+    detail:
+      'Se vuoi confrontare due offerte di lavoro, guarda sempre la RAL: mette insieme tutti i mesi dell’anno (13 o 14 mensilità) prima di togliere tasse e INPS. Più la RAL è alta, più guadagni e più cresce la tua futura pensione.',
+    formula: 'Stipendio Lordo Mensile × Numero di Mensilità (13 o 14)',
+  },
 
   // ── Soldi che Entrano, Escono e Buoni Pasto ──────────────────────────────
   {
@@ -159,6 +169,15 @@ export const PAYSLIP_GLOSSARY_ENTRIES: PayslipGlossaryEntry[] = [
     detail:
       'Per farti arrivare in banca un numero pulito (per esempio 1.972,00 € invece di 1.971,90 €), l’azienda aggiunge qualche centesimo questo mese e poi li recupera il mese dopo.',
   },
+  {
+    id: 'welfare_fringe_benefit',
+    term: 'Premi, Welfare & Fringe Benefit (Regali Senza Tasse)',
+    aliases: ['Buoni acquisto', 'Welfare aziendale', 'Fringe benefit'],
+    category: 'corpo',
+    shortMeaning: 'Bonus extra o buoni spesa/benzina pagati dall’azienda spesso esentasse.',
+    detail:
+      'Oltre ai buoni pasto, a volte l’azienda ti riconosce buoni shopping, rimborsi o crediti welfare (per palestra, bollette o scuola dei figli). Entro i limiti di legge non paghi tasse e arrivano pieni al 100%.',
+  },
 
   // ── Tasse, Pensione e Totali da Inizio Anno ──────────────────────────────
   {
@@ -217,6 +236,15 @@ export const PAYSLIP_GLOSSARY_ENTRIES: PayslipGlossaryEntry[] = [
     detail:
       'È come il contachilometri dell’anno: ti dice quanto stipendio lordo hai accumulato finora da gennaio e quante tasse e pensione hai già versato in totale quest’anno.',
   },
+  {
+    id: 'cud_certificazione_unica',
+    term: 'CU / CUD (Il Riassunto Ufficiale di Fine Anno)',
+    aliases: ['Certificazione Unica', 'CUD'],
+    category: 'fisco',
+    shortMeaning: 'Il documento di marzo che riassume tutto quello che hai guadagnato nell’anno prima.',
+    detail:
+      'Ogni anno entro marzo l’azienda ti consegna la Certificazione Unica (CU, prima chiamata CUD). È la pagella ufficiale di quanto hai guadagnato e di quante tasse hai già pagato: serve poi per il modello 730.',
+  },
 
   // ── Salvadanaio TFR, Vacanze e Permessi ──────────────────────────────────
   {
@@ -256,6 +284,15 @@ export const PAYSLIP_GLOSSARY_ENTRIES: PayslipGlossaryEntry[] = [
     shortMeaning: 'Circa 32 ore di permesso extra all’anno al posto di 4 vecchie feste abolite.',
     detail:
       'Sono ore di permesso in più nate per sostituire alcune vecchie feste religiose o civili che oggi sono giorni lavorativi normali. Se non le usi durante l’anno, di solito te le pagano a fine anno.',
+  },
+  {
+    id: 'banca_ore',
+    term: 'Banca Ore (Salvadanaio delle Ore Extra)',
+    aliases: ['Banca delle ore', 'Ore accantonate'],
+    category: 'tfr_ferie',
+    shortMeaning: 'Un salvadanaio dove metti le ore lavorate in più per trasformarle in riposo pagato.',
+    detail:
+      'Invece di farti pagare subito gli straordinari, puoi metterli da parte nella "Banca Ore" e usarli un altro giorno per uscire prima o stare a casa pagato.',
   },
 ];
 
@@ -431,6 +468,30 @@ const LINE_ITEM_EXPLAINER_RULES: Array<{ pattern: RegExp; explanation: string }>
   {
     pattern: /\btfr\b|\btrattamento\s*fine\s*rapporto/,
     explanation: 'Quota accantonata per il tuo salvadanaio TFR (la liquidazione che avrai in futuro).',
+  },
+  {
+    pattern: /\bbanca\s*ore\b|\bore\s*accantonat/,
+    explanation: 'Ore lavorate in più messe da parte nel salvadanaio Banca Ore per trasformarle in riposi pagati.',
+  },
+  {
+    pattern: /\bcig[os]?\b|\bcassa\s*integraz/,
+    explanation: 'Soldi pagati dallo Stato quando in azienda c’è una pausa o riduzione temporanea del lavoro.',
+  },
+  {
+    pattern: /\bcuneo\b|\bl\.?\s*207\b|\bsomma\s+integrativa|\bindennit[aà]\s+art\.?\s*1\b/,
+    explanation: 'Bonus o sconto extra dello Stato sulle tasse per lasciarti più soldi netti in tasca.',
+  },
+  {
+    pattern: /\bcral\b|\bquota\s+assoc/,
+    explanation: 'Piccola quota per il circolo ricreativo o convenzioni aziendali.',
+  },
+  {
+    pattern: /\bcessione\b|\bprestito\b|\bquinto\b/,
+    explanation: 'Rata mensile di un prestito trattenuta direttamente dalla busta paga.',
+  },
+  {
+    pattern: /\b104\b|\bl\.?\s*104\b|\briposo\s*compens/,
+    explanation: 'Ore di permesso o riposo pagato previste dalla legge per assistere te stesso o un familiare.',
   },
 ];
 

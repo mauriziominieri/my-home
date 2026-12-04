@@ -643,26 +643,41 @@ function extractPreferredIssueDate(text: string, fileName = ''): string {
   return extractPreferredIssueDateInfo(text, fileName).formatted;
 }
 
-export function parseEdisonPdfText(text: string): BillRecord | null {
+export function parseEdisonPdfText(text: string, fileName = ''): BillRecord | null {
   if (!text.trim()) return null;
 
-  let invMatch = text.match(/Bolletta\s+n\.?\s*(\d+)\s+del\s+(\d{2}[./-]\d{2}[./-]\d{4})/i);
+  let invMatch = text.match(
+    /(?:Bolletta|Fattura)\s+(?:n\.?|N°|numero)?\s*[:#]?\s*([A-Z0-9/_-]{4,35})\s+del\s+(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i
+  );
   if (!invMatch) {
-    invMatch = text.match(/Fattura\s+N°?\s*(\d+)\s+del\s+(\d{2}[./-]\d{2}[./-]\d{4})/i);
+    invMatch = text.match(
+      /(?:N°|Numero)\s+(?:Bolletta|Fattura)\s*[:#]?\s*([A-Z0-9/_-]{4,35})\s+del\s+(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i
+    );
   }
-  if (!invMatch) return null;
+  const hasInvDigits = invMatch && /\d/.test(invMatch[1]);
 
-  const invoiceNumber = invMatch[1].slice(0, 40);
-  const issueDate = parseItalianDateParts(invMatch[2])?.formatted || invMatch[2].slice(0, 20);
+  const docNumberMatch = !hasInvDigits
+    ? text.match(
+        /(?:Bolletta|Fattura(?:\s+elettronica)?|Documento)\s*(?:n\.?|numero|n°)?\s*[:#]?\s*([A-Z0-9/_-]{4,35})/i
+      )
+    : null;
+  const fallbackDocNum =
+    docNumberMatch && /\d/.test(docNumberMatch[1]) && !/^20\d{2}$/.test(docNumberMatch[1])
+      ? docNumberMatch[1].trim()
+      : '';
+
+  const issueDate =
+    (invMatch && parseItalianDateParts(normalizeCompactDateString(invMatch[2]))?.formatted) ||
+    extractPreferredIssueDate(text, fileName);
 
   const periodMatch = text.match(
     new RegExp(
-      `Periodo\\s+((?:${IT_MONTH_NAME_PATTERN})\\s+20\\d{2}\\s*[-–]\\s*(?:${IT_MONTH_NAME_PATTERN})\\s+20\\d{2})`,
+      `Periodo(?:\\s+di\\s+(?:fatturazione|competenza|riferimento))?\\s*[:\\-]?\\s*((?:${IT_MONTH_NAME_PATTERN})\\s+20\\d{2}\\s*[-–]\\s*(?:${IT_MONTH_NAME_PATTERN})\\s+20\\d{2})`,
       'i'
     )
   );
   const { year: fallbackYear, sortKey: fallbackSortKey, period: extractedPeriod } =
-    extractSortKeyAndYear(text, issueDate);
+    extractSortKeyAndYear(text, issueDate, fileName, 'luce');
   const rawPeriod = periodMatch ? periodMatch[1].trim() : extractedPeriod;
 
   let year = fallbackYear;
@@ -680,27 +695,66 @@ export function parseEdisonPdfText(text: string): BillRecord | null {
   if (!kwhMatch) {
     kwhMatch = text.match(/TOTALI\s+(\d+(?:\.\d+)?)\s*kWh/i);
   }
-  const kwh = kwhMatch ? Math.round(parseItNumber(kwhMatch[1])) : 0;
+  if (!kwhMatch) {
+    kwhMatch = text.match(
+      /(?:consumo\s+(?:fatturato|totale|rilevato|stimato|nel\s+periodo)|energia\s+(?:attiva\s+)?fatturata|totale\s+kwh|quantit[aà]\s+fatturata)[^\n\r]{0,35}?([\d]{1,5}(?:[.,]\d+)?)\s*kWh/i
+    );
+  }
+  if (!kwhMatch) {
+    kwhMatch = text.match(/\b([\d]{1,5}(?:\.\d{3})*(?:,\d+)?)\s*kWh\b/i);
+  }
+  const kwhCandidate = kwhMatch ? Math.round(parseItNumber(kwhMatch[1])) : 0;
+  const kwh = kwhCandidate > 0 && kwhCandidate < 50_000 ? kwhCandidate : 0;
 
   const varMatch = text.match(/\d+\s*kWh\s+(0,\d+)\s*€\/kWh/);
   const varNet = varMatch ? parseItNumber(varMatch[1]) : 0;
-  const variableCostPerKwh =
-    varNet > 0 ? Math.round((varNet + 0.0227) * 1.1 * 1000) / 1000 : 0;
 
-  const totMatch = text.match(/TOTALE\s+DA\s+PAGARE\s+([\d.,]+)\s*€/i);
-  const totalPaid = totMatch
-    ? Math.round(parseItNumber(totMatch[1]) * 100) / 100
-    : extractBillMonetaryAmount(text);
+  const totPatterns: RegExp[] = [
+    /TOTALE\s+(?:COMPLESSIVO\s+)?DA\s+PAGARE\s*[:€\s\n]*(?:€|EUR)?\s*([\d]{1,4}(?:\.\d{3})*,\d{2}|[\d.,]+)/i,
+    /(?:IMPORTO\s+(?:TOTALE\s+)?DA\s+PAGARE|TOTALE\s+FATTURA|TOTALE\s+BOLLETTA)\s*[:€\s\n]*(?:€|EUR)?\s*([\d]{1,4}(?:\.\d{3})*,\d{2}|[\d.,]+)/i,
+    /(?:totale\s+da\s+pagare|importo\s+da\s+pagare|totale\s+bolletta|totale\s+fattura)[^\n\r]{0,35}?(?:€|EUR)\s*([\d.,]+)/i,
+    /(?:totale\s+da\s+pagare|importo\s+da\s+pagare|totale\s+bolletta|totale\s+fattura)[^\n\r]{0,35}?([\d.,]+)\s*(?:€|EUR)/i,
+  ];
+  let totalPaid = 0;
+  for (const pat of totPatterns) {
+    const m = text.match(pat);
+    if (m?.[1]) {
+      const cand = Math.round(parseItNumber(m[1]) * 100) / 100;
+      if (cand > 0 && cand < 20_000) {
+        totalPaid = cand;
+        break;
+      }
+    }
+  }
+  if (totalPaid <= 0) {
+    totalPaid = extractBillMonetaryAmount(text);
+  }
+  if (totalPaid <= 0) return null;
 
   const tvMatch = text.match(
-    /Canone\s+di\s+abbonamento\s+alla\s+televisione[^\n]*?([\d.,]+)\s*€/i
+    /Canone(?:\s+di\s+abbonamento)?(?:\s+alla)?\s*(?:televisione|TV|RAI)[^\n\r]{0,70}?([\d]{1,3}[.,]\d{2})\s*€?/i
   );
   const canoneTv = tvMatch ? Math.round(parseItNumber(tvMatch[1]) * 100) / 100 : 0;
 
-  const elecMatch = text.match(/TOTALE\s+BOLLETTA\s+([\d.,]+)\s*€/i);
-  const electricityOnly = elecMatch
-    ? Math.round(parseItNumber(elecMatch[1]) * 100) / 100
-    : Math.round(Math.max(0, totalPaid - canoneTv) * 100) / 100;
+  const elecMatch = text.match(
+    /TOTALE\s+BOLLETTA\s*[:€\s]*(?:€|EUR)?\s*([\d]{1,4}(?:\.\d{3})*,\d{2}|[\d.,]+)\s*€?/i
+  );
+  const elecCand = elecMatch ? Math.round(parseItNumber(elecMatch[1]) * 100) / 100 : 0;
+  const electricityOnly =
+    elecCand > 0 && elecCand <= totalPaid + 0.05
+      ? elecCand
+      : Math.round(Math.max(0, totalPaid - canoneTv) * 100) / 100;
+
+  let variableCostPerKwh =
+    varNet > 0 ? Math.round((varNet + 0.0227) * 1.1 * 1000) / 1000 : 0;
+  if (variableCostPerKwh <= 0) {
+    const explicitVar = text.match(/(0[.,]\d{3,5})\s*€\s*\/\s*kWh/i);
+    if (explicitVar?.[1]) {
+      variableCostPerKwh = Math.round(parseItNumber(explicitVar[1]) * 1000) / 1000;
+    } else if (kwh > 0 && electricityOnly > 0) {
+      variableCostPerKwh = Math.round((electricityOnly / kwh) * 1000) / 1000;
+    }
+  }
 
   const punMatches = [...text.matchAll(/\d{2}\/\d{4}\s+(0,\d{4,6})/g)];
   const punVals = punMatches
@@ -708,14 +762,19 @@ export function parseEdisonPdfText(text: string): BillRecord | null {
     .map((m) => parseItNumber(m[1]).toFixed(3).replace('.', ','));
   const punText = punVals.length > 0 ? `${punVals.join(' / ')} €` : '—';
 
-  const offerMatch = text.match(/Nome\s+Offerta:\s*([^\n]+)/i);
+  const offerMatch = text.match(/(?:Nome\s+Offerta|Offerta)\s*[:\-]\s*([^\n]{3,80})/i);
   const offerName = offerMatch ? offerMatch[1].trim().slice(0, 100) : 'EDISON DYNAMIC LUCE';
+
+  const invoiceNumber = (
+    (hasInvDigits ? invMatch![1].trim() : fallbackDocNum) ||
+    `EDISON_${sortKey.replace('-', '')}_${Math.round(totalPaid * 100)}`
+  ).slice(0, 40);
 
   const formattedPeriod = normalizeCleanPeriodLabel(rawPeriod, issueDate, year).slice(0, 80);
 
   return {
     invoiceNumber,
-    issueDate,
+    issueDate: issueDate.slice(0, 20),
     sortKey,
     year,
     period: formattedPeriod,

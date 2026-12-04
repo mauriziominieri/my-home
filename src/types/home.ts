@@ -658,6 +658,13 @@ export interface WorkCareerProfile {
   workStartYear: number;
   priorContributiveYears: number;
   priorInpsMontanteEur: number;
+  inpsTotalContributiveYears?: number;
+  inpsMontanteRefDate?: string;
+  inpsSourceDocId?: string;
+  inpsSourceDocLabel?: string;
+  fondoSourceDocId?: string;
+  fondoSourceDocLabel?: string;
+  syncedCareerDocIds?: string[];
   contractType: 'indeterminato' | 'determinato' | 'pa' | 'apprendistato' | 'autonomo';
   ccnlName?: string;
   companyName?: string;
