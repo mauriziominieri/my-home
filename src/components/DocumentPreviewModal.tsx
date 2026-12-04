@@ -12,6 +12,7 @@ import {
   Maximize2,
   Minimize2,
   ShieldCheck,
+  Sparkles,
   Unlock,
   X,
   ZoomIn,
@@ -27,6 +28,7 @@ import {
 } from '../utils/documentVault';
 import { getVaultCryptoState, isVaultLockedError, VaultLockedReason } from '../utils/vaultCrypto';
 import { resolveApiUrl } from '../utils/apiBase';
+import { PayslipInteractiveModal } from './PayslipInteractiveModal';
 
 if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -41,6 +43,7 @@ export interface DocumentPreviewTarget {
   mimeType?: string;
   sharePayload: ShareableItemPayload;
   readOnly?: boolean;
+  isPayslip?: boolean;
 }
 
 interface DocumentPreviewModalProps {
@@ -231,6 +234,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   const [zoom, setZoom] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(true);
   const [containerWidth, setContainerWidth] = useState(340);
+  const [interactivePayslipOpen, setInteractivePayslipOpen] = useState(false);
   const bodyScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -266,6 +270,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       setLoading(false);
       setZoom(1);
       setIsFullscreen(true);
+      setInteractivePayslipOpen(false);
       return;
     }
 
@@ -279,6 +284,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     setContent(null);
     setZoom(1);
     setIsFullscreen(true);
+    setInteractivePayslipOpen(false);
 
     const resolveFromBlob = async (
       blob: Blob,
@@ -559,6 +565,19 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {target.isPayslip && content?.kind === 'pdf' && pdfDoc && (
+              <button
+                type="button"
+                onClick={() => setInteractivePayslipOpen(true)}
+                title="Spiega ogni voce direttamente sul PDF"
+                className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 text-xs font-semibold rounded-xl border border-brand-500/40 bg-brand-600/10 dark:bg-brand-400/15 text-brand-700 dark:text-brand-300 hover:bg-brand-600/18 dark:hover:bg-brand-400/25 transition-colors"
+              >
+                <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Spiega voci sul PDF</span>
+                <span className="sm:hidden">Spiega</span>
+              </button>
+            )}
+
             {content?.kind === 'pdf' && pdfDoc && (
               <div className="inline-flex items-center rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5">
                 <button
@@ -766,6 +785,19 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           ) : null}
         </div>
       </div>
+      {interactivePayslipOpen && content?.kind === 'pdf' && (
+        <PayslipInteractiveModal
+          target={{
+            title: target.title,
+            subtitle: target.subtitle,
+            initialPdfBytes: content.bytes,
+            fileName: content.fileName,
+            readOnly: target.readOnly,
+          }}
+          onClose={() => setInteractivePayslipOpen(false)}
+          onRequestVaultUnlock={onRequestVaultUnlock}
+        />
+      )}
     </div>
   );
 

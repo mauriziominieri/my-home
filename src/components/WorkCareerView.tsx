@@ -46,6 +46,7 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   TrendingUp,
   Unlock,
@@ -80,9 +81,9 @@ import {
 import {
   computeLockedProfileFromPayslips,
   computeWorkCareerAnalytics,
-  CURRENT_PAYSLIP_DEEP_VERSION,
   formatContractTypeLabel,
   formatPayslipPeriodLabel,
+  payslipNeedsDeepUpgrade,
 } from '../utils/workCareerStore';
 import {
   explainPayslipLineItem,
@@ -92,6 +93,7 @@ import {
 } from '../utils/payslipGlossary';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { PayslipInteractiveModal, PayslipInteractiveTarget } from './PayslipInteractiveModal';
 import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SwipeableSheet } from './SwipeableSheet';
 import { VaultLockModal, VaultLockModalMode } from './VaultLockModal';
@@ -255,6 +257,7 @@ export function WorkCareerView({
 
   // Full payslip inspection modal (Radiografia Completa Cedolino)
   const [inspectingPayslipId, setInspectingPayslipId] = useState<string | null>(null);
+  const [interactivePayslipEntryId, setInteractivePayslipEntryId] = useState<string | null>(null);
   const [inspectNoteDraft, setInspectNoteDraft] = useState('');
   const [savingInspectNote, setSavingInspectNote] = useState(false);
   const [showLineExplanations, setShowLineExplanations] = useState(true);
@@ -271,6 +274,7 @@ export function WorkCareerView({
   // Vault unlock modal integration
   const [vaultModalOpen, setVaultModalOpen] = useState(false);
   const [vaultModalMode, setVaultModalMode] = useState<VaultLockModalMode>('unlock');
+  const pendingVaultUnlockCbRef = useRef<(() => void) | null>(null);
 
   // Reset what-if overrides & year filter when switching holder
   useEffect(() => {
@@ -283,6 +287,7 @@ export function WorkCareerView({
     setSelectedTicketYear('all');
     setSelectedBreakdownPeriod('latest');
     setInspectingPayslipId(null);
+    setInteractivePayslipEntryId(null);
     setInspectLineQuery('');
   }, [activeHolder]);
 
@@ -335,6 +340,44 @@ export function WorkCareerView({
     () => (inspectingPayslipId ? payslips.find((p) => p.id === inspectingPayslipId) || null : null),
     [inspectingPayslipId, payslips]
   );
+  const cedolinoDocById = useMemo(() => {
+    const map = new Map<string, HomeDocumentRecord>();
+    for (const d of cedolinoDocuments) {
+      map.set(d.id, d);
+    }
+    return map;
+  }, [cedolinoDocuments]);
+  const inspectingLinkedDoc = useMemo(
+    () => (inspectingPayslip?.sourceDocId ? cedolinoDocById.get(inspectingPayslip.sourceDocId) || null : null),
+    [inspectingPayslip, cedolinoDocById]
+  );
+  const interactivePayslipEntry = useMemo(
+    () =>
+      interactivePayslipEntryId
+        ? payslips.find((p) => p.id === interactivePayslipEntryId) || null
+        : null,
+    [interactivePayslipEntryId, payslips]
+  );
+  const interactivePayslipDoc = useMemo(
+    () =>
+      interactivePayslipEntry?.sourceDocId
+        ? cedolinoDocById.get(interactivePayslipEntry.sourceDocId) || null
+        : null,
+    [interactivePayslipEntry, cedolinoDocById]
+  );
+  const interactivePayslipTarget = useMemo<PayslipInteractiveTarget | null>(() => {
+    if (!interactivePayslipEntry || !interactivePayslipDoc?.attachmentKey) return null;
+    return {
+      title: `${formatPayslipPeriodLabel(interactivePayslipEntry)} · ${formatCedolinoHolderLabel(
+        interactivePayslipEntry.holder
+      )}`,
+      subtitle:
+        interactivePayslipEntry.company || savedProfile.companyName || undefined,
+      attachmentKey: interactivePayslipDoc.attachmentKey,
+      fileName: interactivePayslipDoc.fileName || interactivePayslipDoc.title,
+      readOnly,
+    };
+  }, [interactivePayslipEntry, interactivePayslipDoc, savedProfile.companyName, readOnly]);
   const filteredGlossaryEntries = useMemo(() => {
     const q = glossaryQuery
       .trim()
@@ -440,7 +483,7 @@ export function WorkCareerView({
     const cedolinoPending = holderCedolinoDocs.filter((d) => {
       if (!d.attachmentKey) return false;
       const existing = payslipBySourceDocId.get(d.id);
-      return !existing || (existing.deepVersion || 0) < CURRENT_PAYSLIP_DEEP_VERSION;
+      return !existing || payslipNeedsDeepUpgrade(existing);
     }).length;
     const syncedSet = new Set(savedProfile.syncedCareerDocIds || []);
     const officialPending = holderOfficialCareerDocs.filter(
@@ -968,9 +1011,10 @@ export function WorkCareerView({
     try {
       const srcDocId = pendingDeleteId.sourceDocId;
       const removeSource = Boolean(alsoDeleteSourceDoc && srcDocId && onDeleteSourceDocument);
-      await onDeleteEntry(pendingDeleteId.id);
       if (removeSource && srcDocId && onDeleteSourceDocument) {
         await onDeleteSourceDocument(srcDocId);
+      } else {
+        await onDeleteEntry(pendingDeleteId.id);
       }
       setPendingDeleteId(null);
       setNotice({
@@ -3258,7 +3302,9 @@ export function WorkCareerView({
                                       ? `RPD ${formatEur(m.rpdFixedEur, 0)}`
                                       : '—'
                                   : m.mealVouchersTotalEur > 0
-                                    ? `+${formatEur(m.mealVouchersTotalEur, 0)}`
+                                    ? `+${formatEur(m.mealVouchersTotalEur, 0)}${
+                                        m.mealVouchersCount > 0 ? ` (${m.mealVouchersCount})` : ''
+                                      }`
                                     : '—'}
                               </span>
                             </div>
@@ -3278,13 +3324,26 @@ export function WorkCareerView({
                             className="flex items-center justify-between gap-2 pt-1"
                             onClick={(e) => e.stopPropagation()}
                           >
+                            {!readOnly && raw.sourceDocId && cedolinoDocById.get(raw.sourceDocId)?.attachmentKey && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  triggerHaptic('selection');
+                                  setInteractivePayslipEntryId(raw.id);
+                                }}
+                                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-600/12 dark:bg-brand-400/15 border border-brand-500/35 text-brand-700 dark:text-brand-300 text-xs font-bold px-3 shrink-0"
+                              >
+                                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                <span>Sul PDF</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => openInspectPayslipModal(raw)}
                               className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/25 text-sky-700 dark:text-sky-300 text-xs font-semibold px-3"
                             >
                               <Eye className="w-3.5 h-3.5 shrink-0" />
-                              <span>Vedi tutte le voci spiegate</span>
+                              <span>Vedi voci</span>
                             </button>
                             {!readOnly && !raw.parsedFromPdf && (
                               <button
@@ -3411,6 +3470,20 @@ export function WorkCareerView({
                                 className="py-2 pl-2 text-right whitespace-nowrap"
                                 onClick={(e) => e.stopPropagation()}
                               >
+                                {!readOnly && raw.sourceDocId && cedolinoDocById.get(raw.sourceDocId)?.attachmentKey && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      triggerHaptic('selection');
+                                      setInteractivePayslipEntryId(raw.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 mr-1 rounded-lg bg-brand-600/10 dark:bg-brand-400/15 text-brand-700 dark:text-brand-300 hover:bg-brand-600/18 text-[11px] font-semibold"
+                                    title="Apri cedolino PDF con spiegazione interattiva delle voci"
+                                  >
+                                    <Sparkles className="w-3 h-3" />
+                                    <span>Sul PDF</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => openInspectPayslipModal(raw)}
@@ -4058,6 +4131,7 @@ export function WorkCareerView({
           {/* Quick Month Switcher & PDF Document Link */}
           {(adjacentInspectingPayslips.prev ||
             adjacentInspectingPayslips.next ||
+            (!readOnly && inspectingLinkedDoc?.attachmentKey) ||
             (inspectingPayslip.sourceDocId && onOpenDocuments)) && (
             <div className="px-4 sm:px-5 py-2 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-1.5">
@@ -4086,19 +4160,36 @@ export function WorkCareerView({
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-              {inspectingPayslip.sourceDocId && onOpenDocuments && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInspectingPayslipId(null);
-                    onOpenDocuments();
-                  }}
-                  className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl sm:rounded-lg border border-sky-200 dark:border-sky-500/30 bg-sky-50/80 dark:bg-sky-500/10 text-[11px] font-semibold text-sky-700 dark:text-sky-300"
-                >
-                  <ExternalLink className="w-3 h-3" />
-                  <span>Apri PDF in Documenti</span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!readOnly && inspectingLinkedDoc?.attachmentKey && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      const targetId = inspectingPayslip.id;
+                      setInspectingPayslipId(null);
+                      setInteractivePayslipEntryId(targetId);
+                    }}
+                    className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl sm:rounded-lg border border-brand-500/40 bg-brand-600/10 dark:bg-brand-400/15 text-[11px] font-bold text-brand-700 dark:text-brand-300 hover:bg-brand-600/18 transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Spiega sul PDF</span>
+                  </button>
+                )}
+                {inspectingPayslip.sourceDocId && onOpenDocuments && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectingPayslipId(null);
+                      onOpenDocuments();
+                    }}
+                    className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl sm:rounded-lg border border-sky-200 dark:border-sky-500/30 bg-sky-50/80 dark:bg-sky-500/10 text-[11px] font-semibold text-sky-700 dark:text-sky-300"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Apri in Documenti</span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -4174,24 +4265,44 @@ export function WorkCareerView({
                   )}
                 </div>
               </div>
-              {!(isTeacherPa || inspectingPayslip.holder === 'roberta') && (
-                <div className="rounded-xl border border-orange-200/80 dark:border-orange-500/25 bg-orange-50/60 dark:bg-orange-500/5 p-2.5">
-                  <div className="text-[10px] uppercase tracking-wide font-semibold text-orange-700 dark:text-orange-300">
-                    Buoni Pasto
-                  </div>
-                  <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                    {inspectingPayslip.mealVouchersTotalEur
-                      ? `+${formatEur(inspectingPayslip.mealVouchersTotalEur, 2)}`
-                      : '—'}
-                  </div>
-                  {inspectingPayslip.mealVouchersCount ? (
-                    <div className="text-[10px] font-mono text-orange-700 dark:text-orange-300">
-                      {inspectingPayslip.mealVouchersCount} ×{' '}
-                      {formatEur(inspectingPayslip.mealVoucherUnitEur, 2)}
+              {!(isTeacherPa || inspectingPayslip.holder === 'roberta') &&
+                (() => {
+                  const seriesMatch = analytics.monthlySeries.find(
+                    (pt) => pt.entryId === inspectingPayslip.id
+                  );
+                  const count =
+                    seriesMatch && seriesMatch.mealVouchersCount > 0
+                      ? seriesMatch.mealVouchersCount
+                      : inspectingPayslip.mealVouchersCount || 0;
+                  const unit =
+                    seriesMatch?.mealVoucherUnitEur ?? inspectingPayslip.mealVoucherUnitEur;
+                  let total =
+                    seriesMatch && seriesMatch.mealVouchersTotalEur > 0
+                      ? seriesMatch.mealVouchersTotalEur
+                      : inspectingPayslip.mealVouchersTotalEur;
+                  if (count >= 2 && unit && (!total || total <= 15)) {
+                    total = Math.round(count * unit * 100) / 100;
+                  }
+                  return (
+                    <div className="rounded-xl border border-orange-200/80 dark:border-orange-500/25 bg-orange-50/60 dark:bg-orange-500/5 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wide font-semibold text-orange-700 dark:text-orange-300">
+                        Buoni Pasto
+                      </div>
+                      <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                        {total ? `+${formatEur(total, 2)}` : '—'}
+                      </div>
+                      {count > 0 ? (
+                        <div className="text-[10px] font-mono text-orange-700 dark:text-orange-300">
+                          {count} × {formatEur(unit, 2)}
+                        </div>
+                      ) : unit ? (
+                        <div className="text-[10px] font-mono text-orange-700 dark:text-orange-300">
+                          {formatEur(unit, 2)}/buono
+                        </div>
+                      ) : null}
                     </div>
-                  ) : null}
-                </div>
-              )}
+                  );
+                })()}
               <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/60 dark:bg-amber-500/5 p-2.5">
                 <div className="text-[10px] uppercase tracking-wide font-semibold text-amber-700 dark:text-amber-300">
                   {isTeacherPa || inspectingPayslip.holder === 'roberta'
@@ -4458,7 +4569,7 @@ export function WorkCareerView({
                           </button>
                         )}
                         {inspectingPayslip.parsedFromPdf &&
-                          (inspectingPayslip.deepVersion || 0) < CURRENT_PAYSLIP_DEEP_VERSION &&
+                          payslipNeedsDeepUpgrade(inspectingPayslip) &&
                           !readOnly &&
                           vaultState.configured &&
                           !vaultState.unlocked && (
@@ -5361,7 +5472,11 @@ export function WorkCareerView({
           onSaveConfig={onSaveVaultE2eeConfig}
           onUnlocked={() => {
             setVaultModalOpen(false);
-            if (pendingOfficialUploadFiles.length > 0) {
+            if (pendingVaultUnlockCbRef.current) {
+              const cb = pendingVaultUnlockCbRef.current;
+              pendingVaultUnlockCbRef.current = null;
+              cb();
+            } else if (pendingOfficialUploadFiles.length > 0) {
               const queued = [...pendingOfficialUploadFiles];
               setPendingOfficialUploadFiles([]);
               void processOfficialCareerFiles(queued);
@@ -5374,6 +5489,7 @@ export function WorkCareerView({
           }}
           onClose={() => {
             setVaultModalOpen(false);
+            pendingVaultUnlockCbRef.current = null;
             setPendingOfficialUploadFiles([]);
           }}
         />
@@ -5499,6 +5615,32 @@ export function WorkCareerView({
           </div>
         </SwipeableSheet>
       )}
+
+      {/* Modal: Lettura Interattiva Cedolino direttamente sul PDF */}
+      <PayslipInteractiveModal
+        target={interactivePayslipTarget}
+        payslip={interactivePayslipEntry}
+        isTeacherPa={isTeacherPa}
+        onClose={() => setInteractivePayslipEntryId(null)}
+        onOpenFullBreakdown={
+          interactivePayslipEntry
+            ? () => {
+                const entry = interactivePayslipEntry;
+                setInteractivePayslipEntryId(null);
+                openInspectPayslipModal(entry);
+              }
+            : undefined
+        }
+        onRequestVaultUnlock={
+          !readOnly && onSaveVaultE2eeConfig
+            ? (reason, onUnlocked) => {
+                pendingVaultUnlockCbRef.current = onUnlocked;
+                setVaultModalMode(reason === 'setup_required' ? 'setup' : 'unlock');
+                setVaultModalOpen(true);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

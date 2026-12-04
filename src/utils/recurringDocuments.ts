@@ -311,6 +311,24 @@ export function applyCedolinoHolderToTitle(
   return (holderLabel ? `${base} · ${holderLabel}` : base).slice(0, 80);
 }
 
+export function looksLikeCertificazioneUnicaText(rawOrNorm: string): boolean {
+  const hay = normalizeAsciiLower(rawOrNorm || '');
+  if (!hay.trim()) return false;
+  if (
+    /\bcud\b|\bcu\s*20\d{2}\b|\bmodello\s*cu\b|\bmod\.?\s*cu\b/.test(hay) ||
+    /certificazione\s+unica(?:\s*\d{4})?/.test(hay) ||
+    /certificazione[\s\S]{0,160}?unica\s*20\d{2}/.test(hay) ||
+    /art\.?\s*4[\s\S]{0,80}?d\.?\s*p\.?\s*r\.?\s*22\s*luglio\s*1998,?\s*n\.?\s*322/.test(hay) ||
+    /certificazione\s*lavoro\s*dipendente,?\s*assimilati\s*ed\s*assistenza\s*fiscale/.test(hay) ||
+    /trattamento\s*di\s*fine\s*rapporto,\s*altre\s*indennita\s*e\s*somme\s*soggette\s*a\s*tassazione\s*separata/.test(
+      hay
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function isCedolinoDocument(doc: {
   referenceCode?: string;
   title?: string;
@@ -331,7 +349,7 @@ export function isCedolinoDocument(doc: {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
   if (!hay.trim()) return false;
-  if (/\bcud\b|certificazione\s*unica|\bmodello\s*cu\b|\b730\b/.test(hay)) {
+  if (looksLikeCertificazioneUnicaText(hay) || /\b730\b/.test(hay)) {
     return false;
   }
   return /cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|prospetto\s*(?:di\s*)?paga|libro\s*unico\s*(?:del\s*lavoro)?|noipa|\bstipendi[oi]\b/.test(
@@ -370,18 +388,16 @@ export function getOfficialCareerDocKind(doc: {
     return null;
   }
 
+  if (looksLikeCertificazioneUnicaText(hay)) {
+    return 'cu_cud';
+  }
+
   if (
     /estratto\s*conto\s*(?:contributivo|certificativo|unificato)|fascicolo\s*previdenziale|posizione\s*assicurativa|la\s*mia\s*pensione\s*futura|simulazione\s*pensione\s*inps|\binps\b.*(?:contributi|montante|pensione)/.test(
       hay
     )
   ) {
     return 'inps_estratto';
-  }
-
-  if (
-    /\bcud\b|certificazione\s*unica|\bcu\s*20\d{2}\b|\bmodello\s*cu\b/.test(hay)
-  ) {
-    return 'cu_cud';
   }
 
   if (
@@ -547,7 +563,8 @@ export function parsePayslipDocumentText(
   if (!hay && !opts?.pdfDate && !opts?.fallbackDate) return emptyResult;
 
   const isCuOr730 =
-    /\bcertificazione\s*unica\b|\bmodello\s*(?:cu|730|redditi)\b|\b730\s*precompilat/.test(hay);
+    looksLikeCertificazioneUnicaText(hay) ||
+    /\bmodello\s*(?:730|redditi)\b|\b730\s*precompilat/.test(hay);
 
   const hasPrimaryMarker =
     /cedolin|busta\s*paga|buste\s*paga|statin[oi]\s*paga|foglio\s*paga|prospetto\s*(?:di\s*)?paga|libro\s*unico\s*(?:del\s*lavoro)?|\bnoipa\b/.test(

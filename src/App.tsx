@@ -726,6 +726,7 @@ import {
   isWorkProfileArticle,
   parseOfficialCareerDocumentText,
   parsePayslipFinancialsFromText,
+  payslipNeedsDeepUpgrade,
   SYSTEM_ROOM_LAVORO,
   workPayslipToArticlePayload,
   workProfileToArticlePayload,
@@ -6912,12 +6913,10 @@ export default function App() {
       ...latestHomeArticlesRef.current.filter((a) => !updatedMap.has(a.id)),
       ...addedOrUpdated,
     ];
-    if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
-      setHomeArticles((prev) => [
-        ...prev.filter((a) => !updatedMap.has(a.id)),
-        ...addedOrUpdated,
-      ]);
-    }
+    setHomeArticles((prev) => [
+      ...prev.filter((a) => !updatedMap.has(a.id)),
+      ...addedOrUpdated,
+    ]);
     return addedOrUpdated.length;
   }
 
@@ -7801,13 +7800,17 @@ export default function App() {
   }, [authReady, user, canEdit, homeArticlesLoaded, homeArticlesServerSynced, homeArticles]);
 
   // Automatic catch-up & deep upgrade of Vault cedolini & official career docs into Lavoro whenever Vault is unlocked
+  const prevVaultRevisionForSyncRef = useRef<number>(vaultRevision);
   useEffect(() => {
-    if (vaultCryptoState.unlocked && !prevVaultUnlockedRef.current) {
+    const unlockedNow = vaultCryptoState.unlocked && !prevVaultUnlockedRef.current;
+    const vaultChanged = vaultRevision !== prevVaultRevisionForSyncRef.current;
+    if (unlockedNow || vaultChanged) {
       cedolinoAutoSyncAttemptedRef.current.clear();
       officialCareerDocSyncAttemptedRef.current.clear();
     }
     prevVaultUnlockedRef.current = vaultCryptoState.unlocked;
-  }, [vaultCryptoState.unlocked]);
+    prevVaultRevisionForSyncRef.current = vaultRevision;
+  }, [vaultCryptoState.unlocked, vaultRevision]);
 
   useEffect(() => {
     if (
@@ -7835,7 +7838,7 @@ export default function App() {
       if (cedolinoAutoSyncAttemptedRef.current.has(d.id)) return false;
       const existing = payslipBySourceId.get(d.id);
       if (!existing) return true;
-      return (existing.deepVersion || 0) < CURRENT_PAYSLIP_DEEP_VERSION;
+      return payslipNeedsDeepUpgrade(existing);
     });
 
     if (candidates.length === 0) return;
@@ -8496,14 +8499,31 @@ export default function App() {
             groupTitle: parentArt?.name || 'Documento collegato',
           }
         : undefined;
+    const readableTargetTitle = targetDoc
+      ? resolveDocumentDisplayFileName(targetDoc.title, targetDoc.fileName, docId)
+      : docId;
+    const isPayslipDoc = targetDoc
+      ? isCedolinoDocument({
+          title: targetDoc.title,
+          provider: targetDoc.provider,
+          referenceCode: targetDoc.referenceCode,
+          fileName: targetDoc.fileName,
+          notes: targetDoc.notes,
+        })
+      : false;
+    const effectiveGroupHint = linkedGroupHint || {
+      groupKey: `doc:${docId}`,
+      groupSection: isPayslipDoc ? 'Lavoro & Documenti' : 'Documenti',
+      groupTitle: readableTargetTitle,
+    };
     if (targetDoc) {
       const readableTargetFile = targetDoc.fileName
         ? resolveDocumentDisplayFileName(targetDoc.fileName, targetDoc.title)
         : '';
       setSimulatedOpDetailHint(path, {
-        title: resolveDocumentDisplayFileName(targetDoc.title, targetDoc.fileName, docId),
+        title: readableTargetTitle,
         actionLabel: linkedGroupHint ? 'Allegato rimosso' : 'Eliminazione',
-        ...linkedGroupHint,
+        ...effectiveGroupHint,
         changedDetails: readableTargetFile ? [`File: ${readableTargetFile}`] : undefined,
         ...(targetDoc.cloudUrl?.trim() ? { sourceCloudUrl: targetDoc.cloudUrl.trim() } : {}),
       });
@@ -8512,7 +8532,7 @@ export default function App() {
       await deleteDoc(doc(db, path));
       if (targetDoc?.attachmentKey) {
         await deleteVaultFiles([targetDoc.attachmentKey], user.uid, {
-          ...linkedGroupHint,
+          ...effectiveGroupHint,
           actionLabel: 'File allegato rimosso',
           displayTitle: resolveDocumentDisplayFileName(
             targetDoc.fileName,
@@ -8559,6 +8579,11 @@ export default function App() {
         .map(articleToWorkPayslip)
         .filter((p): p is WorkPayslipEntry => Boolean(p && p.sourceDocId === docId));
       for (const pay of linkedPayslips) {
+        setSimulatedOpDetailHint(`users/${user.uid}/homeArticles/${pay.id}`, {
+          title: readableTargetTitle,
+          actionLabel: 'Voce cedolino rimossa da Lavoro',
+          ...effectiveGroupHint,
+        });
         await handleDeleteArticle(pay.id);
       }
       for (const h of ['maurizio', 'roberta'] as const) {
@@ -8675,6 +8700,10 @@ export default function App() {
     const articleTitle = article?.name || id;
     const isRegularArt = Boolean(article && !article.room.startsWith('__') && !id.startsWith('car_'));
     if (article) {
+      const payslipEntry = isWorkPayslipArticle(article) ? articleToWorkPayslip(article) : null;
+      const payslipSourceDoc = payslipEntry?.sourceDocId
+        ? homeDocuments.find((d) => d.id === payslipEntry.sourceDocId)
+        : undefined;
       setSimulatedOpDetailHint(path, {
         title: articleTitle,
         actionLabel: 'Eliminazione',
@@ -8684,7 +8713,17 @@ export default function App() {
               groupSection: 'Archivio',
               groupTitle: articleTitle,
             }
-          : {}),
+          : payslipSourceDoc
+            ? {
+                groupKey: `doc:${payslipSourceDoc.id}`,
+                groupSection: 'Lavoro & Documenti',
+                groupTitle: resolveDocumentDisplayFileName(
+                  payslipSourceDoc.title,
+                  payslipSourceDoc.fileName,
+                  payslipSourceDoc.id
+                ),
+              }
+            : {}),
       });
     }
     const linkedDocs = homeDocuments.filter(

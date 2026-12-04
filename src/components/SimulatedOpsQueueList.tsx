@@ -165,7 +165,8 @@ function resolveOpGroupMeta(
   if (op.groupKey && op.groupSection && op.groupTitle) {
     const isParentSubject = Boolean(
       op.path?.includes('/productResearches/') ||
-        (op.groupKey.startsWith('article:') && op.path?.endsWith(`/${op.groupKey.slice(8)}`))
+        (op.groupKey.startsWith('article:') && op.path?.endsWith(`/${op.groupKey.slice(8)}`)) ||
+        (op.groupKey.startsWith('doc:') && op.path?.endsWith(`/${op.groupKey.slice(4)}`))
     );
     return {
       groupKey: op.groupKey,
@@ -512,6 +513,38 @@ function buildSimulatedOpGroups(
     }
 
     if (steps.length === 0) continue;
+
+    // Collapse multi-part pure deletion of a standalone document / cedolino
+    // (Documenti record + Vault PDF + linked Lavoro payslip record) into 1 unified row
+    if (
+      group.groupKey.startsWith('doc:') &&
+      steps.length > 1 &&
+      sortedOps.every((op) => op.kind === 'delete' || op.kind === 'vault_delete')
+    ) {
+      const mergedOpIds = Array.from(new Set(sortedOps.map((o) => o.id)));
+      const mergedDetails = Array.from(
+        new Set(steps.flatMap((s) => s.details).filter(Boolean))
+      );
+      if (sortedOps.some((o) => o.kind === 'vault_delete') && !mergedDetails.some((d) => d.toLowerCase().includes('vault') || d.toLowerCase().includes('cloud'))) {
+        mergedDetails.push('File PDF rimosso dal Vault');
+      }
+      if (sortedOps.some((o) => o.path?.includes('/lavoro_pay_'))) {
+        mergedDetails.push('Rimozione sincronizzata da Documenti, Vault e Lavoro');
+      }
+      const totalWritesMerged = steps.reduce((sum, s) => sum + s.writeCount, 0);
+      const latestMergedAt = Math.max(...steps.map((s) => s.createdAt));
+      const hasQuota = steps.some((s) => s.hasQuotaFallback);
+      steps.splice(0, steps.length, {
+        key: `merged-del-${group.groupKey}`,
+        opIds: mergedOpIds,
+        createdAt: latestMergedAt,
+        tone: 'delete',
+        actionLabel: 'Eliminazione',
+        details: mergedDetails,
+        writeCount: totalWritesMerged,
+        hasQuotaFallback: hasQuota,
+      });
+    }
 
     const latestAt = Math.max(...steps.map((s) => s.createdAt));
     const totalWrites = steps.reduce((sum, s) => sum + s.writeCount, 0);

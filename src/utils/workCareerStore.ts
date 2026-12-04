@@ -22,7 +22,40 @@ import {
 } from './recurringDocuments';
 
 export const SYSTEM_ROOM_LAVORO = '__lavoro__';
-export const CURRENT_PAYSLIP_DEEP_VERSION = 6;
+export const CURRENT_PAYSLIP_DEEP_VERSION = 7;
+
+export function payslipNeedsDeepUpgrade(p: WorkPayslipEntry): boolean {
+  if ((p.deepVersion || 0) < CURRENT_PAYSLIP_DEEP_VERSION) return true;
+  if (
+    typeof p.mealVouchersTotalEur === 'number' &&
+    p.mealVouchersTotalEur > 0 &&
+    p.mealVouchersTotalEur <= 15 &&
+    (!p.mealVouchersCount || p.mealVouchersCount >= 2)
+  ) {
+    return true;
+  }
+  if (
+    typeof p.grossPayEur === 'number' &&
+    p.grossPayEur > 1000 &&
+    p.lineItems?.some(
+      (li) =>
+        /^stipendio$/i.test(li.description.trim()) &&
+        typeof li.competenzeEur === 'number' &&
+        li.competenzeEur < 1000 &&
+        li.competenzeEur < p.grossPayEur! * 0.45
+    )
+  ) {
+    return true;
+  }
+  if (
+    p.lineItems?.some((li) =>
+      /^(?:totale\s*totale|lav\.?\s*dip\.?|n\.?\s*gg\.?\s*detr\.)/i.test(li.description.trim())
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export function getWorkProfileDocId(holder: WorkHolderId): string {
   return `lavoro_profile_${holder}`;
@@ -1286,7 +1319,7 @@ interface ParsedTicketFragment {
 }
 
 const TICKET_KEYWORD_RX =
-  /\bticket\b|\bbuon[oi]\s*past|\bindennit[aà]\s*mensa\b/;
+  /\bticket(?:\s*restaurant)?\b|\bbuon[oi]\s*(?:past|edenred|pellegrini|sodexo|pluxee|day)|\bindennit[aà]\s*mensa\b|\bedenred\b|\bsodexo\b|\bpluxee\b|\bday\s*tronik\b/;
 const TICKET_EXCLUDE_RX =
   /\b(trattenut|recuper|addebit|storno|rimborso\s+ticket\s+non)\b/;
 const TICKET_THRESHOLD_NOTE_RX =
@@ -1323,8 +1356,9 @@ function extractTicketFromTextFragment(
   const code = codeM ? codeM[1] : undefined;
   const bodyLine = codeM ? withoutFlags.slice(codeM[0].length).trim() : withoutFlags;
 
-  // Mask dates, MM/YYYY periods, years, and percentages before parsing numbers
+  // Mask timestamps (e.g. Zucchetti footer print clock "10:19:05"), dates, MM/YYYY periods, years, and percentages
   const scanLine = bodyLine
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ')
     .replace(/\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}\b/g, ' ')
     .replace(/\b(?:0?[1-9]|1[0-2])[\/\-.]20[1-3]\d\b/g, ' ')
     .replace(/\b20[1-3]\d[\/\-.](?:0?[1-9]|1[0-2])\b/g, ' ')
@@ -1761,13 +1795,19 @@ function resolvePayslipMealVouchersFromLines(lines: string[]): {
       code = countOnly[0]?.code || unitOrAmbiguous[0]?.code;
     } else {
       const nonExplicitFallback = unitOrAmbiguous.find(
-        (f) => !f.isExplicitUnitMention && typeof f.totalEur === 'number' && f.totalEur > 0
+        (f) =>
+          !f.isExplicitUnitMention &&
+          typeof f.totalEur === 'number' &&
+          f.totalEur > 0 &&
+          (f.totalEur > 15 || f.count === 1)
       );
       if (nonExplicitFallback) {
         mealVouchersTotalEur = nonExplicitFallback.totalEur;
         mealVouchersCount = nonExplicitFallback.count;
         mealVoucherUnitEur = nonExplicitFallback.unitEur;
         code = nonExplicitFallback.code;
+      } else if (bestUnit) {
+        mealVoucherUnitEur = bestUnit;
       }
     }
   }
@@ -1793,7 +1833,7 @@ function extractBodyLineItemsFromLines(lines: string[]): WorkPayslipLineItem[] {
   const seenKey = new Set<string>();
 
   const headerFooterNoiseRx =
-    /\b(?:codice\s*fiscale|partita\s*iva|p\.?\s*iva|iban|abicab|via\s+|viale\s+|piazza\s+|pagina\s+\d|totale\s*competenze|totale\s*trattenute|totale\s*retributivo|netto\s*(?:a\s*pagare|da\s*pagare|in\s*busta|del\s*mese|cedolino)|imponibile\s*(?:inps|irpef|previdenzial|tfr|fiscale)|imp\.?\s*(?:prev\.?|inail|fisc\.?|lorda|ctr\.?\s*tfr)|ctr\.?\s*(?:prev|0,50%)|detraz\.?\s*(?:mese|prog|l\.?\s*dip|fam)|detr\.?\s*(?:l\.?\s*dip|fam|per\s*oneri)|lav\.?\s*dip\.?\s*\d|retr\.?\s*ut\.?\s*tfr|acc\.?\s*tfr|tfr\s*12\s*ap|progressiv|anno\s*precedente|ferie\s+a\.?\s*p\.?|rol\s+a\.?\s*p\.?|fondo\s*tfr|data\s*assunzione|data\s*nascita|data\s*scatti|pos\.?\s*inps|inail|sede\s*lavoro|matricola|periodo\s*di\s*paga|stampa\s*:?data|libro\s*unico|minimo\s+(?:[\d.,]+\s+)?scatti|versamento\s+in\s+c\/c|numerazione\s+unica)\b|^ccnl\b|\bccnl\s*:|^(?:ferie|p\.?\s*a\.?\s*r\.?|r\.?\s*o\.?\s*l\.?|ex[\s\-]*fest\.?)\s+[\d.,\-]+(?:\s+[\d.,\-]+){1,4}$/;
+    /\b(?:codice\s*fiscale|partita\s*iva|p\.?\s*iva|iban|abicab|via\s+|viale\s+|piazza\s+|pagina\s+\d|totaletotale|totale\s+totale|totale\s*competenze|totale\s*trattenute|totale\s*retributivo|netto\s*(?:a\s*pagare|da\s*pagare|in\s*busta|del\s*mese|cedolino)|imponibile\s*(?:inps|irpef|previdenzial|tfr|fiscale)|imp\.?\s*(?:prev\.?|inail|fisc\.?|lorda|ctr\.?\s*tfr)|ctr\.?\s*(?:prev|0,50%)|detraz\.?\s*(?:mese|prog|l\.?\s*dip|fam)|detr\.?\s*(?:l\.?\s*dip|fam|per\s*oneri)|lav\.?\s*dip\.?\s*\d+|n\.?\s*gg\.?\s*detr\.?|retr\.?\s*ut\.?\s*tfr|acc\.?\s*tfr|tfr\s*12\s*ap|progressiv|anno\s*precedente|ferie\s+a\.?\s*p\.?|rol\s+a\.?\s*p\.?|fondo\s*tfr|data\s*assunzione|data\s*nascita|data\s*scatti|pos\.?\s*inps|inail|sede\s*lavoro|matricola|periodo\s*di\s*paga|stampa\s*:?data|libro\s*unico|minimo\s+(?:[\d.,]+\s+)?scatti|versamento\s+in\s+c\/c|numerazione\s+unica)\b|^ccnl\b|\bccnl\s*:|^(?:ferie|p\.?\s*a\.?\s*r\.?|r\.?\s*o\.?\s*l\.?|ex[\s\-]*fest\.?)\s+[\d.,\-]+(?:\s+[\d.,\-]+){1,4}$/;
 
   const deductionRx =
     /\b(?:trattenut|ritenut|contribut[oi]|f\.?\s*a\.?\s*p\.?|inps|ivs|fpld|irpef|imposta\s*netta|cod\.?\s*1001|addiz(?:\.|ionale\b)|ad\.?\s*le\b|det\.?\s*ne\b|sindacal|fondo\s*est|metasalute|fondo\s*cometa|fonte|espero|perseo|fondo\s*credito|cassa\s*unica\s*credito|opera\s*(?:di\s*)?previdenza|ex[\s\-]*inpdap|ex[\s\-]*enam|cassa|mensa|acconto|pignorament|cessione|prestito|assegno\s*nucleo\s*tratt|solidariet|conguaglio\s*(?:debito|irpef)|imposta\s*sostitutiva|arr\.?\s*mese\s*preced)/;
@@ -1932,7 +1972,8 @@ function extractBodyLineItemsFromLines(lines: string[]): WorkPayslipLineItem[] {
     const trattenuteEur = isDeduction ? amountVal : undefined;
     const kind: WorkPayslipLineKind = isDeduction ? 'trattenuta' : 'competenza';
 
-    const dedupeKey = `${code || ''}|${description.toLowerCase()}|${competenzeEur ?? 0}|${trattenuteEur ?? 0}`;
+    const normDescKey = description.toLowerCase().replace(/\s+/g, '');
+    const dedupeKey = `${code || ''}|${normDescKey}|${competenzeEur ?? 0}|${trattenuteEur ?? 0}`;
     if (seenKey.has(dedupeKey)) continue;
     seenKey.add(dedupeKey);
 

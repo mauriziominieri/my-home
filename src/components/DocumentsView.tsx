@@ -2756,6 +2756,13 @@ export function DocumentsView({
       mimeType: doc.fileMime,
       sharePayload,
       readOnly,
+      isPayslip: isCedolinoDocument({
+        title: doc.title,
+        provider: doc.provider,
+        referenceCode: doc.referenceCode,
+        fileName: doc.fileName,
+        notes: doc.notes,
+      }),
     });
   }
 
@@ -2883,9 +2890,6 @@ export function DocumentsView({
     try {
       if (pendingDelete.type === 'document') {
         const target = pendingDelete.doc;
-        if (target.attachmentKey) {
-          await deleteVaultFile(target.attachmentKey);
-        }
         await onDeleteDocument(target.id);
         setStatusNotice(
           isFirestoreQuotaExceededActive()
@@ -5503,6 +5507,13 @@ export function DocumentsView({
             mimeType: doc.fileMime,
             sharePayload: buildDocumentSharePayload(doc),
             readOnly,
+            isPayslip: isCedolinoDocument({
+              title: doc.title,
+              provider: doc.provider,
+              referenceCode: doc.referenceCode,
+              fileName: doc.fileName,
+              notes: doc.notes,
+            }),
           });
         }}
         onDownloadRawDocument={(doc) =>
@@ -8575,6 +8586,13 @@ export function DocumentsView({
                     mimeType: doc.fileMime,
                     sharePayload: buildDocumentSharePayload(doc),
                     readOnly,
+                    isPayslip: isCedolinoDocument({
+                      title: doc.title,
+                      provider: doc.provider,
+                      referenceCode: doc.referenceCode,
+                      fileName: doc.fileName,
+                      notes: doc.notes,
+                    }),
                   });
                 }}
                 onDownloadDocument={(doc) =>
@@ -9084,6 +9102,13 @@ export function DocumentsView({
                                   ),
                                   mimeType: editingDoc.fileMime,
                                   sharePayload: existingSharePayload,
+                                  isPayslip: isCedolinoDocument({
+                                    title: editingDoc.title,
+                                    provider: editingDoc.provider,
+                                    referenceCode: editingDoc.referenceCode,
+                                    fileName: editingDoc.fileName,
+                                    notes: editingDoc.notes,
+                                  }),
                                 })
                               }
                               className="min-h-[46px] md:min-h-[40px] px-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors"
