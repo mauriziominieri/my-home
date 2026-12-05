@@ -89,6 +89,13 @@ export type GroceryArtKey =
   | 'ice_cream'
   | 'frozen'
   | 'paper'
+  | 'tape'
+  | 'glue'
+  | 'battery'
+  | 'bulb'
+  | 'tools'
+  | 'spray'
+  | 'socks'
   | 'hygiene'
   | 'sponge'
   | 'trash_bag'
@@ -105,7 +112,39 @@ interface GroceryProductArtProps {
 }
 
 const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
-  // Household, paper, hygiene & cleaning overrides first (prevents e.g. "acqua micellare", "latte detergente", "capsule lavatrice" collisions)
+  // DIY, tape, hardware & household overrides first (e.g. "scotch carta" must match tape before paper)
+  {
+    pattern: /\bpanna\s+(?:spray|montata|fresca|da\s+cucina)\b/,
+    key: 'cream',
+  },
+  {
+    pattern: /\b(calzin[io]?|calz[ae]|collant|fantasmin[io]|intimo|mutand\w*|boxer|canottier\w*|magliett\w*|t-?shirt)\b/,
+    key: 'socks',
+  },
+  {
+    pattern: /\b(spray|bombolett[ae]?|wd\s*-?40|svitol|lubrificant\w*|sbloccant\w*|insetticida)\b/,
+    key: 'spray',
+  },
+  {
+    pattern: /\b(scotch(?:\s+\w+)*|nastro(?:\s+(?:adesivo|carta|isolante|americano|pacchi|biadesivo))?|biadesivo|carta\s+gommata|mascheratura)\b/,
+    key: 'tape',
+  },
+  {
+    pattern: /\b(colla(?:\s+(?:stick|vinilica|a\s+caldo|rapida))?|supercolla|attack|vinavil|silicone|stucco)\b/,
+    key: 'glue',
+  },
+  {
+    pattern: /\b(pil[ae]|batteri[ae](?:\s+(?:aa|aaa|stilo|ministilo|bottone|9v))?|stilo|ministilo)\b/,
+    key: 'battery',
+  },
+  {
+    pattern: /\b(lampadin\w*|farett[io]|tubo\s+led)\b/,
+    key: 'bulb',
+  },
+  {
+    pattern: /\b(vit[ei]|chiod[io]|tassell[io]|cacciavit\w*|martell\w*|forbic[ei]|taglierin\w*|fascett[ae]|lucchett\w*)\b/,
+    key: 'tools',
+  },
   {
     pattern: /\b(carta\s+(?:igienica|da\s+forno|forno|assorbente|casa)|scottex|rotolon[ie]?|tovagliol[io]?|fazzolett[io]?|pellicol[ae]?|alluminio|stagnola)\b/,
     key: 'paper',
@@ -343,9 +382,10 @@ export function resolveGroceryArtKey(
       return 'meat';
     case 'Surgelati':
       return 'frozen';
-    case 'Dispensa':
     case 'Pasta, Riso & Pane':
       return 'pasta';
+    case 'Dispensa':
+      return 'pantry';
     case 'Condimenti & Dispensa':
       return 'salt';
     case 'Frutta & Verdura':
@@ -356,7 +396,6 @@ export function resolveGroceryArtKey(
     case 'Bevande & Acqua':
       return 'juice';
     case 'Casa & Altro':
-      return 'cleaning';
     default:
       return 'pantry';
   }
@@ -1432,6 +1471,81 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
         </>
       );
 
+    case 'tape':
+      return (
+        <>
+          {/* Scotch / masking / adhesive tape roll with peeled sticky tail */}
+          <path d="M18 29.5 L34.5 29.5 L33 25 L22 25 Z" fill="#fde047" stroke="#ca8a04" strokeWidth="1.1" strokeLinejoin="round" />
+          <circle cx="18" cy="19.5" r="11.2" fill="#facc15" stroke="#ca8a04" strokeWidth="1.2" />
+          <circle cx="18" cy="19.5" r="9.4" fill="#fef08a" />
+          <circle cx="18" cy="19.5" r="5" fill="#d97706" />
+          <circle cx="18" cy="19.5" r="3.4" fill="#f8fafc" stroke="#b45309" strokeWidth="0.9" />
+          <path d="M11.5 15 C13 12.5 15.5 11.5 18.5 11.5" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" fill="none" />
+        </>
+      );
+
+    case 'glue':
+      return (
+        <>
+          <path d="M18 6.5 L22 6.5 L23 12 L17 12 Z" fill="#f59e0b" />
+          <rect x="15.5" y="11.5" width="9" height="3" rx="1" fill="#d97706" />
+          <path d="M13 14.5 L27 14.5 L28 31.5 C28 33 26.8 34 25 34 L15 34 C13.2 34 12 33 12 31.5 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.2" />
+          <rect x="13.5" y="19.5" width="13" height="9" rx="1.5" fill="#ef4444" />
+          <circle cx="20" cy="24" r="2.1" fill="#fde047" />
+        </>
+      );
+
+    case 'battery':
+      return (
+        <>
+          <rect x="17" y="6" width="6" height="3" rx="1" fill="#94a3b8" />
+          <rect x="13" y="9" width="14" height="25" rx="2.5" fill="#1e293b" />
+          <rect x="13" y="9" width="14" height="9" rx="2" fill="#f59e0b" />
+          <path d="M20 11.5 L20 15.5 M18 13.5 L22 13.5" stroke="#1e293b" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M17.5 25 L22.5 25" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      );
+
+    case 'bulb':
+      return (
+        <>
+          <path d="M15.5 24 C12 21.5 10.5 18 10.5 14.5 C10.5 9.2 14.8 5.5 20 5.5 C25.2 5.5 29.5 9.2 29.5 14.5 C29.5 18 28 21.5 24.5 24 L23.8 27.5 L16.2 27.5 Z" fill="#fde047" stroke="#eab308" strokeWidth="1.2" />
+          <path d="M15.5 12 C14.5 14 14.8 16.5 16 18" stroke="#fef9c3" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+          <rect x="16" y="27.5" width="8" height="4.5" rx="1" fill="#94a3b8" />
+          <path d="M17.5 32 L22.5 32 L21.5 34.5 L18.5 34.5 Z" fill="#64748b" />
+        </>
+      );
+
+    case 'tools':
+      return (
+        <>
+          <path d="M25.5 8.5 C22.5 8.5 20.2 10.8 20.2 13.8 C20.2 14.5 20.4 15.2 20.6 15.8 L11 25.4 C9.6 26.8 9.6 29 11 30.4 C12.4 31.8 14.6 31.8 16 30.4 L25.6 20.8 C26.2 21 26.9 21.2 27.6 21.2 C30.6 21.2 32.8 18.8 32.8 15.8 C32.8 14.8 32.5 13.8 32 13 L28.5 16.5 L24.8 12.8 L28.3 9.3 C27.5 8.8 26.5 8.5 25.5 8.5 Z" fill="#64748b" stroke="#475569" strokeWidth="1.1" strokeLinejoin="round" />
+          <circle cx="13.5" cy="27.9" r="1.2" fill="#f8fafc" />
+        </>
+      );
+
+    case 'spray':
+      return (
+        <>
+          <rect x="13" y="9" width="7.5" height="4.5" rx="1.2" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1" />
+          <circle cx="18.5" cy="11.2" r="1.1" fill="#0284c7" />
+          <path d="M22.5 10 L26.5 8.2 M23 11.5 L28 11.5 M22.5 13 L26.5 14.8" stroke="#38bdf8" strokeWidth="1.7" strokeLinecap="round" />
+          <path d="M11 16 C11 14 13.5 13.2 16.8 13.2 C20.1 13.2 22.5 14 22.5 16 L22.5 32 C22.5 33.4 21.4 34.2 19.8 34.2 L13.7 34.2 C12.1 34.2 11 33.4 11 32 Z" fill="#0ea5e9" />
+          <rect x="12" y="19" width="9.5" height="9" rx="1.2" fill="#ffffff" opacity="0.92" />
+          <circle cx="16.8" cy="23.5" r="2.2" fill="#0284c7" />
+        </>
+      );
+
+    case 'socks':
+      return (
+        <>
+          <path d="M11 8.5 L18 8.5 L18 22.5 L24.2 26.5 C25.6 27.4 26 29.3 25 30.8 C24 32.3 22 32.6 20.5 31.7 L12.5 26.8 C11.4 26.1 11 25 11 23.6 Z" fill="#64748b" />
+          <rect x="11" y="8.5" width="7" height="3.2" rx="0.8" fill="#cbd5e1" />
+          <path d="M19 10 L26 10 L26 23.5 L31.8 27.3 C33.2 28.2 33.5 30.1 32.6 31.6 C31.6 33.1 29.6 33.4 28.1 32.5 L20.5 27.8 C19.4 27.1 19 26 19 24.6 Z" fill="#3b82f6" />
+          <rect x="19" y="10" width="7" height="3.2" rx="0.8" fill="#93c5fd" />
+        </>
+      );
+
     case 'hygiene':
       return (
         <>
@@ -1494,10 +1608,14 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
     default:
       return (
         <>
-          <path d="M14 14 L20 8.5 L26 14" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-          <path d="M9 15 L31 15 L28.5 31 C28.2 32.5 27 33.5 25.5 33.5 L14.5 33.5 C13 33.5 11.8 32.5 11.5 31 Z" fill="#34d399" />
-          <rect x="8" y="13.5" width="24" height="3.5" rx="1.7" fill="#059669" />
-          <path d="M16 20 L16 28.5 M20 20 L20 28.5 M24 20 L24 28.5" stroke="#ecfdf5" strokeWidth="1.8" strokeLinecap="round" />
+          {/* Clean universal shopping bag icon for any generic or uncategorized item */}
+          <path d="M15 14.5 C15 9.2 17 6.8 20 6.8 C23 6.8 25 9.2 25 14.5" stroke="#64748b" strokeWidth="2.3" strokeLinecap="round" fill="none" />
+          <path d="M9.5 13 L30.5 13 L32 31 C32.2 32.9 30.8 34.5 28.8 34.5 L11.2 34.5 C9.2 34.5 7.8 32.9 8 31 Z" fill="#64748b" />
+          <rect x="9.5" y="13" width="21" height="4.2" rx="1.2" fill="#475569" />
+          <circle cx="15" cy="15.1" r="1.1" fill="#e2e8f0" />
+          <circle cx="25" cy="15.1" r="1.1" fill="#e2e8f0" />
+          <rect x="14.5" y="21.5" width="11" height="7" rx="2" fill="#f8fafc" />
+          <circle cx="20" cy="25" r="1.6" fill="#0ea5e9" />
         </>
       );
   }
@@ -1519,7 +1637,7 @@ export function GroceryProductArt({
       viewBox="0 0 40 40"
       aria-hidden="true"
       className={`${className} shrink-0 select-none pointer-events-none transition-opacity ${
-        muted ? 'opacity-80' : 'opacity-100'
+        muted ? 'opacity-70 saturate-[0.75]' : 'opacity-100'
       }`}
     >
       {renderArtVector(artKey, isWholeGrain)}

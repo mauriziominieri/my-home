@@ -424,6 +424,8 @@ export interface GroceryProduct {
   priceMd: number | null;
   priceConad: number | null;
   inShoppingList: boolean;
+  nonFood?: boolean;
+  buyPlace?: string;
   notes?: string;
   photoDataUrl?: string;
 }

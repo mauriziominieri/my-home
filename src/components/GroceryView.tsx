@@ -42,7 +42,13 @@ import {
   SpesaCloudEvent,
 } from '../utils/carGroceryStore';
 import { compressGroceryPhotoToDataUrl } from '../utils/groceryPhoto';
-import { runSmartGrocerySearch } from '../utils/grocerySmartSearch';
+import {
+  areGroceryNamesEquivalent,
+  formatGroceryProductName,
+  inferNonFoodDefaults,
+  runSmartGrocerySearch,
+  SmartSuggestionItem,
+} from '../utils/grocerySmartSearch';
 import { triggerHaptic } from '../utils/haptics';
 import {
   EnableSpesaPushResult,
@@ -82,7 +88,7 @@ export interface RecentRemovedGroceryEntry {
   removedAt: number;
 }
 
-export type GroceryPriceFilterMode = 'all' | 'no_prices' | 'missing_any';
+export type GroceryPriceFilterMode = 'all' | 'no_prices' | 'missing_any' | 'non_food';
 
 export interface GroceryUndoBanner {
   actionId: string;
@@ -386,9 +392,10 @@ function inferGroceryCategory(rawName: string): string | null {
     return 'Dispensa';
   }
   if (
-    /(detersiv|sapone|shampoo|bagnoschiuma|dentifricio|spazzolin|carta igienica|scottex|rotoloni|tovaglioli|fazzoletti|spugn|sacch|spazzatura|candeggina|ammorbidente|lavastoviglie|brillantante|pellicola|alluminio|carta forno|deodorante)/.test(
+    /(detersiv|sapone|shampoo|bagnoschiuma|dentifricio|spazzolin|carta igienica|scottex|rotoloni|tovaglioli|fazzoletti|spugn|sacch|spazzatura|candeggina|ammorbidente|lavastoviglie|brillantante|pellicola|alluminio|carta forno|deodorante|scotch|nastro|biadesivo|mascheratura|carta gommata|colla|attack|vinavil|silicone|lampadin\w*|forbic[ei]|taglierin\w*|fascett[ae]|accendin\w*|calzin[io]?|calz[ae]|collant|fantasmin[io]|intimo|mutand\w*|boxer|canottier\w*|magliett\w*|t-?shirt|spray|bombolett\w*|wd\s*-?40|svitol|lubrificant\w*|sbloccant\w*|insetticida|ombrell\w*|cav[oi]\s+usb|caricabatter\w*|adattator\w*|prolung\w*|multipres\w*)/.test(
       t
-    )
+    ) ||
+    /\b(pil[ae]|batteri[ae]|vit[ei]|chiod[io]|tassell[io])\b/.test(t)
   ) {
     return 'Casa & Altro';
   }
@@ -641,7 +648,77 @@ export function GroceryView({
   const [formFocusTarget, setFormFocusTarget] = useState<'notes' | 'price'>('notes');
 
   type SortKey = 'name' | 'category' | 'ins' | 'md' | 'conad' | 'saving';
-  const [sort, setSort] = useState<SortState<SortKey>>({ key: 'name', dir: 'asc' });
+  const [sort, setSort] = useState<SortState<SortKey>>(() => {
+    if (typeof window === 'undefined') return { key: 'name', dir: 'asc' };
+    try {
+      const raw = window.localStorage.getItem('myhome_grocery_sort_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<SortState<SortKey>>;
+        const validKeys: SortKey[] = ['name', 'category', 'ins', 'md', 'conad', 'saving'];
+        if (
+          parsed.key &&
+          validKeys.includes(parsed.key) &&
+          (parsed.dir === 'asc' || parsed.dir === 'desc')
+        ) {
+          return { key: parsed.key, dir: parsed.dir };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { key: 'name', dir: 'asc' };
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('myhome_grocery_sort_v1', JSON.stringify(sort));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sort]);
+
+  function compareByGrocerySort(a: GroceryProduct, b: GroceryProduct): number {
+    if (sort.key === 'saving') {
+      const bestA = getBestSupermarkets(a);
+      const bestB = getBestSupermarkets(b);
+      if (bestStoreFilter !== 'all' && bestA.dealTier !== bestB.dealTier) {
+        return sort.dir === 'desc'
+          ? bestB.dealTier - bestA.dealTier
+          : bestA.dealTier - bestB.dealTier;
+      }
+      const primaryMetricA =
+        bestStoreFilter !== 'all' ? bestA.savingVsNextEur : bestA.savingEur;
+      const primaryMetricB =
+        bestStoreFilter !== 'all' ? bestB.savingVsNextEur : bestB.savingEur;
+      const diff = compareSortValues(primaryMetricA, primaryMetricB, sort.dir);
+      if (diff !== 0) return diff;
+      const pctDiff = compareSortValues(bestA.savingVsNextPct, bestB.savingVsNextPct, sort.dir);
+      if (pctDiff !== 0) return pctDiff;
+      return compareSortValues(a.name, b.name, 'asc');
+    }
+
+    switch (sort.key) {
+      case 'name':
+        return compareSortValues(a.name, b.name, sort.dir);
+      case 'category': {
+        const catDiff = compareSortValues(a.category, b.category, sort.dir);
+        return catDiff !== 0 ? catDiff : compareSortValues(a.name, b.name, 'asc');
+      }
+      case 'ins': {
+        const diff = compareSortValues(a.priceIns, b.priceIns, sort.dir);
+        return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
+      }
+      case 'md': {
+        const diff = compareSortValues(a.priceMd, b.priceMd, sort.dir);
+        return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
+      }
+      case 'conad': {
+        const diff = compareSortValues(a.priceConad, b.priceConad, sort.dir);
+        return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
+      }
+    }
+  }
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -659,6 +736,9 @@ export function GroceryView({
   const [priceMd, setPriceMd] = useState('');
   const [priceConad, setPriceConad] = useState('');
   const [inShoppingList, setInShoppingList] = useState(true);
+  const [nonFood, setNonFood] = useState(false);
+  const [nonFoodManuallyPicked, setNonFoodManuallyPicked] = useState(false);
+  const [buyPlace, setBuyPlace] = useState('');
   const [notes, setNotes] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
   const [photoLoading, setPhotoLoading] = useState(false);
@@ -1161,6 +1241,9 @@ export function GroceryView({
     setPriceMd('');
     setPriceConad('');
     setInShoppingList(true);
+    setNonFood(false);
+    setNonFoodManuallyPicked(false);
+    setBuyPlace('');
     setNotes('');
     setPhotoDataUrl(undefined);
     setPhotoLoading(false);
@@ -1322,6 +1405,17 @@ export function GroceryView({
         setCategoryAutoDetected(false);
       }
     }
+    if (!editingId && !nonFoodManuallyPicked) {
+      const nf = inferNonFoodDefaults(nextName);
+      if (nf.nonFood) {
+        setNonFood(true);
+        setBuyPlace((prev) => prev || nf.defaultPlace);
+        setUnit((prev) => (prev === '1 kg' ? 'al pezzo' : prev));
+      } else {
+        setNonFood(false);
+        setBuyPlace('');
+      }
+    }
   }
 
   function openNewForm() {
@@ -1334,10 +1428,18 @@ export function GroceryView({
   function openNewFormWithPrefill(prefillName: string, quickId?: string) {
     resetForm();
     setFormFocusTarget('price');
+    const quickSource = quickId
+      ? localListRef.current.quickItems.find((q) => q.id === quickId)
+      : undefined;
     if (quickId) setPromotingQuickId(quickId);
-    const cleaned = prefillName.trim().slice(0, 80);
+    const cleaned = formatGroceryProductName(prefillName);
     if (cleaned) {
       handleNameChange(cleaned);
+    }
+    if (quickSource?.nonFood) {
+      setNonFood(true);
+      setBuyPlace(quickSource.buyPlace || 'Dove capita');
+      setUnit('al pezzo');
     }
     setFormPlayEnterAnim(true);
     setShowForm(true);
@@ -1361,6 +1463,9 @@ export function GroceryView({
     setPriceMd(item.priceMd !== null ? item.priceMd.toFixed(2).replace('.', ',') : '');
     setPriceConad(item.priceConad !== null ? item.priceConad.toFixed(2).replace('.', ',') : '');
     setInShoppingList(item.inShoppingList);
+    setNonFood(Boolean(item.nonFood));
+    setNonFoodManuallyPicked(true);
+    setBuyPlace(item.buyPlace || '');
     setNotes(item.notes || '');
     setPhotoDataUrl(item.photoDataUrl);
     setPhotoLoading(false);
@@ -1398,8 +1503,9 @@ export function GroceryView({
       const finalCategory = categoryManuallyPicked
         ? category.trim() || inferred || 'Dispensa'
         : inferred || category.trim() || 'Dispensa';
+      const cleanedPlace = buyPlace.replace(/[|:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
       const nextCatalogPayload: Omit<GroceryProduct, 'id'> = {
-        name: name.trim().slice(0, 80),
+        name: formatGroceryProductName(name),
         category: finalCategory,
         unit: unit.trim() || '1 kg',
         priceIns: parseOptionalPrice(priceIns),
@@ -1409,6 +1515,8 @@ export function GroceryView({
         inShoppingList: editingId
           ? (products.find((p) => p.id === editingId)?.inShoppingList ?? false)
           : false,
+        nonFood: nonFood || undefined,
+        buyPlace: nonFood ? cleanedPlace || 'Dove capita' : cleanedPlace || undefined,
         notes: notes.trim().slice(0, 240) || undefined,
         photoDataUrl: photoDataUrl || undefined,
       };
@@ -1423,6 +1531,8 @@ export function GroceryView({
           prevRaw.priceIns !== nextCatalogPayload.priceIns ||
           prevRaw.priceMd !== nextCatalogPayload.priceMd ||
           prevRaw.priceConad !== nextCatalogPayload.priceConad ||
+          Boolean(prevRaw.nonFood) !== Boolean(nextCatalogPayload.nonFood) ||
+          (prevRaw.buyPlace || '') !== (nextCatalogPayload.buyPlace || '') ||
           (prevRaw.notes || '') !== (nextCatalogPayload.notes || '') ||
           (prevRaw.photoDataUrl || '') !== (nextCatalogPayload.photoDataUrl || '');
 
@@ -1579,37 +1689,32 @@ export function GroceryView({
 
   const offListCatalogItems = useMemo(() => {
     const q = normalizeQuickNameKey(quickAddText);
-    const counts = localList.purchaseCounts || {};
-    const lastMap = localList.lastBoughtAt || {};
     return effectiveProducts
       .filter((p) => !p.inShoppingList && (!q || normalizeQuickNameKey(p.name).includes(q)))
-      .sort((a, b) => {
-        const cA = counts[a.id] ?? 0;
-        const cB = counts[b.id] ?? 0;
-        if (cB !== cA) return cB - cA;
-        const lA = lastMap[a.id] ?? 0;
-        const lB = lastMap[b.id] ?? 0;
-        if (lB !== lA) return lB - lA;
-        return compareSortValues(a.name, b.name, 'asc');
-      });
-  }, [effectiveProducts, quickAddText, localList.purchaseCounts, localList.lastBoughtAt]);
+      .sort((a, b) => compareByGrocerySort(a, b));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveProducts, quickAddText, sort, bestStoreFilter]);
 
   const quickMatches = useMemo(() => {
     const raw = quickAddText.trim();
     if (!raw) {
       return {
         matches: [] as GroceryProduct[],
+        suggestions: [] as SmartSuggestionItem[],
         exactMatch: null as GroceryProduct | null,
+        exactQuickMatch: null as QuickGroceryItem | null,
         guessedCategory: 'Dispensa',
       };
     }
-    const res = runSmartGrocerySearch(effectiveProducts, [], raw);
+    const res = runSmartGrocerySearch(effectiveProducts, localList.quickItems, raw);
     return {
       matches: res.catalogMatches.slice(0, 6).map((entry) => entry.product),
+      suggestions: res.suggestions.slice(0, 6),
       exactMatch: res.exactCatalogMatch,
+      exactQuickMatch: res.exactQuickMatch,
       guessedCategory: inferGroceryCategory(raw) || 'Dispensa',
     };
-  }, [effectiveProducts, quickAddText]);
+  }, [effectiveProducts, localList.quickItems, quickAddText]);
 
   function ensureInShoppingList(item: GroceryProduct) {
     if (readOnly) return;
@@ -1650,32 +1755,38 @@ export function GroceryView({
   }
 
   function addQuickItemByName(rawName: string): boolean {
-    const trimmed = rawName.trim().slice(0, 80);
-    if (!trimmed || readOnly) return false;
+    const formatted = formatGroceryProductName(rawName);
+    if (!formatted || readOnly) return false;
 
-    const qNorm = normalizeQuickNameKey(trimmed);
-    const exactCatalog = effectiveProducts.find(
-      (p) => normalizeQuickNameKey(p.name) === qNorm
-    );
-    if (exactCatalog) {
-      ensureInShoppingList(exactCatalog);
+    const qNorm = normalizeQuickNameKey(formatted);
+    const matchedCatalog =
+      effectiveProducts.find((p) => normalizeQuickNameKey(p.name) === qNorm) ||
+      effectiveProducts.find((p) => areGroceryNamesEquivalent(p.name, formatted));
+    if (matchedCatalog) {
+      ensureInShoppingList(matchedCatalog);
       return true;
     }
 
-    const existingQuick = localListRef.current.quickItems.find(
-      (item) => normalizeQuickNameKey(item.name) === qNorm
-    );
+    const existingQuick =
+      localListRef.current.quickItems.find(
+        (item) => normalizeQuickNameKey(item.name) === qNorm
+      ) ||
+      localListRef.current.quickItems.find((item) =>
+        areGroceryNamesEquivalent(item.name, formatted)
+      );
     if (existingQuick) {
       notifyQuick(`${existingQuick.name} è già nella lista`);
       return true;
     }
 
+    const nf = inferNonFoodDefaults(formatted);
     const newQuick: QuickGroceryItem = {
       id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      name: trimmed,
-      category: inferGroceryCategory(trimmed) || 'Dispensa',
+      name: formatted,
+      category: inferGroceryCategory(formatted) || 'Dispensa',
+      ...(nf.nonFood ? { nonFood: true, buyPlace: nf.defaultPlace, unit: 'al pezzo' } : {}),
     };
-    recordLocalEvent('added', [trimmed]);
+    recordLocalEvent('added', [formatted]);
     removeFromRecentRemoved(
       (r) => !(r.kind === 'quick' && normalizeQuickNameKey(r.name) === qNorm)
     );
@@ -1683,7 +1794,7 @@ export function GroceryView({
       ids: prev.ids,
       quickItems: [newQuick, ...prev.quickItems],
     }));
-    notifyQuick(`${trimmed} aggiunto alla lista`);
+    notifyQuick(`${formatted} aggiunto alla lista`);
     return true;
   }
 
@@ -1965,7 +2076,7 @@ export function GroceryView({
   const noPricesCount = useMemo(
     () =>
       effectiveProducts.filter(
-        (p) => p.priceIns === null && p.priceMd === null && p.priceConad === null
+        (p) => !p.nonFood && p.priceIns === null && p.priceMd === null && p.priceConad === null
       ).length,
     [effectiveProducts]
   );
@@ -1973,12 +2084,18 @@ export function GroceryView({
   const missingAnyPricesCount = useMemo(
     () =>
       effectiveProducts.filter((p) => {
+        if (p.nonFood) return false;
         if (bestStoreFilter !== 'all') {
           return getStorePrice(p, bestStoreFilter) === null;
         }
         return p.priceIns === null || p.priceMd === null || p.priceConad === null;
       }).length,
     [effectiveProducts, bestStoreFilter]
+  );
+
+  const nonFoodCount = useMemo(
+    () => effectiveProducts.filter((p) => Boolean(p.nonFood)).length,
+    [effectiveProducts]
   );
 
   const hasActiveFilters =
@@ -2070,13 +2187,16 @@ export function GroceryView({
         if (onlyShoppingList && !p.inShoppingList) return false;
         if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
         if (priceFilter === 'no_prices') {
-          if (p.priceIns !== null || p.priceMd !== null || p.priceConad !== null) return false;
+          if (p.nonFood || p.priceIns !== null || p.priceMd !== null || p.priceConad !== null) return false;
         } else if (priceFilter === 'missing_any') {
+          if (p.nonFood) return false;
           if (bestStoreFilter !== 'all') {
             if (getStorePrice(p, bestStoreFilter) !== null) return false;
           } else if (p.priceIns !== null && p.priceMd !== null && p.priceConad !== null) {
             return false;
           }
+        } else if (priceFilter === 'non_food') {
+          if (!p.nonFood) return false;
         }
         if (smartCatalogMatchIds && !smartCatalogMatchIds.has(p.id)) return false;
         return true;
@@ -2096,45 +2216,7 @@ export function GroceryView({
           }
         }
 
-        if (sort.key === 'saving') {
-          const bestA = getBestSupermarkets(a);
-          const bestB = getBestSupermarkets(b);
-          if (bestStoreFilter !== 'all' && bestA.dealTier !== bestB.dealTier) {
-            return sort.dir === 'desc'
-              ? bestB.dealTier - bestA.dealTier
-              : bestA.dealTier - bestB.dealTier;
-          }
-          const primaryMetricA =
-            bestStoreFilter !== 'all' ? bestA.savingVsNextEur : bestA.savingEur;
-          const primaryMetricB =
-            bestStoreFilter !== 'all' ? bestB.savingVsNextEur : bestB.savingEur;
-          const diff = compareSortValues(primaryMetricA, primaryMetricB, sort.dir);
-          if (diff !== 0) return diff;
-          const pctDiff = compareSortValues(bestA.savingVsNextPct, bestB.savingVsNextPct, sort.dir);
-          if (pctDiff !== 0) return pctDiff;
-          return compareSortValues(a.name, b.name, 'asc');
-        }
-
-        switch (sort.key) {
-          case 'name':
-            return compareSortValues(a.name, b.name, sort.dir);
-          case 'category': {
-            const catDiff = compareSortValues(a.category, b.category, sort.dir);
-            return catDiff !== 0 ? catDiff : compareSortValues(a.name, b.name, 'asc');
-          }
-          case 'ins': {
-            const diff = compareSortValues(a.priceIns, b.priceIns, sort.dir);
-            return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
-          }
-          case 'md': {
-            const diff = compareSortValues(a.priceMd, b.priceMd, sort.dir);
-            return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
-          }
-          case 'conad': {
-            const diff = compareSortValues(a.priceConad, b.priceConad, sort.dir);
-            return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
-          }
-        }
+        return compareByGrocerySort(a, b);
       });
   }, [effectiveProducts, onlyShoppingList, selectedCategory, priceFilter, bestStoreFilter, smartCatalogMatchIds, sort]);
 
@@ -2392,6 +2474,7 @@ export function GroceryView({
         onChangePriceFilter={setPriceFilter}
         noPricesCount={noPricesCount}
         missingAnyPricesCount={missingAnyPricesCount}
+        nonFoodCount={nonFoodCount}
         onlyShoppingList={onlyShoppingList}
         onToggleOnlyShoppingList={() => setOnlyShoppingList((v) => !v)}
         sortSelectValue={sortSelectValue}
@@ -2780,15 +2863,24 @@ export function GroceryView({
                     }}
                     className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left bg-slate-50 hover:bg-slate-100 dark:bg-slate-950/70 dark:hover:bg-slate-800/70 transition-colors"
                   >
-                    <div className="min-w-0 flex-1">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        {match.name}
-                      </span>
-                      {(customUnit || bestLabel) && (
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-2">
-                          {[customUnit, bestLabel].filter(Boolean).join(' · ')}
+                    <div className="min-w-0 flex-1 flex items-center gap-2">
+                      <GroceryProductArt
+                        name={match.name}
+                        category={match.category}
+                        notes={match.notes}
+                        className="w-6 h-6"
+                        muted={!match.inShoppingList}
+                      />
+                      <div className="min-w-0 flex-1 truncate">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {match.name}
                         </span>
-                      )}
+                        {(customUnit || bestLabel) && (
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-2">
+                            {[customUnit, bestLabel].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <span
                       className={`text-xs font-semibold shrink-0 inline-flex items-center gap-1 ${
@@ -2813,7 +2905,62 @@ export function GroceryView({
                 );
               })}
 
-              {!quickMatches.exactMatch && (
+              {quickMatches.suggestions.length > 0 && (
+                <div className="pt-1 space-y-1">
+                  <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
+                    <Sparkles className="w-3 h-3 text-amber-500" />
+                    <span>Suggerimenti intelligenti</span>
+                  </div>
+                  {quickMatches.suggestions.map((sug) => (
+                    <div
+                      key={sug.name}
+                      className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!addQuickItemByName(sug.name)) return;
+                          setQuickAddText('');
+                          quickAddInputRef.current?.focus();
+                        }}
+                        className="min-w-0 flex-1 flex items-center gap-2 text-left hover:opacity-90"
+                      >
+                        <GroceryProductArt
+                          name={sug.name}
+                          category={sug.category}
+                          className="w-6 h-6"
+                        />
+                        <div className="min-w-0 flex-1 truncate">
+                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            {sug.name}
+                          </span>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-2">
+                            {sug.category} · lista temporanea
+                          </span>
+                        </div>
+                        <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0 inline-flex items-center gap-1">
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Lista</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openNewFormWithPrefill(sug.name)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+                      >
+                        + Catalogo
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!quickMatches.exactMatch &&
+                !quickMatches.exactQuickMatch &&
+                !quickMatches.suggestions.some(
+                  (s) =>
+                    normalizeQuickNameKey(s.name) === normalizeQuickNameKey(quickAddText)
+                ) && (
                 <div className="flex items-center gap-2 pt-0.5">
                   <button
                     type="button"
@@ -2822,7 +2969,7 @@ export function GroceryView({
                   >
                     <div className="min-w-0">
                       <span className="text-xs font-bold text-emerald-800 dark:text-emerald-200">
-                        Aggiungi &quot;{quickAddText.trim()}&quot; solo in lista
+                        Aggiungi &quot;{formatGroceryProductName(quickAddText)}&quot; nella lista temporanea
                       </span>
                       <span className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 ml-2">
                         · {quickMatches.guessedCategory} · sync live
@@ -2832,7 +2979,7 @@ export function GroceryView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => openNewFormWithPrefill(quickAddText.trim())}
+                    onClick={() => openNewFormWithPrefill(formatGroceryProductName(quickAddText))}
                     className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
                   >
                     + Nel catalogo
@@ -2866,7 +3013,7 @@ export function GroceryView({
                         key={item.id}
                         type="button"
                         onClick={() => ensureInShoppingList(item)}
-                        className="min-h-[48px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/90 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-slate-950/70 dark:hover:bg-emerald-950/35 dark:hover:border-emerald-500/40 text-left flex items-center justify-between gap-1.5 transition-colors active:scale-[0.98]"
+                        className="min-h-[48px] px-2.5 py-2 rounded-xl border-[1.5px] border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/75 hover:bg-emerald-50 hover:border-solid hover:border-emerald-300 dark:bg-slate-950/45 dark:hover:bg-emerald-950/35 dark:hover:border-emerald-500/40 text-left flex items-center justify-between gap-1.5 transition-all active:scale-[0.98]"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -2931,11 +3078,11 @@ export function GroceryView({
 
       {filteredQuickItems.length > 0 && (
         <section className="bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-3 sm:p-3.5 space-y-2">
-          <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-            <span>Voci rapide da comprare ({filteredQuickItems.length}) · solo in lista</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+            <span>Lista temporanea da comprare ({filteredQuickItems.length})</span>
             {!readOnly && (
-              <span className="font-normal normal-case text-emerald-700/80 dark:text-emerald-300/80">
-                Tocca per segnare preso
+              <span className="font-normal normal-case text-emerald-700/85 dark:text-emerald-300/85">
+                Spariscono al check · clicca &quot;Salva nel catalogo&quot; per renderli permanenti
               </span>
             )}
           </div>
@@ -2961,7 +3108,7 @@ export function GroceryView({
                       {qItem.name}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {qItem.category}
+                      {qItem.nonFood ? `${qItem.buyPlace || 'Dove capita'} · ${qItem.category}` : qItem.category}
                     </div>
                   </div>
                 </button>
@@ -2969,10 +3116,10 @@ export function GroceryView({
                   <button
                     type="button"
                     onClick={() => openNewFormWithPrefill(qItem.name, qItem.id)}
-                    title="Aggiungi i prezzi e salva nel catalogo"
-                    className="min-h-[34px] px-2 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/15 rounded-lg whitespace-nowrap shrink-0"
+                    title="Apri scheda e clicca Salva prodotto per salvarlo nel catalogo"
+                    className="min-h-[34px] px-2.5 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-50/80 hover:bg-sky-100 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 border border-sky-200/70 dark:border-sky-500/30 rounded-lg whitespace-nowrap shrink-0"
                   >
-                    + Prezzi
+                    Salva nel catalogo
                   </button>
                 )}
               </div>
@@ -3024,8 +3171,8 @@ export function GroceryView({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={
                 bestStoreFilter !== 'all'
-                  ? `Cerca prodotto (evidenzia ${SUPERMARKET_META[bestStoreFilter].label})...`
-                  : 'Cerca prodotto alimentare...'
+                  ? `Cerca articolo (evidenzia ${SUPERMARKET_META[bestStoreFilter].label})...`
+                  : 'Cerca prodotto o articolo...'
               }
               className="w-full h-11 sm:h-[38px] pl-10 pr-10 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
             />
@@ -3094,6 +3241,7 @@ export function GroceryView({
                   ? `Senza prezzo ${SUPERMARKET_META[bestStoreFilter].label} (${missingAnyPricesCount})`
                   : `Prezzi incompleti (${missingAnyPricesCount})`}
               </option>
+              <option value="non_food">Non alimentari / Dove capita ({nonFoodCount})</option>
             </select>
 
             <select
@@ -3397,14 +3545,15 @@ export function GroceryView({
                         </tr>
                       )}
                       <tr
-                        className={`transition-opacity ${
-                          bestStoreFilter !== 'all' &&
-                          item.inShoppingList &&
-                          best.bestIds.includes(bestStoreFilter)
-                            ? `${SUPERMARKET_META[bestStoreFilter].cardTintActiveClass} hover:opacity-100`
-                            : bestStoreFilter !== 'all' && item.inShoppingList
-                              ? 'opacity-65 hover:opacity-100 hover:bg-slate-50 dark:hover:bg-slate-800/30'
-                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/30'
+                        className={`transition-all ${
+                          !item.inShoppingList
+                            ? 'bg-slate-50/45 dark:bg-slate-950/25 opacity-80 hover:opacity-100 hover:bg-slate-100/70 dark:hover:bg-slate-800/35'
+                            : bestStoreFilter !== 'all' &&
+                                best.bestIds.includes(bestStoreFilter)
+                              ? `${SUPERMARKET_META[bestStoreFilter].cardTintActiveClass} hover:opacity-100`
+                              : bestStoreFilter !== 'all'
+                                ? 'opacity-70 hover:opacity-100 hover:bg-slate-50 dark:hover:bg-slate-800/30'
+                                : 'bg-emerald-50/25 dark:bg-emerald-950/10 hover:bg-emerald-50/55 dark:hover:bg-emerald-950/20'
                         }`}
                       >
                         <td className="px-3 py-2.5 text-center">
@@ -3419,19 +3568,23 @@ export function GroceryView({
                                   ? 'Segna come preso / rimuovi dalla lista'
                                   : 'Aggiungi alla lista da comprare'
                             }
-                            className={`p-1.5 rounded-lg transition-colors ${
+                            className={`p-1.5 rounded-lg transition-all ${
                               readOnly ? 'cursor-default opacity-80' : ''
                             } ${
                               item.inShoppingList
                                 ? readOnly
                                   ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/15'
+                                  : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20'
                                 : readOnly
-                                  ? 'text-slate-400 dark:text-slate-600'
-                                  : 'text-slate-400 dark:text-slate-600 hover:text-slate-700 dark:hover:text-slate-300'
+                                  ? 'border border-dashed border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-600'
+                                  : 'border border-dashed border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-300'
                             }`}
                           >
-                            <CheckCircle2 className="w-4 h-4" />
+                            {item.inShoppingList ? (
+                              <CheckCircle2 className="w-4 h-4" />
+                            ) : (
+                              <Plus className="w-4 h-4" />
+                            )}
                           </button>
                         </td>
                         <td className="px-3 py-2.5">
@@ -3441,6 +3594,7 @@ export function GroceryView({
                               category={item.category}
                               notes={item.notes}
                               className="w-7 h-7"
+                              muted={!item.inShoppingList}
                             />
                             {item.photoDataUrl && (
                               <button
@@ -3462,12 +3616,16 @@ export function GroceryView({
                               </button>
                             )}
                             <div className="min-w-0">
-                              <div className="font-semibold text-slate-900 dark:text-slate-100">
-                                {item.name}
+                              <div className="font-semibold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-1.5">
+                                <span>{item.name}</span>
                                 {formatCustomUnit(item.unit) && (
                                   <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
-                                    {' '}
                                     ({formatCustomUnit(item.unit)})
+                                  </span>
+                                )}
+                                {item.nonFood && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                    {item.buyPlace || 'Dove capita'}
                                   </span>
                                 )}
                               </div>
@@ -3517,6 +3675,10 @@ export function GroceryView({
                                 </span>
                               )}
                             </div>
+                          ) : item.nonFood ? (
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              {item.buyPlace || 'Dove capita'}
+                            </span>
                           ) : (
                             <span className="text-slate-400 dark:text-slate-600">—</span>
                           )}
@@ -3601,7 +3763,7 @@ export function GroceryView({
               <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden" />
               <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                 <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                  {editingId ? 'Modifica prodotto alimentare' : 'Nuovo prodotto alimentare'}
+                  {editingId ? 'Modifica prodotto' : 'Nuovo prodotto'}
                 </h3>
                 <button
                   type="button"
@@ -3622,6 +3784,13 @@ export function GroceryView({
               onTouchCancel={handleFormSwipeEnd}
               className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-3.5 text-xs touch-pan-y"
             >
+              {!editingId && promotingQuickId && (
+                <div className="rounded-xl border border-sky-200 dark:border-sky-500/35 bg-sky-50/90 dark:bg-sky-950/35 px-3 py-2 text-[11.5px] leading-snug text-sky-900 dark:text-sky-100">
+                  <strong>Lista temporanea:</strong> questo articolo è solo nella lista temporanea. Se vuoi salvarlo nel catalogo permanente, premi{' '}
+                  <strong className="text-emerald-700 dark:text-emerald-300">Salva prodotto</strong> qui sotto.
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1 sm:col-span-2">
                   <span className="text-slate-600 dark:text-slate-400 font-medium">
@@ -3734,10 +3903,94 @@ export function GroceryView({
                 </div>
               </div>
 
+              {/* Tipo prodotto / Dove si compra */}
+              <div className="space-y-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
+                <span className="block text-slate-600 dark:text-slate-400 font-medium">
+                  Dove si compra
+                </span>
+                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Dove si compra">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNonFood(false);
+                      setNonFoodManuallyPicked(true);
+                    }}
+                    aria-pressed={!nonFood}
+                    className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition-colors ${
+                      !nonFood
+                        ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-400 dark:text-slate-950 dark:border-emerald-400'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800'
+                    }`}
+                  >
+                    IN&apos;S · MD · CONAD
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNonFood(true);
+                      setNonFoodManuallyPicked(true);
+                      setBuyPlace((prev) => prev || 'Dove capita');
+                      setUnit((prev) => (prev === '1 kg' ? 'al pezzo' : prev));
+                    }}
+                    aria-pressed={nonFood}
+                    className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition-colors ${
+                      nonFood
+                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800'
+                    }`}
+                  >
+                    Non alim. / Dove capita
+                  </button>
+                </div>
+
+                {nonFood && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          'Dove capita',
+                          'Ferramenta / Brico',
+                          'Amazon',
+                          'Tigotà',
+                          'Action',
+                          'Farmacia',
+                        ] as const
+                      ).map((place) => {
+                        const active = (buyPlace || 'Dove capita') === place;
+                        return (
+                          <button
+                            key={place}
+                            type="button"
+                            onClick={() => setBuyPlace(place)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                              active
+                                ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {place}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={buyPlace}
+                      onChange={(e) => setBuyPlace(e.target.value)}
+                      placeholder="Oppure scrivi negozio (es. IKEA, Decathlon, MD)..."
+                      className="w-full min-h-[40px] sm:min-h-0 px-3 py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                )}
+              </div>
+
               {/* 3-Column Supermarket Price Inputs */}
               <div className="space-y-1.5">
                 <div className="text-slate-600 dark:text-slate-400 font-medium">
-                  Prezzi (€/{isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — lascia vuoto se assente
+                  {nonFood
+                    ? `Prezzi supermercato opzionali (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — es. se li trovi da MD`
+                    : `Prezzi (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — lascia vuoto se assente`}
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <label className="space-y-1">

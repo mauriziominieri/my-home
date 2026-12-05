@@ -592,9 +592,17 @@ export function normalizeGroceryCategory(raw?: string | null): string {
   return cleaned;
 }
 
+function sanitizeBuyPlaceToken(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw.replace(/[|:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return cleaned || undefined;
+}
+
 export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProduct {
   const kv = parseKvString(article.specs);
   const photoDataUrl = sanitizeGroceryPhotoDataUrl(article.manualExtractText);
+  const buyPlace = sanitizeBuyPlaceToken(kv.PLACE);
+  const nonFood = kv.NF === '1' || undefined;
   return {
     id: article.id,
     name: article.name,
@@ -604,6 +612,8 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
     priceMd: parsePriceVal(kv.MD),
     priceConad: parsePriceVal(kv.CONAD),
     inShoppingList: Boolean(article.familyWarranty),
+    ...(nonFood ? { nonFood: true } : {}),
+    ...(buyPlace ? { buyPlace } : {}),
     notes: article.notes || undefined,
     photoDataUrl,
   };
@@ -616,6 +626,10 @@ export function groceryProductToArticlePayload(
   const md = item.priceMd !== null ? item.priceMd.toFixed(2) : '-';
   const conad = item.priceConad !== null ? item.priceConad.toFixed(2) : '-';
   const photoDataUrl = sanitizeGroceryPhotoDataUrl(item.photoDataUrl);
+  const placeToken = sanitizeBuyPlaceToken(item.buyPlace);
+  const specParts = [`INS:${ins}`, `MD:${md}`, `CONAD:${conad}`];
+  if (item.nonFood) specParts.push('NF:1');
+  if (placeToken) specParts.push(`PLACE:${placeToken}`);
   return {
     name: item.name.trim().slice(0, 80),
     brand: normalizeGroceryCategory(item.category).slice(0, 60),
@@ -623,7 +637,7 @@ export function groceryProductToArticlePayload(
     category: 'altro',
     room: SYSTEM_ROOM_GROCERY,
     familyWarranty: Boolean(item.inShoppingList),
-    specs: `INS:${ins}|MD:${md}|CONAD:${conad}`.slice(0, 240),
+    specs: specParts.join('|').slice(0, 240),
     notes: item.notes ? item.notes.trim().slice(0, 240) : undefined,
     manualExtractText: photoDataUrl,
   };
@@ -634,6 +648,8 @@ export interface QuickGroceryItem {
   name: string;
   category: string;
   unit?: string;
+  nonFood?: boolean;
+  buyPlace?: string;
 }
 
 export interface SpesaCloudEvent {
@@ -717,7 +733,16 @@ export function sanitizeQuickGroceryItems(raw: unknown): QuickGroceryItem[] {
     ).slice(0, 60);
     const unit =
       typeof obj.unit === 'string' && obj.unit.trim() ? obj.unit.trim().slice(0, 40) : undefined;
-    out.push(unit ? { id, name, category, unit } : { id, name, category });
+    const nonFood = obj.nonFood === true ? true : undefined;
+    const buyPlace = sanitizeBuyPlaceToken(typeof obj.buyPlace === 'string' ? obj.buyPlace : undefined);
+    out.push({
+      id,
+      name,
+      category,
+      ...(unit ? { unit } : {}),
+      ...(nonFood ? { nonFood } : {}),
+      ...(buyPlace ? { buyPlace } : {}),
+    });
   }
   return out;
 }
