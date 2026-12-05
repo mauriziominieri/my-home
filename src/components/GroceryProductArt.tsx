@@ -109,6 +109,7 @@ interface GroceryProductArtProps {
   notes?: string;
   className?: string;
   muted?: boolean;
+  tempDashed?: boolean;
 }
 
 const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
@@ -1627,6 +1628,7 @@ export function GroceryProductArt({
   notes,
   className = 'w-9 h-9',
   muted = false,
+  tempDashed = false,
 }: GroceryProductArtProps) {
   const artKey = resolveGroceryArtKey(name, category, notes);
   const combinedNorm = normalizeGroceryText(`${name} ${notes || ''}`);
@@ -1636,11 +1638,31 @@ export function GroceryProductArt({
     <svg
       viewBox="0 0 40 40"
       aria-hidden="true"
-      className={`${className} shrink-0 select-none pointer-events-none transition-opacity ${
-        muted ? 'opacity-70 saturate-[0.75]' : 'opacity-100'
-      }`}
+      className={`${className} shrink-0 select-none pointer-events-none transition-all duration-200`}
     >
-      {renderArtVector(artKey, isWholeGrain)}
+      {tempDashed && (
+        <circle
+          cx="20"
+          cy="20"
+          r="18.25"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeDasharray="3.5 2.5"
+          strokeLinecap="round"
+          className="text-emerald-500/75 dark:text-emerald-400/75"
+        />
+      )}
+      <g
+        transform={tempDashed ? 'translate(20 20) scale(0.84) translate(-20 -20)' : undefined}
+        className={
+          muted
+            ? 'opacity-65 saturate-[0.55] transition-all duration-200'
+            : 'opacity-100 transition-all duration-200'
+        }
+      >
+        {renderArtVector(artKey, isWholeGrain)}
+      </g>
     </svg>
   );
 }

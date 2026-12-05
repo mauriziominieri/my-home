@@ -251,11 +251,11 @@ export function GroceryMobileView({
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileQuery, setMobileQuery] = useState('');
   const [sheetNotice, setSheetNotice] = useState<string | null>(null);
-  const [justAddedMap, setJustAddedMap] = useState<Record<string, number>>({});
   const [quickPickCollapsed, setQuickPickCollapsed] = useState(false);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [quickPickSnapshotIds, setQuickPickSnapshotIds] = useState<string[] | null>(null);
+  const quickPickSnapshotSigRef = useRef<string>('');
   const [dragSliderPos, setDragSliderPos] = useState<number | null>(null);
   const [isSlidingStore, setIsSlidingStore] = useState(false);
   const [storeDetentPulse, setStoreDetentPulse] = useState(false);
@@ -264,7 +264,12 @@ export function GroceryMobileView({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchOpenRef = useRef<boolean>(false);
   searchOpenRef.current = searchOpen;
-  const idleSearchFormRef = useRef<HTMLFormElement | null>(null);
+  const toBuySectionRef = useRef<HTMLElement | null>(null);
+  const searchSheetRef = useRef<HTMLDivElement | null>(null);
+  const pendingBgScrollRef = useRef<{ key: string; nameKey: string } | null>(null);
+  const recentBgTimerRef = useRef<number | null>(null);
+  const [recentBgAddedKey, setRecentBgAddedKey] = useState<string | null>(null);
+  const idleSearchFormRef = useRef<HTMLDivElement | null>(null);
   const idleTapStartRef = useRef<{ x: number; y: number } | null>(null);
   const lastTouchActivateRef = useRef<number>(0);
   const storeTrackRef = useRef<HTMLDivElement | null>(null);
@@ -523,7 +528,7 @@ export function GroceryMobileView({
     };
   }, [searchOpen]);
 
-  function activateSearchFromClick(e: React.MouseEvent<HTMLFormElement>) {
+  function activateSearchFromClick(e: React.MouseEvent<HTMLDivElement>) {
     if (searchOpen) return;
     if (Date.now() - lastTouchActivateRef.current < 450) return;
     const target = e.target as HTMLElement | null;
@@ -548,31 +553,16 @@ export function GroceryMobileView({
     e.preventDefault();
   }
 
-  function markItemJustAdded(key: string) {
-    const now = Date.now();
-    setJustAddedMap((prev) => ({ ...prev, [key]: now }));
-  }
-
-  function clearItemJustAdded(key: string) {
-    setJustAddedMap((prev) => {
-      if (!(key in prev)) return prev;
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
-  }
-
   function closeMobileSearch() {
     searchOpenRef.current = false;
+    pendingBgScrollRef.current = null;
     searchInputRef.current?.blur();
     setSearchOpen(false);
-    setJustAddedMap({});
     setDragOffsetY(0);
     setIsDragging(false);
   }
 
-  function handleMobileSearchSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  function handleMobileSearchSubmit() {
     searchInputRef.current?.blur();
     if (!mobileQuery.trim()) {
       setSearchOpen(false);
@@ -644,6 +634,26 @@ export function GroceryMobileView({
   }, [filteredQuickItems]);
 
   const toBuyTotalCount = inListProducts.length + visibleQuickItems.length;
+  const toBuyTotalCountRef = useRef(toBuyTotalCount);
+  toBuyTotalCountRef.current = toBuyTotalCount;
+
+  useEffect(() => {
+    if (!searchOpen || toBuyTotalCountRef.current === 0) return;
+    const timer = window.setTimeout(() => {
+      const sectionEl = toBuySectionRef.current;
+      if (!sectionEl) return;
+      const scrollParent = sectionEl.closest('main');
+      if (scrollParent && scrollParent.scrollHeight > scrollParent.clientHeight + 2) {
+        const parentRect = scrollParent.getBoundingClientRect();
+        const sectionRect = sectionEl.getBoundingClientRect();
+        const offset = sectionRect.top - parentRect.top;
+        if (offset > 16) {
+          scrollParent.scrollBy({ top: offset - 8, behavior: 'smooth' });
+        }
+      }
+    }, 90);
+    return () => window.clearTimeout(timer);
+  }, [searchOpen]);
 
   const isGroupedActive = groupByCategory && selectedCategory === 'all';
   const categoryGroupDesc = sort.key === 'category' && sort.dir === 'desc';
@@ -665,86 +675,214 @@ export function GroceryMobileView({
     });
   };
 
-  const inListHasSharedCategory = useMemo(() => {
+  type ToBuyEntry =
+    | { kind: 'catalog'; key: string; product: GroceryProduct }
+    | { kind: 'quick'; key: string; quickItem: QuickGroceryItem };
+
+  const compareToBuyEntries = (a: ToBuyEntry, b: ToBuyEntry): number => {
+    if (bestStoreFilter !== 'all') {
+      const winA =
+        a.kind === 'catalog' && getBestSupermarkets(a.product).bestIds.includes(bestStoreFilter);
+      const winB =
+        b.kind === 'catalog' && getBestSupermarkets(b.product).bestIds.includes(bestStoreFilter);
+      if (winA !== winB) return winA ? -1 : 1;
+    }
+
+    const nameA = a.kind === 'catalog' ? a.product.name : a.quickItem.name;
+    const nameB = b.kind === 'catalog' ? b.product.name : b.quickItem.name;
+    const catA =
+      (a.kind === 'catalog' ? a.product.category : a.quickItem.category) || 'Casa & Altro';
+    const catB =
+      (b.kind === 'catalog' ? b.product.category : b.quickItem.category) || 'Casa & Altro';
+
+    if (sort.key === 'saving') {
+      const bestA = a.kind === 'catalog' ? getBestSupermarkets(a.product) : null;
+      const bestB = b.kind === 'catalog' ? getBestSupermarkets(b.product) : null;
+      if (bestStoreFilter !== 'all') {
+        const tierA = bestA ? bestA.dealTier : -1;
+        const tierB = bestB ? bestB.dealTier : -1;
+        if (tierA !== tierB) {
+          return sort.dir === 'desc' ? tierB - tierA : tierA - tierB;
+        }
+      }
+      const primaryA = bestA
+        ? bestStoreFilter !== 'all'
+          ? bestA.savingVsNextEur
+          : bestA.savingEur
+        : null;
+      const primaryB = bestB
+        ? bestStoreFilter !== 'all'
+          ? bestB.savingVsNextEur
+          : bestB.savingEur
+        : null;
+      const diff = compareSortValues(primaryA, primaryB, sort.dir);
+      if (diff !== 0) return diff;
+      const pctDiff = compareSortValues(
+        bestA ? bestA.savingVsNextPct : null,
+        bestB ? bestB.savingVsNextPct : null,
+        sort.dir
+      );
+      if (pctDiff !== 0) return pctDiff;
+      return compareSortValues(nameA, nameB, 'asc');
+    }
+
+    switch (sort.key) {
+      case 'name':
+        return compareSortValues(nameA, nameB, sort.dir);
+      case 'category': {
+        const catDiff = compareSortValues(catA, catB, sort.dir);
+        return catDiff !== 0 ? catDiff : compareSortValues(nameA, nameB, 'asc');
+      }
+      case 'ins': {
+        const pA = a.kind === 'catalog' ? a.product.priceIns : null;
+        const pB = b.kind === 'catalog' ? b.product.priceIns : null;
+        const diff = compareSortValues(pA, pB, sort.dir);
+        return diff !== 0 ? diff : compareSortValues(nameA, nameB, 'asc');
+      }
+      case 'md': {
+        const pA = a.kind === 'catalog' ? a.product.priceMd : null;
+        const pB = b.kind === 'catalog' ? b.product.priceMd : null;
+        const diff = compareSortValues(pA, pB, sort.dir);
+        return diff !== 0 ? diff : compareSortValues(nameA, nameB, 'asc');
+      }
+      case 'conad': {
+        const pA = a.kind === 'catalog' ? a.product.priceConad : null;
+        const pB = b.kind === 'catalog' ? b.product.priceConad : null;
+        const diff = compareSortValues(pA, pB, sort.dir);
+        return diff !== 0 ? diff : compareSortValues(nameA, nameB, 'asc');
+      }
+    }
+  };
+
+  const sortedToBuyEntries = useMemo<ToBuyEntry[]>(() => {
+    const entries: ToBuyEntry[] = [
+      ...visibleQuickItems.map((quickItem) => ({
+        kind: 'quick' as const,
+        key: `quick-${quickItem.id}`,
+        quickItem,
+      })),
+      ...inListProducts.map((product) => ({
+        kind: 'catalog' as const,
+        key: `cat-${product.id}`,
+        product,
+      })),
+    ];
+    entries.sort(compareToBuyEntries);
+    return entries;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleQuickItems, inListProducts, sort, bestStoreFilter]);
+
+  const toBuyHasSharedCategory = useMemo(() => {
     const seen = new Set<string>();
-    for (const item of inListProducts) {
-      const cat = item.category || 'Casa & Altro';
+    for (const entry of sortedToBuyEntries) {
+      const cat =
+        (entry.kind === 'catalog' ? entry.product.category : entry.quickItem.category) ||
+        'Casa & Altro';
       if (seen.has(cat)) return true;
       seen.add(cat);
     }
     return false;
-  }, [inListProducts]);
+  }, [sortedToBuyEntries]);
 
-  const shouldGroupInList = isGroupedActive && inListHasSharedCategory;
+  const shouldGroupInList = isGroupedActive && toBuyHasSharedCategory;
 
-  const groupedInListProducts = useMemo(
-    () => (shouldGroupInList ? groupProductsByCategory(inListProducts) : []),
-    [shouldGroupInList, inListProducts, categoryGroupDesc]
-  );
+  const groupedToBuyEntries = useMemo(() => {
+    if (!shouldGroupInList) return [] as Array<[string, ToBuyEntry[]]>;
+    const map = new Map<string, ToBuyEntry[]>();
+    for (const entry of sortedToBuyEntries) {
+      const cat =
+        (entry.kind === 'catalog' ? entry.product.category : entry.quickItem.category) ||
+        'Casa & Altro';
+      const bucket = map.get(cat);
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        map.set(cat, [entry]);
+      }
+    }
+    return Array.from(map.entries()).sort(([catA], [catB]) => {
+      const cmp = catA.localeCompare(catB, 'it', { sensitivity: 'base' });
+      return categoryGroupDesc ? -cmp : cmp;
+    });
+  }, [shouldGroupInList, sortedToBuyEntries, categoryGroupDesc]);
 
   const groupedNotInListProducts = useMemo(
     () => (isGroupedActive ? groupProductsByCategory(notInListProducts) : []),
     [isGroupedActive, notInListProducts, categoryGroupDesc]
   );
 
-  function compareMobileProductsBySort(a: GroceryProduct, b: GroceryProduct): number {
-    if (sort.key === 'saving') {
-      const bestA = getBestSupermarkets(a);
-      const bestB = getBestSupermarkets(b);
-      if (bestStoreFilter !== 'all' && bestA.dealTier !== bestB.dealTier) {
-        return sort.dir === 'desc'
-          ? bestB.dealTier - bestA.dealTier
-          : bestA.dealTier - bestB.dealTier;
+  // When an item is added while searching, scroll the background "Da comprare" list
+  // so that item (whether at the top like "Abbracci" or at the end like "Zebra") is clearly visible.
+  useEffect(() => {
+    const pending = pendingBgScrollRef.current;
+    if (!pending || !searchOpen) return;
+    const timer = window.setTimeout(() => {
+      const sectionEl = toBuySectionRef.current;
+      if (!sectionEl) return;
+      const candidates = sectionEl.querySelectorAll<HTMLElement>(
+        '[data-tobuy-key], [data-tobuy-name]'
+      );
+      let targetEl: HTMLElement | null = null;
+      for (const el of candidates) {
+        if (el.dataset.tobuyKey === pending.key || el.dataset.tobuyName === pending.nameKey) {
+          targetEl = el;
+          break;
+        }
       }
-      const primaryMetricA =
-        bestStoreFilter !== 'all' ? bestA.savingVsNextEur : bestA.savingEur;
-      const primaryMetricB =
-        bestStoreFilter !== 'all' ? bestB.savingVsNextEur : bestB.savingEur;
-      const diff = compareSortValues(primaryMetricA, primaryMetricB, sort.dir);
-      if (diff !== 0) return diff;
-      const pctDiff = compareSortValues(bestA.savingVsNextPct, bestB.savingVsNextPct, sort.dir);
-      if (pctDiff !== 0) return pctDiff;
-      return compareSortValues(a.name, b.name, 'asc');
-    }
+      pendingBgScrollRef.current = null;
+      if (!targetEl) return;
 
-    switch (sort.key) {
-      case 'name':
-        return compareSortValues(a.name, b.name, sort.dir);
-      case 'category': {
-        const catDiff = compareSortValues(a.category, b.category, sort.dir);
-        return catDiff !== 0 ? catDiff : compareSortValues(a.name, b.name, 'asc');
+      const matchedKey = targetEl.dataset.tobuyKey || pending.key;
+      setRecentBgAddedKey(matchedKey);
+      if (recentBgTimerRef.current !== null) {
+        window.clearTimeout(recentBgTimerRef.current);
       }
-      case 'ins': {
-        const diff = compareSortValues(a.priceIns, b.priceIns, sort.dir);
-        return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
+      recentBgTimerRef.current = window.setTimeout(() => {
+        setRecentBgAddedKey(null);
+      }, 1800);
+
+      const scrollParent = sectionEl.closest('main');
+      if (!scrollParent) return;
+      const parentRect = scrollParent.getBoundingClientRect();
+      const visibleTop = parentRect.top + 8;
+      const sheetTop = searchSheetRef.current?.getBoundingClientRect().top;
+      const vvBottom = window.visualViewport
+        ? window.visualViewport.offsetTop + window.visualViewport.height
+        : window.innerHeight;
+      const visibleBottom = Math.min(vvBottom, sheetTop ?? vvBottom) - 8;
+      const targetRect = targetEl.getBoundingClientRect();
+
+      if (targetRect.top < visibleTop || targetRect.bottom > visibleBottom) {
+        const visibleCenter = (visibleTop + visibleBottom) / 2;
+        const targetCenter = (targetRect.top + targetRect.bottom) / 2;
+        let delta = targetCenter - visibleCenter;
+        if (targetRect.top - delta < visibleTop) {
+          delta = targetRect.top - visibleTop;
+        }
+        scrollParent.scrollBy({ top: delta, behavior: 'smooth' });
       }
-      case 'md': {
-        const diff = compareSortValues(a.priceMd, b.priceMd, sort.dir);
-        return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
-      }
-      case 'conad': {
-        const diff = compareSortValues(a.priceConad, b.priceConad, sort.dir);
-        return diff !== 0 ? diff : compareSortValues(a.name, b.name, 'asc');
-      }
-    }
-  }
+    }, 45);
+    return () => window.clearTimeout(timer);
+  }, [sortedToBuyEntries, searchOpen]);
 
   // Freeze "Non in lista · aggiungi al volo" item positions while Search drawer stays open
-  // in the exact user-established sort order so rapid multi-taps never jump under the finger.
+  // in the exact user-established sort order (from filteredProducts) so rapid multi-taps never jump under the finger.
   useEffect(() => {
     if (!searchOpen) {
+      quickPickSnapshotSigRef.current = '';
       setQuickPickSnapshotIds(null);
       return;
     }
-    const orderedIds = products
-      .filter((p) => !p.inShoppingList)
-      .sort((a, b) => compareMobileProductsBySort(a, b))
-      .slice(0, 40)
-      .map((p) => p.id);
-    setQuickPickSnapshotIds(orderedIds);
-    // Intentionally snapshot when searchOpen toggles or sort/store changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchOpen, sort.key, sort.dir, bestStoreFilter]);
+    const nextSig = `${sort.key}|${sort.dir}|${bestStoreFilter}|${selectedCategory}|${priceFilter}`;
+    const orderedIds = notInListProducts.map((p) => p.id);
+    setQuickPickSnapshotIds((prev) => {
+      if (quickPickSnapshotSigRef.current === nextSig && prev && prev.length > 0) {
+        return prev;
+      }
+      quickPickSnapshotSigRef.current = nextSig;
+      return orderedIds;
+    });
+  }, [searchOpen, notInListProducts, sort.key, sort.dir, bestStoreFilter, selectedCategory, priceFilter]);
 
   // Smart search results inside the floating keyboard sheet
   const smartSearch = useMemo(() => {
@@ -752,14 +890,12 @@ export function GroceryMobileView({
     if (!trimmed) {
       let offListQuickPick: GroceryProduct[];
       if (quickPickSnapshotIds && quickPickSnapshotIds.length > 0) {
-        const byId = new Map(products.map((p) => [p.id, p]));
+        const byId = new Map(filteredProducts.map((p) => [p.id, p]));
         offListQuickPick = quickPickSnapshotIds
           .map((id) => byId.get(id))
           .filter((p): p is GroceryProduct => Boolean(p));
       } else {
-        offListQuickPick = products
-          .filter((p) => !p.inShoppingList)
-          .sort((a, b) => compareMobileProductsBySort(a, b));
+        offListQuickPick = notInListProducts;
       }
       return {
         hasQuery: false,
@@ -782,76 +918,11 @@ export function GroceryMobileView({
       guessedCategory: inferCategory(trimmed) || 'Dispensa',
       guessedNonFood: inferNonFoodDefaults(trimmed),
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mobileQuery, products, quickItems, inferCategory, quickPickSnapshotIds, sort, bestStoreFilter]);
-
-  const liveToBuyItems = useMemo(() => {
-    type LiveEntry =
-      | {
-          kind: 'quick';
-          key: string;
-          name: string;
-          category: string;
-          nonFood?: boolean;
-          buyPlace?: string;
-          item: QuickGroceryItem;
-          addedAt: number;
-        }
-      | {
-          kind: 'catalog';
-          key: string;
-          name: string;
-          category: string;
-          nonFood?: boolean;
-          buyPlace?: string;
-          product: GroceryProduct;
-          addedAt: number;
-        };
-
-    const entries: LiveEntry[] = [];
-    for (const qItem of quickItems) {
-      const nameKey = `name-${normalizeGroceryText(qItem.name)}`;
-      const addedAt = justAddedMap[nameKey] ?? 0;
-      entries.push({
-        kind: 'quick',
-        key: `quick-${qItem.id}`,
-        name: qItem.name,
-        category: qItem.category,
-        nonFood: qItem.nonFood,
-        buyPlace: qItem.buyPlace,
-        item: qItem,
-        addedAt,
-      });
-    }
-    for (const prod of products) {
-      if (!prod.inShoppingList) continue;
-      const catKey = `cat-${prod.id}`;
-      const nameKey = `name-${normalizeGroceryText(prod.name)}`;
-      const addedAt = Math.max(justAddedMap[catKey] ?? 0, justAddedMap[nameKey] ?? 0);
-      entries.push({
-        kind: 'catalog',
-        key: catKey,
-        name: prod.name,
-        category: prod.category,
-        nonFood: prod.nonFood,
-        buyPlace: prod.buyPlace,
-        product: prod,
-        addedAt,
-      });
-    }
-
-    entries.sort((a, b) => {
-      if (b.addedAt !== a.addedAt) return b.addedAt - a.addedAt;
-      if (a.kind !== b.kind) return a.kind === 'quick' ? -1 : 1;
-      return a.name.localeCompare(b.name, 'it', { sensitivity: 'base' });
-    });
-
-    return entries;
-  }, [quickItems, products, justAddedMap]);
+  }, [mobileQuery, products, quickItems, filteredProducts, notInListProducts, inferCategory, quickPickSnapshotIds]);
 
   function getCardStoreVisualClass(item: GroceryProduct, isInList: boolean): string {
     if (!isInList) {
-      return 'border-[1.5px] border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/75 dark:bg-slate-900/35 hover:border-sky-400/75 dark:hover:border-sky-500/50';
+      return 'border border-slate-200/90 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900/35 hover:border-sky-400/75 dark:hover:border-sky-500/50';
     }
     if (bestStoreFilter === 'all') {
       return 'border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20';
@@ -898,15 +969,15 @@ export function GroceryMobileView({
     }
 
     if (singleStore === 'ins') {
-      return 'bg-amber-50/75 dark:bg-slate-800/70 text-amber-700/85 dark:text-amber-300/85 border-dashed border-amber-300/80 dark:border-slate-700/80';
+      return 'bg-amber-50/75 dark:bg-slate-800/70 text-amber-700/85 dark:text-amber-300/85 border-amber-200/80 dark:border-slate-700/80';
     }
     if (singleStore === 'md') {
-      return 'bg-sky-50/75 dark:bg-slate-800/70 text-sky-700/85 dark:text-sky-300/85 border-dashed border-sky-300/80 dark:border-slate-700/80';
+      return 'bg-sky-50/75 dark:bg-slate-800/70 text-sky-700/85 dark:text-sky-300/85 border-sky-200/80 dark:border-slate-700/80';
     }
     if (singleStore === 'conad') {
-      return 'bg-rose-50/75 dark:bg-slate-800/70 text-rose-700/85 dark:text-rose-300/85 border-dashed border-rose-300/80 dark:border-slate-700/80';
+      return 'bg-rose-50/75 dark:bg-slate-800/70 text-rose-700/85 dark:text-rose-300/85 border-rose-200/80 dark:border-slate-700/80';
     }
-    return 'bg-slate-100/80 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 border-dashed border-slate-300/80 dark:border-slate-700/80';
+    return 'bg-slate-100/80 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 border-slate-200/80 dark:border-slate-700/80';
   }
 
   const renderGridStoreCornerTag = (item: GroceryProduct, isHighlighted: boolean) => {
@@ -1008,7 +1079,7 @@ export function GroceryMobileView({
           ? 'text-slate-600 dark:text-slate-300'
           : isHighlighted
             ? 'text-emerald-900 dark:text-emerald-100'
-            : 'text-slate-900 dark:text-slate-100';
+            : 'text-slate-600 dark:text-slate-300';
 
       if (mode === 'grid') {
         return (
@@ -1171,20 +1242,11 @@ export function GroceryMobileView({
   const searchBarPortalNode = (
     <div
       ref={searchPortalRef}
-      className={`group/portal md:hidden fixed left-0 right-0 flex flex-col justify-end ${
-        searchOpen ? 'top-0 bottom-0 z-[75]' : 'bottom-0 z-[70] pointer-events-none'
+      className={`group/portal md:hidden fixed left-0 right-0 flex flex-col justify-end pointer-events-none ${
+        searchOpen ? 'top-0 bottom-0 z-[75]' : 'bottom-0 z-[70]'
       }`}
       style={!searchOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
     >
-      {searchOpen && (
-        <div
-          onClick={closeMobileSearch}
-          onTouchMove={(e) => e.preventDefault()}
-          className="flex-1 min-h-[max(4rem,calc(env(safe-area-inset-top)+1.5rem))] bg-slate-950/50 touch-none animate-sheet-backdrop-in"
-          aria-hidden="true"
-        />
-      )}
-
       {!searchOpen && undoBanner && onUndoLastRemoval && (
         <div className="pointer-events-auto max-w-lg mx-auto w-[calc(100%-1.5rem)] mb-2 rounded-2xl bg-slate-900/95 dark:bg-slate-800/95 text-white border border-slate-700/80 shadow-xl px-3 py-2 flex items-center justify-between gap-2 animate-undo-toast-in">
           <div className="flex items-center gap-2 min-w-0">
@@ -1220,9 +1282,10 @@ export function GroceryMobileView({
       )}
 
       <div
+        ref={searchSheetRef}
         className={`pointer-events-auto touch-manipulation ${
           searchOpen
-            ? `max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.24)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
+            ? `max-h-[min(265px,40%)] group-data-[kb=1]/portal:max-h-[min(210px,45%)] min-h-0 flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200/90 dark:border-slate-700/90 rounded-t-3xl shadow-[0_-12px_32px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.85)] ${
                 !isDragging && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
               }`
             : 'px-3 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-slate-50/[0.98] dark:bg-slate-950/[0.98] border-t border-slate-200/80 dark:border-slate-800/80 shadow-[0_-8px_28px_-10px_rgba(15,23,42,0.14)] dark:shadow-[0_-10px_32px_-10px_rgba(0,0,0,0.8)]'
@@ -1232,179 +1295,125 @@ export function GroceryMobileView({
           transition: isDragging ? 'none' : 'transform 210ms cubic-bezier(0.32, 0.72, 0, 1)',
         }}
       >
-        {/* Floating Smart Search Sheet Above Input when Open */}
+        {/* Compact Floating Smart Search Sheet Above Input when Open (Background "Da comprare" Stays Visible Above) */}
         {searchOpen && (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            {/* Graphic Swipe-Down Handle & Instruction */}
+            {/* Ultra-Compact Swipe-Down Pill (Saves Vertical Room Above Keyboard) */}
             <div
               onTouchStart={(e) => handleSwipeStart(e, false)}
               onTouchMove={(e) => handleSwipeMove(e, false)}
               onTouchEnd={handleSwipeEnd}
-              className="pt-2 pb-1.5 px-4 border-b border-slate-100 dark:border-slate-800/80 select-none touch-none shrink-0"
+              className="pt-1.5 pb-1 px-3 select-none touch-none shrink-0"
             >
-              <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-1" />
-              <div className="flex items-center justify-between gap-2 min-h-[24px]">
-                {sheetNotice ? (
-                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 min-w-0">
-                    <Check className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{sheetNotice}</span>
-                  </div>
-                ) : (
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                    <span>Scorri giù per chiudere la tastiera</span>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={closeMobileSearch}
-                  className="min-h-[40px] -my-1 px-3 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg shrink-0"
-                >
-                  Chiudi
-                </button>
-              </div>
+              <div className="w-8 h-1 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto" />
+              {sheetNotice && (
+                <div className="mt-1 flex items-center justify-center gap-1 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300 min-w-0">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{sheetNotice}</span>
+                </div>
+              )}
             </div>
 
-            {/* Pinned Live "In lista" Strip when Typing so User Always Sees What's in the List */}
+            {/* Scrollable Smart Matches Only When Typing */}
             {smartSearch.hasQuery && (
-              <div className="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800/80 bg-emerald-50/60 dark:bg-emerald-950/25 shrink-0">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 tabular-nums">
-                    In lista da comprare ({liveToBuyItems.length})
-                  </span>
-                  {liveToBuyItems.some((entry) => entry.addedAt > 0) && (
-                    <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                      Appena aggiunti per primi
-                    </span>
-                  )}
-                </div>
-                {liveToBuyItems.length === 0 ? (
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Lista vuota: tocca un risultato sotto per aggiungerlo.
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
-                    {liveToBuyItems.map((entry) => {
-                      const isJustAdded = entry.addedAt > 0;
-                      return (
-                        <span
-                          key={entry.key}
-                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 border ${
-                            isJustAdded
-                              ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-400 dark:text-slate-950 dark:border-emerald-400 animate-haptic-pop'
-                              : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-emerald-200 dark:border-emerald-500/35'
-                          }`}
-                        >
-                          <Check className="w-3 h-3 shrink-0" />
-                          <span>{entry.name}</span>
-                        </span>
-                      );
+              <div
+                ref={resultsScrollRef}
+                onTouchStart={(e) => handleSwipeStart(e, true)}
+                onTouchMove={(e) => handleSwipeMove(e, true)}
+                onTouchEnd={handleSwipeEnd}
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-1.5 space-y-1.5"
+              >
+                {/* Quick Items matching query */}
+                {smartSearch.quickMatches.map(({ item }) => {
+                  const searchKey = `search-quick-${item.id}`;
+                  return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onMouseDown={preventSearchBlurOnPointer}
+                    {...makeLongPressHandlers(searchKey, () => {
+                      closeMobileSearch();
+                      onOpenNewFormWithPrefill(item.name, item.id);
                     })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Scrollable Smart Matches OR Live "Da comprare" List */}
-            <div
-              ref={resultsScrollRef}
-              onTouchStart={(e) => handleSwipeStart(e, true)}
-              onTouchMove={(e) => handleSwipeMove(e, true)}
-              onTouchEnd={handleSwipeEnd}
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-2 space-y-1.5"
-            >
-              {smartSearch.hasQuery ? (
-                <>
-                  {/* Quick Items matching query */}
-                  {smartSearch.quickMatches.map(({ item }) => {
-                    const searchKey = `search-quick-${item.id}`;
-                    return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onMouseDown={preventSearchBlurOnPointer}
-                      {...makeLongPressHandlers(searchKey, () => {
-                        closeMobileSearch();
-                        onOpenNewFormWithPrefill(item.name, item.id);
-                      })}
-                      onClick={() => {
-                        if (consumeLongPressSuppressClick()) return;
-                        triggerHaptic('light');
-                        clearItemJustAdded(`name-${normalizeGroceryText(item.name)}`);
-                        onRemoveQuickItem(item.id);
-                        showSheetNotice(`${item.name} tolto dalla lista`);
-                        keepSearchKeyboardFocus();
-                      }}
-                      className={`relative overflow-hidden w-full min-h-[48px] px-3 py-2 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300/75 dark:border-emerald-500/40 flex items-center justify-between gap-2 text-left active:scale-[0.98] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(searchKey)}`}
-                    >
-                      {renderHoldProgressBar(searchKey)}
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <GroceryProductArt name={item.name} category={item.category} className="w-7 h-7" />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                            {item.name}
-                          </div>
-                          <div className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 truncate">
-                            {item.nonFood ? `${item.buyPlace || 'Dove capita'} · ` : ''}
-                            {item.category} · lista temporanea (tieni premuto per catalogo)
-                          </div>
+                    onClick={() => {
+                      if (consumeLongPressSuppressClick()) return;
+                      triggerHaptic('light');
+                      onRemoveQuickItem(item.id);
+                      showSheetNotice(`${item.name} tolto dalla lista`);
+                      keepSearchKeyboardFocus();
+                    }}
+                    className={`relative overflow-hidden w-full min-h-[46px] px-3 py-1.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border-[1.5px] border-dashed border-emerald-500/75 dark:border-emerald-400/60 flex items-center justify-between gap-2 text-left active:scale-[0.98] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(searchKey)}`}
+                  >
+                    {renderHoldProgressBar(searchKey)}
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <GroceryProductArt name={item.name} category={item.category} className="w-7 h-7" tempDashed />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {item.name}
+                        </div>
+                        <div className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 truncate">
+                          {item.nonFood ? `${item.buyPlace || 'Dove capita'} · ` : ''}
+                          {item.category} · lista temporanea (tieni premuto per catalogo)
                         </div>
                       </div>
-                      <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
-                        In lista
-                      </span>
-                    </button>
-                    );
-                  })}
+                    </div>
+                    <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                      In lista
+                    </span>
+                  </button>
+                  );
+                })}
 
-                  {/* Catalog Matches */}
-                  {smartSearch.catalogMatches.map(({ product, meta }) => {
-                    const best = getBestSupermarkets(product);
-                    const searchKey = `search-cat-${product.id}`;
-                    const bestText =
-                      best.bestIds.length > 0 && best.minPrice !== null
-                        ? `${best.bestIds.map((id) => storeMeta[id].label).join('/')} ${formatPriceEur(best.minPrice)}`
-                        : product.nonFood
-                          ? product.buyPlace || 'Dove capita'
-                          : null;
-                    return (
-                      <div
-                        key={product.id}
-                        className={`relative overflow-hidden min-h-[50px] px-3 py-2 rounded-2xl flex items-center gap-2 transition-all ${
-                          product.inShoppingList
-                            ? 'border bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/40'
-                            : 'border-[1.5px] border-dashed bg-slate-50/80 dark:bg-slate-900/45 border-slate-300 dark:border-slate-700'
-                        } ${getHapticCardClass(searchKey)}`}
-                      >
-                        {renderHoldProgressBar(searchKey)}
-                        <button
-                          type="button"
-                          disabled={readOnly}
-                          onMouseDown={preventSearchBlurOnPointer}
-                          {...makeLongPressHandlers(searchKey, () => {
-                            closeMobileSearch();
-                            onOpenEditForm(product);
-                          })}
-                          onClick={() => {
-                            if (consumeLongPressSuppressClick()) return;
-                            triggerHaptic('light');
-                            if (product.inShoppingList) {
-                              clearItemJustAdded(`cat-${product.id}`);
-                              onToggleShoppingList(product);
-                              showSheetNotice(`${product.name} tolto dalla lista`);
-                            } else {
-                              markItemJustAdded(`cat-${product.id}`);
-                              onEnsureInShoppingList(product);
-                              showSheetNotice(`${product.name} aggiunto alla lista`);
-                              setMobileQuery('');
-                              if (resultsScrollRef.current) {
-                                resultsScrollRef.current.scrollTop = 0;
-                              }
+                {/* Catalog Matches */}
+                {smartSearch.catalogMatches.map(({ product, meta }) => {
+                  const best = getBestSupermarkets(product);
+                  const searchKey = `search-cat-${product.id}`;
+                  const bestText =
+                    best.bestIds.length > 0 && best.minPrice !== null
+                      ? `${best.bestIds.map((id) => storeMeta[id].label).join('/')} ${formatPriceEur(best.minPrice)}`
+                      : product.nonFood
+                        ? product.buyPlace || 'Dove capita'
+                        : null;
+                  return (
+                    <div
+                      key={product.id}
+                      className={`relative overflow-hidden min-h-[48px] px-3 py-1.5 rounded-2xl border flex items-center gap-2 transition-all ${
+                        product.inShoppingList
+                          ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/40'
+                          : 'bg-slate-50/80 dark:bg-slate-900/45 border-slate-200 dark:border-slate-800'
+                      } ${getHapticCardClass(searchKey)}`}
+                    >
+                      {renderHoldProgressBar(searchKey)}
+                      <button
+                        type="button"
+                        disabled={readOnly}
+                        onMouseDown={preventSearchBlurOnPointer}
+                        {...makeLongPressHandlers(searchKey, () => {
+                          closeMobileSearch();
+                          onOpenEditForm(product);
+                        })}
+                        onClick={() => {
+                          if (consumeLongPressSuppressClick()) return;
+                          triggerHaptic('light');
+                          if (product.inShoppingList) {
+                            onToggleShoppingList(product);
+                            showSheetNotice(`${product.name} tolto dalla lista`);
+                          } else {
+                            pendingBgScrollRef.current = {
+                              key: `cat-${product.id}`,
+                              nameKey: `name-${normalizeGroceryText(product.name)}`,
+                            };
+                            onEnsureInShoppingList(product);
+                            showSheetNotice(`${product.name} aggiunto alla lista`);
+                            setMobileQuery('');
+                            if (resultsScrollRef.current) {
+                              resultsScrollRef.current.scrollTop = 0;
                             }
-                            keepSearchKeyboardFocus();
-                          }}
-                          className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left active:scale-[0.98] select-none [-webkit-touch-callout:none]"
-                        >
+                          }
+                          keepSearchKeyboardFocus();
+                        }}
+                        className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left active:scale-[0.98] select-none [-webkit-touch-callout:none]"
+                      >
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <GroceryProductArt
                               name={product.name}
@@ -1481,15 +1490,20 @@ export function GroceryMobileView({
                               })}
                               onClick={() => {
                                 if (consumeLongPressSuppressClick()) return;
+                                pendingBgScrollRef.current = {
+                                  key: `name-${normalizeGroceryText(sug.name)}`,
+                                  nameKey: `name-${normalizeGroceryText(sug.name)}`,
+                                };
                                 const added = onAddQuickItem(sug.name);
                                 if (added) {
-                                  markItemJustAdded(`name-${normalizeGroceryText(sug.name)}`);
                                   triggerHaptic('success');
                                   showSheetNotice(`${sug.name} aggiunto alla lista temporanea`);
                                   setMobileQuery('');
                                   if (resultsScrollRef.current) {
                                     resultsScrollRef.current.scrollTop = 0;
                                   }
+                                } else {
+                                  pendingBgScrollRef.current = null;
                                 }
                                 keepSearchKeyboardFocus();
                               }}
@@ -1545,15 +1559,21 @@ export function GroceryMobileView({
                             if (consumeLongPressSuppressClick()) return;
                             const formatted = formatGroceryProductName(mobileQuery);
                             if (!formatted) return;
+                            const normKey = `name-${normalizeGroceryText(formatted)}`;
+                            pendingBgScrollRef.current = {
+                              key: normKey,
+                              nameKey: normKey,
+                            };
                             const added = onAddQuickItem(formatted);
                             if (added) {
-                              markItemJustAdded(`name-${normalizeGroceryText(formatted)}`);
                               triggerHaptic('success');
                               showSheetNotice(`${formatted} aggiunto alla lista temporanea`);
                               setMobileQuery('');
                               if (resultsScrollRef.current) {
                                 resultsScrollRef.current.scrollTop = 0;
                               }
+                            } else {
+                              pendingBgScrollRef.current = null;
                             }
                             keepSearchKeyboardFocus();
                           }}
@@ -1576,151 +1596,19 @@ export function GroceryMobileView({
                       </div>
                     )}
 
-                  {smartSearch.catalogMatches.length === 0 &&
-                    smartSearch.quickMatches.length === 0 &&
-                    smartSearch.suggestions.length === 0 && (
-                      <div className="text-center text-xs text-slate-500 dark:text-slate-400 py-2">
-                        Nessun prodotto trovato nel catalogo per &quot;{mobileQuery.trim()}&quot;.
-                      </div>
-                    )}
-                </>
-              ) : (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 tabular-nums">
-                      Da comprare ({liveToBuyItems.length})
-                    </span>
-                    {liveToBuyItems.length > 0 && (
-                      <span className="text-[10.5px] text-slate-400 dark:text-slate-500">
-                        Tocca per togliere · tieni premuto per modificare
-                      </span>
-                    )}
-                  </div>
-
-                  {liveToBuyItems.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/50 px-4 py-5 text-center text-xs text-slate-500 dark:text-slate-400">
-                      Lista da comprare ancora vuota. Scrivi qui sotto o scegli dai più comprati in basso.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {liveToBuyItems.map((entry) => {
-                        const isJustAdded = entry.addedAt > 0;
-                        if (entry.kind === 'quick') {
-                          const qItem = entry.item;
-                          const liveKey = `live-quick-${qItem.id}`;
-                          return (
-                            <button
-                              key={entry.key}
-                              type="button"
-                              disabled={readOnly}
-                              onMouseDown={preventSearchBlurOnPointer}
-                              {...makeLongPressHandlers(liveKey, () => {
-                                closeMobileSearch();
-                                onOpenNewFormWithPrefill(qItem.name, qItem.id);
-                              })}
-                              onClick={() => {
-                                if (consumeLongPressSuppressClick()) return;
-                                triggerHaptic('light');
-                                clearItemJustAdded(`name-${normalizeGroceryText(qItem.name)}`);
-                                onRemoveQuickItem(qItem.id);
-                                showSheetNotice(`${qItem.name} tolto dalla lista`);
-                                keepSearchKeyboardFocus();
-                              }}
-                              className={`relative overflow-hidden min-h-[48px] px-2.5 py-2 rounded-xl border text-left flex items-center gap-2 active:scale-[0.97] transition-all touch-manipulation select-none [-webkit-touch-callout:none] ${
-                                isJustAdded
-                                  ? 'border-emerald-500 bg-emerald-100/90 dark:bg-emerald-950/65 ring-2 ring-emerald-400/60 animate-haptic-pop'
-                                  : 'border-emerald-300/80 dark:border-emerald-500/40 bg-emerald-50/85 dark:bg-emerald-950/35'
-                              } ${getHapticCardClass(liveKey)}`}
-                            >
-                              {renderHoldProgressBar(liveKey)}
-                              <GroceryProductArt
-                                name={qItem.name}
-                                category={qItem.category}
-                                className="w-7 h-7"
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                                  {qItem.name}
-                                </div>
-                                <div className="text-[10px] truncate font-medium text-emerald-700 dark:text-emerald-300">
-                                  {isJustAdded
-                                    ? 'Appena aggiunto ✓'
-                                    : qItem.nonFood
-                                      ? `${qItem.buyPlace || 'Dove capita'} · temp.`
-                                      : 'Lista temporanea'}
-                                </div>
-                              </div>
-                            </button>
-                          );
-                        }
-
-                        const item = entry.product;
-                        const liveKey = `live-cat-${item.id}`;
-                        const best = getBestSupermarkets(item);
-                        const metaText = isJustAdded
-                          ? 'Appena aggiunto ✓'
-                          : best.bestIds.length > 0 && best.minPrice !== null
-                            ? `${best.bestIds.map((id) => storeMeta[id].label).join('/')} ${formatPriceEur(best.minPrice)}`
-                            : item.nonFood
-                              ? item.buyPlace || 'Dove capita'
-                              : item.category;
-                        return (
-                          <button
-                            key={entry.key}
-                            type="button"
-                            disabled={readOnly}
-                            onMouseDown={preventSearchBlurOnPointer}
-                            {...makeLongPressHandlers(liveKey, () => {
-                              closeMobileSearch();
-                              onOpenEditForm(item);
-                            })}
-                            onClick={() => {
-                              if (consumeLongPressSuppressClick()) return;
-                              triggerHaptic('light');
-                              clearItemJustAdded(`cat-${item.id}`);
-                              onToggleShoppingList(item);
-                              showSheetNotice(`${item.name} tolto dalla lista`);
-                              keepSearchKeyboardFocus();
-                            }}
-                            className={`relative overflow-hidden min-h-[48px] px-2.5 py-2 rounded-xl border text-left flex items-center gap-2 active:scale-[0.97] transition-all touch-manipulation select-none [-webkit-touch-callout:none] ${
-                              isJustAdded
-                                ? 'border-emerald-500 bg-emerald-100/90 dark:bg-emerald-950/65 ring-2 ring-emerald-400/60 animate-haptic-pop'
-                                : 'border-emerald-300/80 dark:border-emerald-500/40 bg-emerald-50/85 dark:bg-emerald-950/35'
-                            } ${getHapticCardClass(liveKey)}`}
-                          >
-                            {renderHoldProgressBar(liveKey)}
-                            <GroceryProductArt
-                              name={item.name}
-                              category={item.category}
-                              notes={item.notes}
-                              className="w-7 h-7"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                                {item.name}
-                              </div>
-                              <div
-                                className={`text-[10px] truncate font-mono tabular-nums ${
-                                  isJustAdded
-                                    ? 'text-emerald-700 dark:text-emerald-300 font-bold font-sans'
-                                    : 'text-emerald-800/80 dark:text-emerald-200/80'
-                                }`}
-                              >
-                                {metaText}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
+                {smartSearch.catalogMatches.length === 0 &&
+                  smartSearch.quickMatches.length === 0 &&
+                  smartSearch.suggestions.length === 0 && (
+                    <div className="text-center text-xs text-slate-500 dark:text-slate-400 py-2">
+                      Nessun prodotto trovato nel catalogo per &quot;{mobileQuery.trim()}&quot;.
                     </div>
                   )}
-                </div>
-              )}
-            </div>
+              </div>
+            )}
 
-            {/* Compact Horizontal "Più comprati" Shelf Above Input Bar (Never Covers Da Comprare) */}
+            {/* Compact Horizontal "Non in lista" Shelf Above Input Bar (Never Covers Background Da Comprare) */}
             {!smartSearch.hasQuery && smartSearch.offListQuickPick.length > 0 && (
-              <div className="shrink-0 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/90 dark:bg-slate-950/75 px-3 py-1.5 space-y-1.5">
+              <div className="shrink-0 bg-slate-50/90 dark:bg-slate-950/75 px-3 py-1.5 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Non in lista · aggiungi al volo ({smartSearch.offListQuickPick.length})
@@ -1740,7 +1628,7 @@ export function GroceryMobileView({
 
                 {!quickPickCollapsed && (
                   <div className="flex items-stretch gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
-                    {smartSearch.offListQuickPick.slice(0, 40).map((item) => {
+                    {smartSearch.offListQuickPick.map((item) => {
                       const best = getBestSupermarkets(item);
                       const searchPickKey = `search-pick-${item.id}`;
                       const isAddedNow = item.inShoppingList;
@@ -1764,11 +1652,13 @@ export function GroceryMobileView({
                             if (consumeLongPressSuppressClick()) return;
                             triggerHaptic('light');
                             if (isAddedNow) {
-                              clearItemJustAdded(`cat-${item.id}`);
                               onToggleShoppingList(item);
                               showSheetNotice(`${item.name} tolto dalla lista`);
                             } else {
-                              markItemJustAdded(`cat-${item.id}`);
+                              pendingBgScrollRef.current = {
+                                key: `cat-${item.id}`,
+                                nameKey: `name-${normalizeGroceryText(item.name)}`,
+                              };
                               onEnsureInShoppingList(item);
                               showSheetNotice(`${item.name} aggiunto alla lista`);
                               if (resultsScrollRef.current) {
@@ -1777,10 +1667,10 @@ export function GroceryMobileView({
                             }
                             keepSearchKeyboardFocus();
                           }}
-                          className={`relative overflow-hidden min-w-[132px] max-w-[164px] shrink-0 px-2.5 py-1.5 rounded-xl text-left flex items-center gap-2 active:scale-[0.97] transition-transform touch-manipulation select-none [-webkit-touch-callout:none] ${
+                          className={`relative overflow-hidden min-w-[132px] max-w-[164px] shrink-0 px-2.5 py-1.5 rounded-xl border text-left flex items-center gap-2 active:scale-[0.97] transition-transform touch-manipulation select-none [-webkit-touch-callout:none] ${
                             isAddedNow
-                              ? 'border border-emerald-400/80 dark:border-emerald-500/45 bg-emerald-50/90 dark:bg-emerald-950/35'
-                              : 'border-[1.5px] border-dashed border-slate-300 dark:border-slate-700 bg-white/85 dark:bg-slate-900/50'
+                              ? 'border-emerald-400/80 dark:border-emerald-500/45 bg-emerald-50/90 dark:bg-emerald-950/35'
+                              : 'border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/50 hover:border-sky-300 dark:hover:border-sky-500/50'
                           } ${getHapticCardClass(searchPickKey)}`}
                         >
                           {renderHoldProgressBar(searchPickKey)}
@@ -1792,7 +1682,13 @@ export function GroceryMobileView({
                             muted={!isAddedNow}
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="text-[11.5px] font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            <div
+                              className={`text-[11.5px] truncate ${
+                                isAddedNow
+                                  ? 'font-bold text-slate-900 dark:text-slate-100'
+                                  : 'font-medium text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
                               {item.name}
                             </div>
                             <div
@@ -1815,10 +1711,10 @@ export function GroceryMobileView({
           </div>
         )}
 
-        {/* Always-Mounted Search Input Bar (Bottom of Screen when idle, Docked above Keyboard when open) */}
-        <form
+        {/* Always-Mounted Search Input Bar (Bottom of Screen when idle, Docked Slim Above Keyboard when open) */}
+        <div
           ref={idleSearchFormRef}
-          onSubmit={handleMobileSearchSubmit}
+          role="search"
           onClick={activateSearchFromClick}
           onTouchStart={(e) => {
             if (searchOpen) handleSwipeStart(e, false);
@@ -1831,11 +1727,11 @@ export function GroceryMobileView({
           }}
           className={`relative z-10 ${
             searchOpen
-              ? 'px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900'
+              ? 'px-2.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-1 group-data-[kb=1]/portal:pb-1 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900'
               : 'max-w-lg mx-auto rounded-2xl bg-white dark:bg-slate-800/95 border-2 border-emerald-500/45 dark:border-emerald-400/50 shadow-[0_4px_16px_-4px_rgba(16,185,129,0.22)] dark:shadow-[0_6px_18px_-6px_rgba(0,0,0,0.7)] ring-1 ring-slate-900/5 dark:ring-white/10 px-2.5 py-0.5 cursor-text touch-manipulation active:scale-[0.99] transition-transform'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <span
               className={`shrink-0 inline-flex items-center justify-center rounded-xl transition-colors ${
                 searchOpen
@@ -1848,17 +1744,26 @@ export function GroceryMobileView({
             </span>
             <input
               ref={searchInputRef}
-              type="text"
+              type="search"
               enterKeyHint="done"
+              autoComplete="off"
               maxLength={80}
               value={mobileQuery}
               onFocus={() => setSearchOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleMobileSearchSubmit();
+                }
+              }}
               onChange={(e) => {
                 if (!searchOpen) setSearchOpen(true);
                 setMobileQuery(e.target.value);
               }}
               placeholder="Cerca o aggiungi prodotto..."
-              className="flex-1 min-w-0 min-h-[40px] bg-transparent text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-300 font-medium focus:outline-none"
+              className={`flex-1 min-w-0 bg-transparent text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-300 font-medium focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden ${
+                searchOpen ? 'min-h-[36px]' : 'min-h-[40px]'
+              }`}
             />
             {mobileQuery && (
               <button
@@ -1873,13 +1778,25 @@ export function GroceryMobileView({
                   }
                   searchInputRef.current?.focus({ preventScroll: true });
                 }}
-                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
+            {searchOpen && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeMobileSearch();
+                }}
+                className="min-h-[34px] px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white shrink-0"
+              >
+                Chiudi
+              </button>
+            )}
           </div>
-        </form>
+        </div>
 
         {/* Fixed Swipeable Supermarket Filter Bar Directly Below Search Bar */}
         {!searchOpen && (
@@ -2183,6 +2100,12 @@ export function GroceryMobileView({
 
   const renderGridProductCard = (item: GroceryProduct, isHighlighted: boolean) => {
     const cardKey = isHighlighted ? `grid-in-${item.id}` : `grid-out-${item.id}`;
+    const toBuyKey = `cat-${item.id}`;
+    const toBuyNameKey = `name-${normalizeGroceryText(item.name)}`;
+    const isRecentBgAdded =
+      isHighlighted &&
+      recentBgAddedKey !== null &&
+      (recentBgAddedKey === toBuyKey || recentBgAddedKey === toBuyNameKey);
     const best = getBestSupermarkets(item);
     const hasCornerTag = best.bestIds.length > 0 && best.minPrice !== null;
     const isMissingPriceFilter = priceFilter === 'no_prices' || priceFilter === 'missing_any';
@@ -2190,6 +2113,8 @@ export function GroceryMobileView({
     return (
       <div
         key={item.id}
+        data-tobuy-key={isHighlighted ? toBuyKey : undefined}
+        data-tobuy-name={isHighlighted ? toBuyNameKey : undefined}
         role="button"
         tabIndex={readOnly ? -1 : 0}
         {...makeLongPressHandlers(cardKey, () =>
@@ -2218,7 +2143,11 @@ export function GroceryMobileView({
         }}
         className={`relative overflow-hidden ${
           isHighlighted ? 'min-h-[114px]' : 'min-h-[112px]'
-        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted)} px-2 pt-5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${getHapticCardClass(cardKey)}`}
+        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted)} px-2 pt-5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
+          isRecentBgAdded
+            ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
+            : ''
+        } ${getHapticCardClass(cardKey)}`}
       >
         {renderHoldProgressBar(cardKey)}
         {renderGridStoreCornerTag(item, isHighlighted)}
@@ -2302,14 +2231,26 @@ export function GroceryMobileView({
 
   const renderListProductRow = (item: GroceryProduct, isHighlighted: boolean) => {
     const rowKey = isHighlighted ? `list-in-${item.id}` : `list-out-${item.id}`;
+    const toBuyKey = `cat-${item.id}`;
+    const toBuyNameKey = `name-${normalizeGroceryText(item.name)}`;
+    const isRecentBgAdded =
+      isHighlighted &&
+      recentBgAddedKey !== null &&
+      (recentBgAddedKey === toBuyKey || recentBgAddedKey === toBuyNameKey);
     const isMissingPriceFilter = priceFilter === 'no_prices' || priceFilter === 'missing_any';
     const directPriceEdit = isMissingPriceFilter && !readOnly;
     return (
       <div
         key={item.id}
+        data-tobuy-key={isHighlighted ? toBuyKey : undefined}
+        data-tobuy-name={isHighlighted ? toBuyNameKey : undefined}
         className={`relative overflow-hidden ${
           isHighlighted ? 'min-h-[56px]' : 'min-h-[54px]'
-        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted)} px-3 py-2 flex items-center gap-2 transition-all ${getHapticCardClass(rowKey)}`}
+        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted)} px-3 py-2 flex items-center gap-2 transition-all ${
+          isRecentBgAdded
+            ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
+            : ''
+        } ${getHapticCardClass(rowKey)}`}
       >
         {renderHoldProgressBar(rowKey)}
         {item.photoDataUrl ? (
@@ -2381,14 +2322,6 @@ export function GroceryMobileView({
 
           <div className="flex items-center gap-1.5 text-right shrink-0">
             {renderTileBestMeta(item, isHighlighted, 'list')}
-            {!isHighlighted && !readOnly && (
-              <span
-                aria-hidden="true"
-                className="w-5 h-5 rounded-full border border-dashed border-slate-300 dark:border-slate-600 text-slate-400 dark:text-slate-500 inline-flex items-center justify-center"
-              >
-                <Plus className="w-3 h-3" />
-              </span>
-            )}
           </div>
         </button>
 
@@ -2411,7 +2344,13 @@ export function GroceryMobileView({
   };
 
   return (
-    <div className="md:hidden space-y-3 pb-[calc(9.5rem+env(safe-area-inset-bottom))]">
+    <div
+      className={`md:hidden space-y-3 ${
+        searchOpen
+          ? 'pb-[70dvh]'
+          : 'pb-[calc(9.5rem+env(safe-area-inset-bottom))]'
+      }`}
+    >
       {/* Compact Mobile Header (2-row layout prevents button/subtitle collision) */}
       <div className="space-y-0.5">
         <div className="flex items-center justify-between gap-2">
@@ -2649,7 +2588,7 @@ export function GroceryMobileView({
 
       {/* ==================== REORDERABLE SECTIONS ==================== */}
       <div className="space-y-4">
-        <section className="space-y-2">
+        <section ref={toBuySectionRef} className="space-y-2">
           <div className="min-h-[36px] flex items-center justify-between gap-2 px-0.5">
             <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 truncate tabular-nums">
               Da comprare ({toBuyTotalCount})
@@ -2676,180 +2615,369 @@ export function GroceryMobileView({
                     Nessun articolo nella lista da comprare. Tocca un prodotto qui sotto o cerca in basso.
                   </div>
                 ) : layoutMode === 'grid' ? (
-                  <div className="space-y-3">
-                    {visibleQuickItems.length > 0 && (
-                      <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
-                        {visibleQuickItems.map((qItem) => {
-                          const cardKey = `quick-grid-${qItem.id}`;
-                          return (
-                            <div
-                              key={qItem.id}
-                              role="button"
-                              tabIndex={readOnly ? -1 : 0}
-                              {...makeLongPressHandlers(cardKey, () => onOpenNewFormWithPrefill(qItem.name, qItem.id))}
-                              onClick={() => {
-                                if (consumeLongPressSuppressClick()) return;
-                                if (!readOnly) {
-                                  triggerHaptic('light');
-                                  if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
-                                    onOpenNewFormWithPrefill(qItem.name, qItem.id);
-                                  } else {
-                                    onRemoveQuickItem(qItem.id);
-                                  }
-                                }
-                              }}
-                              onKeyDown={(e) => {
-                                if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
-                                  e.preventDefault();
-                                  if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
-                                    onOpenNewFormWithPrefill(qItem.name, qItem.id);
-                                  } else {
-                                    onRemoveQuickItem(qItem.id);
-                                  }
-                                }
-                              }}
-                              className={`relative overflow-hidden min-h-[114px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-2 pt-5 pb-2 flex flex-col items-center justify-between text-center transition-transform select-none [-webkit-touch-callout:none] ${
-                                readOnly ? 'cursor-default' : 'active:scale-[0.96] cursor-pointer'
-                              } ${getHapticCardClass(cardKey)}`}
-                            >
-                              {renderHoldProgressBar(cardKey)}
-                              {!readOnly && (
-                                <button
-                                  type="button"
-                                  data-no-longpress="true"
-                                  onPointerDown={(e) => e.stopPropagation()}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    triggerHaptic('light');
-                                    onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                  shouldGroupInList ? (
+                    <div className="space-y-3">
+                      {groupedToBuyEntries.map(([cat, entries]) => (
+                        <div key={`in-grid-grp-${cat}`} className="space-y-1.5">
+                          {renderCategoryGroupHeader(cat, entries.length, true)}
+                          <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
+                            {entries.map((entry) => {
+                              if (entry.kind === 'catalog') {
+                                return renderGridProductCard(entry.product, true);
+                              }
+                              const qItem = entry.quickItem;
+                              const cardKey = `quick-grid-${qItem.id}`;
+                              const toBuyNameKey = `name-${normalizeGroceryText(qItem.name)}`;
+                              const isRecentBgAdded = recentBgAddedKey === toBuyNameKey;
+                              return (
+                                <div
+                                  key={qItem.id}
+                                  data-tobuy-key={toBuyNameKey}
+                                  data-tobuy-name={toBuyNameKey}
+                                  role="button"
+                                  tabIndex={readOnly ? -1 : 0}
+                                  {...makeLongPressHandlers(cardKey, () =>
+                                    onOpenNewFormWithPrefill(qItem.name, qItem.id)
+                                  )}
+                                  onClick={() => {
+                                    if (consumeLongPressSuppressClick()) return;
+                                    if (!readOnly) {
+                                      triggerHaptic('light');
+                                      if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
+                                        onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                                      } else {
+                                        onRemoveQuickItem(qItem.id);
+                                      }
+                                    }
                                   }}
-                                  aria-label={`Salva ${qItem.name} nel catalogo`}
-                                  title="Salva nel catalogo"
-                                  className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-white/75 dark:bg-slate-900/70 border border-sky-200/70 dark:border-sky-500/30 hover:bg-white dark:hover:bg-slate-900"
+                                  onKeyDown={(e) => {
+                                    if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
+                                      e.preventDefault();
+                                      if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
+                                        onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                                      } else {
+                                        onRemoveQuickItem(qItem.id);
+                                      }
+                                    }
+                                  }}
+                                  className={`relative overflow-hidden min-h-[114px] rounded-2xl border-[1.5px] border-dashed border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-2 pt-5 pb-2 flex flex-col items-center justify-between text-center transition-transform select-none [-webkit-touch-callout:none] ${
+                                    readOnly ? 'cursor-default' : 'active:scale-[0.96] cursor-pointer'
+                                  } ${
+                                    isRecentBgAdded
+                                      ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
+                                      : ''
+                                  } ${getHapticCardClass(cardKey)}`}
                                 >
-                                  + Salva
-                                </button>
-                              )}
+                                  {renderHoldProgressBar(cardKey)}
+                                  <span
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute top-0 left-0 rounded-br-xl border-b border-r border-dashed border-emerald-400/75 dark:border-emerald-500/45 bg-emerald-100/85 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 px-2 py-[3px] text-[8.5px] font-bold uppercase tracking-wider leading-none"
+                                  >
+                                    Temp
+                                  </span>
+                                  {!readOnly && (
+                                    <button
+                                      type="button"
+                                      data-no-longpress="true"
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        triggerHaptic('light');
+                                        onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                                      }}
+                                      aria-label={`Salva ${qItem.name} nel catalogo`}
+                                      title="Salva nel catalogo"
+                                      className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-white/85 dark:bg-slate-900/75 border border-dashed border-sky-300/80 dark:border-sky-500/40 hover:bg-white dark:hover:bg-slate-900"
+                                    >
+                                      + Salva
+                                    </button>
+                                  )}
 
-                              <GroceryProductArt name={qItem.name} category={qItem.category} className="w-9 h-9" />
+                                  <GroceryProductArt
+                                    name={qItem.name}
+                                    category={qItem.category}
+                                    className="w-9 h-9"
+                                    tempDashed
+                                  />
 
-                              <div className="w-full mt-1 space-y-0.5">
-                                <div className="text-[12.5px] font-bold leading-tight text-slate-900 dark:text-slate-50 line-clamp-2">
-                                  {qItem.name}
+                                  <div className="w-full mt-1 space-y-0.5">
+                                    <div className="text-[12.5px] font-bold leading-tight text-slate-900 dark:text-slate-50 line-clamp-2">
+                                      {qItem.name}
+                                    </div>
+                                    <div className="text-[10.5px] text-emerald-800/80 dark:text-emerald-200/80 truncate">
+                                      {qItem.nonFood
+                                        ? `${qItem.buyPlace || 'Dove capita'} · temp.`
+                                        : 'Non in catalogo'}
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className="text-[10.5px] text-emerald-800/80 dark:text-emerald-200/80 truncate">
-                                  {qItem.nonFood ? `${qItem.buyPlace || 'Dove capita'} · temp.` : 'Lista temporanea'}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {inListProducts.length > 0 &&
-                      (shouldGroupInList ? (
-                        <div className="space-y-3">
-                          {groupedInListProducts.map(([cat, items]) => (
-                            <div key={`in-grid-grp-${cat}`} className="space-y-1.5">
-                              {renderCategoryGroupHeader(cat, items.length, true)}
-                              <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
-                                {items.map((item) => renderGridProductCard(item, true))}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
-                          {inListProducts.map((item) => renderGridProductCard(item, true))}
+                              );
+                            })}
+                          </div>
                         </div>
                       ))}
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {visibleQuickItems.length > 0 && (
-                      <div className="space-y-1.5">
-                        {visibleQuickItems.map((qItem) => {
-                          const rowKey = `quick-list-${qItem.id}`;
-                          return (
-                            <div
-                              key={qItem.id}
-                              className={`relative overflow-hidden min-h-[56px] rounded-2xl border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20 px-3 py-2 flex items-center gap-2 transition-transform ${getHapticCardClass(rowKey)}`}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
+                      {sortedToBuyEntries.map((entry) => {
+                        if (entry.kind === 'catalog') {
+                          return renderGridProductCard(entry.product, true);
+                        }
+                        const qItem = entry.quickItem;
+                        const cardKey = `quick-grid-${qItem.id}`;
+                        const toBuyNameKey = `name-${normalizeGroceryText(qItem.name)}`;
+                        const isRecentBgAdded = recentBgAddedKey === toBuyNameKey;
+                        return (
+                          <div
+                            key={qItem.id}
+                            data-tobuy-key={toBuyNameKey}
+                            data-tobuy-name={toBuyNameKey}
+                            role="button"
+                            tabIndex={readOnly ? -1 : 0}
+                            {...makeLongPressHandlers(cardKey, () =>
+                              onOpenNewFormWithPrefill(qItem.name, qItem.id)
+                            )}
+                            onClick={() => {
+                              if (consumeLongPressSuppressClick()) return;
+                              if (!readOnly) {
+                                triggerHaptic('light');
+                                if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
+                                  onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                                } else {
+                                  onRemoveQuickItem(qItem.id);
+                                }
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
+                                e.preventDefault();
+                                if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
+                                  onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                                } else {
+                                  onRemoveQuickItem(qItem.id);
+                                }
+                              }
+                            }}
+                            className={`relative overflow-hidden min-h-[114px] rounded-2xl border-[1.5px] border-dashed border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-2 pt-5 pb-2 flex flex-col items-center justify-between text-center transition-transform select-none [-webkit-touch-callout:none] ${
+                              readOnly ? 'cursor-default' : 'active:scale-[0.96] cursor-pointer'
+                            } ${
+                              isRecentBgAdded
+                                ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
+                                : ''
+                            } ${getHapticCardClass(cardKey)}`}
+                          >
+                            {renderHoldProgressBar(cardKey)}
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute top-0 left-0 rounded-br-xl border-b border-r border-dashed border-emerald-400/75 dark:border-emerald-500/45 bg-emerald-100/85 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 px-2 py-[3px] text-[8.5px] font-bold uppercase tracking-wider leading-none"
                             >
-                              {renderHoldProgressBar(rowKey)}
+                              Temp
+                            </span>
+                            {!readOnly && (
                               <button
                                 type="button"
-                                disabled={readOnly}
-                                {...makeLongPressHandlers(rowKey, () => onOpenNewFormWithPrefill(qItem.name, qItem.id))}
-                                onClick={() => {
-                                  if (consumeLongPressSuppressClick()) return;
-                                  if (!readOnly) {
-                                    triggerHaptic('light');
-                                    if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
-                                      onOpenNewFormWithPrefill(qItem.name, qItem.id);
-                                    } else {
-                                      onRemoveQuickItem(qItem.id);
-                                    }
-                                  }
+                                data-no-longpress="true"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  triggerHaptic('light');
+                                  onOpenNewFormWithPrefill(qItem.name, qItem.id);
                                 }}
-                                className={`flex-1 min-w-0 min-h-[40px] flex items-center gap-2.5 text-left select-none [-webkit-touch-callout:none] ${
-                                  readOnly ? 'cursor-default' : 'active:scale-[0.99]'
-                                }`}
+                                aria-label={`Salva ${qItem.name} nel catalogo`}
+                                title="Salva nel catalogo"
+                                className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-white/85 dark:bg-slate-900/75 border border-dashed border-sky-300/80 dark:border-sky-500/40 hover:bg-white dark:hover:bg-slate-900"
                               >
-                                <GroceryProductArt name={qItem.name} category={qItem.category} className="w-8 h-8" />
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
-                                    {qItem.name}
-                                  </div>
-                                  <div className="text-[11px] text-emerald-800/80 dark:text-emerald-200/80 truncate">
-                                    {qItem.nonFood
-                                      ? `${qItem.buyPlace || 'Dove capita'} · ${qItem.category}`
-                                      : `${qItem.category} · lista temporanea`}
-                                  </div>
-                                </div>
+                                + Salva
                               </button>
-                              {!readOnly && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    triggerHaptic('light');
-                                    onOpenNewFormWithPrefill(qItem.name, qItem.id);
-                                  }}
-                                  className="min-h-[36px] px-2.5 rounded-xl border border-sky-200/80 dark:border-sky-500/35 bg-white/80 dark:bg-slate-900/75 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-white dark:hover:bg-slate-900 shrink-0 whitespace-nowrap"
-                                >
-                                  Salva nel catalogo
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                            )}
 
-                    {inListProducts.length > 0 &&
-                      (shouldGroupInList ? (
-                        <div className="space-y-2.5">
-                          {groupedInListProducts.map(([cat, items]) => (
-                            <div key={`in-list-grp-${cat}`} className="space-y-1.5">
-                              {renderCategoryGroupHeader(cat, items.length, true)}
-                              <div className="space-y-1.5">
-                                {items.map((item) => renderListProductRow(item, true))}
+                            <GroceryProductArt
+                              name={qItem.name}
+                              category={qItem.category}
+                              className="w-9 h-9"
+                              tempDashed
+                            />
+
+                            <div className="w-full mt-1 space-y-0.5">
+                              <div className="text-[12.5px] font-bold leading-tight text-slate-900 dark:text-slate-50 line-clamp-2">
+                                {qItem.name}
+                              </div>
+                              <div className="text-[10.5px] text-emerald-800/80 dark:text-emerald-200/80 truncate">
+                                {qItem.nonFood
+                                  ? `${qItem.buyPlace || 'Dove capita'} · temp.`
+                                  : 'Non in catalogo'}
                               </div>
                             </div>
-                          ))}
-                        </div>
-                      ) : (
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : shouldGroupInList ? (
+                  <div className="space-y-2.5">
+                    {groupedToBuyEntries.map(([cat, entries]) => (
+                      <div key={`in-list-grp-${cat}`} className="space-y-1.5">
+                        {renderCategoryGroupHeader(cat, entries.length, true)}
                         <div className="space-y-1.5">
-                          {inListProducts.map((item) => renderListProductRow(item, true))}
+                          {entries.map((entry) => {
+                            if (entry.kind === 'catalog') {
+                              return renderListProductRow(entry.product, true);
+                            }
+                            const qItem = entry.quickItem;
+                            const rowKey = `quick-list-${qItem.id}`;
+                            const toBuyNameKey = `name-${normalizeGroceryText(qItem.name)}`;
+                            const isRecentBgAdded = recentBgAddedKey === toBuyNameKey;
+                            return (
+                              <div
+                                key={qItem.id}
+                                data-tobuy-key={toBuyNameKey}
+                                data-tobuy-name={toBuyNameKey}
+                                className={`relative overflow-hidden min-h-[56px] rounded-2xl border-[1.5px] border-dashed border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2 flex items-center gap-2 transition-transform ${
+                                  isRecentBgAdded
+                                    ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
+                                    : ''
+                                } ${getHapticCardClass(rowKey)}`}
+                              >
+                                {renderHoldProgressBar(rowKey)}
+                                <button
+                                  type="button"
+                                  disabled={readOnly}
+                                  {...makeLongPressHandlers(rowKey, () =>
+                                    onOpenNewFormWithPrefill(qItem.name, qItem.id)
+                                  )}
+                                  onClick={() => {
+                                    if (consumeLongPressSuppressClick()) return;
+                                    if (!readOnly) {
+                                      triggerHaptic('light');
+                                      if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
+                                        onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                                      } else {
+                                        onRemoveQuickItem(qItem.id);
+                                      }
+                                    }
+                                  }}
+                                  className={`flex-1 min-w-0 min-h-[40px] flex items-center gap-2.5 text-left select-none [-webkit-touch-callout:none] ${
+                                    readOnly ? 'cursor-default' : 'active:scale-[0.99]'
+                                  }`}
+                                >
+                                  <GroceryProductArt
+                                    name={qItem.name}
+                                    category={qItem.category}
+                                    className="w-8 h-8"
+                                    tempDashed
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
+                                      {qItem.name}
+                                    </div>
+                                    <div className="text-[11px] text-emerald-800/80 dark:text-emerald-200/80 truncate">
+                                      {qItem.nonFood
+                                        ? `${qItem.buyPlace || 'Dove capita'} · ${qItem.category}`
+                                        : `${qItem.category} · non in catalogo`}
+                                    </div>
+                                  </div>
+                                </button>
+                                {!readOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      triggerHaptic('light');
+                                      onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                                    }}
+                                    className="min-h-[36px] px-2.5 rounded-xl border border-dashed border-sky-300/85 dark:border-sky-500/45 bg-white/85 dark:bg-slate-900/75 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-white dark:hover:bg-slate-900 shrink-0 whitespace-nowrap"
+                                  >
+                                    Salva nel catalogo
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
-                      ))}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {sortedToBuyEntries.map((entry) => {
+                      if (entry.kind === 'catalog') {
+                        return renderListProductRow(entry.product, true);
+                      }
+                      const qItem = entry.quickItem;
+                      const rowKey = `quick-list-${qItem.id}`;
+                      const toBuyNameKey = `name-${normalizeGroceryText(qItem.name)}`;
+                      const isRecentBgAdded = recentBgAddedKey === toBuyNameKey;
+                      return (
+                        <div
+                          key={qItem.id}
+                          data-tobuy-key={toBuyNameKey}
+                          data-tobuy-name={toBuyNameKey}
+                          className={`relative overflow-hidden min-h-[56px] rounded-2xl border-[1.5px] border-dashed border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2 flex items-center gap-2 transition-transform ${
+                            isRecentBgAdded
+                              ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
+                              : ''
+                          } ${getHapticCardClass(rowKey)}`}
+                        >
+                          {renderHoldProgressBar(rowKey)}
+                          <button
+                            type="button"
+                            disabled={readOnly}
+                            {...makeLongPressHandlers(rowKey, () =>
+                              onOpenNewFormWithPrefill(qItem.name, qItem.id)
+                            )}
+                            onClick={() => {
+                              if (consumeLongPressSuppressClick()) return;
+                              if (!readOnly) {
+                                triggerHaptic('light');
+                                if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
+                                  onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                                } else {
+                                  onRemoveQuickItem(qItem.id);
+                                }
+                              }
+                            }}
+                            className={`flex-1 min-w-0 min-h-[40px] flex items-center gap-2.5 text-left select-none [-webkit-touch-callout:none] ${
+                              readOnly ? 'cursor-default' : 'active:scale-[0.99]'
+                            }`}
+                          >
+                            <GroceryProductArt
+                              name={qItem.name}
+                              category={qItem.category}
+                              className="w-8 h-8"
+                              tempDashed
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
+                                {qItem.name}
+                              </div>
+                              <div className="text-[11px] text-emerald-800/80 dark:text-emerald-200/80 truncate">
+                                {qItem.nonFood
+                                  ? `${qItem.buyPlace || 'Dove capita'} · ${qItem.category}`
+                                  : `${qItem.category} · non in catalogo`}
+                              </div>
+                            </div>
+                          </button>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('light');
+                                onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                              }}
+                              className="min-h-[36px] px-2.5 rounded-xl border border-dashed border-sky-300/85 dark:border-sky-500/45 bg-white/85 dark:bg-slate-900/75 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-white dark:hover:bg-slate-900 shrink-0 whitespace-nowrap"
+                            >
+                              Salva nel catalogo
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
         </section>
 
         {!onlyShoppingList && (
           <section className="space-y-2">
-            <div className="border-t border-dashed border-slate-300 dark:border-slate-700/80 mb-3" role="separator" />
+            <div className="h-px bg-slate-200/90 dark:bg-slate-800 mb-3" role="separator" />
             <div className="min-h-[34px] flex items-center justify-between gap-2 px-0.5">
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate tabular-nums">
                 Non da comprare ({notInListProducts.length})
