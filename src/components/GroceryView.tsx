@@ -1713,22 +1713,21 @@ export function GroceryView({
     return cleaned;
   }
 
-  function upsertActivePlacePrice() {
+  function commitPendingPlacePrice() {
     const parsed = parseOptionalPrice(pricePlace);
-    if (parsed === null) {
-      pricePlaceInputRef.current?.focus();
-      return;
-    }
-    const cleaned = registerCustomPlaceForArticle(buyPlace) || 'Dove capita';
+    if (parsed === null) return;
+    const cleaned = registerCustomPlaceForArticle(buyPlace);
+    if (!cleaned && placePricesList.length === 0) return;
+    const targetPlace = cleaned || 'Dove capita';
     setPlacePricesList((prev) =>
-      sanitizeGroceryPlacePrices([...prev, { place: cleaned, price: parsed }])
+      sanitizeGroceryPlacePrices([...prev, { place: targetPlace, price: parsed }])
     );
-    setBuyPlace('');
-    setPricePlace('');
-    triggerHaptic('light');
   }
 
   function editSavedPlacePrice(entry: GroceryPlacePrice) {
+    if (buyPlace.trim().toLowerCase() !== entry.place.toLowerCase()) {
+      commitPendingPlacePrice();
+    }
     registerCustomPlaceForArticle(entry.place);
     setBuyPlace(entry.place);
     setPricePlace(entry.price.toFixed(2).replace('.', ','));
@@ -4441,16 +4440,20 @@ export function GroceryView({
                                   key={place}
                                   type="button"
                                   onClick={() => {
-                                    const prevWasSaved = placePricesList.some(
-                                      (p) => p.place.toLowerCase() === trimmedPlace.toLowerCase()
-                                    );
+                                    const hasTypedStoreAndPrice =
+                                      Boolean(trimmedPlace) &&
+                                      parseOptionalPrice(pricePlace) !== null &&
+                                      trimmedPlace.toLowerCase() !== place.toLowerCase();
+                                    if (hasTypedStoreAndPrice) {
+                                      commitPendingPlacePrice();
+                                    }
                                     const existingMatch = placePricesList.find(
                                       (p) => p.place.toLowerCase() === place.toLowerCase()
                                     );
                                     setBuyPlace(place);
                                     if (existingMatch) {
                                       setPricePlace(existingMatch.price.toFixed(2).replace('.', ','));
-                                    } else if (prevWasSaved) {
+                                    } else if (hasTypedStoreAndPrice) {
                                       setPricePlace('');
                                     }
                                   }}
@@ -4490,38 +4493,32 @@ export function GroceryView({
                           <div className="space-y-1">
                             <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                               {trimmedPlace
-                                ? placePricesList.length > 0
-                                  ? `Aggiungi o aggiorna prezzo da ${trimmedPlace} (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit})`
+                                ? activeHasSavedPrice
+                                  ? `Modifica prezzo da ${trimmedPlace} (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit})`
                                   : `Prezzo da ${trimmedPlace} (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — opzionale`
                                 : `Prezzo (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — opzionale`}
                             </span>
-                            <div className="flex items-stretch gap-1.5">
-                              <div className="relative flex-1 min-w-0">
-                                <input
-                                  ref={pricePlaceInputRef}
-                                  type="text"
-                                  inputMode="decimal"
-                                  placeholder="Es. 3,50"
-                                  value={pricePlace}
-                                  onChange={(e) => setPricePlace(e.target.value)}
-                                  className="w-full min-h-[42px] sm:min-h-0 px-3 py-1.5 pr-12 text-base sm:text-xs bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-500/40 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
-                                />
-                                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-400 dark:text-slate-500">
-                                  €/{isPieceUnit(unit) ? 'pz' : isDefaultKgUnit(unit) ? 'kg' : unit}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={upsertActivePlacePrice}
-                                disabled={parseOptionalPrice(pricePlace) === null}
-                                className="shrink-0 min-h-[42px] sm:min-h-0 px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold inline-flex items-center gap-1 bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-45 disabled:pointer-events-none dark:bg-indigo-500 dark:hover:bg-indigo-400 transition-colors"
-                              >
-                                <Plus className="w-3.5 h-3.5 shrink-0" />
-                                <span>{activeHasSavedPrice ? 'Aggiorna' : 'Aggiungi'}</span>
-                              </button>
+                            <div className="relative">
+                              <input
+                                ref={pricePlaceInputRef}
+                                type="text"
+                                inputMode="decimal"
+                                placeholder="Es. 3,50"
+                                value={pricePlace}
+                                onChange={(e) => setPricePlace(e.target.value)}
+                                onBlur={() => {
+                                  if (activeHasSavedPrice) {
+                                    commitPendingPlacePrice();
+                                  }
+                                }}
+                                className="w-full min-h-[42px] sm:min-h-0 px-3 py-1.5 pr-12 text-base sm:text-xs bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-500/40 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                              />
+                              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-400 dark:text-slate-500">
+                                €/{isPieceUnit(unit) ? 'pz' : isDefaultKgUnit(unit) ? 'kg' : unit}
+                              </span>
                             </div>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              Puoi salvare più negozi sullo stesso prodotto (es. Mela Rossa 3,50 € e Action 2,80 €).
+                              Per salvare più negozi (es. Mela Rossa 3,50 € e Action 2,80 €), inserisci un negozio e prezzo, poi tocca l&apos;altro negozio o salva.
                             </p>
                           </div>
                         </>
