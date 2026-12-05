@@ -376,55 +376,55 @@ function inferGroceryCategory(rawName: string): string | null {
     return 'Dispensa';
   }
   if (
-    /(succo|spremuta|the freddo|te freddo|acqua|birra|vino|prosecco|cola|aranciata|gassosa|tonica|limonata|bibita|aperitivo|analcolico|integratore)/.test(
+    /(latte\s+(?:di\s+soia|d'avena|di\s+avena|di\s+mandorla|di\s+riso|di\s+cocco|vegetale)|bevanda vegetale|succo|spremuta|the freddo|te freddo|acqua|birra|vino|prosecco|spumante|cola|aranciata|gassosa|tonica|limonata|chinotto|cedrata|ginger|bibita|aperitivo|spritz|analcolico|energy drink|limoncello|grappa|amaro|liquor|gin|rum|vodka|whisky|integratore)/.test(
       t
     )
   ) {
     return 'Bevande';
   }
-  if (/(fagiolini)/.test(t)) {
+  if (/(fagiolini|edamame)/.test(t) && !/surgelat/.test(t)) {
     return 'Frutta & Verdura';
   }
-  if (/(surgelat|ghiacciol|bastoncini|sofficini|minestrone|patatine surgelate)/.test(t)) {
+  if (/(surgelat|ghiacciol|bastoncini|sofficini|minestrone|patatine surgelate|ghiaccio)/.test(t)) {
     return 'Frigo & Surgelati';
   }
   if (
-    /(biscott|gocciole|abbracci|oro saiwa|petit|digestive|togo|misura|macine|pan di stelle|fette biscottate|brioche|cornett|croissant|merendin|cereali|muesli|fiocchi d'avena|cioccolat|cacao|nutella|crema spalmabile|marmellat|confettur|miele|sciroppo|zucchero|vanillina|lievito|colla di pesce|caffe|orzo solubile|camomilla|tisana|granella|mandorle|nocciole|noci|pinoli|pistacchi|torta|dolce|dolci|plumcake|wafer|gelato|gelati)/.test(
+    /(biscott|gocciole|abbracci|oro saiwa|oro ciok|petit|digestive|togo|mikado|pavesin|savoiard|baiocch|ringo|oreo|grisbi|ritornell|tarallucc|gallett[io]|molinett|campagnol|misura|macine|pan di stelle|fette biscottate|brioche|cornett|croissant|merendin|flaut|saccottin|buondi|fiesta|duplo|bueno|pocket coffee|crostatin|cereali|muesli|fiocchi d'avena|cioccolat|cacao|nutella|crema spalmabile|crema di pistacchio|marmellat|confettur|miele|sciroppo|zucchero|vanillina|lievito|colla di pesce|caffe|orzo solubile|camomilla|tisana|matcha|te verde|granella|mandorle|nocciole|noci|pinoli|pistacchi|anacardi|goji|torta|torte|dolce|dolci|plumcake|wafer|loacker|caramell|barrett|gelato|gelati)/.test(
       t
     )
   ) {
     return 'Colazione & Dolci';
   }
   if (
-    /(latte|uov|yogurt|kefir|burro|margarina|formagg|parmigian|grana|pecorin|mozzarell|ricotta|mascarpone|philadelphia|spalmabile|crescenza|stracchino|brie|scamorza|provola|provolone|sottilett|panna|besciamella|gorgonzola|feta|asiago|emmental|fontina)/.test(
+    /(latte|uov|yogurt|kefir|burro|margarina|formagg|parmigian|grana|pecorin|mozzarell|burrata|stracciatell|ricotta|mascarpone|philadelphia|spalmabile|crescenza|stracchino|robiola|taleggio|caciotta|brie|scamorza|provola|provolone|sottilett|panna|besciamella|gorgonzola|feta|asiago|emmental|fontina|tofu|tempeh|seitan|hummus)/.test(
       t
     )
   ) {
     return 'Frigo & Surgelati';
   }
   if (
-    /(carne|pollo|petto|coscia|fesa|tacchino|manzo|vitello|maiale|suino|bistecca|macinato|hamburger|svizzera|salsicc|wurstel|prosciutto|salame|speck|bresaola|pancetta|mortadella|bacon|guanciale|pesce|tonno|salmone|merluzzo|orata|branzino|gamber|calamar|acciug|alici|sgombro|surimi|trota)/.test(
+    /(carne|pollo|petto|coscia|fesa|tacchino|manzo|vitello|maiale|suino|agnello|coniglio|arista|lonza|braciol|costat|costin|filetto|spezzatino|bistecca|macinato|hamburger|burger|svizzera|salsicc|wurstel|arrosticin|polpett|cotolett|prosciutto|salame|speck|bresaola|pancetta|mortadella|bacon|guanciale|coppa|culatello|nduja|cotechino|zampone|pesce|tonno|salmone|merluzzo|platessa|sogliola|orata|branzino|gamber|scampi|mazzancoll|calamar|seppi|polpo|cozz|vongol|ostric|scoglio|acciug|alici|sgombro|surimi|trota|baccala)/.test(
       t
     )
   ) {
     return 'Frigo & Surgelati';
   }
   if (
-    /(\bmela\b|\bmele\b|banan|aranc|mandarin|limon|\bpera\b|\bpere\b|pesca|pesche|albicocc|cilieg|fragol|uva|kiwi|ananas|anguria|melone|avocado|frutta|verdur|insalat|lattuga|rucola|spinac|zucchin|melanzan|peperon|pomodor|carot|patat|cipoll|aglio|scalogn|cavol|broccol|finocchi|\bsedano\b|zucca|asparag|funghi|carciof|basilico|salvia|rosmarino|prezzemolo|menta|cetriol|ravanell)/.test(
+    /(\bmela\b|\bmele\b|banan|aranc|mandarin|limon|pompelm|\bpera\b|\bpere\b|pesca|pesche|albicocc|cilieg|fragol|lampon|mirtill|more|ribes|uva|kiwi|ananas|anguria|melone|avocado|mango|papaya|cocco|melagran|fich|cachi|nespol|frutta|verdur|insalat|lattuga|rucola|valeriana|radicchio|indivia|scarola|cicoria|catalogna|spinac|biet|cime di rapa|zucchin|melanzan|peperon|pomodor|carot|patat|cipoll|aglio|scalogn|porr|cavol|broccol|verza|finocchi|\bsedano\b|zucca|asparag|fungh|porcin|finferl|tartuf|carciof|basilico|salvia|rosmarino|prezzemolo|menta|timo|coriandolo|cetriol|ravanell|barbabietol|zenzero|topinambur)/.test(
       t
     )
   ) {
     return 'Frutta & Verdura';
   }
   if (
-    /(pasta|pastina|spaghett|penne|pennett|fusill|rigaton|farfall|maccheron|tortell|raviol|gnocch|lasagn|tagliatell|tagliolin|fettuccin|pappardell|tonnarell|bucatini|linguin|trofie|orecchiett|mezze\s+maniche|mezzemaniche|sedani|sedanin|paccher|calamarat|casarecc|strozzapret|malloreddus|ditalin|conchigl|pipe\s+rigate|pipett|gomit|eliche|tortiglion|cavatapp|tubett|lumach|lumacon|chiocciol|stellin|risoni|tempestin|quadrucc|corallin|chiffer|capellin|vermicell|ziti|gramign|maltagliat|pizzoccher|bigoli|\bpici\b|bavett|trenett|mafaldin|scialatiell|riso|risotto|carnaroli|basmati|jasmin|venere|farro|cous cous|pane|panin|bauletto|pancarr|focaccia|pizza|piadina|grissini|cracker|crostini|taralli|saltimbocca|fette|gallette|olio|aceto|sale|pepe|spezie|farina|amido|maizena|bicarbonato|passata|pelati|polpa|sugo|pesto|ragu|ceci|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|maionese|ketchup|senape|salsa|dado|brodo|insalatissime|olive|capperi|sottaceti|tonno in scatola|senza glutine)/.test(
+    /(pasta|pastina|spaghett|penne|pennett|fusill|rigaton|farfall|maccheron|tortell|raviol|gnocch|lasagn|cannellon|tagliatell|tagliolin|fettuccin|pappardell|tonnarell|bucatini|linguin|trofie|orecchiett|mezze\s+maniche|mezzemaniche|sedani|sedanin|paccher|calamarat|casarecc|strozzapret|cavatell|malloreddus|ditalin|conchigl|pipe\s+rigate|pipett|gomit|eliche|tortiglion|cavatapp|tubett|lumach|lumacon|chiocciol|stellin|risoni|tempestin|quadrucc|corallin|chiffer|capellin|vermicell|ziti|gramign|maltagliat|pizzoccher|bigoli|\bpici\b|bavett|trenett|mafaldin|scialatiell|riso|risotto|carnaroli|arborio|basmati|jasmin|venere|farro|quinoa|bulgur|miglio|grano saraceno|polenta|cous cous|pane|panin|bauletto|pancarr|focaccia|pizza|pinsa|piadina|grissini|cracker|ritz|tuc|crostini|taralli|friselle|saltimbocca|fette|gallette|patatine|chips|popcorn|doritos|salatini|olio|aceto|glassa|sale|pepe|spezie|paprika|curry|curcuma|cannella|noce moscata|zafferano|origano|farina|amido|frumina|fecola|maizena|bicarbonato|passata|pelati|polpa|sugo|pesto|ragu|ceci|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|sesamo|maionese|ketchup|senape|salsa|tahina|dado|brodo|insalatissime|olive|capperi|sottaceti|tonno in scatola|sgombro|acciughe|senza glutine)/.test(
       t
     )
   ) {
     return 'Dispensa';
   }
   if (
-    /(detersiv|sapone|shampoo|bagnoschiuma|dentifricio|spazzolin|carta igienica|scottex|rotoloni|tovaglioli|fazzoletti|spugn|sacch|spazzatura|candeggina|ammorbidente|lavastoviglie|brillantante|pellicola|alluminio|carta forno|deodorante|scotch|nastro|biadesivo|mascheratura|carta gommata|colla|attack|vinavil|silicone|lampadin\w*|forbic[ei]|taglierin\w*|fascett[ae]|accendin\w*|calzin[io]?|calz[ae]|collant|fantasmin[io]|intimo|mutand\w*|boxer|canottier\w*|magliett\w*|t-?shirt|spray|bombolett\w*|wd\s*-?40|svitol|lubrificant\w*|sbloccant\w*|insetticida|ombrell\w*|cav[oi]\s+usb|caricabatter\w*|adattator\w*|prolung\w*|multipres\w*)/.test(
+    /(detersiv|sapone|shampoo|balsamo|bagnoschiuma|dentifricio|spazzolin|collutorio|anticalcare|brillantante|rasoi|assorbenti|dischetti|cerotti|croccantini|lettiera|carta igienica|scottex|rotoloni|tovaglioli|fazzoletti|spugn|sacch|spazzatura|candeggina|ammorbidente|lavastoviglie|pellicola|alluminio|carta forno|deodorante|scotch|nastro|biadesivo|mascheratura|carta gommata|colla|attack|vinavil|silicone|lampadin\w*|forbic[ei]|taglierin\w*|fascett[ae]|accendin\w*|calzin[io]?|calz[ae]|collant|fantasmin[io]|intimo|mutand\w*|boxer|canottier\w*|magliett\w*|t-?shirt|spray|bombolett\w*|wd\s*-?40|svitol|lubrificant\w*|sbloccant\w*|insetticida|ombrell\w*|cav[oi]\s+usb|caricabatter\w*|adattator\w*|prolung\w*|multipres\w*)/.test(
       t
     ) ||
     /\b(pil[ae]|batteri[ae]|vit[ei]|chiod[io]|tassell[io])\b/.test(t)
