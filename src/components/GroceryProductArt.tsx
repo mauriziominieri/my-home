@@ -6,12 +6,18 @@ export type GroceryArtKey =
   | 'banana'
   | 'orange'
   | 'lemon'
+  | 'lime'
+  | 'grapefruit'
   | 'strawberry'
+  | 'raspberry'
   | 'blueberry'
   | 'cherry'
   | 'grape'
   | 'peach'
+  | 'apricot'
+  | 'plum'
   | 'melon'
+  | 'watermelon'
   | 'kiwi'
   | 'pineapple'
   | 'avocado'
@@ -24,6 +30,9 @@ export type GroceryArtKey =
   | 'carrot'
   | 'spinach'
   | 'greens'
+  | 'rucola'
+  | 'radicchio'
+  | 'cabbage'
   | 'herbs'
   | 'celery'
   | 'fennel'
@@ -42,15 +51,27 @@ export type GroceryArtKey =
   | 'ginger'
   | 'potato'
   | 'onion'
+  | 'golden_onion'
+  | 'scallion'
   | 'garlic'
   | 'mushroom'
+  | 'porcini'
+  | 'truffle'
   | 'olive'
   | 'legumes'
+  | 'beans'
+  | 'chickpeas'
   | 'milk'
   | 'plant_milk'
   | 'eggs'
   | 'ricotta'
   | 'mozzarella'
+  | 'burrata'
+  | 'scamorza'
+  | 'brie'
+  | 'feta'
+  | 'cream_cheese'
+  | 'sottilette'
   | 'parmesan'
   | 'gorgonzola'
   | 'cream'
@@ -61,12 +82,26 @@ export type GroceryArtKey =
   | 'tortelloni'
   | 'lasagna'
   | 'gnocchi'
+  | 'spaghetti'
+  | 'penne'
+  | 'rigatoni'
+  | 'sedani'
+  | 'fusilli'
+  | 'farfalle'
+  | 'orecchiette'
+  | 'tagliatelle'
   | 'pasta'
   | 'rice'
   | 'piadina'
   | 'pizza'
   | 'bread'
+  | 'bread_sliced'
+  | 'baguette'
+  | 'panettone'
+  | 'muffin'
+  | 'donut'
   | 'chips'
+  | 'pretzel'
   | 'popcorn'
   | 'cracker'
   | 'grissini'
@@ -74,6 +109,7 @@ export type GroceryArtKey =
   | 'rice_cake'
   | 'sugar'
   | 'flour'
+  | 'baking_yeast'
   | 'cookie_abbracci'
   | 'cookie_gocciole'
   | 'cookie_pandistelle'
@@ -88,6 +124,7 @@ export type GroceryArtKey =
   | 'savoiardi'
   | 'plumcake'
   | 'tartlet'
+  | 'kinder_milk'
   | 'merendina'
   | 'candy_bar'
   | 'candy'
@@ -95,34 +132,61 @@ export type GroceryArtKey =
   | 'cereal'
   | 'chocolate'
   | 'spread'
+  | 'peanut_butter'
   | 'jam'
   | 'honey'
   | 'coffee'
+  | 'coffee_pod'
+  | 'espresso_pack'
   | 'tea'
+  | 'iced_tea'
   | 'poultry'
+  | 'mortadella'
+  | 'salame'
+  | 'prosciutto_cotto'
+  | 'prosciutto_crudo'
+  | 'speck'
+  | 'bresaola'
+  | 'pancetta_bacon'
+  | 'guanciale'
+  | 'nduja'
   | 'cured_meat'
   | 'sausage'
   | 'burger'
+  | 'steak'
+  | 'ground_meat'
+  | 'meatballs'
+  | 'skewer'
+  | 'roast'
+  | 'cutlet'
   | 'meat'
   | 'shrimp'
   | 'mussels'
   | 'octopus'
   | 'salmon_fillet'
+  | 'fish_fillet'
+  | 'anchovy'
   | 'canned'
   | 'fish'
   | 'salt'
+  | 'spices'
   | 'oil'
   | 'vinegar'
   | 'soy_sauce'
   | 'tomato_sauce'
   | 'mustard'
+  | 'pesto'
   | 'sauce'
   | 'soup'
   | 'nuts'
+  | 'nuts_pistachio'
+  | 'nuts_walnut'
   | 'water'
   | 'energy_drink'
   | 'beer'
   | 'wine'
+  | 'white_wine'
+  | 'aperitif'
   | 'spirits'
   | 'soda'
   | 'juice'
@@ -135,13 +199,20 @@ export type GroceryArtKey =
   | 'battery'
   | 'bulb'
   | 'tools'
+  | 'scissors'
+  | 'cable'
+  | 'umbrella'
+  | 'lighter'
   | 'spray'
   | 'socks'
+  | 'toothpaste'
+  | 'deodorant'
   | 'hygiene'
   | 'medicine'
   | 'pet_food'
   | 'sponge'
   | 'trash_bag'
+  | 'detergent_pod'
   | 'cleaning'
   | 'whole_grain'
   | 'pantry';
@@ -194,7 +265,23 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'bulb',
   },
   {
-    pattern: /\b(vit[ei]|chiod[io]|tassell[io]|cacciavit\w*|martell\w*|forbic[ei]|taglierin\w*|fascett[ae]|lucchett\w*|cavo\s+usb|caricabatter\w*|multipres\w*|adattator\w*|prolung\w*|accendin\w*)\b/,
+    pattern: /\b(forbic[ei]|taglierin\w*)\b/,
+    key: 'scissors',
+  },
+  {
+    pattern: /\b(cavo\s+usb|caricabatter\w*|multipres\w*|adattator\w*|prolung\w*)\b/,
+    key: 'cable',
+  },
+  {
+    pattern: /\b(ombrell\w*)\b/,
+    key: 'umbrella',
+  },
+  {
+    pattern: /\b(accendin\w*)\b/,
+    key: 'lighter',
+  },
+  {
+    pattern: /\b(vit[ei]|chiod[io]|tassell[io]|cacciavit\w*|martell\w*|fascett[ae]|lucchett\w*)\b/,
     key: 'tools',
   },
   {
@@ -210,17 +297,33 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'sponge',
   },
   {
-    pattern: /\b(detersiv\w*|candeggina|varechina|amuchina|ammorbidente|sgrassatore|lavastoviglie|lavapiatti|brillantante|anticalcare|disinfettante|lysoform|viakal|svelto|finish|pril|dixan|dash|pastigli\w*|capsul\w*\s+(?:lavatrice|lavastoviglie))\b/,
+    pattern: /\b(pastigli\w*\s+(?:lavastoviglie|lavatrice)|capsul\w*\s+(?:lavatrice|lavastoviglie)|brillantante|finish|fairy)\b/,
+    key: 'detergent_pod',
+  },
+  {
+    pattern: /\b(detersiv\w*|candeggina|varechina|amuchina|ammorbidente|sgrassatore|lavastoviglie|lavapiatti|anticalcare|disinfettante|lysoform|viakal|svelto|pril|dixan|dash)\b/,
     key: 'cleaning',
   },
   {
-    pattern: /\b(sapon\w*|shampoo|balsamo|bagnoschiuma|bagnodoccia|docciaschiuma|dentifricio|spazzolin\w*|collutorio|filo\s+interdentale|deodorante|assorbent\w*|salviette|dischetti|cotone|crema\s+(?:corpo|viso|mani|solare)|latte\s+detergente|acqua\s+(?:micellare|ossigenata|di\s+rose)|rasoi[io]?|lamett\w*)\b/,
+    pattern: /\b(dentifricio|spazzolin\w*|collutorio|filo\s+interdentale)\b/,
+    key: 'toothpaste',
+  },
+  {
+    pattern: /\b(deodorante|rasoi[io]?|lamett\w*)\b/,
+    key: 'deodorant',
+  },
+  {
+    pattern: /\b(sapon\w*|shampoo|balsamo|bagnoschiuma|bagnodoccia|docciaschiuma|assorbent\w*|salviette|dischetti|cotone|crema\s+(?:corpo|viso|mani|solare)|latte\s+detergente|acqua\s+(?:micellare|ossigenata|di\s+rose))\b/,
     key: 'hygiene',
   },
 
   // Sweet spreads, jams, honey, frozen, ice & biscuits
   {
-    pattern: /\b(nutella|crema\s+spalmabile(?:\s+(?:di\s+)?nocciole|\s+al\s+cacao)?|crema\s+(?:di|al)\s+pistacchi\w*|burro\s+(?:di|d)\s*arachid[ie]|tahina|pan\s+di\s+stelle\s+crema)\b/,
+    pattern: /\b(burro\s+(?:di|d)\s*arachid[ie]|crema\s+(?:di|al)\s+pistacchi\w*|tahina)\b/,
+    key: 'peanut_butter',
+  },
+  {
+    pattern: /\b(nutella|crema\s+spalmabile(?:\s+(?:di\s+)?nocciole|\s+al\s+cacao)?|pan\s+di\s+stelle\s+crema)\b/,
     key: 'spread',
   },
   {
@@ -259,7 +362,11 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(plumcake|pan\s+brioche)\b/, key: 'plumcake' },
   { pattern: /\b(crostatin\w*|crostat[ae]|tort[ae])\b/, key: 'tartlet' },
   {
-    pattern: /\b(merendin\w*|flaut[io]|saccottin\w*|buond[iì]|fiesta|kinder\s+(?:brioss|delice|colazione|fetta|pingu[iì]|paradiso)|pangoccioli|pan\s+goccioli)\b/,
+    pattern: /\b(kinder\s+(?:fetta\s+al\s+latte|fetta|pingu[iì]|paradiso|delice))\b/,
+    key: 'kinder_milk',
+  },
+  {
+    pattern: /\b(merendin\w*|flaut[io]|saccottin\w*|buond[iì]|fiesta|kinder\s+(?:brioss|colazione)|pangoccioli|pan\s+goccioli)\b/,
     key: 'merendina',
   },
   { pattern: /\b(barrett\w*(?:\s+(?:proteic\w*|cereali))?)\b/, key: 'candy_bar' },
@@ -275,7 +382,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   },
   { pattern: /\b(cioccolat\w*|cacao|giandui\w*|ovett\w*|pocket\s+coffee|kinder)\b/, key: 'chocolate' },
 
-  // Condiments & Sauces (before raw fruit/veg so "aceto di mele" / "salsa di soia" / "passata" get bottles/jars)
+  // Condiments & Sauces
   {
     pattern: /\b(salsa\s+di\s+soia|tamari|shoyu|worcestershire|teriyaki)\b/,
     key: 'soy_sauce',
@@ -287,6 +394,10 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   {
     pattern: /\b(olio(?:\s+(?:di|d|evo)\s*\w+)*)\b/,
     key: 'oil',
+  },
+  {
+    pattern: /\b(pesto(?:\s+alla\s+genovese)?)\b(?!.*\brosso\b)/,
+    key: 'pesto',
   },
   {
     pattern: /\b(passat[ae]|pelat[io]|polpa(?:\s+di\s+pomodoro)?|concentrato|sugo|sughi|ragu|ketchup|salsa\s+di\s+pomodoro|barbecue|pesto\s+rosso)\b/,
@@ -301,14 +412,20 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(uov[ao]|albume)\b/, key: 'eggs' },
   { pattern: /\b(tofu|tempeh|seitan)\b/, key: 'tofu' },
   { pattern: /\b(ricott\w*|fiocchi\s+di\s+latte|fior\s+di\s+ricotta)\b/, key: 'ricotta' },
-  { pattern: /\b(mozzarell\w*|burrat[ae]|stracciatell[ae]|fiordilatte|fior\s+di\s+latte|primo\s+sale|tomino)\b/, key: 'mozzarella' },
+  { pattern: /\b(burrat[ae]|stracciatell[ae])\b/, key: 'burrata' },
+  { pattern: /\b(mozzarell\w*|fiordilatte|fior\s+di\s+latte|tomino)\b/, key: 'mozzarella' },
+  { pattern: /\b(scamorz\w*|provola|caciocavallo)\b/, key: 'scamorza' },
+  { pattern: /\b(brie|camembert|taleggio|toma)\b/, key: 'brie' },
+  { pattern: /\b(feta|primo\s+sale)\b/, key: 'feta' },
+  { pattern: /\b(philadelphia|mascarpon\w*|stracchino|crescenza|robiol\w*|spalmabile|squacquerone)\b/, key: 'cream_cheese' },
+  { pattern: /\b(sottilett\w*|cheddar)\b/, key: 'sottilette' },
   { pattern: /\b(gorgonzol\w*|roquefort|erborinat\w*)\b/, key: 'gorgonzola' },
-  { pattern: /\b(parmigian\w*|grana|pecorin\w*|asiago)\b/, key: 'parmesan' },
+  { pattern: /\b(parmigian\w*|grana|pecorin\w*)\b/, key: 'parmesan' },
   { pattern: /\b(panna(?:\s+(?:da\s+cucina|fresca|montata|vegetale))?|besciamell[ae])\b/, key: 'cream' },
   { pattern: /\b(yogurt|kefir|budin[io]|dessert|tiramisu)\b/, key: 'yogurt' },
   { pattern: /\b(burro|margarin[ae])\b/, key: 'butter' },
   {
-    pattern: /\b(formagg\w*|provol\w*|scamorz\w*|sottilett\w*|brie|feta|emmental|fontin[ae]|mascarpon\w*|philadelphia|stracchino|crescenza|robiol\w*|spalmabile|caciott[ae]|taleggio|cheddar|edamer)\b/,
+    pattern: /\b(formagg\w*|provolone|emmental|fontin[ae]|caciott[ae]|asiago|montasio|edamer)\b/,
     key: 'cheese',
   },
   {
@@ -322,12 +439,13 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
 
   // Baking, Coffee, Tea, Canned & Juice
   { pattern: /\b(zuccher\w*|dolcificante|stevia|fruttosio)\b/, key: 'sugar' },
+  { pattern: /\b(lievito|vanillina|colla\s+di\s+pesce|bicarbonato|amido|frumina|fecola|maizena)\b/, key: 'baking_yeast' },
   {
-    pattern: /\b(farina(?:\s+(?:di|d)\s*\w+)*|semola|amido|frumina|fecola|maizena|lievito|polenta|vanillina)\b/,
+    pattern: /\b(farina(?:\s+(?:di|d)\s*\w+)*|semola|polenta)\b/,
     key: 'flour',
   },
   {
-    pattern: /\b(tonno\s+in\s+scatola|sgombro|acciug\w*|alici|sardin\w*|simmenthal|carne\s+in\s+scatola)\b/,
+    pattern: /\b(tonno\s+in\s+scatola|simmenthal|carne\s+in\s+scatola|insalatissime)\b/,
     key: 'canned',
   },
   {
@@ -335,26 +453,38 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'juice',
   },
   {
+    pattern: /\b((?:te|the|tea)\s+freddo|estathe)\b/,
+    key: 'iced_tea',
+  },
+  {
     pattern: /\b(the|te|tea|camomill[ae]|tisan[ae]|infus[io]|matcha)\b/,
     key: 'tea',
   },
-  { pattern: /\b(caffe|espresso|cappuccino|decaffeinat\w*|orzo\s+solubile|ciald\w*|capsul\w*)\b/, key: 'coffee' },
+  { pattern: /\b(capsul\w*\s*(?:caffe)?|ciald\w*)\b/, key: 'coffee_pod' },
+  { pattern: /\b(caffe\s+(?:macinato|in\s+grani|solubile)|moka|lavazza|illy)\b/, key: 'espresso_pack' },
+  { pattern: /\b(caffe|espresso|cappuccino|decaffeinat\w*|orzo\s+solubile)\b/, key: 'coffee' },
 
   // Specific fruits (including exotic & berries)
   { pattern: /\b(mel[ae]|renett[ae]?|fuji|golden|stark|melinda)\b/, key: 'apple' },
   { pattern: /\b(banan[ae])\b/, key: 'banana' },
-  { pattern: /\b(limon[ei]|lime|cedro)\b/, key: 'lemon' },
-  { pattern: /\b(aranci[ae]|mandarin[io]|mandaranc\w*|clementin[ae]|pompelm[io]|bergamott[io])\b/, key: 'orange' },
+  { pattern: /\b(lime)\b/, key: 'lime' },
+  { pattern: /\b(pompelm[io]|cedro|bergamott[io])\b/, key: 'grapefruit' },
+  { pattern: /\b(limon[ei])\b/, key: 'lemon' },
+  { pattern: /\b(aranci[ae]|mandarin[io]|mandaranc\w*|clementin[ae])\b/, key: 'orange' },
   { pattern: /\b(ciliegi[ae]|amaren[ae]|visciol[ae])\b/, key: 'cherry' },
-  { pattern: /\b(mirtill\w*|mor[ae]|ribes|bacch[ae]\s+di\s+goji|goji)\b/, key: 'blueberry' },
-  { pattern: /\b(fragol\w*|lampon\w*|frutti\s+di\s+bosco)\b/, key: 'strawberry' },
+  { pattern: /\b(lampon\w*|mor[ae])\b/, key: 'raspberry' },
+  { pattern: /\b(mirtill\w*|ribes|bacch[ae]\s+di\s+goji|goji)\b/, key: 'blueberry' },
+  { pattern: /\b(fragol\w*|frutti\s+di\s+bosco)\b/, key: 'strawberry' },
   { pattern: /\b(uva|uvetta)\b/, key: 'grape' },
   { pattern: /\b(mango|papaya|maracuja|frutto\s+della\s+passione)\b/, key: 'mango' },
   { pattern: /\b(cocco)\b/, key: 'coconut' },
   { pattern: /\b(melagran[ao]|melograno)\b/, key: 'pomegranate' },
   { pattern: /\b(fic[ohi]+(?:\s+d\s*india)?|datter[io]|cach[io]|kaki|nespol[ae]|litchi)\b/, key: 'fig' },
-  { pattern: /\b(pesc[ae]|pesche|nettarin[ae]|albicocc\w*|susin[ae]|prugn[ae])\b/, key: 'peach' },
-  { pattern: /\b(melon[ei]|anguri[ae]|cocomer[io]|cantalupo)\b/, key: 'melon' },
+  { pattern: /\b(susin[ae]|prugn[ae])\b/, key: 'plum' },
+  { pattern: /\b(albicocc\w*)\b/, key: 'apricot' },
+  { pattern: /\b(pesc[ae]|pesche|nettarin[ae])\b/, key: 'peach' },
+  { pattern: /\b(anguri[ae]|cocomer[io])\b/, key: 'watermelon' },
+  { pattern: /\b(melon[ei]|cantalupo)\b/, key: 'melon' },
   { pattern: /\b(kiwi)\b/, key: 'kiwi' },
   { pattern: /\b(ananas)\b/, key: 'pineapple' },
   { pattern: /\b(avocado)\b/, key: 'avocado' },
@@ -369,7 +499,8 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(melanzan\w*)\b/, key: 'eggplant' },
   { pattern: /\b(peperoncin\w*)\b/, key: 'chili' },
   { pattern: /\b(peperon\w*)\b/, key: 'pepper' },
-  { pattern: /\b(cavolfior\w*|cavol\w*|verza)\b/, key: 'cauliflower' },
+  { pattern: /\b(cavolo(?:\s+(?:nero|cappuccio|rosso))?|verza|cavolin[io])\b/, key: 'cabbage' },
+  { pattern: /\b(cavolfior\w*)\b/, key: 'cauliflower' },
   { pattern: /\b(broccol\w*)\b/, key: 'broccoli' },
   { pattern: /\b(carciof\w*)\b/, key: 'artichoke' },
   { pattern: /\b(asparag\w*)\b/, key: 'asparagus' },
@@ -385,21 +516,58 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     pattern: /\b(erba\s+cipollina|basilico|prezzemolo|menta|rosmarino|salvia|timo|origano|alloro|coriandolo|maggiorana|erbe\s+aromatiche)\b/,
     key: 'herbs',
   },
-  { pattern: /\b(cipoll\w*|scalogn\w*|porr[io])\b/, key: 'onion' },
-  { pattern: /\b(fungh\w*|champignon|porcin\w*|finferl\w*|pleurotus|tartuf\w*)\b/, key: 'mushroom' },
-  { pattern: /\b(oliv[ae]|capper[io]|sottacet[io])\b/, key: 'olive' },
-  { pattern: /\b(ceci|fagiol\w*|pisell\w*|lenticchi\w*|fav[ae]|edamame|germogli|legum[ei])\b/, key: 'legumes' },
+  { pattern: /\b(cipollott\w*|porr[io])\b/, key: 'scallion' },
+  { pattern: /\b(cipoll\w*\s+ross\w*|tropea|scalogn\w*)\b/, key: 'onion' },
+  { pattern: /\b(cipoll\w*)\b/, key: 'golden_onion' },
+  { pattern: /\b(tartuf\w*)\b/, key: 'truffle' },
+  { pattern: /\b(porcin\w*|finferl\w*|pleurotus|cardoncell\w*)\b/, key: 'porcini' },
+  { pattern: /\b(fungh\w*|champignon)\b/, key: 'mushroom' },
+  { pattern: /\b(oliv[ae]|capper[io]|sottacet[io]|giardiniera)\b/, key: 'olive' },
+  { pattern: /\b(fagiol\w*|borlott\w*|cannellin\w*)\b/, key: 'beans' },
+  { pattern: /\b(cec[ei]|lenticchi\w*|cicerchi\w*|lupin[io])\b/, key: 'chickpeas' },
+  { pattern: /\b(pisell\w*|fagiolin\w*|fav[ae]|edamame|germogli|legum[ei])\b/, key: 'legumes' },
+  { pattern: /\b(radicchi\w*|scarol[ae]|indivia)\b/, key: 'radicchio' },
+  { pattern: /\b(rucol[ae]|valerian[ae]|songino)\b/, key: 'rucola' },
   {
-    pattern: /\b(insalat\w*|lattug[ae]|rucol[ae]|valerian[ae]|iceberg|radicchi\w*|scarol[ae]|indivia|verdur\w*|ortagg\w*)\b/,
+    pattern: /\b(insalat\w*|lattug[ae]|iceberg|verdur\w*|ortagg\w*)\b/,
     key: 'greens',
   },
 
-  // Stuffed/Baked pasta, Gnocchi, Pasta, Rice, Bakery, Bread & Snacks
+  // Stuffed/Baked pasta, Individual Pasta Shapes, Gnocchi, Rice, Bakery & Snacks
   { pattern: /\b(lasagn\w*|cannellon\w*|pasta\s+al\s+forno)\b/, key: 'lasagna' },
   { pattern: /\b(tortell\w*|raviol\w*|cappellett\w*|agnolott\w*|fagottin\w*|casoncei)\b/, key: 'tortelloni' },
   { pattern: /\b(gnocch\w*|chicche)\b/, key: 'gnocchi' },
   {
-    pattern: /\b(pasta(?:\s+(?:mista|corta|lunga|integrale|fresca|all\s*uovo|ripiena|senza\s+glutine|di\s+lenticchie|di\s+ceci))?|pastin[ae]|spaghett\w*|penn[ae]\b(?!\s+(?:biro|bic|a\s+sfera|colorat\w*|gel))|pennett\w*|mezze\s+penne|fusill\w*|rigaton\w*|farfall\w*|maccheron\w*|tagliatell\w*|tagliolin\w*|fettuccin\w*|pappardell\w*|tonnarell\w*|bucatini|linguin\w*|trofi[ae]|orecchiett\w*|mezze\s+maniche|mezzemaniche|sedani|sedanin\w*|paccher\w*|calamarat\w*|casarecc\w*|strozzapret\w*|malloreddus|dital\w*|conchigl\w*|pipe\s+rigate|pipett\w*|gomit\w*|elich[ae]|tortiglion\w*|cavatapp\w*|cavatell\w*|tubett\w*|lumach\w*|lumacon\w*|chiocciol\w*|stellin\w*|rison[ei]|tempestin\w*|quadrucc\w*|corallin\w*|chiffer\w*|capellin\w*|capelli\s+d\s*angelo|vermicell\w*|ziti|gramign\w*|maltagliat\w*|pizzoccher\w*|tajarin|bigol[io]|pici|bavett\w*|trenett\w*|mafaldin\w*|reginett\w*|scialatiell\w*|gemell\w*|busiat\w*|sfoglia|brise\w*)\b/,
+    pattern: /\b(spaghett\w*|bucatini|linguin\w*|trenett\w*|vermicell\w*|capellin\w*|capelli\s+d\s*angelo|bigol[io]|pici|tajarin|bavett\w*)\b/,
+    key: 'spaghetti',
+  },
+  {
+    pattern: /\b(penn[ae]\b(?!\s+(?:biro|bic|a\s+sfera|colorat\w*|gel))|pennett\w*|mezze\s+penne)\b/,
+    key: 'penne',
+  },
+  {
+    pattern: /\b(rigaton\w*|tortiglion\w*|mezze\s+maniche|mezzemaniche|paccher\w*|calamarat\w*|ziti|dital\w*|tubett\w*)\b/,
+    key: 'rigatoni',
+  },
+  {
+    pattern: /\b(sedani|sedanin\w*|maccheron\w*|chiffer\w*|pipe\s+rigate|pipett\w*|gomit\w*)\b/,
+    key: 'sedani',
+  },
+  {
+    pattern: /\b(fusill\w*|cavatapp\w*|trofi[ae]|gemell\w*|elich[ae]|casarecc\w*|strozzapret\w*|gramign\w*|busiat\w*)\b/,
+    key: 'fusilli',
+  },
+  { pattern: /\b(farfall\w*|maltagliat\w*)\b/, key: 'farfalle' },
+  {
+    pattern: /\b(orecchiett\w*|conchigl\w*|lumach\w*|lumacon\w*|chiocciol\w*|cavatell\w*|malloreddus)\b/,
+    key: 'orecchiette',
+  },
+  {
+    pattern: /\b(tagliatell\w*|tagliolin\w*|fettuccin\w*|pappardell\w*|tonnarell\w*|mafaldin\w*|reginett\w*|scialatiell\w*|pizzoccher\w*)\b/,
+    key: 'tagliatelle',
+  },
+  {
+    pattern: /\b(pasta(?:\s+(?:mista|corta|lunga|integrale|fresca|all\s*uovo|ripiena|senza\s+glutine|di\s+lenticchie|di\s+ceci))?|pastin[ae]|stellin\w*|rison[ei]|tempestin\w*|quadrucc\w*|corallin\w*|sfoglia|brise\w*)\b/,
     key: 'pasta',
   },
   { pattern: /\b(riso|risott\w*|carnaroli|arborio|basmati|jasmin|venere|farro|orzo|quinoa|bulgur|miglio|grano\s+saraceno|cous\s*cous|couscous)\b/, key: 'rice' },
@@ -408,50 +576,78 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(grissin[io])\b/, key: 'grissini' },
   { pattern: /\b(tarall[io]|frisell[ae])\b/, key: 'taralli' },
   { pattern: /\b(gallett[ae]\s+(?:di\s+)?(?:riso|mais|farro|avena)|gallette)\b/, key: 'rice_cake' },
+  { pattern: /\b(panettone|pandoro|colomba)\b/, key: 'panettone' },
+  { pattern: /\b(muffin|cupcake)\b/, key: 'muffin' },
+  { pattern: /\b(krapfen|bombolon\w*|ciambell\w*)\b/, key: 'donut' },
+  { pattern: /\b(pancarr\w*|pan\s+carre|bauletto|tramezzin\w*)\b/, key: 'bread_sliced' },
+  { pattern: /\b(baguette|ciabatt[ae]|filone)\b/, key: 'baguette' },
   {
-    pattern: /\b(pane|panin\w*|pangrattato|pan\s+grattato|pane\s+grattugiato|mollica|saltimbocca|bauletto|pancarr\w*|pan\s+carre|baguette|ciabatt[ae]|rosett[ae]|michett[ae]|filone|pagnott[ae]|focacci[ae]|schiacciat[ae]|tramezzin\w*|panettone|pandoro|colomba)\b/,
+    pattern: /\b(pane|panin\w*|pangrattato|pan\s+grattato|pane\s+grattugiato|mollica|saltimbocca|rosett[ae]|michett[ae]|pagnott[ae]|focacci[ae]|schiacciat[ae])\b/,
     key: 'bread',
   },
   { pattern: /\b(pop\s*corn|popcorn)\b/, key: 'popcorn' },
-  { pattern: /\b(patatin\w*|chips|nachos|doritos|salatini|pretzel|bretzel|pringles|fonzies)\b/, key: 'chips' },
+  { pattern: /\b(salatini|pretzel|bretzel)\b/, key: 'pretzel' },
+  { pattern: /\b(patatin\w*|chips|nachos|doritos|pringles|fonzies)\b/, key: 'chips' },
   { pattern: /\b(cracker\w*|ritz|tuc|crostin[io])\b/, key: 'cracker' },
   { pattern: /\b(cereali|muesli|avena|fiocchi|granola|corn\s*flakes)\b/, key: 'cereal' },
-  { pattern: /\b(brioche|cornett\w*|croissant|muffin|krapfen|bombolon\w*)\b/, key: 'croissant' },
+  { pattern: /\b(brioche|cornett\w*|croissant)\b/, key: 'croissant' },
 
-  // Meat, Deli, Sausage & Fish
+  // Meat, Specific Salumi, Sausage & Seafood
+  { pattern: /\b(mortadell\w*)\b/, key: 'mortadella' },
+  { pattern: /\b(salam\w*|soppressat\w*)\b/, key: 'salame' },
+  { pattern: /\b(prosciutto\s+cotto)\b/, key: 'prosciutto_cotto' },
+  { pattern: /\b(prosciutt\w*(?:\s+crudo|\s+di\s+parma|\s+san\s+daniele)?)\b/, key: 'prosciutto_crudo' },
+  { pattern: /\b(speck)\b/, key: 'speck' },
+  { pattern: /\b(bresaol\w*)\b/, key: 'bresaola' },
+  { pattern: /\b(pancett\w*|bacon)\b/, key: 'pancetta_bacon' },
+  { pattern: /\b(guanciale)\b/, key: 'guanciale' },
+  { pattern: /\b(nduja)\b/, key: 'nduja' },
+  { pattern: /\b(coppa|culatello|porchett[ae]|lardo|affettat\w*|salum[ei])\b/, key: 'cured_meat' },
   { pattern: /\b(pollo|petto|coscia|cosce|alette|tacchino|fesa)\b/, key: 'poultry' },
-  {
-    pattern: /\b(prosciutt\w*|salam\w*|speck|bresaol\w*|mortadell\w*|pancett\w*|bacon|guanciale|coppa|culatello|nduja|affettat\w*|salum[ei])\b/,
-    key: 'cured_meat',
-  },
   { pattern: /\b(salsicc\w*|wurstel|cotechino|zampone|luganega)\b/, key: 'sausage' },
   { pattern: /\b(hamburger|burger|svizzer\w*)\b/, key: 'burger' },
+  { pattern: /\b(bistecc\w*|costat\w*|filetto|tagliata|fiorentina|braciol\w*)\b/, key: 'steak' },
+  { pattern: /\b(macinato)\b/, key: 'ground_meat' },
+  { pattern: /\b(polpett\w*)\b/, key: 'meatballs' },
+  { pattern: /\b(arrosticin\w*|spiedin\w*)\b/, key: 'skewer' },
+  { pattern: /\b(arista|lonza|arrosto|spezzatino|costin\w*)\b/, key: 'roast' },
+  { pattern: /\b(cotolett\w*|fettin\w*|scaloppin\w*)\b/, key: 'cutlet' },
   { pattern: /\b(cozz[ae]|vongol[ae]|ostric\w*|tellin\w*|frutti\s+di\s+mare|misto\s+scoglio)\b/, key: 'mussels' },
   { pattern: /\b(polpo|calamar\w*|seppi[ae]|totan[io])\b/, key: 'octopus' },
   { pattern: /\b(gamber\w*|scampi|mazzancoll\w*)\b/, key: 'shrimp' },
   { pattern: /\b(salmon\w*|pesce\s+spada)\b/, key: 'salmon_fillet' },
-  { pattern: /\b(pesce|tonno|merluzz\w*|platess\w*|sogliol\w*|orat[ae]|branzin\w*|spigol[ae]|trot[ae]|bastoncini|surimi|baccala)\b/, key: 'fish' },
+  { pattern: /\b(acciug\w*|alici|sardin\w*|sgombro)\b/, key: 'anchovy' },
+  { pattern: /\b(merluzz\w*|platess\w*|sogliol\w*|bastoncini|filetti\s+di\s+pesce|baccala)\b/, key: 'fish_fillet' },
+  { pattern: /\b(pesce|tonno|orat[ae]|branzin\w*|spigol[ae]|trot[ae]|surimi)\b/, key: 'fish' },
   {
-    pattern: /\b(carne|manzo|vitello|maiale|suino|agnello|coniglio|bistecc\w*|costat\w*|filetto|arista|lonza|braciol\w*|costin\w*|spezzatino|macinato|polpett\w*|arrosticin\w*|fettin\w*|cotolett\w*)\b/,
+    pattern: /\b(carne|manzo|vitello|maiale|suino|agnello|coniglio|trippa|fegato)\b/,
     key: 'meat',
   },
 
   // Salt, Spices, Sauces, Nuts & Drinks
   {
-    pattern: /\b(sale|salino|salgemma|pepe|spezi[ae]|paprika|curry|curcuma|cannella|noce\s+moscata|zafferano|cumino|chiodi\s+di\s+garofano|bicarbonato)\b/,
+    pattern: /\b(pepe|paprika|curry|curcuma|cannella|noce\s+moscata|zafferano|cumino|chiodi\s+di\s+garofano|anice|cardamomo|vaniglia|spezi[ae])\b/,
+    key: 'spices',
+  },
+  {
+    pattern: /\b(sale|salino|salgemma)\b/,
     key: 'salt',
   },
-  { pattern: /\b(pesto|sals[ae]|dado|hummus|guacamole)\b/, key: 'sauce' },
+  { pattern: /\b(sals[ae]|dado|hummus|guacamole)\b/, key: 'sauce' },
+  { pattern: /\b(pistacch\w*)\b/, key: 'nuts_pistachio' },
+  { pattern: /\b(noc[ei]|castagn\w*)\b/, key: 'nuts_walnut' },
   {
-    pattern: /\b(mandorl\w*|nocciol\w*|noc[ei]|pistacch\w*|pinol[io]|arachid\w*|anacard\w*|castagn\w*|frutta\s+secca|semi|chia|lino|sesamo|granell\w*)\b/,
+    pattern: /\b(mandorl\w*|nocciol\w*|pinol[io]|arachid\w*|anacard\w*|frutta\s+secca|semi|chia|lino|sesamo|granell\w*)\b/,
     key: 'nuts',
   },
   { pattern: /\b(energy\s*drink|red\s*bull|monster|gatorade|powerade|bibita\s+energetica)\b/, key: 'energy_drink' },
   { pattern: /\b(cola|coca|pepsi|aranciata|fanta|gassosa|sprite|tonica|acqua\s+tonica|limonata|chinotto|ginger|cedrata|bibit\w*)\b/, key: 'soda' },
   { pattern: /\b(acqua)\b/, key: 'water' },
   { pattern: /\b(birr[ae]|ipa|lager|pils)\b/, key: 'beer' },
+  { pattern: /\b(aperitiv\w*|spritz|aperol|campari|crodino)\b/, key: 'aperitif' },
+  { pattern: /\b(vino\s+bianco|prosecco|spumante|champagne)\b/, key: 'white_wine' },
   { pattern: /\b(limoncello|grappa|amaro|gin|rum|vodka|whisky|liquor\w*)\b/, key: 'spirits' },
-  { pattern: /\b(vino|prosecco|spumante|champagne|spritz|aperitiv\w*)\b/, key: 'wine' },
+  { pattern: /\b(vino)\b/, key: 'wine' },
   {
     pattern: /\b(integrale|integrali|segale|kamut|senatore\s+cappelli|cereali\s+antichi)\b/,
     key: 'whole_grain',
@@ -640,6 +836,20 @@ function renderArtVector(
       );
 
     case 'melon':
+      return (
+        <>
+          {/* Cantaloupe melon half & sweet orange slice */}
+          <circle cx="21" cy="20.5" r="10.5" fill="#d97706" />
+          <circle cx="21" cy="20.5" r="9.1" fill="#fde68a" />
+          <circle cx="21" cy="20.5" r="6.8" fill="#fb923c" />
+          <circle cx="21" cy="20.5" r="3.2" fill="#fed7aa" />
+          <path d="M12.5 14 C16 11.5 23 11.5 27.5 14" stroke="#84cc16" strokeWidth="1.2" opacity="0.55" fill="none" />
+          <path d="M7 26.5 C10 33.5 20.5 35.5 27.5 30 L21.5 24 C17.5 27 12.5 27 7 26.5 Z" fill="#84cc16" />
+          <path d="M8.5 26.5 C11.5 31.8 19.5 33.2 25.5 29 L21 24.8 C17.5 27 13 27 8.5 26.5 Z" fill="#f97316" />
+        </>
+      );
+
+    case 'watermelon':
       return (
         <>
           <path d="M6.5 19.5 C7.5 29.5 13.5 34 20.5 34 C27.5 34 33 29 33.5 19.5 Z" fill="#16a34a" />
@@ -978,6 +1188,104 @@ function renderArtVector(
           <path d="M17.5 23.5 L17.5 29.5 M20 23 L20 30 M22.5 23.5 L22.5 29.5" stroke="#b45309" strokeWidth="1.3" strokeLinecap="round" />
           <path d="M12.5 16 L14 19.8 M15.5 15.5 L17 19.3" stroke="#b45309" strokeWidth="1.2" strokeLinecap="round" />
           <path d="M23.5 12 C26.5 9.5 30 10.5 29 13.5 C26.5 14.2 24.5 13.5 23.5 12 Z" fill="#16a34a" />
+        </>
+      );
+
+    case 'spaghetti':
+      return (
+        <>
+          {/* Crisscrossed bundle of golden spaghetti / linguine / bucatini */}
+          <path d="M8 29 L29.5 8.5 M10.5 31.5 L32 11 M13.5 33 L33.5 14 M7 25.5 L26 7.5" stroke={isWholeGrain ? '#92400e' : '#eab308'} strokeWidth="2.3" strokeLinecap="round" />
+          <path d="M9.5 30 L30.8 9.8 M12 32.2 L32.8 12.5" stroke={isWholeGrain ? '#d97706' : '#fde047'} strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M15.5 16.5 C17.5 18 20.5 21 22 23.5" stroke="#dc2626" strokeWidth="2.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'penne':
+      return (
+        <>
+          {/* 3 diagonally-cut ridged penne rigate tubes */}
+          <path d="M8 23.5 L19 10.5 L24 14.5 L13 27.5 Z" fill={isWholeGrain ? '#b45309' : '#f59e0b'} stroke={isWholeGrain ? '#78350f' : '#d97706'} strokeWidth="1.1" strokeLinejoin="round" />
+          <ellipse cx="21.5" cy="12.5" rx="2.8" ry="1.4" transform="rotate(40 21.5 12.5)" fill="#78350f" />
+          <path d="M12.5 20.5 L18.5 13.5 M14.5 22.2 L20.5 15.2" stroke={isWholeGrain ? '#fde68a' : '#fef3c7'} strokeWidth="1" strokeLinecap="round" />
+          <path d="M16.5 29.5 L27.5 16.5 L32.5 20.5 L21.5 33.5 Z" fill={isWholeGrain ? '#d97706' : '#fbbf24'} stroke={isWholeGrain ? '#78350f' : '#d97706'} strokeWidth="1.1" strokeLinejoin="round" />
+          <ellipse cx="30" cy="18.5" rx="2.8" ry="1.4" transform="rotate(40 30 18.5)" fill="#78350f" />
+          <path d="M21 26.5 L27 19.5 M23 28.2 L29 21.2" stroke={isWholeGrain ? '#fde68a' : '#fef3c7'} strokeWidth="1" strokeLinecap="round" />
+        </>
+      );
+
+    case 'rigatoni':
+      return (
+        <>
+          {/* Wide ridged tubular rigatoni / paccheri / mezze maniche */}
+          <rect x="8.5" y="13.5" width="12.5" height="17" rx="3" transform="rotate(-18 14.7 22)" fill={isWholeGrain ? '#b45309' : '#f59e0b'} stroke={isWholeGrain ? '#78350f' : '#d97706'} strokeWidth="1.1" />
+          <ellipse cx="12.2" cy="14" rx="5.5" ry="2.2" transform="rotate(-18 12.2 14)" fill="#78350f" />
+          <path d="M12 18.5 L15.2 28.5 M15.2 17.5 L18.4 27.5" stroke={isWholeGrain ? '#fde68a' : '#fef3c7'} strokeWidth="1.1" strokeLinecap="round" />
+          <rect x="19.5" y="11" width="12.5" height="17" rx="3" transform="rotate(14 25.7 19.5)" fill={isWholeGrain ? '#d97706' : '#fbbf24'} stroke={isWholeGrain ? '#78350f' : '#d97706'} strokeWidth="1.1" />
+          <ellipse cx="27.5" cy="11.5" rx="5.5" ry="2.2" transform="rotate(14 27.5 11.5)" fill="#78350f" />
+          <path d="M23.5 15 L21.2 25 M27 15.8 L24.7 25.8" stroke={isWholeGrain ? '#fde68a' : '#fef3c7'} strokeWidth="1.1" strokeLinecap="round" />
+        </>
+      );
+
+    case 'sedani':
+      return (
+        <>
+          {/* Curved ridged elbow macaroni / sedani / sedanini */}
+          <path d="M10.5 22 C10.5 13 18 9.5 25.5 12.5" stroke={isWholeGrain ? '#92400e' : '#d97706'} strokeWidth="8.2" strokeLinecap="round" fill="none" />
+          <path d="M10.5 22 C10.5 13 18 9.5 25.5 12.5" stroke={isWholeGrain ? '#d97706' : '#fbbf24'} strokeWidth="6.2" strokeLinecap="round" fill="none" />
+          <path d="M13.5 18.5 C15 14.5 18.5 13 22 13.5" stroke={isWholeGrain ? '#fde68a' : '#fef3c7'} strokeWidth="1.3" strokeLinecap="round" fill="none" />
+          <circle cx="10.5" cy="22.5" r="2.1" fill="#78350f" />
+          <path d="M16 30.5 C19.5 24 26.5 21.5 31.5 25" stroke={isWholeGrain ? '#92400e' : '#d97706'} strokeWidth="7.8" strokeLinecap="round" fill="none" />
+          <path d="M16 30.5 C19.5 24 26.5 21.5 31.5 25" stroke={isWholeGrain ? '#b45309' : '#f59e0b'} strokeWidth="5.8" strokeLinecap="round" fill="none" />
+          <circle cx="31.5" cy="25.2" r="2" fill="#78350f" />
+        </>
+      );
+
+    case 'fusilli':
+      return (
+        <>
+          {/* Crisp helical fusilli spirals */}
+          <path d="M10.5 10 C15 10 12 14.5 16.5 14.5 C21 14.5 18 19 22.5 19 C27 19 24 23.5 28.5 23.5" stroke={isWholeGrain ? '#92400e' : '#d97706'} strokeWidth="6.2" strokeLinecap="round" fill="none" />
+          <path d="M10.5 10 C15 10 12 14.5 16.5 14.5 C21 14.5 18 19 22.5 19 C27 19 24 23.5 28.5 23.5" stroke={isWholeGrain ? '#d97706' : '#fbbf24'} strokeWidth="4" strokeLinecap="round" fill="none" />
+          <path d="M9.5 21 C14 21 11 25.5 15.5 25.5 C20 25.5 17 30 21.5 30 C26 30 23 34 27.5 34" stroke={isWholeGrain ? '#78350f' : '#b45309'} strokeWidth="6" strokeLinecap="round" fill="none" />
+          <path d="M9.5 21 C14 21 11 25.5 15.5 25.5 C20 25.5 17 30 21.5 30 C26 30 23 34 27.5 34" stroke={isWholeGrain ? '#b45309' : '#f59e0b'} strokeWidth="3.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'farfalle':
+      return (
+        <>
+          {/* Crimped butterfly farfalle pasta */}
+          <g transform="rotate(-14 20 15)">
+            <path d="M10 9.5 L20 13.5 L30 9.5 L30 20.5 L20 16.5 L10 20.5 Z" fill={isWholeGrain ? '#d97706' : '#fbbf24'} stroke={isWholeGrain ? '#78350f' : '#d97706'} strokeWidth="1.2" strokeLinejoin="round" />
+            <path d="M20 13.2 L20 16.8 M13 12.5 L16 14.5 M27 12.5 L24 14.5" stroke={isWholeGrain ? '#78350f' : '#b45309'} strokeWidth="1.3" strokeLinecap="round" />
+          </g>
+          <g transform="rotate(12 20 27.5)">
+            <path d="M10.5 22 L20 25.8 L29.5 22 L29.5 33 L20 29.2 L10.5 33 Z" fill={isWholeGrain ? '#b45309' : '#f59e0b'} stroke={isWholeGrain ? '#78350f' : '#d97706'} strokeWidth="1.2" strokeLinejoin="round" />
+            <path d="M20 25.5 L20 29.5" stroke={isWholeGrain ? '#78350f' : '#92400e'} strokeWidth="1.3" strokeLinecap="round" />
+          </g>
+        </>
+      );
+
+    case 'orecchiette':
+      return (
+        <>
+          {/* Cupped orecchiette / conchiglie pasta shells */}
+          <ellipse cx="14.5" cy="17.5" rx="7" ry="6.2" transform="rotate(-18 14.5 17.5)" fill={isWholeGrain ? '#b45309' : '#f59e0b'} stroke={isWholeGrain ? '#78350f' : '#d97706'} strokeWidth="1.2" />
+          <ellipse cx="14.5" cy="17.5" rx="4.2" ry="3.5" transform="rotate(-18 14.5 17.5)" fill={isWholeGrain ? '#92400e' : '#d97706'} />
+          <ellipse cx="25.5" cy="23.5" rx="7.2" ry="6.4" transform="rotate(20 25.5 23.5)" fill={isWholeGrain ? '#d97706' : '#fbbf24'} stroke={isWholeGrain ? '#78350f' : '#d97706'} strokeWidth="1.2" />
+          <ellipse cx="25.5" cy="23.5" rx="4.4" ry="3.6" transform="rotate(20 25.5 23.5)" fill={isWholeGrain ? '#92400e' : '#eab308'} />
+        </>
+      );
+
+    case 'tagliatelle':
+      return (
+        <>
+          {/* Coiled golden egg-pasta tagliatelle / pappardelle nest */}
+          <ellipse cx="20" cy="21" rx="12.2" ry="9.8" fill={isWholeGrain ? '#b45309' : '#f59e0b'} stroke={isWholeGrain ? '#78350f' : '#d97706'} strokeWidth="1.2" />
+          <ellipse cx="20" cy="20.5" rx="9.5" ry="7.2" fill="none" stroke={isWholeGrain ? '#fde68a' : '#fef3c7'} strokeWidth="2.1" />
+          <ellipse cx="20" cy="20.5" rx="6.2" ry="4.4" fill="none" stroke={isWholeGrain ? '#d97706' : '#fbbf24'} strokeWidth="2.2" />
+          <ellipse cx="20" cy="20.5" rx="3" ry="2" fill={isWholeGrain ? '#78350f' : '#b45309'} />
         </>
       );
 
@@ -1447,13 +1755,126 @@ function renderArtVector(
         </>
       );
 
+    case 'mortadella':
+      return (
+        <>
+          {/* Bologna mortadella rosy oval slices dotted with white fat cubes & pistachio specks */}
+          <ellipse cx="22.5" cy="18.5" rx="10.2" ry="8.5" transform="rotate(-12 22.5 18.5)" fill="#fda4af" stroke="#f43f5e" strokeWidth="1.1" />
+          <ellipse cx="17.5" cy="23" rx="10.8" ry="9" transform="rotate(8 17.5 23)" fill="#fecdd3" stroke="#fb7185" strokeWidth="1.2" />
+          <rect x="12" y="19" width="2.6" height="2.4" rx="0.6" fill="#ffffff" />
+          <rect x="19" y="18" width="2.5" height="2.5" rx="0.6" fill="#ffffff" />
+          <rect x="22.5" y="23.5" width="2.8" height="2.4" rx="0.6" fill="#ffffff" />
+          <rect x="14.5" y="25.5" width="2.4" height="2.2" rx="0.6" fill="#ffffff" />
+          <circle cx="16.8" cy="21.8" r="1.1" fill="#16a34a" />
+          <circle cx="23.5" cy="19.5" r="1" fill="#16a34a" />
+          <circle cx="19.5" cy="26.5" r="1" fill="#15803d" />
+        </>
+      );
+
+    case 'salame':
+      return (
+        <>
+          {/* Diagonal salami stick & thick peppery crimson slices */}
+          <rect x="8.5" y="9" width="21" height="10" rx="5" transform="rotate(-24 19 14)" fill="#991b1b" stroke="#7f1d1d" strokeWidth="1.1" />
+          <ellipse cx="27.5" cy="10.2" rx="3.2" ry="4.8" transform="rotate(-24 27.5 10.2)" fill="#b91c1c" stroke="#f8fafc" strokeWidth="1.3" />
+          <path d="M12.5 14 L15.5 20.5 M18 11.5 L21 18" stroke="#f8fafc" strokeWidth="1.1" opacity="0.85" />
+          <circle cx="16" cy="26.5" r="7.2" fill="#dc2626" stroke="#f8fafc" strokeWidth="1.3" />
+          <circle cx="25.5" cy="28" r="6.5" fill="#b91c1c" stroke="#f8fafc" strokeWidth="1.2" />
+          <circle cx="13.8" cy="24.5" r="1.2" fill="#fef2f2" />
+          <circle cx="17.8" cy="25.5" r="1" fill="#fef2f2" />
+          <circle cx="15.5" cy="29" r="1.1" fill="#fef2f2" />
+          <circle cx="24" cy="26.5" r="1.1" fill="#fef2f2" />
+          <circle cx="27.2" cy="29.5" r="1" fill="#fef2f2" />
+        </>
+      );
+
+    case 'prosciutto_cotto':
+      return (
+        <>
+          {/* Soft pastel-pink folded prosciutto cotto ham slices */}
+          <path d="M8 22 C8 14.5 14 11 22 11.5 C28 12 31.5 15.5 31 21 C30.5 26 25 29.5 17 29.5 C11.5 29.5 8 26.5 8 22 Z" fill="#f9a8d4" stroke="#ec4899" strokeWidth="1.1" />
+          <path d="M11 25 C12 18.5 18 15 26 15.5 C30 15.8 32.5 18.5 32 23 C31.5 27.5 26 30.5 18.5 30.5 C13.5 30.5 11 28 11 25 Z" fill="#fbcfe8" stroke="#f472b6" strokeWidth="1.1" />
+          <path d="M12.5 27 C14.5 29.5 20.5 30.5 27 28.5" stroke="#fff1f2" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+          <path d="M16 19.5 C19.5 18.5 23.5 19 26.5 20.5" stroke="#f472b6" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'prosciutto_crudo':
+      return (
+        <>
+          {/* Deep ruby Parma/San Daniele slices with creamy white fat edge */}
+          <path d="M7.5 22.5 C9.5 14.5 17 11 26.5 13 C31 14 33 17.5 31.5 22 C29.5 28 21.5 31.5 13 30 C9 29.2 6.8 26 7.5 22.5 Z" fill="#be123c" stroke="#fff1f2" strokeWidth="2" />
+          <path d="M10.5 25 C13 18 20 15 28 16.8 C31.5 17.6 32.5 20.5 31 24 C29 28.8 21.5 31.5 14.5 30.2 C11.5 29.5 9.8 27.5 10.5 25 Z" fill="#e11d48" stroke="#fff1f2" strokeWidth="1.8" />
+          <path d="M15.5 22.5 C19.5 20.5 24 21 27.5 22.8" stroke="#fda4af" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'speck':
+      return (
+        <>
+          {/* Tyrolean smoked speck rectangular slices with dark smoked pepper rind */}
+          <rect x="8" y="12.5" width="21" height="11" rx="2.5" transform="rotate(-12 18.5 18)" fill="#9f1239" stroke="#451a03" strokeWidth="2" />
+          <path d="M9.5 16.5 L27.5 12.8" stroke="#ffe4e6" strokeWidth="2.8" strokeLinecap="round" />
+          <rect x="11" y="19" width="21" height="11" rx="2.5" transform="rotate(8 21.5 24.5)" fill="#be123c" stroke="#451a03" strokeWidth="2" />
+          <path d="M12.5 22.5 L30.5 25" stroke="#fff1f2" strokeWidth="2.8" strokeLinecap="round" />
+          <path d="M13 26.5 L28 28.5" stroke="#fda4af" strokeWidth="1.3" strokeLinecap="round" />
+        </>
+      );
+
+    case 'bresaola':
+      return (
+        <>
+          {/* Lean burgundy-maroon Valtellina bresaola slices */}
+          <ellipse cx="18" cy="18.5" rx="10" ry="6.8" transform="rotate(-18 18 18.5)" fill="#7f1d1d" stroke="#450a0a" strokeWidth="1.1" />
+          <ellipse cx="22" cy="24" rx="10.2" ry="7" transform="rotate(14 22 24)" fill="#991b1b" stroke="#450a0a" strokeWidth="1.1" />
+          <path d="M14.5 17.5 C17.5 16.5 20.5 17 22.5 18" stroke="#fca5a5" strokeWidth="1.1" strokeLinecap="round" opacity="0.65" fill="none" />
+          <path d="M16.5 23.5 C20 22.5 23.5 23 26 24.5" stroke="#fca5a5" strokeWidth="1.1" strokeLinecap="round" opacity="0.65" fill="none" />
+        </>
+      );
+
+    case 'pancetta_bacon':
+      return (
+        <>
+          {/* Striped streaky pancetta / bacon rashers */}
+          <path d="M8 16 C14 13.5 25 18.5 32 15.5 L32 21.5 C25 24.5 14 19.5 8 22 Z" fill="#dc2626" stroke="#991b1b" strokeWidth="1" strokeLinejoin="round" />
+          <path d="M8.5 18.8 C14.5 16.3 25 21.3 31.5 18.3" stroke="#fff1f2" strokeWidth="2.2" fill="none" />
+          <path d="M8 24 C14 21.5 25 26.5 32 23.5 L32 29.5 C25 32.5 14 27.5 8 30 Z" fill="#e11d48" stroke="#9f1239" strokeWidth="1" strokeLinejoin="round" />
+          <path d="M8.5 26.8 C14.5 24.3 25 29.3 31.5 26.3" stroke="#fff1f2" strokeWidth="2.2" fill="none" />
+        </>
+      );
+
+    case 'guanciale':
+      return (
+        <>
+          {/* Triangular cured pork cheek wedge with thick ivory fat & peppered rind */}
+          <path d="M8.5 27.5 L29 10 L32 27.5 Z" fill="#fef3c7" stroke="#78350f" strokeWidth="1.5" strokeLinejoin="round" />
+          <path d="M15 22 L29.5 10.5 L30.8 18.5 L17.5 25 Z" fill="#dc2626" />
+          <path d="M8.5 27.5 L32 27.5" stroke="#451a03" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="14" cy="25.8" r="0.8" fill="#451a03" />
+          <circle cx="20" cy="25.5" r="0.8" fill="#451a03" />
+          <circle cx="26" cy="25.8" r="0.8" fill="#451a03" />
+        </>
+      );
+
+    case 'nduja':
+      return (
+        <>
+          {/* Fiery Calabrian spreadable salami / chili jar */}
+          <rect x="13" y="8" width="14" height="4.2" rx="1.5" fill="#dc2626" />
+          <path d="M11.5 14 C11.5 12.5 13 12 14.5 12 L25.5 12 C27 12 28.5 12.5 28.5 14 L29 31.5 C29 33 27.5 34 25.5 34 L14.5 34 C12.5 34 11 33 11 31.5 Z" fill="#b91c1c" />
+          <rect x="12.5" y="19" width="15" height="9" rx="1.5" fill="#fff1f2" />
+          <path d="M22.5 21 C24.5 22.5 23.5 25.5 19.5 26 C17.5 26.2 16 25.5 16 25.5 C18.5 24 20.5 22.5 22.5 21 Z" fill="#ea580c" />
+        </>
+      );
+
     case 'cured_meat':
       return (
         <>
-          <path d="M8.5 24 C8.5 15 15.5 10.5 24 11.5 C29.5 12.2 32 16 31.5 21 C31 26.5 25.5 30.5 17.5 30.5 C11.5 30.5 8.5 27.5 8.5 24 Z" fill="#fb7185" />
-          <path d="M11.5 22.5 C13 16 18 13.5 24.5 14 C27.5 14.3 29 17 28.5 20.5 C28 24 23.5 27 17.5 27 C13.5 27 11.5 25 11.5 22.5 Z" fill="#f43f5e" />
-          <path d="M14 17.5 C17 16.5 20.5 17 23.5 18.5 M15.5 22.5 C18.5 21.5 22 22 25 23.5" stroke="#ffe4e6" strokeWidth="1.8" strokeLinecap="round" fill="none" />
-          <path d="M8.5 25.5 C10 29 14.5 31.5 21 31" stroke="#fecdd3" strokeWidth="2" strokeLinecap="round" fill="none" />
+          {/* Marbled coppa / culatello cured meat slices */}
+          <circle cx="17" cy="21" r="9.2" fill="#be123c" stroke="#9f1239" strokeWidth="1.2" />
+          <circle cx="24" cy="21.5" r="9.2" fill="#e11d48" stroke="#be123c" strokeWidth="1.2" />
+          <path d="M20.5 16.5 C23.5 16 27 17.5 28 20.5 M20 22.5 C23 23.5 26 24.5 28.5 23" stroke="#fff1f2" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+          <circle cx="24" cy="20" r="1.4" fill="#ffe4e6" />
         </>
       );
 
@@ -1465,6 +1886,77 @@ function renderArtVector(
           <path d="M10.5 26 C14.5 30.5 23 30.5 29.5 24.5" stroke="#ea580c" strokeWidth="7" strokeLinecap="round" fill="none" />
           <path d="M13 26.5 C16.5 29.2 22.5 29 27 25.2" stroke="#fdba74" strokeWidth="1.6" strokeLinecap="round" fill="none" />
           <circle cx="19.5" cy="20.5" r="1.4" fill="#991b1b" />
+        </>
+      );
+
+    case 'steak':
+      return (
+        <>
+          {/* Seared beef steak / bistecca with T-bone & grill marks */}
+          <path d="M8.5 22 C8.5 14 14.5 9.5 23.5 10.5 C29.5 11.2 32.5 15.5 32.5 21 C32.5 27.5 27.5 31.5 19 31.5 C12 31.5 8.5 27.5 8.5 22 Z" fill="#9f1239" />
+          <path d="M11 21.5 C11 15.5 15.8 12.2 23 13 C27.5 13.5 29.8 16.8 29.8 20.8 C29.8 25.5 26 28.5 19 28.5 C13.5 28.5 11 25.5 11 21.5 Z" fill="#e11d48" />
+          <path d="M14.5 16 L18 25.5 M20.5 15 L24 25.5" stroke="#881337" strokeWidth="1.6" strokeLinecap="round" opacity="0.55" />
+          <circle cx="25.5" cy="22.5" r="2.6" fill="#fff1f2" />
+        </>
+      );
+
+    case 'ground_meat':
+      return (
+        <>
+          {/* Butcher tray of ribbed ground beef (macinato) */}
+          <rect x="7.5" y="14.5" width="25" height="16.5" rx="3.5" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.2" />
+          <rect x="10" y="12.5" width="20" height="15" rx="3" fill="#dc2626" />
+          <path d="M12.5 16 Q16 14.8 19.5 16 T27 16 M12.5 20 Q16 18.8 19.5 20 T27 20 M12.5 24 Q16 22.8 19.5 24 T27 24" stroke="#fca5a5" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'meatballs':
+      return (
+        <>
+          {/* Savory browned meatballs in sauce */}
+          <ellipse cx="20" cy="29" rx="13" ry="4" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.1" />
+          <ellipse cx="20" cy="27" rx="10.5" ry="3.2" fill="#ef4444" />
+          <circle cx="14.5" cy="21" r="5.2" fill="#92400e" />
+          <circle cx="25.5" cy="21" r="5.2" fill="#78350f" />
+          <circle cx="20" cy="17.5" r="5.5" fill="#b45309" />
+          <path d="M18.5 13 C20 10.5 23 11 22.5 13.5 C21 14 19.5 13.8 18.5 13 Z" fill="#16a34a" />
+        </>
+      );
+
+    case 'skewer':
+      return (
+        <>
+          {/* Grilled meat skewers / arrosticini */}
+          <path d="M8.5 31.5 L31.5 8.5" stroke="#d97706" strokeWidth="2" strokeLinecap="round" />
+          <rect x="11.5" y="21.5" width="5.5" height="5.5" rx="1.2" transform="rotate(-45 14.2 24.2)" fill="#92400e" />
+          <rect x="17" y="16" width="5.5" height="5.5" rx="1.2" transform="rotate(-45 19.7 18.7)" fill="#b45309" />
+          <rect x="22.5" y="10.5" width="5.5" height="5.5" rx="1.2" transform="rotate(-45 25.2 13.2)" fill="#78350f" />
+          <path d="M14.5 29.5 L33.5 15.5" stroke="#d97706" strokeWidth="1.8" strokeLinecap="round" />
+          <rect x="20" y="21" width="5" height="5" rx="1.2" transform="rotate(-36 22.5 23.5)" fill="#b45309" />
+          <rect x="25.5" y="17" width="5" height="5" rx="1.2" transform="rotate(-36 28 19.5)" fill="#92400e" />
+        </>
+      );
+
+    case 'roast':
+      return (
+        <>
+          {/* Tied golden-brown arista / roast joint */}
+          <ellipse cx="20" cy="22" rx="11.5" ry="8.2" fill="#b45309" />
+          <ellipse cx="28" cy="22" rx="3.8" ry="6.8" fill="#fca5a5" stroke="#92400e" strokeWidth="1.1" />
+          <path d="M13 14.5 L13 29.5 M18.5 13.8 L18.5 30.2 M24 14.5 L24 29.5" stroke="#fef3c7" strokeWidth="1.5" />
+          <path d="M15 12 C18 9.5 22 9.5 24.5 12" stroke="#16a34a" strokeWidth="2" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'cutlet':
+      return (
+        <>
+          {/* Crispy golden breaded cutlet / cotoletta with lemon wedge */}
+          <path d="M8.5 22.5 C8.5 15.5 14 11.5 21.5 12 C27 12.5 31 16.5 30.5 22.5 C30 28 24 31.5 16.5 31 C11 30.5 8.5 27 8.5 22.5 Z" fill="#d97706" />
+          <path d="M10.5 22 C10.5 16.5 15 13.5 21 14 C25.5 14.5 28.5 17.5 28 22 C27.5 26.5 22.5 29.2 16.8 29 C12.5 28.8 10.5 26 10.5 22 Z" fill="#fbbf24" />
+          <circle cx="15.5" cy="19.5" r="1" fill="#92400e" />
+          <circle cx="20.5" cy="24" r="1" fill="#92400e" />
+          <path d="M22.5 26.5 C24.5 31.5 30 33 33.5 29.5 L28 24 Z" fill="#facc15" stroke="#eab308" strokeWidth="1" />
         </>
       );
 
@@ -2245,6 +2737,469 @@ function renderArtVector(
           <ellipse cx="16.2" cy="26.2" rx="2.7" ry="4.2" transform="rotate(-32 16.2 26.2)" fill="#f59e0b" />
           <ellipse cx="23.8" cy="26.2" rx="2.7" ry="4.2" transform="rotate(32 23.8 26.2)" fill="#b45309" />
           <ellipse cx="20" cy="9.5" rx="2.2" ry="3.8" fill="#fbbf24" />
+        </>
+      );
+
+    case 'burrata':
+      return (
+        <>
+          <path d="M10 29 C11.5 23 28.5 23 30 29" stroke="#16a34a" strokeWidth="4" strokeLinecap="round" fill="none" />
+          <path d="M15.5 11.5 L14 8.5 L20 10 L26 8.5 L24.5 11.5 C29 14.5 31 19 30.5 24 C30 28.5 25.5 31.5 20 31.5 C14.5 31.5 10 28.5 9.5 24 C9 19 11 14.5 15.5 11.5 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.2" />
+          <path d="M16 12.5 L24 12.5" stroke="#e2e8f0" strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M14.5 22.5 C16.5 25.5 23.5 25.5 25.5 22.5" stroke="#fef08a" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'scamorza':
+      return (
+        <>
+          <path d="M16.5 8 C16.5 6.5 23.5 6.5 23.5 8 L22.5 12.5 C26.5 15 29.5 19.5 29.5 24.5 C29.5 30 25.5 33.5 20 33.5 C14.5 33.5 10.5 30 10.5 24.5 C10.5 19.5 13.5 15 17.5 12.5 Z" fill="#f59e0b" stroke="#b45309" strokeWidth="1.2" />
+          <path d="M16.2 13 L23.8 13" stroke="#92400e" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M14.5 21 C13.5 23.5 13.8 26.5 15 28.5" stroke="#fef3c7" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'brie':
+      return (
+        <>
+          <path d="M7.5 22.5 L28 10.5 C31 13.5 32.5 17 32.5 21 L7.5 22.5 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.2" />
+          <path d="M7.5 22.5 L32.5 21 L32.5 29.5 L7.5 29.5 Z" fill="#fef08a" stroke="#eab308" strokeWidth="1.1" />
+          <path d="M29.5 21 L32.5 21 L32.5 29.5 L29.5 29.5 Z" fill="#f8fafc" />
+        </>
+      );
+
+    case 'feta':
+      return (
+        <>
+          <rect x="8.5" y="13.5" width="16" height="16" rx="2.5" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.3" />
+          <rect x="21.5" y="21.5" width="9.5" height="9.5" rx="2" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.2" />
+          <circle cx="14" cy="18.5" r="1" fill="#cbd5e1" />
+          <circle cx="18.5" cy="23.5" r="1.2" fill="#cbd5e1" />
+          <path d="M13 11.5 L16 14.5 M18 10.5 L19.5 13.5" stroke="#16a34a" strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      );
+
+    case 'cream_cheese':
+      return (
+        <>
+          <rect x="9.5" y="15.5" width="21" height="16" rx="3.5" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.2" />
+          <ellipse cx="20" cy="15.5" rx="10.5" ry="4" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
+          <path d="M14 15.5 C16.5 13 23.5 13 26 15.5" stroke="#f1f5f9" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+          <rect x="12" y="20.5" width="16" height="6.5" rx="1.5" fill="#38bdf8" />
+        </>
+      );
+
+    case 'sottilette':
+      return (
+        <>
+          <rect x="8.5" y="10.5" width="18" height="18" rx="2" fill="#facc15" stroke="#eab308" strokeWidth="1.1" />
+          <rect x="13.5" y="14.5" width="18" height="18" rx="2" fill="#fde047" stroke="#eab308" strokeWidth="1.1" />
+          <path d="M16 18 L27 18" stroke="#fef9c3" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      );
+
+    case 'fish_fillet':
+      return (
+        <>
+          <path d="M8 22 C9.5 14.5 16 12 24.5 14 C29.5 15.2 32 19 31.5 23.5 C31 27.5 25 30 16.5 29.5 C11 29.2 7.5 26 8 22 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.3" />
+          <path d="M13 18.5 L16 25.5 M18.5 17.5 L21.5 25.5 M24 18.5 L26.5 24.5" stroke="#e2e8f0" strokeWidth="1.6" strokeLinecap="round" />
+          <circle cx="28" cy="25.5" r="4.5" fill="#facc15" />
+        </>
+      );
+
+    case 'anchovy':
+      return (
+        <>
+          <path d="M7.5 16.5 C13 13 21.5 13.5 27.5 16.5 L32 14 L30.8 16.5 L32 19 L27.5 16.5 C21.5 19.5 13 20 7.5 16.5 Z" fill="#64748b" />
+          <path d="M8.5 24.5 C14 21 22.5 21.5 28.5 24.5 L33 22 L31.8 24.5 L33 27 L28.5 24.5 C22.5 27.5 14 28 8.5 24.5 Z" fill="#94a3b8" />
+          <circle cx="11.5" cy="16" r="0.9" fill="#0f172a" />
+          <circle cx="12.5" cy="24" r="0.9" fill="#0f172a" />
+        </>
+      );
+
+    case 'plum':
+      return (
+        <>
+          <path d="M20 9.5 L20.5 6.5" stroke="#78350f" strokeWidth="2" strokeLinecap="round" />
+          <path d="M20.5 9 C24 6.8 27.5 7.5 27 10.5 C24.5 11.5 22 10.8 20.5 9 Z" fill="#16a34a" />
+          <ellipse cx="16.5" cy="22.5" rx="8.5" ry="10.2" fill="#7e22ce" />
+          <ellipse cx="24" cy="23.5" rx="8" ry="9.8" fill="#9333ea" />
+          <path d="M13 17.5 C12 20 12 23 13 25" stroke="#d8b4fe" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'apricot':
+      return (
+        <>
+          <path d="M20 10 L20.5 7" stroke="#78350f" strokeWidth="2" strokeLinecap="round" />
+          <path d="M20.5 9.5 C24 7 27.5 7.8 27 10.8 C24.5 11.8 22 11 20.5 9.5 Z" fill="#16a34a" />
+          <circle cx="16" cy="22.5" r="8.8" fill="#f59e0b" />
+          <circle cx="24.5" cy="23.5" r="8.5" fill="#fb923c" />
+          <path d="M24 16 C22.8 19.5 23 24 24.5 27.5" stroke="#ea580c" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'raspberry':
+      return (
+        <>
+          <path d="M15 11.5 L18 8 L20 11 L22 8 L25 11.5 Z" fill="#16a34a" />
+          <circle cx="15.5" cy="15.5" r="4" fill="#e11d48" />
+          <circle cx="24.5" cy="15.5" r="4" fill="#f43f5e" />
+          <circle cx="20" cy="16" r="4.2" fill="#be123c" />
+          <circle cx="15" cy="22" r="4.1" fill="#be123c" />
+          <circle cx="25" cy="22" r="4.1" fill="#e11d48" />
+          <circle cx="20" cy="22.5" r="4.3" fill="#f43f5e" />
+          <circle cx="17.5" cy="28" r="3.8" fill="#e11d48" />
+          <circle cx="22.5" cy="28" r="3.8" fill="#be123c" />
+          <circle cx="20" cy="31.5" r="3.3" fill="#e11d48" />
+        </>
+      );
+
+    case 'lime':
+      return (
+        <>
+          <ellipse cx="20" cy="21" rx="11.5" ry="9.2" transform="rotate(-20 20 21)" fill="#16a34a" />
+          <circle cx="9.8" cy="24.8" r="1.8" fill="#16a34a" />
+          <circle cx="30.2" cy="17.2" r="1.8" fill="#16a34a" />
+          <path d="M13.5 18.5 C16.5 15.5 20.5 14.8 23.5 15.2" stroke="#86efac" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'grapefruit':
+      return (
+        <>
+          <circle cx="20" cy="21" r="12" fill="#fb923c" />
+          <circle cx="20" cy="21" r="10.2" fill="#fef3c7" />
+          <circle cx="20" cy="21" r="8.6" fill="#fb7185" />
+          <path d="M20 12.4 L20 29.6 M11.4 21 L28.6 21 M14 15 L26 27 M26 15 L14 27" stroke="#fef3c7" strokeWidth="1.2" />
+        </>
+      );
+
+    case 'cabbage':
+      return (
+        <>
+          <circle cx="20" cy="21" r="11.5" fill="#16a34a" />
+          <path d="M12.5 17 C16 14 22.5 14.5 26 18.5 M13.5 25.5 C17.5 28.5 23.5 28 27 24" stroke="#bbf7d0" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+          <path d="M20 10.5 C17.5 15.5 17.5 26.5 20 31.5" stroke="#86efac" strokeWidth="1.5" fill="none" />
+        </>
+      );
+
+    case 'radicchio':
+      return (
+        <>
+          <circle cx="20" cy="21.5" r="11.5" fill="#881337" />
+          <path d="M20 32.5 C16.5 26 16.5 17 20 11 M20 32.5 C13.5 26 13.5 18.5 16.5 13 M20 32.5 C26.5 26 26.5 18.5 23.5 13" stroke="#fff1f2" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'rucola':
+      return (
+        <>
+          <path d="M20 33.5 L20 16 M20 26 L13.5 19.5 M20 23 L26.5 16.5" stroke="#15803d" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M18 10 C15 10 14 13.5 16.5 15.5 C14.5 17 15.5 20 18.5 20 L21.5 20 C24.5 20 25.5 17 23.5 15.5 C26 13.5 25 10 22 10 Z" fill="#16a34a" />
+          <path d="M9.5 17 C8.5 19.5 11.5 22.5 14.5 21.5 L15.5 18.5 C14 16 10.5 15 9.5 17 Z" fill="#22c55e" />
+          <path d="M30.5 14 C31.5 16.5 28.5 19.5 25.5 18.5 L24.5 15.5 C26 13 29.5 12 30.5 14 Z" fill="#22c55e" />
+        </>
+      );
+
+    case 'beans':
+      return (
+        <>
+          <ellipse cx="14.5" cy="18.5" rx="6.2" ry="4.4" transform="rotate(-32 14.5 18.5)" fill="#b91c1c" />
+          <ellipse cx="25.5" cy="17.5" rx="6.2" ry="4.4" transform="rotate(24 25.5 17.5)" fill="#fecdd3" stroke="#b91c1c" strokeWidth="1.1" />
+          <ellipse cx="20" cy="26.5" rx="6.5" ry="4.6" transform="rotate(-8 20 26.5)" fill="#991b1b" />
+          <circle cx="24" cy="16.8" r="0.9" fill="#991b1b" />
+          <circle cx="27" cy="18.2" r="0.9" fill="#991b1b" />
+        </>
+      );
+
+    case 'chickpeas':
+      return (
+        <>
+          <circle cx="15" cy="18" r="5" fill="#fde68a" stroke="#d97706" strokeWidth="1" />
+          <circle cx="25" cy="18" r="5" fill="#fcd34d" stroke="#d97706" strokeWidth="1" />
+          <circle cx="20" cy="25.5" r="5.2" fill="#f59e0b" stroke="#b45309" strokeWidth="1" />
+          <path d="M18.5 22.5 L20 24.5" stroke="#b45309" strokeWidth="1.2" strokeLinecap="round" />
+        </>
+      );
+
+    case 'scallion':
+      return (
+        <>
+          <path d="M13 11 L15 26.5 M19.5 8 L19.5 26 M26 10.5 L24 26.5" stroke="#16a34a" strokeWidth="3.5" strokeLinecap="round" />
+          <ellipse cx="15.2" cy="29.5" rx="3.2" ry="4.6" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.1" />
+          <ellipse cx="19.5" cy="29.5" rx="3.4" ry="4.8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.1" />
+          <ellipse cx="23.8" cy="29.5" rx="3.2" ry="4.6" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.1" />
+        </>
+      );
+
+    case 'golden_onion':
+      return (
+        <>
+          <path d="M20 7 L20 11" stroke="#b45309" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M20 10.5 C14.5 13 10 17.5 10 23.5 C10 29.5 14.5 33 20 33 C25.5 33 30 29.5 30 23.5 C30 17.5 25.5 13 20 10.5 Z" fill="#d97706" />
+          <path d="M20 11.5 C16.5 16 15.5 24 18 32.5" stroke="#fef3c7" strokeWidth="1.5" fill="none" />
+          <path d="M20 11.5 C23.5 16 24.5 24 22 32.5" stroke="#b45309" strokeWidth="1.5" fill="none" />
+          <path d="M17.5 33 L22.5 33 L21 35 L19 35 Z" fill="#78350f" />
+        </>
+      );
+
+    case 'porcini':
+      return (
+        <>
+          <path d="M14.5 21 C13.5 26.5 13.5 33 16 33.5 L24 33.5 C26.5 33 26.5 26.5 25.5 21 Z" fill="#fef3c7" stroke="#d97706" strokeWidth="1.1" />
+          <path d="M7.5 21.5 C7.5 13 13 8.5 20 8.5 C27 8.5 32.5 13 32.5 21.5 C28 22.8 12 22.8 7.5 21.5 Z" fill="#78350f" />
+          <path d="M12.5 14.5 C15 12 18.5 11.5 21.5 12" stroke="#b45309" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'truffle':
+      return (
+        <>
+          <path d="M11 21 C11 14 15.5 10.5 21 11 C27 11.5 30.5 15.5 30 22 C29.5 28 24.5 31.5 18.5 31 C13.5 30.5 11 26.5 11 21 Z" fill="#1e293b" stroke="#0f172a" strokeWidth="1.2" />
+          <circle cx="16.5" cy="17.5" r="1.4" fill="#475569" />
+          <circle cx="23" cy="18.5" r="1.6" fill="#334155" />
+          <circle cx="19.5" cy="24.5" r="1.5" fill="#475569" />
+        </>
+      );
+
+    case 'panettone':
+      return (
+        <>
+          <path d="M11 19 C11 11 14.8 7.5 20 7.5 C25.2 7.5 29 11 29 19 Z" fill="#d97706" />
+          <path d="M10.5 18.5 L29.5 18.5 L28 32.5 C28 33.6 26.8 34.2 25 34.2 L15 34.2 C13.2 34.2 12 33.6 12 32.5 Z" fill="#78350f" />
+          <circle cx="16.5" cy="13.5" r="1.1" fill="#451a03" />
+          <circle cx="22.5" cy="12" r="1.1" fill="#f97316" />
+          <circle cx="24" cy="15.5" r="1" fill="#451a03" />
+        </>
+      );
+
+    case 'muffin':
+      return (
+        <>
+          <path d="M10 19 C10 12 14.5 8.5 20 8.5 C25.5 8.5 30 12 30 19 Z" fill="#d97706" />
+          <path d="M11 19 L29 19 L26.8 32.5 C26.6 33.5 25.5 34 24.2 34 L15.8 34 C14.5 34 13.4 33.5 13.2 32.5 Z" fill="#ef4444" />
+          <path d="M16 19 L17 34 M20 19 L20 34 M24 19 L23 34" stroke="#b91c1c" strokeWidth="1.1" />
+          <circle cx="16" cy="14" r="1.3" fill="#451a03" />
+          <circle cx="22.5" cy="13" r="1.4" fill="#451a03" />
+          <circle cx="20" cy="16.5" r="1.2" fill="#451a03" />
+        </>
+      );
+
+    case 'donut':
+      return (
+        <>
+          <path d="M20 7.5 A12.5 12.5 0 1 0 20 32.5 A12.5 12.5 0 1 0 20 7.5 Z M20 15.5 A4.5 4.5 0 1 1 20 24.5 A4.5 4.5 0 1 1 20 15.5 Z" fill="#f59e0b" fillRule="evenodd" />
+          <path d="M20 7.5 A12.5 12.5 0 0 1 32 18.5 C29 21 26 19.5 24 21 C22 22.5 22 15.5 20 15.5 C17 15.5 16 19 13 18.5 C10.5 18 8 19.5 8 19.5 A12.5 12.5 0 0 1 20 7.5 Z" fill="#f472b6" />
+          <circle cx="15" cy="12" r="1" fill="#ffffff" />
+          <circle cx="23" cy="11.5" r="1" fill="#fde047" />
+        </>
+      );
+
+    case 'kinder_milk':
+      return (
+        <>
+          <rect x="8.5" y="12.5" width="23" height="16" rx="2.5" fill="#451a03" />
+          <rect x="8.5" y="18.2" width="23" height="5" fill="#ffffff" />
+          <path d="M12.5 15.5 L27.5 15.5" stroke="#78350f" strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      );
+
+    case 'coffee_pod':
+      return (
+        <>
+          <path d="M12.5 11.5 L27.5 11.5 L30.5 28.5 C30.5 31 25.8 33 20 33 C14.2 33 9.5 31 9.5 28.5 Z" fill="#78350f" />
+          <ellipse cx="20" cy="11.5" rx="7.5" ry="2.6" fill="#d97706" />
+          <ellipse cx="20" cy="29.5" rx="11.5" ry="2.2" fill="#92400e" />
+        </>
+      );
+
+    case 'espresso_pack':
+      return (
+        <>
+          <rect x="11.5" y="8.5" width="17" height="25.5" rx="2.5" fill="#b91c1c" />
+          <rect x="13" y="13.5" width="14" height="12" rx="1.8" fill="#fef3c7" />
+          <ellipse cx="20" cy="19.5" rx="3.2" ry="4.2" transform="rotate(-22 20 19.5)" fill="#451a03" />
+          <path d="M19 16.5 L21 22.5" stroke="#fde68a" strokeWidth="1" />
+        </>
+      );
+
+    case 'peanut_butter':
+      return (
+        <>
+          <rect x="12.5" y="7.5" width="15" height="4.5" rx="1.6" fill="#dc2626" />
+          <path d="M11 14 C11 12.5 12.5 12 14 12 L26 12 C27.5 12 29 12.5 29 14 L29.5 31 C29.5 32.8 28 34 26 34 L14 34 C12 34 10.5 32.8 10.5 31 Z" fill="#d97706" />
+          <rect x="12" y="19" width="16" height="9" rx="1.5" fill="#fef3c7" />
+          <ellipse cx="20" cy="23.5" rx="4.2" ry="2.5" fill="#b45309" />
+        </>
+      );
+
+    case 'pesto':
+      return (
+        <>
+          <rect x="12.5" y="7.5" width="15" height="4.5" rx="1.6" fill="#16a34a" />
+          <path d="M11 14 C11 12.5 12.5 12 14 12 L26 12 C27.5 12 29 12.5 29 14 L29.5 31 C29.5 32.8 28 34 26 34 L14 34 C12 34 10.5 32.8 10.5 31 Z" fill="#15803d" />
+          <rect x="12.5" y="19" width="15" height="9" rx="1.5" fill="#ecfccb" />
+          <ellipse cx="20" cy="23.5" rx="3.4" ry="2.2" transform="rotate(-18 20 23.5)" fill="#16a34a" />
+        </>
+      );
+
+    case 'spices':
+      return (
+        <>
+          <rect x="14.5" y="7.5" width="11" height="4.2" rx="1.5" fill="#94a3b8" />
+          <path d="M13 12 L27 12 L28.5 31.5 C28.5 33 27.2 34 25.5 34 L14.5 34 C12.8 34 11.5 33 11.5 31.5 Z" fill="#f59e0b" />
+          <path d="M12.2 21.5 L27.8 21.5 L28.2 31.5 C28.2 32.6 27.2 33.4 25.5 33.4 L14.5 33.4 C12.8 33.4 11.8 32.6 11.8 31.5 Z" fill="#dc2626" />
+          <rect x="14" y="17.5" width="12" height="7" rx="1.2" fill="#ffffff" />
+        </>
+      );
+
+    case 'baking_yeast':
+      return (
+        <>
+          <rect x="9.5" y="9" width="21" height="22.5" rx="2.2" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.3" />
+          <rect x="9.5" y="9" width="21" height="6" rx="2" fill="#ef4444" />
+          <circle cx="20" cy="23.5" r="4.5" fill="#fde047" />
+          <path d="M18.2 23.5 L21.8 23.5 M20 21.7 L20 25.3" stroke="#ca8a04" strokeWidth="1.4" strokeLinecap="round" />
+        </>
+      );
+
+    case 'bread_sliced':
+      return (
+        <>
+          <path d="M12.5 14 C12.5 10.5 29.5 10.5 29.5 14 L29.5 28 C29.5 29.5 28.5 30.5 27 30.5 L15 30.5 C13.5 30.5 12.5 29.5 12.5 28 Z" fill="#d97706" />
+          <path d="M9.5 17 C9.5 13 26.5 13 26.5 17 L26.5 31 C26.5 32.5 25.5 33.5 24 33.5 L12 33.5 C10.5 33.5 9.5 32.5 9.5 31 Z" fill="#b45309" />
+          <path d="M11.2 17.5 C11.2 14.8 24.8 14.8 24.8 17.5 L24.8 30.5 C24.8 31.4 24.2 31.8 23.4 31.8 L12.6 31.8 C11.8 31.8 11.2 31.4 11.2 30.5 Z" fill="#fef3c7" />
+        </>
+      );
+
+    case 'baguette':
+      return (
+        <>
+          <rect x="6.5" y="16" width="27" height="9" rx="4.5" transform="rotate(-30 20 20.5)" fill="#d97706" />
+          <path d="M13 21.5 L16 24.5 M18.5 18 L21.5 21 M24 14.5 L27 17.5" stroke="#fef3c7" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      );
+
+    case 'pretzel':
+      return (
+        <>
+          <path d="M12 24 C8 19.5 10 12 16 12 C21 12 20 19 20 21 C20 19 19 12 24 12 C30 12 32 19.5 28 24 C25 27.5 15 27.5 12 24 Z M14 26.5 L26 20 M26 26.5 L14 20" stroke="#b45309" strokeWidth="3.6" strokeLinecap="round" fill="none" />
+          <circle cx="15" cy="14" r="0.9" fill="#ffffff" />
+          <circle cx="25" cy="14" r="0.9" fill="#ffffff" />
+          <circle cx="20" cy="24.5" r="0.9" fill="#ffffff" />
+        </>
+      );
+
+    case 'nuts_pistachio':
+      return (
+        <>
+          <ellipse cx="20" cy="21" rx="9" ry="11.5" transform="rotate(-15 20 21)" fill="#fde68a" stroke="#d97706" strokeWidth="1.2" />
+          <ellipse cx="20" cy="21" rx="5.2" ry="8" transform="rotate(-15 20 21)" fill="#84cc16" />
+          <path d="M18 14.5 C20 17.5 20 24.5 18.5 27.5" stroke="#4d7c0f" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'nuts_walnut':
+      return (
+        <>
+          <ellipse cx="20" cy="21" rx="10.5" ry="11.5" fill="#92400e" />
+          <path d="M20 9.5 L20 32.5 M14 15.5 C16.5 18.5 16.5 23.5 14 26.5 M26 15.5 C23.5 18.5 23.5 23.5 26 26.5" stroke="#78350f" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'iced_tea':
+      return (
+        <>
+          <path d="M22.5 13 L25.5 7 L29.5 7" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" fill="none" />
+          <path d="M12.5 13 L27.5 13 L25.5 32.5 C25.3 33.8 24.5 34.5 23.2 34.5 L16.8 34.5 C15.5 34.5 14.7 33.8 14.5 32.5 Z" fill="#b45309" />
+          <rect x="15.5" y="16" width="5.5" height="5.5" rx="1" fill="#e0f2fe" opacity="0.85" />
+          <circle cx="25.5" cy="14" r="4" fill="#facc15" />
+        </>
+      );
+
+    case 'white_wine':
+      return (
+        <>
+          <rect x="13" y="6" width="4" height="4" rx="1" fill="#eab308" />
+          <path d="M13 10 L17 10 L17.8 14 L20.5 17.5 L20.5 33 C20.5 34 19.8 34.5 18.8 34.5 L11.2 34.5 C10.2 34.5 9.5 34 9.5 33 L9.5 17.5 L12.2 14 Z" fill="#84cc16" />
+          <rect x="10.8" y="21" width="8.4" height="6.5" rx="1" fill="#fef9c3" />
+          <path d="M24.5 14.5 L30 14.5 L29 24 C28.8 25.5 28 26.2 27.2 26.2 C26.5 26.2 25.7 25.5 25.5 24 Z" fill="#fef08a" stroke="#eab308" strokeWidth="1" />
+          <path d="M27.2 26.2 L27.2 33.5 M24.5 33.5 L30 33.5" stroke="#cbd5e1" strokeWidth="1.7" strokeLinecap="round" />
+        </>
+      );
+
+    case 'aperitif':
+      return (
+        <>
+          <path d="M12.5 13 L27.5 13 L26.5 21 C26 24.5 23.2 26.5 20 26.5 C16.8 26.5 14 24.5 13.5 21 Z" fill="#f97316" />
+          <circle cx="23.5" cy="14" r="3.5" fill="#fb923c" stroke="#fed7aa" strokeWidth="1" />
+          <path d="M20 26.5 L20 34 M15.5 34 L24.5 34" stroke="#cbd5e1" strokeWidth="1.9" strokeLinecap="round" />
+          <path d="M17.5 15 L15 8" stroke="#1e293b" strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      );
+
+    case 'toothpaste':
+      return (
+        <>
+          <path d="M11 26 L26 11 L30.5 15.5 L15.5 30.5 Z" fill="#0ea5e9" />
+          <path d="M26 11 L29 8 L33 12 L30.5 15.5 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.1" />
+          <path d="M10.5 25.5 L16 31 L12 33 L8.5 29.5 Z" fill="#0284c7" />
+          <path d="M16 21 L23 14" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
+        </>
+      );
+
+    case 'deodorant':
+      return (
+        <>
+          <ellipse cx="20" cy="11.5" rx="6.2" ry="4.5" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.1" />
+          <rect x="13" y="13.5" width="14" height="20" rx="3.5" fill="#0d9488" />
+          <rect x="15" y="19" width="10" height="8" rx="1.5" fill="#ffffff" />
+        </>
+      );
+
+    case 'detergent_pod':
+      return (
+        <>
+          <rect x="9" y="11" width="22" height="18" rx="5.5" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.2" />
+          <path d="M11.5 16.5 C15 13 20 13 20 20 C20 27 25 27 28.5 23.5" fill="none" stroke="#0ea5e9" strokeWidth="4.8" strokeLinecap="round" />
+          <circle cx="15.5" cy="23.5" r="3.2" fill="#22c55e" />
+          <circle cx="24.5" cy="16.5" r="3.2" fill="#f97316" />
+        </>
+      );
+
+    case 'cable':
+      return (
+        <>
+          <rect x="15" y="7.5" width="10" height="5.5" rx="1.2" fill="#94a3b8" />
+          <rect x="14" y="13" width="12" height="7.5" rx="2" fill="#334155" />
+          <path d="M20 20.5 L20 28 C20 31.5 14 31.5 14 27.5" stroke="#1e293b" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'scissors':
+      return (
+        <>
+          <path d="M13 24 L27.5 9.5 M27 24 L12.5 9.5" stroke="#94a3b8" strokeWidth="2.8" strokeLinecap="round" />
+          <circle cx="13" cy="27.5" r="4.2" fill="none" stroke="#ef4444" strokeWidth="2.5" />
+          <circle cx="27" cy="27.5" r="4.2" fill="none" stroke="#ef4444" strokeWidth="2.5" />
+        </>
+      );
+
+    case 'umbrella':
+      return (
+        <>
+          <path d="M7.5 21 C7.5 12.5 13 8 20 8 C27 8 32.5 12.5 32.5 21 Z" fill="#2563eb" />
+          <path d="M20 8 L20 30.5 C20 33 17 34 15.5 32.5" stroke="#475569" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'lighter':
+      return (
+        <>
+          <path d="M20 6.5 C22.5 9.5 22.5 12.5 20 13.5 C17.5 12.5 17.5 9.5 20 6.5 Z" fill="#f97316" />
+          <rect x="14.5" y="14.5" width="11" height="4" rx="1" fill="#94a3b8" />
+          <rect x="14" y="18.5" width="12" height="15.5" rx="2" fill="#ef4444" />
         </>
       );
 

@@ -389,35 +389,35 @@ function inferGroceryCategory(rawName: string): string | null {
     return 'Frigo & Surgelati';
   }
   if (
-    /(biscott|gocciole|abbracci|oro saiwa|oro ciok|petit|digestive|togo|mikado|pavesin|savoiard|baiocch|ringo|oreo|grisbi|ritornell|tarallucc|gallett[io]|molinett|campagnol|misura|macine|pan di stelle|fette biscottate|brioche|cornett|croissant|merendin|flaut|saccottin|buondi|fiesta|duplo|bueno|pocket coffee|crostatin|cereali|muesli|fiocchi d'avena|cioccolat|cacao|nutella|crema spalmabile|crema di pistacchio|marmellat|confettur|miele|sciroppo|zucchero|vanillina|lievito|colla di pesce|caffe|orzo solubile|camomilla|tisana|matcha|te verde|granella|mandorle|nocciole|noci|pinoli|pistacchi|anacardi|goji|torta|torte|dolce|dolci|plumcake|wafer|loacker|caramell|barrett|gelato|gelati)/.test(
+    /(biscott|gocciole|abbracci|oro saiwa|oro ciok|petit|digestive|togo|mikado|pavesin|savoiard|baiocch|ringo|oreo|grisbi|ritornell|tarallucc|gallett[io]|molinett|campagnol|misura|macine|pan di stelle|fette biscottate|brioche|cornett|croissant|merendin|flaut|saccottin|buondi|fiesta|duplo|bueno|pocket coffee|crostatin|cereali|muesli|fiocchi d'avena|cioccolat|cacao|nutella|crema spalmabile|crema di pistacchio|marmellat|confettur|miele|sciroppo|zucchero|vanillina|vaniglia|lievito|colla di pesce|caffe|orzo solubile|camomilla|tisana|matcha|te verde|granella|mandorle|nocciole|noci|pinoli|pistacchi|anacardi|goji|torta|torte|dolce|dolci|plumcake|muffin|krapfen|bombolon|panettone|pandoro|colomba|wafer|loacker|caramell|barrett|gelato|gelati)/.test(
       t
     )
   ) {
     return 'Colazione & Dolci';
   }
   if (
-    /(latte|uov|yogurt|kefir|burro|margarina|formagg|parmigian|grana|pecorin|mozzarell|burrata|stracciatell|ricotta|mascarpone|philadelphia|spalmabile|crescenza|stracchino|robiola|taleggio|caciotta|brie|scamorza|provola|provolone|sottilett|panna|besciamella|gorgonzola|feta|asiago|emmental|fontina|tofu|tempeh|seitan|hummus)/.test(
+    /(latte|uov|yogurt|kefir|burro|margarina|formagg|parmigian|grana|pecorin|mozzarell|burrata|stracciatell|ricotta|mascarpone|philadelphia|spalmabile|crescenza|stracchino|robiola|squacquerone|taleggio|caciotta|caciocavallo|toma|montasio|primo sale|brie|camembert|scamorza|provola|provolone|sottilett|panna|besciamella|gorgonzola|roquefort|feta|asiago|emmental|fontina|tofu|tempeh|seitan|hummus)/.test(
       t
     )
   ) {
     return 'Frigo & Surgelati';
   }
   if (
-    /(carne|pollo|petto|coscia|fesa|tacchino|manzo|vitello|maiale|suino|agnello|coniglio|arista|lonza|braciol|costat|costin|filetto|spezzatino|bistecca|macinato|hamburger|burger|svizzera|salsicc|wurstel|arrosticin|polpett|cotolett|prosciutto|salame|speck|bresaola|pancetta|mortadella|bacon|guanciale|coppa|culatello|nduja|cotechino|zampone|pesce|tonno|salmone|merluzzo|platessa|sogliola|orata|branzino|gamber|scampi|mazzancoll|calamar|seppi|polpo|cozz|vongol|ostric|scoglio|acciug|alici|sgombro|surimi|trota|baccala)/.test(
+    /(carne|pollo|petto|coscia|fesa|tacchino|manzo|vitello|maiale|suino|agnello|coniglio|arista|lonza|braciol|costat|costin|filetto|spezzatino|trippa|fegato|bistecca|macinato|hamburger|burger|svizzera|salsicc|wurstel|arrosticin|spiedin|polpett|cotolett|prosciutto|salame|soppressata|speck|bresaola|pancetta|mortadella|bacon|guanciale|coppa|culatello|nduja|porchetta|lardo|cotechino|zampone|pesce|tonno|salmone|pesce spada|merluzzo|platessa|sogliola|orata|branzino|gamber|scampi|mazzancoll|calamar|seppi|polpo|cozz|vongol|ostric|scoglio|acciug|alici|sgombro|surimi|trota|baccala)/.test(
       t
     )
   ) {
     return 'Frigo & Surgelati';
   }
   if (
-    /(\bmela\b|\bmele\b|banan|aranc|mandarin|limon|pompelm|\bpera\b|\bpere\b|pesca|pesche|albicocc|cilieg|fragol|lampon|mirtill|more|ribes|uva|kiwi|ananas|anguria|melone|avocado|mango|papaya|cocco|melagran|fich|cachi|nespol|frutta|verdur|insalat|lattuga|rucola|valeriana|radicchio|indivia|scarola|cicoria|catalogna|spinac|biet|cime di rapa|zucchin|melanzan|peperon|pomodor|carot|patat|cipoll|aglio|scalogn|porr|cavol|broccol|verza|finocchi|\bsedano\b|zucca|asparag|fungh|porcin|finferl|tartuf|carciof|basilico|salvia|rosmarino|prezzemolo|menta|timo|coriandolo|cetriol|ravanell|barbabietol|zenzero|topinambur)/.test(
+    /(\bmela\b|\bmele\b|mela cotogna|banan|aranc|mandarin|limon|\blime\b|pompelm|bergamott|\bpera\b|\bpere\b|pesca|pesche|albicocc|cilieg|fragol|lampon|mirtill|more|ribes|uva|kiwi|ananas|anguria|melone|avocado|mango|papaya|maracuja|litchi|cocco|melagran|fich|cachi|nespol|frutta|verdur|insalat|lattuga|rucola|valeriana|radicchio|indivia|scarola|cicoria|catalogna|borragine|crescione|cardi\b|spinac|biet|cime di rapa|zucchin|melanzan|peperon|pomodor|carot|patat|cipoll|aglio|scalogn|porr|cavol|broccol|verza|finocchi|\bsedano\b|zucca|asparag|fungh|porcin|finferl|cardoncell|tartuf|carciof|basilico|salvia|rosmarino|prezzemolo|menta|timo|coriandolo|cetriol|ravanell|barbabietol|zenzero|topinambur|fave\b)/.test(
       t
     )
   ) {
     return 'Frutta & Verdura';
   }
   if (
-    /(pasta|pastina|spaghett|penne|pennett|fusill|rigaton|farfall|maccheron|tortell|raviol|gnocch|lasagn|cannellon|tagliatell|tagliolin|fettuccin|pappardell|tonnarell|bucatini|linguin|trofie|orecchiett|mezze\s+maniche|mezzemaniche|sedani|sedanin|paccher|calamarat|casarecc|strozzapret|cavatell|malloreddus|ditalin|conchigl|pipe\s+rigate|pipett|gomit|eliche|tortiglion|cavatapp|tubett|lumach|lumacon|chiocciol|stellin|risoni|tempestin|quadrucc|corallin|chiffer|capellin|vermicell|ziti|gramign|maltagliat|pizzoccher|bigoli|\bpici\b|bavett|trenett|mafaldin|scialatiell|riso|risotto|carnaroli|arborio|basmati|jasmin|venere|farro|quinoa|bulgur|miglio|grano saraceno|polenta|cous cous|pane|panin|bauletto|pancarr|focaccia|pizza|pinsa|piadina|grissini|cracker|ritz|tuc|crostini|taralli|friselle|saltimbocca|fette|gallette|patatine|chips|popcorn|doritos|salatini|olio|aceto|glassa|sale|pepe|spezie|paprika|curry|curcuma|cannella|noce moscata|zafferano|origano|farina|amido|frumina|fecola|maizena|bicarbonato|passata|pelati|polpa|sugo|pesto|ragu|ceci|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|sesamo|maionese|ketchup|senape|salsa|tahina|dado|brodo|insalatissime|olive|capperi|sottaceti|tonno in scatola|sgombro|acciughe|senza glutine)/.test(
+    /(pasta|pastina|spaghett|penne|pennett|fusill|rigaton|farfall|maccheron|tortell|raviol|gnocch|lasagn|cannellon|tagliatell|tagliolin|fettuccin|pappardell|tonnarell|bucatini|linguin|trofie|orecchiett|mezze\s+maniche|mezzemaniche|sedani|sedanin|paccher|calamarat|casarecc|strozzapret|cavatell|malloreddus|ditalin|conchigl|pipe\s+rigate|pipett|gomit|eliche|tortiglion|cavatapp|tubett|lumach|lumacon|chiocciol|stellin|risoni|tempestin|quadrucc|corallin|chiffer|capellin|vermicell|ziti|gramign|maltagliat|pizzoccher|bigoli|\bpici\b|bavett|trenett|mafaldin|scialatiell|riso|risotto|carnaroli|arborio|basmati|jasmin|venere|farro|quinoa|bulgur|miglio|grano saraceno|polenta|cous cous|pane|panin|baguette|bauletto|pancarr|focaccia|pizza|pinsa|piadina|grissini|cracker|ritz|tuc|crostini|taralli|friselle|saltimbocca|fette|gallette|patatine|chips|popcorn|doritos|salatini|olio|aceto|glassa|sale|pepe|spezie|paprika|curry|curcuma|cannella|noce moscata|zafferano|anice|cardamomo|ginepro|origano|farina|amido|frumina|fecola|maizena|bicarbonato|passata|pelati|polpa|sugo|pesto|ragu|ceci|cicerchie|lupini|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|sesamo|maionese|ketchup|senape|salsa|tahina|dado|brodo|insalatissime|olive|capperi|sottaceti|tonno in scatola|sgombro|acciughe|senza glutine)/.test(
       t
     )
   ) {
@@ -4298,8 +4298,8 @@ export function GroceryView({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1 sm:col-span-2">
+              <div className="space-y-3">
+                <label className="block space-y-1">
                   <span className="text-slate-600 dark:text-slate-400 font-medium">
                     Nome prodotto *
                   </span>
@@ -4345,83 +4345,21 @@ export function GroceryView({
                   )}
                 </label>
 
-                <label className="space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center justify-between gap-2">
-                    <span>Categoria</span>
-                    {categoryAutoDetected && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-300">
-                        <Sparkles className="w-3 h-3" />
-                        Auto
-                      </span>
-                    )}
+                <label className="block space-y-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                    Quantità, descrizione
                   </span>
-                  <select
-                    value={category}
-                    onChange={(e) => {
-                      const nextCat = e.target.value;
-                      setCategory(nextCat);
-                      setCategoryManuallyPicked(true);
-                      setCategoryAutoDetected(false);
-                      if (
-                        nextCat === 'Casa & Altro' &&
-                        !nonFood &&
-                        !priceIns.trim() &&
-                        !priceMd.trim() &&
-                        !priceConad.trim()
-                      ) {
-                        setNonFood(true);
-                        setUnit((prev) => (prev === '1 kg' ? 'al pezzo' : prev));
-                        window.requestAnimationFrame(() => {
-                          buyPlaceInputRef.current?.focus();
-                        });
-                      }
-                    }}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-                  >
-                    {categoriesPresent.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                  <input
+                    ref={notesInputRef}
+                    type="text"
+                    autoFocus={Boolean(editingId) && formFocusTarget === 'notes'}
+                    maxLength={240}
+                    placeholder="Es. 2 confezioni, 500 g, marca Granarolo..."
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                  />
                 </label>
-
-                <div className="space-y-1">
-                  <span className="block text-slate-600 dark:text-slate-400 font-medium">
-                    Prezzo riferito a
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Prezzo riferito a">
-                    <button
-                      type="button"
-                      onClick={() => setUnit('1 kg')}
-                      aria-pressed={isDefaultKgUnit(unit)}
-                      className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-colors ${
-                        isDefaultKgUnit(unit)
-                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
-                          : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
-                      }`}
-                    >
-                      Al kg
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUnit('al pezzo')}
-                      aria-pressed={isPieceUnit(unit)}
-                      className={`min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-colors ${
-                        isPieceUnit(unit)
-                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
-                          : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
-                      }`}
-                    >
-                      Al pezzo
-                    </button>
-                  </div>
-                  {!isDefaultKgUnit(unit) && !isPieceUnit(unit) && (
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Valore precedente: {unit} (seleziona Al kg o Al pezzo per aggiornare)
-                    </div>
-                  )}
-                </div>
               </div>
 
               {/* Tipo prodotto / Dove si compra */}
@@ -4689,21 +4627,85 @@ export function GroceryView({
                 </div>
               </div>
 
-              <label className="block space-y-1">
-                <span className="text-slate-600 dark:text-slate-400 font-medium">
-                  Note / Marca preferita
-                </span>
-                <input
-                  ref={notesInputRef}
-                  type="text"
-                  autoFocus={Boolean(editingId) && formFocusTarget === 'notes'}
-                  maxLength={240}
-                  placeholder="Es. Marca Granarolo, spesso in offerta..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
-                />
-              </label>
+              <div className="grid grid-cols-2 gap-2.5 items-start">
+                <div className="space-y-1">
+                  <span className="block text-slate-600 dark:text-slate-400 font-medium">
+                    Prezzo riferito a
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Prezzo riferito a">
+                    <button
+                      type="button"
+                      onClick={() => setUnit('1 kg')}
+                      aria-pressed={isDefaultKgUnit(unit)}
+                      className={`min-h-[40px] sm:min-h-[34px] px-2 py-1.5 rounded-xl sm:rounded-lg text-[11.5px] font-semibold border transition-colors ${
+                        isDefaultKgUnit(unit)
+                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                          : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      Al kg
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUnit('al pezzo')}
+                      aria-pressed={isPieceUnit(unit)}
+                      className={`min-h-[40px] sm:min-h-[34px] px-2 py-1.5 rounded-xl sm:rounded-lg text-[11.5px] font-semibold border transition-colors ${
+                        isPieceUnit(unit)
+                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                          : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      Al pezzo
+                    </button>
+                  </div>
+                  {!isDefaultKgUnit(unit) && !isPieceUnit(unit) && (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Valore precedente: {unit} (seleziona Al kg o Al pezzo per aggiornare)
+                    </div>
+                  )}
+                </div>
+
+                <label className="space-y-1 min-w-0">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center justify-between gap-1.5">
+                    <span className="truncate">Categoria</span>
+                    {categoryAutoDetected && (
+                      <span className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-300 shrink-0">
+                        <Sparkles className="w-3 h-3" />
+                        Auto
+                      </span>
+                    )}
+                  </span>
+                  <select
+                    value={category}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      setCategory(nextCat);
+                      setCategoryManuallyPicked(true);
+                      setCategoryAutoDetected(false);
+                      if (
+                        nextCat === 'Casa & Altro' &&
+                        !nonFood &&
+                        !priceIns.trim() &&
+                        !priceMd.trim() &&
+                        !priceConad.trim()
+                      ) {
+                        setNonFood(true);
+                        setUnit((prev) => (prev === '1 kg' ? 'al pezzo' : prev));
+                        window.requestAnimationFrame(() => {
+                          buyPlaceInputRef.current?.focus();
+                        });
+                      }
+                    }}
+                    className="w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 text-sm sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 truncate"
+                  >
+                    {categoriesPresent.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
 
               <div className="space-y-1.5">
                 <span className="block text-slate-600 dark:text-slate-400 font-medium">
