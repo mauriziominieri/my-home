@@ -170,6 +170,7 @@ function readLocalShoppingList(): LocalShoppingListStorage {
       seededFromLegacy: false,
       purchaseCounts: {},
       lastBoughtAt: {},
+      lastTouchedAt: {},
     };
   }
   try {
@@ -182,6 +183,7 @@ function readLocalShoppingList(): LocalShoppingListStorage {
         seededFromLegacy: false,
         purchaseCounts: {},
         lastBoughtAt: {},
+        lastTouchedAt: {},
       };
     }
     const parsed = JSON.parse(raw) as Partial<LocalShoppingListStorage>;
@@ -195,6 +197,7 @@ function readLocalShoppingList(): LocalShoppingListStorage {
       seededFromLegacy: Boolean(parsed?.seededFromLegacy),
       purchaseCounts: sanitizeGroceryStatMap(parsed?.purchaseCounts),
       lastBoughtAt: sanitizeGroceryStatMap(parsed?.lastBoughtAt),
+      lastTouchedAt: sanitizeGroceryStatMap(parsed?.lastTouchedAt),
     };
   } catch {
     return {
@@ -204,6 +207,7 @@ function readLocalShoppingList(): LocalShoppingListStorage {
       seededFromLegacy: false,
       purchaseCounts: {},
       lastBoughtAt: {},
+      lastTouchedAt: {},
     };
   }
 }
@@ -1011,11 +1015,13 @@ export function GroceryView({
         nextQuick.map((q) => normalizeQuickNameKey(q.name))
       );
 
+      const restoredCatalogIds: string[] = [];
       for (const entry of entries) {
         if (entry.kind === 'catalog' && entry.productId && validProdIds.has(entry.productId)) {
           if (!nextIds.includes(entry.productId)) {
             nextIds.push(entry.productId);
           }
+          restoredCatalogIds.push(entry.productId);
           sessionAddedIdsRef.current.add(entry.productId);
         } else {
           const fallbackQuick: QuickGroceryItem = entry.quickItem ?? {
@@ -1033,6 +1039,7 @@ export function GroceryView({
       return {
         ids: nextIds,
         quickItems: nextQuick,
+        ...incrementTouchedStats(prev, restoredCatalogIds),
       };
     });
 
@@ -1078,6 +1085,24 @@ export function GroceryView({
       nextLast[id] = now;
     }
     return { purchaseCounts: nextCounts, lastBoughtAt: nextLast };
+  }
+
+  function incrementTouchedStats(
+    prev: LocalShoppingListStorage,
+    touchedIds: string[]
+  ): { lastTouchedAt: Record<string, number> } {
+    const nextTouched = { ...(prev.lastTouchedAt || {}) };
+    const now = Date.now();
+    touchedIds.forEach((id, idx) => {
+      if (!id) return;
+      nextTouched[id] = now + idx;
+    });
+    const entries = Object.entries(nextTouched);
+    if (entries.length > 60) {
+      entries.sort((a, b) => b[1] - a[1]);
+      return { lastTouchedAt: Object.fromEntries(entries.slice(0, 60)) };
+    }
+    return { lastTouchedAt: nextTouched };
   }
 
   function clearPendingAutoSyncTimer() {
@@ -1197,6 +1222,7 @@ export function GroceryView({
       quickItems: QuickGroceryItem[];
       purchaseCounts?: Record<string, number>;
       lastBoughtAt?: Record<string, number>;
+      lastTouchedAt?: Record<string, number>;
     },
     overrideUpdatedAt?: number
   ) {
@@ -1210,6 +1236,7 @@ export function GroceryView({
       seededFromLegacy: true,
       purchaseCounts: next.purchaseCounts ?? prev.purchaseCounts ?? {},
       lastBoughtAt: next.lastBoughtAt ?? prev.lastBoughtAt ?? {},
+      lastTouchedAt: next.lastTouchedAt ?? prev.lastTouchedAt ?? {},
     };
     localListRef.current = saved;
     writeLocalShoppingList(saved);
@@ -1316,6 +1343,10 @@ export function GroceryView({
           prev.lastBoughtAt,
           cloudShoppingListState.lastBoughtAt
         ),
+        lastTouchedAt: mergeGroceryStatMaps(
+          prev.lastTouchedAt,
+          cloudShoppingListState.lastTouchedAt
+        ),
       };
       localListRef.current = adopted;
       writeLocalShoppingList(adopted);
@@ -1338,6 +1369,7 @@ export function GroceryView({
         seededFromLegacy: true,
         purchaseCounts: prev.purchaseCounts ?? {},
         lastBoughtAt: prev.lastBoughtAt ?? {},
+        lastTouchedAt: prev.lastTouchedAt ?? {},
       };
       localListRef.current = seeded;
       writeLocalShoppingList(seeded);
@@ -1838,6 +1870,7 @@ export function GroceryView({
                 : prev.ids.filter((id) => id !== editingId),
               quickItems: prev.quickItems,
               ...stats,
+              ...incrementTouchedStats(prev, [editingId]),
             };
           });
         }
@@ -1853,6 +1886,7 @@ export function GroceryView({
             quickItems: promotingQuickId
               ? prev.quickItems.filter((q) => q.id !== promotingQuickId)
               : prev.quickItems,
+            ...(inShoppingList ? incrementTouchedStats(prev, [newId]) : {}),
           }));
         } else if (promotingQuickId) {
           updateLocalList((prev) => ({
@@ -1902,6 +1936,7 @@ export function GroceryView({
           : prev.ids.filter((id) => id !== item.id),
         quickItems: prev.quickItems,
         ...stats,
+        ...incrementTouchedStats(prev, [item.id]),
       };
     });
   }
@@ -1915,13 +1950,16 @@ export function GroceryView({
       updateLocalList((prev) => {
         const nextCounts = { ...(prev.purchaseCounts || {}) };
         const nextLast = { ...(prev.lastBoughtAt || {}) };
+        const nextTouched = { ...(prev.lastTouchedAt || {}) };
         delete nextCounts[deletedId];
         delete nextLast[deletedId];
+        delete nextTouched[deletedId];
         return {
           ids: prev.ids.filter((id) => id !== deletedId),
           quickItems: prev.quickItems,
           purchaseCounts: nextCounts,
           lastBoughtAt: nextLast,
+          lastTouchedAt: nextTouched,
         };
       });
       setPendingDelete(null);
@@ -2009,6 +2047,7 @@ export function GroceryView({
     updateLocalList((prev) => ({
       ids: [...prev.ids, item.id],
       quickItems: prev.quickItems,
+      ...incrementTouchedStats(prev, [item.id]),
     }));
     notifyQuick(`${item.name} aggiunto alla lista`);
   }
@@ -2126,10 +2165,12 @@ export function GroceryView({
     recordLocalEvent('cleared', []);
     updateLocalList((prev) => {
       const stats = incrementBoughtStats(prev, prev.ids);
+      const touched = incrementTouchedStats(prev, prev.ids);
       return {
         ids: [],
         quickItems: [],
         ...stats,
+        ...touched,
       };
     });
     notifyQuick('Lista svuotata');
@@ -2242,6 +2283,7 @@ export function GroceryView({
         updatedAt: nextUpdatedAt,
         purchaseCounts: currentLocal.purchaseCounts,
         lastBoughtAt: currentLocal.lastBoughtAt,
+        lastTouchedAt: currentLocal.lastTouchedAt,
         ...(eventToSend ? { lastEvent: eventToSend } : {}),
       };
       await onSyncToCloudImpl(payload, nextUpdatedAt, silent);
@@ -2812,8 +2854,9 @@ export function GroceryView({
         onDismissRemoteAlert={() => setRemoteAlert(null)}
         pushSubscribedHere={pushSubscribedHere}
         onOpenSyncModal={() => setShowSyncModal(true)}
-        purchaseCounts={localList.purchaseCounts}
-        lastBoughtAt={localList.lastBoughtAt}
+        purchaseCounts={readOnly ? cloudShoppingListState?.purchaseCounts : localList.purchaseCounts}
+        lastBoughtAt={readOnly ? cloudShoppingListState?.lastBoughtAt : localList.lastBoughtAt}
+        lastTouchedAt={readOnly ? cloudShoppingListState?.lastTouchedAt : localList.lastTouchedAt}
         basketSummary={basketSummary}
         inStoreStats={inStoreStats}
         storeMeta={SUPERMARKET_META}

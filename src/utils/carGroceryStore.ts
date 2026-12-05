@@ -775,6 +775,7 @@ export interface GroceryShoppingListCloudState {
   updatedAt: number;
   purchaseCounts?: Record<string, number>;
   lastBoughtAt?: Record<string, number>;
+  lastTouchedAt?: Record<string, number>;
   lastEvent?: SpesaCloudEvent;
 }
 
@@ -950,6 +951,7 @@ export function parseGroceryShoppingListDoc(
         : 0;
     const purchaseCounts = sanitizeGroceryStatMap(parsed.purchaseCounts);
     const lastBoughtAt = sanitizeGroceryStatMap(parsed.lastBoughtAt);
+    const lastTouchedAt = sanitizeGroceryStatMap(parsed.lastTouchedAt);
     const lastEvent = sanitizeSpesaCloudEvent(parsed.lastEvent);
     return {
       ids: sanitizeShoppingListIds(parsed.ids),
@@ -957,6 +959,7 @@ export function parseGroceryShoppingListDoc(
       updatedAt,
       ...(Object.keys(purchaseCounts).length > 0 ? { purchaseCounts } : {}),
       ...(Object.keys(lastBoughtAt).length > 0 ? { lastBoughtAt } : {}),
+      ...(Object.keys(lastTouchedAt).length > 0 ? { lastTouchedAt } : {}),
       ...(lastEvent ? { lastEvent } : {}),
     };
   } catch {
@@ -981,6 +984,16 @@ export function buildGroceryShoppingListFirestorePayload(
   const countsToSave = sanitizeGroceryStatMap(state.purchaseCounts);
   let lastToSave: Record<string, number> | undefined = sanitizeGroceryStatMap(state.lastBoughtAt);
   if (Object.keys(lastToSave).length === 0) lastToSave = undefined;
+  let touchedToSave: Record<string, number> | undefined = sanitizeGroceryStatMap(
+    state.lastTouchedAt
+  );
+  const touchedEntries = Object.entries(touchedToSave);
+  if (touchedEntries.length === 0) {
+    touchedToSave = undefined;
+  } else if (touchedEntries.length > 60) {
+    touchedEntries.sort((a, b) => b[1] - a[1]);
+    touchedToSave = Object.fromEntries(touchedEntries.slice(0, 60));
+  }
   const cleanEvent = sanitizeSpesaCloudEvent(state.lastEvent);
 
   const serializeCurrent = () =>
@@ -990,10 +1003,17 @@ export function buildGroceryShoppingListFirestorePayload(
       updatedAt,
       ...(Object.keys(countsToSave).length > 0 ? { purchaseCounts: countsToSave } : {}),
       ...(lastToSave && Object.keys(lastToSave).length > 0 ? { lastBoughtAt: lastToSave } : {}),
+      ...(touchedToSave && Object.keys(touchedToSave).length > 0
+        ? { lastTouchedAt: touchedToSave }
+        : {}),
       ...(cleanEvent ? { lastEvent: cleanEvent } : {}),
     });
 
   let serialized = serializeCurrent();
+  if (serialized.length > 12_000 && touchedToSave) {
+    touchedToSave = undefined;
+    serialized = serializeCurrent();
+  }
   if (serialized.length > 12_000 && lastToSave) {
     lastToSave = undefined;
     serialized = serializeCurrent();
