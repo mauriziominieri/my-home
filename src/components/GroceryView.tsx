@@ -11,6 +11,7 @@ import {
   CloudUpload,
   Copy,
   Euro,
+  ExternalLink,
   History,
   Pencil,
   Plus,
@@ -47,8 +48,11 @@ import {
   EnableSpesaPushResult,
   formatSpesaEventSummary,
   getOrCreateSpesaDeviceId,
+  inspectSpesaPushEnvironment,
   readLastSeenSpesaEventId,
+  requestNotificationPermissionCompat,
   showLocalSpesaNotification,
+  SpesaPushEnvironmentInfo,
   SpesaPushSubscriptionRecord,
   writeLastSeenSpesaEventId,
 } from '../utils/spesaPush';
@@ -103,7 +107,9 @@ interface GroceryViewProps {
   onChangeActorName?: (name: string) => void;
   pushSubscriptions?: SpesaPushSubscriptionRecord[];
   partnerEmails?: string[];
-  onEnablePush?: () => Promise<EnableSpesaPushResult>;
+  onEnablePush?: (
+    preRequestedPermission?: NotificationPermission | 'unsupported'
+  ) => Promise<EnableSpesaPushResult>;
   onSendTestPush?: () => Promise<{ ok: boolean; sentCount: number; message: string }>;
   onSavePartnerEmails?: (emails: string[]) => Promise<void>;
   onSignIn?: () => void;
@@ -570,6 +576,13 @@ export function GroceryView({
     tone: 'ok' | 'warn' | 'info';
     text: string;
   } | null>(null);
+  const [pushEnv, setPushEnv] = useState<SpesaPushEnvironmentInfo>(() =>
+    inspectSpesaPushEnvironment()
+  );
+  const autoRetryPushOnGrantRef = useRef(false);
+  const prevPushPermissionRef = useRef<NotificationPermission | 'unsupported'>(
+    pushEnv.permission
+  );
   const [partnerEmailInput, setPartnerEmailInput] = useState('');
   const [savingPartners, setSavingPartners] = useState(false);
   const [syncingCloud, setSyncingCloud] = useState(false);
@@ -577,6 +590,47 @@ export function GroceryView({
   useEffect(() => {
     setActorDraft(effectiveActorName);
   }, [effectiveActorName]);
+
+  useEffect(() => {
+    if (!showSyncModal || typeof window === 'undefined') return;
+    let active = true;
+    let permStatus: PermissionStatus | null = null;
+
+    const refreshEnv = () => {
+      if (!active) return;
+      setPushEnv(inspectSpesaPushEnvironment());
+    };
+
+    refreshEnv();
+    const onVisibility = () => {
+      if (!document.hidden) refreshEnv();
+    };
+    window.addEventListener('focus', refreshEnv);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    if ('permissions' in navigator && typeof navigator.permissions.query === 'function') {
+      navigator.permissions
+        .query({ name: 'notifications' as PermissionName })
+        .then((status) => {
+          if (!active) return;
+          permStatus = status;
+          status.onchange = refreshEnv;
+          refreshEnv();
+        })
+        .catch(() => {
+          // ignore browsers where notifications permission query is unsupported
+        });
+    }
+
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshEnv);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (permStatus) {
+        permStatus.onchange = null;
+      }
+    };
+  }, [showSyncModal]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -2174,18 +2228,104 @@ export function GroceryView({
     (s) => s.deviceId === effectiveDeviceId
   );
 
+  useEffect(() => {
+    const prev = prevPushPermissionRef.current;
+    prevPushPermissionRef.current = pushEnv.permission;
+    if (
+      showSyncModal &&
+      pushEnv.permission === 'granted' &&
+      (prev !== 'granted' || autoRetryPushOnGrantRef.current) &&
+      !readOnly &&
+      !pushSubscribedHere &&
+      !pushBusy &&
+      onEnablePush
+    ) {
+      autoRetryPushOnGrantRef.current = false;
+      setPushBusy(true);
+      onEnablePush('granted')
+        .then((res) => {
+          setPushFeedback({
+            tone: res.ok
+              ? 'ok'
+              : res.reason === 'ios_pwa_required' ||
+                  res.reason === 'iframe_blocked' ||
+                  res.reason === 'in_app_browser'
+                ? 'info'
+                : 'warn',
+            text: res.message,
+          });
+        })
+        .catch((err) => {
+          setPushFeedback({
+            tone: 'warn',
+            text:
+              err instanceof Error
+                ? `Errore durante l’attivazione: ${err.message}`
+                : 'Impossibile completare l’attivazione delle notifiche.',
+          });
+        })
+        .finally(() => {
+          setPushBusy(false);
+          setPushEnv(inspectSpesaPushEnvironment());
+        });
+    }
+  }, [showSyncModal, pushEnv.permission, readOnly, pushSubscribedHere, pushBusy, onEnablePush]);
+
   async function handleTriggerEnablePush() {
     if (!onEnablePush || pushBusy) return;
-    setPushBusy(true);
-    setPushFeedback(null);
+    const currentEnv = inspectSpesaPushEnvironment();
+    setPushEnv(currentEnv);
+
+    // Richiesta sincrona dentro il tap utente prima di qualsiasi await (es. getIdToken)
+    // così Chrome / Samsung Internet / Android preservano il gesto utente.
+    let prePerm: NotificationPermission | 'unsupported' | undefined =
+      currentEnv.permission;
+    if (
+      currentEnv.isSecureContext &&
+      !currentEnv.isInIframe &&
+      !currentEnv.isInAppBrowser &&
+      !(currentEnv.isIOS && !currentEnv.isInstalledPwa) &&
+      currentEnv.supportsNotification &&
+      currentEnv.permission === 'default'
+    ) {
+      const permPromise = requestNotificationPermissionCompat();
+      setPushBusy(true);
+      setPushFeedback(null);
+      prePerm = await permPromise;
+      setPushEnv(inspectSpesaPushEnvironment());
+    } else {
+      setPushBusy(true);
+      setPushFeedback(null);
+    }
+
     try {
-      const res = await onEnablePush();
+      const res = await onEnablePush(prePerm);
+      if (!res.ok && res.reason === 'denied') {
+        autoRetryPushOnGrantRef.current = true;
+      } else if (res.ok) {
+        autoRetryPushOnGrantRef.current = false;
+      }
       setPushFeedback({
-        tone: res.ok ? 'ok' : res.reason === 'ios_pwa_required' ? 'info' : 'warn',
+        tone: res.ok
+          ? 'ok'
+          : res.reason === 'ios_pwa_required' ||
+              res.reason === 'iframe_blocked' ||
+              res.reason === 'in_app_browser'
+            ? 'info'
+            : 'warn',
         text: res.message,
+      });
+    } catch (err) {
+      setPushFeedback({
+        tone: 'warn',
+        text:
+          err instanceof Error
+            ? `Errore durante l’attivazione: ${err.message}`
+            : 'Impossibile completare l’attivazione delle notifiche.',
       });
     } finally {
       setPushBusy(false);
+      setPushEnv(inspectSpesaPushEnvironment());
     }
   }
 
@@ -3995,18 +4135,92 @@ export function GroceryView({
                   </div>
                   <span
                     className={`text-[11px] font-semibold ${
-                      pushSubscribedHere
+                      pushSubscribedHere && pushEnv.permission === 'granted'
                         ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-slate-500 dark:text-slate-400'
+                        : pushEnv.isInIframe || pushEnv.isInAppBrowser
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : pushEnv.permission === 'denied'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : pushEnv.permission === 'granted'
+                              ? 'text-sky-600 dark:text-sky-400'
+                              : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
-                    {pushSubscribedHere ? 'Attivo' : 'Da attivare'}
+                    {pushSubscribedHere && pushEnv.permission === 'granted'
+                      ? 'Attivo'
+                      : pushEnv.isInIframe
+                        ? 'Apri fuori dal riquadro'
+                        : pushEnv.isInAppBrowser
+                          ? 'Apri in Chrome'
+                          : pushEnv.permission === 'denied'
+                            ? pushEnv.isAndroid
+                              ? 'Bloccato su Android'
+                              : 'Bloccato dal browser'
+                            : pushEnv.permission === 'granted'
+                              ? 'Permesso OK'
+                              : 'Da attivare'}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Su iPhone Safari blocca le notifiche nel browser normale: apri My Home da{' '}
-                  <strong>Condividi → Aggiungi a schermata Home</strong>, apri l&apos;icona e tocca il pulsante qui sotto.
-                </p>
+
+                {pushEnv.isInIframe ? (
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/80 dark:bg-amber-950/30 p-2.5 text-[11px] text-amber-900 dark:text-amber-200 space-y-2 leading-relaxed">
+                    <p>
+                      Stai usando l&apos;app dentro un riquadro incorporato: Android blocca la richiesta di permesso delle notifiche in questa vista.
+                    </p>
+                    {typeof window !== 'undefined' && (
+                      <a
+                        href={window.location.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-600 text-white font-semibold hover:bg-amber-700"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Apri in una scheda diretta</span>
+                      </a>
+                    )}
+                  </div>
+                ) : pushEnv.isInAppBrowser ? (
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/80 dark:bg-amber-950/30 p-2.5 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                    Hai aperto My Home dentro <strong>{pushEnv.inAppBrowserLabel}</strong>. Tocca i tre puntini (<strong>⋮</strong>) in alto e scegli <strong>Apri in Chrome</strong>, poi attiva le notifiche da lì.
+                  </div>
+                ) : pushEnv.permission === 'denied' ? (
+                  <div className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/80 dark:bg-rose-950/30 p-2.5 text-[11px] text-rose-900 dark:text-rose-200 space-y-1.5 leading-relaxed">
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {pushEnv.isAndroid
+                          ? 'Come sbloccare le notifiche su Android in 2 tocchi:'
+                          : 'Notifiche bloccate sul browser:'}
+                      </span>
+                    </div>
+                    {pushEnv.isAndroid ? (
+                      <ol className="list-decimal list-inside space-y-1 text-[11px]">
+                        <li>
+                          <strong>In Chrome / Browser:</strong> tocca l&apos;icona accanto all&apos;indirizzo (lucchetto o impostazioni) → <strong>Autorizzazioni</strong> → <strong>Notifiche</strong> → <strong>Consenti</strong>.
+                        </li>
+                        <li>
+                          <strong>App installata / Android:</strong> tieni premuta l&apos;icona <strong>My Home</strong> (o Chrome) → <strong>Info app (ⓘ)</strong> → <strong>Notifiche</strong> → attiva <strong>Consenti notifiche</strong>.
+                        </li>
+                      </ol>
+                    ) : (
+                      <p>
+                        Apri le impostazioni del sito nella barra degli indirizzi e imposta <strong>Notifiche → Consenti</strong>, poi ricarica o torna qui.
+                      </p>
+                    )}
+                    <p className="text-[10px] opacity-85">
+                      Appena attivi il permesso e torni su questa schermata, l&apos;app completa la registrazione da sola.
+                    </p>
+                  </div>
+                ) : pushEnv.isIOS ? (
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Su iPhone Safari blocca le notifiche nel browser normale: apri My Home da{' '}
+                    <strong>Condividi → Aggiungi a schermata Home</strong>, apri l&apos;icona e tocca il pulsante qui sotto.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Ricevi un avviso immediato quando l&apos;altro telefono aggiunge, spunta o modifica qualcosa nella lista della spesa.
+                  </p>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2">
                   {onEnablePush && (
@@ -4020,9 +4234,11 @@ export function GroceryView({
                       <span>
                         {pushBusy
                           ? 'Attivazione...'
-                          : pushSubscribedHere
-                            ? 'Aggiorna registrazione notifiche'
-                            : 'Attiva notifiche su questo telefono'}
+                          : pushEnv.permission === 'denied'
+                            ? 'Ho sbloccato, riprova ora'
+                            : pushSubscribedHere
+                              ? 'Aggiorna registrazione notifiche'
+                              : 'Attiva notifiche su questo telefono'}
                       </span>
                     </button>
                   )}

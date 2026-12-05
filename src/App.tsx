@@ -566,7 +566,9 @@ import {
   formatSpesaEventSummary,
   getOrCreateSpesaDeviceId,
   getSavedSpesaActorName,
+  inspectSpesaPushEnvironment,
   parseSpesaPushSubscriptionsDoc,
+  requestNotificationPermissionCompat,
   saveSpesaActorName,
   showLocalSpesaNotification,
   SpesaPushSubscriptionRecord,
@@ -5879,24 +5881,34 @@ export default function App() {
     }
   }
 
-  async function handleEnableSpesaPush(): Promise<EnableSpesaPushResult> {
+  async function handleEnableSpesaPush(
+    preRequestedPermission?: NotificationPermission | 'unsupported'
+  ): Promise<EnableSpesaPushResult> {
     if (typeof window === 'undefined') {
       return { ok: false, reason: 'unsupported', message: 'Ambiente non supportato.' };
     }
-    const ua = navigator.userAgent || '';
-    const isIOS =
-      /iPad|iPhone|iPod/.test(ua) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const isInstalledPwa =
-      window.matchMedia?.('(display-mode: standalone)').matches ||
-      Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    const env = inspectSpesaPushEnvironment();
+    let resolvedPermission = preRequestedPermission;
+    if (
+      (!resolvedPermission || resolvedPermission === 'default') &&
+      env.isSecureContext &&
+      !env.isInIframe &&
+      !env.isInAppBrowser &&
+      !(env.isIOS && !env.isInstalledPwa) &&
+      env.supportsNotification &&
+      env.permission === 'default'
+    ) {
+      resolvedPermission = await requestNotificationPermissionCompat();
+    }
+
     const idToken = user ? await user.getIdToken().catch(() => null) : null;
     const result = await enableSpesaPushForCurrentDevice({
       idToken,
       deviceId: spesaDeviceId,
       actorName: spesaActorName,
-      isIOS,
-      isInstalledPwa,
+      isIOS: env.isIOS,
+      isInstalledPwa: env.isInstalledPwa,
+      preRequestedPermission: resolvedPermission,
     });
     if (result.ok && result.subscription && user && canEditSpesa && spesaOwnerUid) {
       const merged = [
@@ -5907,7 +5919,18 @@ export default function App() {
             s.endpoint !== result.subscription!.endpoint
         ),
       ];
-      await saveSpesaPushSubscriptionsToCloud(merged);
+      try {
+        await saveSpesaPushSubscriptionsToCloud(merged);
+      } catch (err) {
+        return {
+          ok: false,
+          reason: 'error',
+          message:
+            err instanceof Error
+              ? `Permesso notifiche concesso, ma il salvataggio sul cloud non è riuscito: ${err.message}`
+              : 'Permesso notifiche concesso, ma impossibile registrare questo telefono sul cloud.',
+        };
+      }
     }
     return result;
   }

@@ -238,19 +238,211 @@ function arrayBufferToBase64Url(buf: ArrayBuffer | null): string {
 
 export type EnableSpesaPushResult =
   | { ok: true; subscription: SpesaPushSubscriptionRecord | null; mode: 'webpush' | 'foreground_only'; message: string }
-  | { ok: false; reason: 'ios_pwa_required' | 'denied' | 'unsupported' | 'error'; message: string };
+  | {
+      ok: false;
+      reason:
+        | 'ios_pwa_required'
+        | 'iframe_blocked'
+        | 'in_app_browser'
+        | 'insecure_context'
+        | 'denied'
+        | 'unsupported'
+        | 'error';
+      message: string;
+    };
+
+export interface SpesaPushEnvironmentInfo {
+  isAndroid: boolean;
+  isIOS: boolean;
+  isInstalledPwa: boolean;
+  isInIframe: boolean;
+  isInAppBrowser: boolean;
+  inAppBrowserLabel: string | null;
+  isSecureContext: boolean;
+  supportsNotification: boolean;
+  supportsServiceWorker: boolean;
+  supportsPushManager: boolean;
+  permission: NotificationPermission | 'unsupported';
+}
+
+function detectInAppBrowserLabel(ua: string): string | null {
+  if (/WhatsApp/i.test(ua)) return 'WhatsApp';
+  if (/Instagram/i.test(ua)) return 'Instagram';
+  if (/FBAN|FBAV/i.test(ua)) return 'Facebook';
+  if (/GSA\//i.test(ua)) return 'App Google';
+  if (/Line\//i.test(ua)) return 'LINE';
+  if (/BytedanceWebview|Musical_ly/i.test(ua)) return 'TikTok';
+  if (/;\s*wv\)/i.test(ua)) return 'WebView in-app';
+  return null;
+}
+
+export function inspectSpesaPushEnvironment(): SpesaPushEnvironmentInfo {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return {
+      isAndroid: false,
+      isIOS: false,
+      isInstalledPwa: false,
+      isInIframe: false,
+      isInAppBrowser: false,
+      inAppBrowserLabel: null,
+      isSecureContext: false,
+      supportsNotification: false,
+      supportsServiceWorker: false,
+      supportsPushManager: false,
+      permission: 'unsupported',
+    };
+  }
+  const ua = navigator.userAgent || '';
+  const isAndroid = /Android/i.test(ua);
+  const isIOS =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isInstalledPwa =
+    Boolean(window.matchMedia?.('(display-mode: standalone)').matches) ||
+    Boolean(window.matchMedia?.('(display-mode: fullscreen)').matches) ||
+    Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+  let isInIframe = false;
+  try {
+    isInIframe = window.self !== window.top;
+  } catch {
+    isInIframe = true;
+  }
+  const inAppBrowserLabel = detectInAppBrowserLabel(ua);
+  const supportsNotification = 'Notification' in window;
+  const permission: NotificationPermission | 'unsupported' = supportsNotification
+    ? Notification.permission
+    : 'unsupported';
+
+  return {
+    isAndroid,
+    isIOS,
+    isInstalledPwa,
+    isInIframe,
+    isInAppBrowser: Boolean(inAppBrowserLabel),
+    inAppBrowserLabel,
+    isSecureContext: Boolean(window.isSecureContext),
+    supportsNotification,
+    supportsServiceWorker: 'serviceWorker' in navigator,
+    supportsPushManager: 'PushManager' in window,
+    permission,
+  };
+}
+
+/**
+ * Invoca Notification.requestPermission() mantenendo compatibilità sia con
+ * l'API a Promise sia con la firma storica a callback su WebKit/Android meno recenti.
+ * VA CHIAMATO IMMEDIATAMENTE dentro il gestore del click utente prima di qualsiasi await.
+ */
+export function requestNotificationPermissionCompat(): Promise<NotificationPermission | 'unsupported'> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return Promise.resolve('unsupported');
+  }
+  const current = Notification.permission;
+  if (current === 'granted' || current === 'denied') {
+    return Promise.resolve(current);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (perm: NotificationPermission) => {
+      if (settled) return;
+      settled = true;
+      resolve(perm);
+    };
+    try {
+      const maybePromise = Notification.requestPermission((perm) => {
+        finish(perm);
+      });
+      if (maybePromise && typeof maybePromise.then === 'function') {
+        maybePromise
+          .then(finish)
+          .catch(() => finish(Notification.permission === 'granted' ? 'granted' : 'denied'));
+      }
+    } catch {
+      try {
+        Notification.requestPermission()
+          .then(finish)
+          .catch(() => finish(Notification.permission === 'granted' ? 'granted' : 'denied'));
+      } catch {
+        finish(Notification.permission === 'granted' ? 'granted' : 'denied');
+      }
+    }
+  });
+}
+
+async function waitForServiceWorkerRegistration(
+  timeoutMs = 4500
+): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  try {
+    const existing = await navigator.serviceWorker.getRegistration();
+    if (existing?.active) return existing;
+  } catch {
+    // ignore
+  }
+  return new Promise<ServiceWorkerRegistration | null>((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, timeoutMs);
+    navigator.serviceWorker.ready
+      .then((reg) => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(reg);
+        }
+      })
+      .catch(() => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(null);
+        }
+      });
+  });
+}
 
 export async function enableSpesaPushForCurrentDevice(params: {
   idToken: string | null;
   deviceId: string;
   actorName: string;
-  isIOS: boolean;
-  isInstalledPwa: boolean;
+  isIOS?: boolean;
+  isInstalledPwa?: boolean;
+  preRequestedPermission?: NotificationPermission | 'unsupported';
 }): Promise<EnableSpesaPushResult> {
   if (typeof window === 'undefined') {
     return { ok: false, reason: 'unsupported', message: 'Ambiente non supportato.' };
   }
-  if (params.isIOS && !params.isInstalledPwa) {
+  const env = inspectSpesaPushEnvironment();
+  const isIOS = params.isIOS ?? env.isIOS;
+  const isInstalledPwa = params.isInstalledPwa ?? env.isInstalledPwa;
+
+  if (!env.isSecureContext) {
+    return {
+      ok: false,
+      reason: 'insecure_context',
+      message: 'Le notifiche push funzionano solo su connessione sicura HTTPS.',
+    };
+  }
+  if (env.isInIframe) {
+    return {
+      ok: false,
+      reason: 'iframe_blocked',
+      message:
+        'Su Android il browser blocca i permessi notifiche quando l’app è aperta dentro un riquadro. Apri il sito in una scheda diretta di Chrome e riprova.',
+    };
+  }
+  if (env.isInAppBrowser) {
+    return {
+      ok: false,
+      reason: 'in_app_browser',
+      message: `Hai aperto My Home dentro ${env.inAppBrowserLabel || "un'app esterna"}, dove le notifiche vengono bloccate. Tocca i tre puntini (⋮) in alto e scegli "Apri in Chrome", poi riprova.`,
+    };
+  }
+  if (isIOS && !isInstalledPwa) {
     return {
       ok: false,
       reason: 'ios_pwa_required',
@@ -258,7 +450,7 @@ export async function enableSpesaPushForCurrentDevice(params: {
         'Su iPhone le notifiche funzionano solo dalla app aggiunta a Home: tocca Condividi → Aggiungi alla schermata Home, apri l’icona e riprova.',
     };
   }
-  if (!('Notification' in window)) {
+  if (!env.supportsNotification) {
     return {
       ok: false,
       reason: 'unsupported',
@@ -266,21 +458,30 @@ export async function enableSpesaPushForCurrentDevice(params: {
     };
   }
 
-  let permission = Notification.permission;
-  if (permission === 'default') {
-    permission = await Notification.requestPermission();
+  let permission: NotificationPermission | 'unsupported' =
+    params.preRequestedPermission && params.preRequestedPermission !== 'unsupported'
+      ? params.preRequestedPermission
+      : Notification.permission;
+
+  // Se il browser ha già permesso granted in live, fidati dello stato attuale
+  if (Notification.permission === 'granted') {
+    permission = 'granted';
+  } else if (permission === 'default') {
+    permission = await requestNotificationPermissionCompat();
   }
+
   if (permission !== 'granted') {
     return {
       ok: false,
       reason: 'denied',
-      message:
-        'Permesso notifiche negato. Abilitalo dalle impostazioni di sistema/browser per ricevere gli avvisi.',
+      message: env.isAndroid
+        ? 'Permesso notifiche negato su Android. Sblocca "Notifiche → Consenti" dalle impostazioni del sito in Chrome (icona accanto all’URL) o dalle Info app di Android.'
+        : 'Permesso notifiche negato. Abilitalo dalle impostazioni di sistema/browser per ricevere gli avvisi.',
     };
   }
 
   const vapidEndpoint = resolveApiUrl('/api/spesa/push/vapid-key');
-  if (!vapidEndpoint || !params.idToken || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+  if (!vapidEndpoint || !params.idToken || !env.supportsServiceWorker || !env.supportsPushManager) {
     return {
       ok: true,
       mode: 'foreground_only',
@@ -307,8 +508,28 @@ export async function enableSpesaPushForCurrentDevice(params: {
       };
     }
 
-    const reg = await navigator.serviceWorker.ready;
+    const reg = await waitForServiceWorkerRegistration(4500);
+    if (!reg || !reg.pushManager) {
+      return {
+        ok: true,
+        mode: 'foreground_only',
+        subscription: null,
+        message:
+          'Permesso notifiche concesso! Gli avvisi in-app sono attivi (Service Worker background non ancora pronto in questa modalità).',
+      };
+    }
+
     let pushSub = await reg.pushManager.getSubscription();
+    if (pushSub) {
+      const existingServerKey = arrayBufferToBase64Url(
+        pushSub.options?.applicationServerKey || null
+      );
+      const normalizedServerKey = json.publicKey.replace(/=+$/g, '');
+      if (existingServerKey && existingServerKey !== normalizedServerKey) {
+        await pushSub.unsubscribe().catch(() => false);
+        pushSub = null;
+      }
+    }
     if (!pushSub) {
       const appKey = urlBase64ToUint8Array(json.publicKey);
       pushSub = await reg.pushManager.subscribe({
