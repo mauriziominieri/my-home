@@ -1053,7 +1053,11 @@ export function GroceryView({
         remoteAlertTimerRef.current = null;
       }, 8500);
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        void showLocalSpesaNotification('Lista della Spesa', summary, 'myhome-spesa-sync');
+        void showLocalSpesaNotification(
+          'Lista della Spesa',
+          summary,
+          `myhome-spesa-${incomingEvent.id}`
+        );
       }
     }
 
@@ -4217,6 +4221,10 @@ export function GroceryView({
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
                     Su iPhone Safari blocca le notifiche nel browser normale: apri My Home da{' '}
                     <strong>Condividi → Aggiungi a schermata Home</strong>, apri l&apos;icona e tocca il pulsante qui sotto.
+                  </p>
+                ) : pushEnv.isAndroid && pushSubscribedHere && pushEnv.permission === 'granted' ? (
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Notifiche push attive anche ad app chiusa. Su alcuni Android (Samsung/Xiaomi), se non arrivano a schermo spento imposta Chrome / My Home su <strong>Info app → Batteria → Senza restrizioni</strong>.
                   </p>
                 ) : (
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">

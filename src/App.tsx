@@ -572,6 +572,8 @@ import {
   saveSpesaActorName,
   showLocalSpesaNotification,
   SpesaPushSubscriptionRecord,
+  syncGrantedSpesaPushSubscription,
+  warmPushBackendHealth,
 } from './utils/spesaPush';
 import {
   articleToHomeDocument,
@@ -1290,6 +1292,11 @@ export default function App() {
   const [spesaPushSubscriptions, setSpesaPushSubscriptions] = useState<
     SpesaPushSubscriptionRecord[]
   >([]);
+  const spesaPushSubscriptionsRef = useRef<SpesaPushSubscriptionRecord[]>([]);
+  spesaPushSubscriptionsRef.current = spesaPushSubscriptions;
+  const [spesaPushLoaded, setSpesaPushLoaded] = useState(false);
+  const [spesaPushSyncTick, setSpesaPushSyncTick] = useState(0);
+  const lastBackendWarmupAtRef = useRef(0);
   const spesaDeviceId = useMemo(() => getOrCreateSpesaDeviceId(), []);
   const [spesaActorName, setSpesaActorName] = useState<string>(() =>
     getSavedSpesaActorName(null)
@@ -1428,8 +1435,11 @@ export default function App() {
   useEffect(() => {
     prewarmIosHaptics();
     const handleSwMessage = (event: MessageEvent) => {
-      if (event.data && typeof event.data === 'object' && event.data.type === 'MYHOME_OPEN_SPESA') {
+      if (!event.data || typeof event.data !== 'object') return;
+      if (event.data.type === 'MYHOME_OPEN_SPESA') {
         navigateToSection('spesa');
+      } else if (event.data.type === 'MYHOME_PUSH_SUBSCRIPTION_CHANGED') {
+        setSpesaPushSyncTick((n) => n + 1);
       }
     };
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
@@ -2581,6 +2591,7 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !user || !canEditSpesa || !spesaOwnerUid) {
       setSpesaPushSubscriptions([]);
+      setSpesaPushLoaded(false);
       return;
     }
     if (!isAppForeground) return;
@@ -2590,16 +2601,67 @@ export default function App() {
       (snap) => {
         if (!snap.exists()) {
           setSpesaPushSubscriptions([]);
+          setSpesaPushLoaded(true);
           return;
         }
         setSpesaPushSubscriptions(parseSpesaPushSubscriptionsDoc(snap.data()));
+        setSpesaPushLoaded(true);
       },
       () => {
-        setSpesaPushSubscriptions([]);
+        setSpesaPushLoaded(true);
       }
     );
     return () => unsubPush();
   }, [authReady, user, canEditSpesa, spesaOwnerUid, isAppForeground]);
+
+  // Silent Web Push subscription repair/sync on Android/iOS when Notification permission is already granted
+  useEffect(() => {
+    if (!authReady || !user || !canEditSpesa || !spesaOwnerUid || !isAppForeground) return;
+    if (activeNav === 'spesa') {
+      const now = Date.now();
+      if (now - lastBackendWarmupAtRef.current > 60_000) {
+        lastBackendWarmupAtRef.current = now;
+        void warmPushBackendHealth();
+      }
+    }
+    if (!spesaPushLoaded) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const idToken = await user.getIdToken();
+        if (cancelled) return;
+        const updatedSub = await syncGrantedSpesaPushSubscription({
+          idToken,
+          deviceId: spesaDeviceId,
+          actorName: spesaActorName,
+          existingSubscriptions: spesaPushSubscriptionsRef.current,
+        });
+        if (!updatedSub || cancelled) return;
+        await mergeAndSaveSpesaPushSubscriptionToCloud(updatedSub);
+      } catch {
+        // non-blocking background push sync
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    authReady,
+    user,
+    canEditSpesa,
+    spesaOwnerUid,
+    isAppForeground,
+    spesaPushLoaded,
+    spesaDeviceId,
+    spesaActorName,
+    activeNav,
+    appSettings.backendApiUrl,
+    spesaPushSyncTick,
+  ]);
 
   // Recompute all state immediately whenever simulatedOps changes (add, discard, clear, flush)
   useEffect(() => {
@@ -5876,26 +5938,63 @@ export default function App() {
       serverTimestamp()
     );
     await liveSetDoc(doc(db, pushPath), payload);
-    setSpesaPushSubscriptions(parseSpesaPushSubscriptionsDoc(payload));
+    const parsed = parseSpesaPushSubscriptionsDoc(payload);
+    spesaPushSubscriptionsRef.current = parsed;
+    setSpesaPushSubscriptions(parsed);
+  }
+
+  async function readLatestSpesaPushSubscriptionsFromCloud(): Promise<SpesaPushSubscriptionRecord[]> {
+    if (!spesaOwnerUid) return spesaPushSubscriptionsRef.current;
+    const pushPath = `users/${spesaOwnerUid}/homeArticles/${SPESA_PUSH_SUBSCRIPTIONS_DOC_ID}`;
+    try {
+      const snap = await getDoc(doc(db, pushPath));
+      if (!snap.exists()) return [];
+      const parsed = parseSpesaPushSubscriptionsDoc(snap.data());
+      spesaPushSubscriptionsRef.current = parsed;
+      setSpesaPushSubscriptions(parsed);
+      return parsed;
+    } catch {
+      return spesaPushSubscriptionsRef.current;
+    }
+  }
+
+  async function mergeAndSaveSpesaPushSubscriptionToCloud(
+    sub: SpesaPushSubscriptionRecord
+  ) {
+    if (!user || !canEditSpesa || !spesaOwnerUid) return;
+    const latest = await readLatestSpesaPushSubscriptionsFromCloud();
+    const merged = [
+      sub,
+      ...latest.filter(
+        (s) => s.deviceId !== sub.deviceId && s.endpoint !== sub.endpoint
+      ),
+    ];
+    await saveSpesaPushSubscriptionsToCloud(merged);
   }
 
   async function notifySpesaPeers(event: SpesaCloudEvent, includeSelf = false) {
-    if (!user || !canEditSpesa || spesaPushSubscriptions.length === 0) return;
+    if (!user || !canEditSpesa || !spesaOwnerUid) return;
     try {
+      let subs = spesaPushSubscriptionsRef.current;
+      if (subs.length === 0) {
+        subs = await readLatestSpesaPushSubscriptionsFromCloud();
+      }
+      if (subs.length === 0) return;
       const idToken = await user.getIdToken();
       const summary = formatSpesaEventSummary(event);
       const { expiredEndpoints } = await dispatchSpesaPushToPeers({
         idToken,
-        subscriptions: spesaPushSubscriptions,
+        subscriptions: subs,
         senderDeviceId: spesaDeviceId,
         includeSelf,
         title: 'Lista della Spesa',
         body: summary,
-        tag: 'myhome-spesa-sync',
+        tag: `myhome-spesa-${event.id}`,
       });
       if (expiredEndpoints.length > 0 && spesaOwnerUid) {
+        const latest = await readLatestSpesaPushSubscriptionsFromCloud();
         const expiredSet = new Set(expiredEndpoints);
-        const pruned = spesaPushSubscriptions.filter((s) => !expiredSet.has(s.endpoint));
+        const pruned = latest.filter((s) => !expiredSet.has(s.endpoint));
         await saveSpesaPushSubscriptionsToCloud(pruned).catch(() => {});
       }
     } catch {
@@ -5907,11 +6006,11 @@ export default function App() {
     const clean = saveSpesaActorName(nextName);
     setSpesaActorName(clean);
     if (user && canEditSpesa && spesaOwnerUid) {
-      const hasCurrentDevice = spesaPushSubscriptions.some(
+      const hasCurrentDevice = spesaPushSubscriptionsRef.current.some(
         (s) => s.deviceId === spesaDeviceId
       );
       if (hasCurrentDevice) {
-        const updatedSubs = spesaPushSubscriptions.map((s) =>
+        const updatedSubs = spesaPushSubscriptionsRef.current.map((s) =>
           s.deviceId === spesaDeviceId
             ? { ...s, actorName: clean, updatedAt: Date.now() }
             : s
@@ -5951,16 +6050,8 @@ export default function App() {
       preRequestedPermission: resolvedPermission,
     });
     if (result.ok && result.subscription && user && canEditSpesa && spesaOwnerUid) {
-      const merged = [
-        result.subscription,
-        ...spesaPushSubscriptions.filter(
-          (s) =>
-            s.deviceId !== result.subscription!.deviceId &&
-            s.endpoint !== result.subscription!.endpoint
-        ),
-      ];
       try {
-        await saveSpesaPushSubscriptionsToCloud(merged);
+        await mergeAndSaveSpesaPushSubscriptionToCloud(result.subscription);
       } catch (err) {
         return {
           ok: false,

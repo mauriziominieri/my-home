@@ -8242,7 +8242,12 @@ async function startServer() {
 
     await getOrInitVapidConfig();
     const webpush = await getWebPush();
-    const payloadStr = JSON.stringify({ title, body: messageBody, tag });
+    const payloadStr = JSON.stringify({
+      title,
+      body: messageBody,
+      tag,
+      url: '#spesa',
+    });
 
     let sentCount = 0;
     let failedCount = 0;
@@ -8251,7 +8256,10 @@ async function startServer() {
     const results = await Promise.allSettled(
       targets.map(async (sub) => {
         try {
-          await webpush.sendNotification(sub, payloadStr, { TTL: 3600 });
+          await webpush.sendNotification(sub, payloadStr, {
+            TTL: 86_400,
+            urgency: 'high',
+          });
           return { ok: true as const, endpoint: sub.endpoint };
         } catch (err) {
           const statusCode = Number((err as { statusCode?: number })?.statusCode || 0);

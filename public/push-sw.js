@@ -1,14 +1,15 @@
 /* Web Push handler imported by VitePWA Workbox Service Worker */
 self.addEventListener('push', (event) => {
-  if (!event.data) return;
   let payload = {};
-  try {
-    payload = event.data.json();
-  } catch {
+  if (event.data) {
     try {
-      payload = { body: event.data.text() };
+      payload = event.data.json();
     } catch {
-      payload = {};
+      try {
+        payload = { body: event.data.text() };
+      } catch {
+        payload = {};
+      }
     }
   }
 
@@ -23,13 +24,19 @@ self.addEventListener('push', (event) => {
   const tag =
     typeof payload.tag === 'string' && payload.tag.trim()
       ? payload.tag.trim().slice(0, 80)
-      : 'myhome-spesa-sync';
+      : `myhome-spesa-${Date.now()}`;
   const baseScope = (self.registration && self.registration.scope) || '/';
   const icon = new URL('pwa-192x192.png', baseScope).href;
-  const targetUrl =
+  const rawTarget =
     typeof payload.url === 'string' && payload.url.trim()
       ? payload.url.trim()
-      : new URL('#spesa', baseScope).href;
+      : '#spesa';
+  let targetUrl = new URL('#spesa', baseScope).href;
+  try {
+    targetUrl = new URL(rawTarget, baseScope).href;
+  } catch {
+    // keep default #spesa targetUrl
+  }
 
   event.waitUntil(
     self.registration.showNotification(title, {
@@ -38,8 +45,41 @@ self.addEventListener('push', (event) => {
       badge: icon,
       tag,
       renotify: true,
+      vibrate: [180, 80, 180],
       data: { url: targetUrl },
     })
+  );
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const applicationServerKey =
+    event.oldSubscription &&
+    event.oldSubscription.options &&
+    event.oldSubscription.options.applicationServerKey;
+  event.waitUntil(
+    (async () => {
+      try {
+        if (applicationServerKey && self.registration && self.registration.pushManager) {
+          await self.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey,
+          });
+        }
+      } catch {
+        // ignore if re-subscribe requires foreground refresh
+      }
+      try {
+        const clientList = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        for (const client of clientList) {
+          client.postMessage({ type: 'MYHOME_PUSH_SUBSCRIPTION_CHANGED' });
+        }
+      } catch {
+        // ignore client broadcast errors
+      }
+    })()
   );
 });
 
@@ -60,13 +100,16 @@ self.addEventListener('notificationclick', (event) => {
       .then((clientList) => {
         for (const client of clientList) {
           if ('focus' in client && client.url.startsWith(baseScope)) {
-            if ('navigate' in client && !client.url.includes('#spesa')) {
-              return client.navigate(fallbackUrl).then((navigated) => (navigated || client).focus());
-            }
             try {
               client.postMessage({ type: 'MYHOME_OPEN_SPESA' });
             } catch {
               // ignore postMessage errors
+            }
+            if ('navigate' in client && !client.url.includes('#spesa')) {
+              return client
+                .navigate(fallbackUrl)
+                .then((navigated) => (navigated || client).focus())
+                .catch(() => client.focus());
             }
             return client.focus();
           }

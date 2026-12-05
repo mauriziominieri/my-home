@@ -2,11 +2,9 @@ import { useMemo, useState } from 'react';
 import {
   Activity,
   AlertCircle,
-  Bot,
   CheckCircle2,
   ChevronDown,
   Clock,
-  Download,
   Droplets,
   Info,
   Lock,
@@ -22,8 +20,6 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import aiHandoffContent from '../../AI_HANDOFF.md?raw';
-import { triggerBlobDownload } from '../utils/documentVault';
 
 type GuideTab = 'all' | 'neasmart' | 'ariston' | 'edistribuzione' | 'vmc';
 
@@ -206,41 +202,6 @@ export function InfoGuideView() {
           )}
         </div>
       </div>
-
-      {!q && (
-        <section className="bg-gradient-to-r from-sky-50 via-white to-emerald-50/70 dark:from-sky-950/60 dark:via-slate-900/90 dark:to-emerald-950/40 border border-sky-200 dark:border-sky-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
-          <div className="flex items-start gap-2.5 sm:gap-3">
-                <div className="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-400/30 flex items-center justify-center text-sky-700 dark:text-sky-300 shrink-0">
-                  <Bot className="w-5 h-5" />
-                </div>
-                <div className="space-y-1 min-w-0">
-                  <div className="text-[11px] font-medium text-sky-700 dark:text-sky-300">
-                    Passaggio di consegne · Aggiornato 01/12/2026
-                  </div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Istruzioni per un altro assistente AI
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-3xl">
-                    Scarica il file <span className="font-mono text-sky-700 dark:text-sky-300">.md</span> con architettura Firebase, Rules, sync Google Apps Script 24/7, Modalità Test e mappa completa dei file.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const blob = new Blob([aiHandoffContent], {
-                    type: 'text/markdown;charset=utf-8',
-                  });
-                  triggerBlobDownload(blob, 'my-home-ai-handoff.md');
-                }}
-                className="w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap shrink-0"
-              >
-                <Download className="w-4 h-4 shrink-0" />
-                <span>Scarica Istruzioni AI (.md)</span>
-              </button>
-        </section>
-      )}
 
       {!q && activeTab === 'all' && (
         <section className="bg-white dark:bg-slate-900/75 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">

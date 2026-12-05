@@ -569,6 +569,104 @@ export async function enableSpesaPushForCurrentDevice(params: {
   }
 }
 
+export async function warmPushBackendHealth(): Promise<void> {
+  const healthUrl = resolveApiUrl('/api/health');
+  if (!healthUrl || typeof fetch === 'undefined') return;
+  try {
+    await fetch(healthUrl, { method: 'GET', cache: 'no-store' });
+  } catch {
+    // non-blocking Render cold-start warmup
+  }
+}
+
+/**
+ * Se il browser ha già permesso granted, verifica silenziosamente che la
+ * PushSubscription esista, usi la VAPID key attuale del server e restituisce
+ * il record aggiornato (o null se invariato / non necessario).
+ */
+export async function syncGrantedSpesaPushSubscription(params: {
+  idToken: string | null;
+  deviceId: string;
+  actorName: string;
+  existingSubscriptions: SpesaPushSubscriptionRecord[];
+}): Promise<SpesaPushSubscriptionRecord | null> {
+  if (typeof window === 'undefined' || !params.idToken) return null;
+  const env = inspectSpesaPushEnvironment();
+  if (
+    !env.isSecureContext ||
+    env.isInIframe ||
+    env.isInAppBrowser ||
+    !env.supportsNotification ||
+    !env.supportsServiceWorker ||
+    !env.supportsPushManager ||
+    env.permission !== 'granted'
+  ) {
+    return null;
+  }
+  const vapidEndpoint = resolveApiUrl('/api/spesa/push/vapid-key');
+  if (!vapidEndpoint) return null;
+
+  try {
+    const resp = await fetch(vapidEndpoint, {
+      headers: { Authorization: `Bearer ${params.idToken}` },
+    });
+    const json = (await resp.json().catch(() => null)) as {
+      ok?: boolean;
+      publicKey?: string;
+    } | null;
+    if (!resp.ok || !json?.ok || !json.publicKey) return null;
+
+    const reg = await waitForServiceWorkerRegistration(4500);
+    if (!reg || !reg.pushManager) return null;
+
+    const normalizedServerKey = json.publicKey.replace(/=+$/g, '');
+    let pushSub = await reg.pushManager.getSubscription();
+    if (pushSub) {
+      const existingServerKey = arrayBufferToBase64Url(
+        pushSub.options?.applicationServerKey || null
+      );
+      if (existingServerKey && existingServerKey !== normalizedServerKey) {
+        await pushSub.unsubscribe().catch(() => false);
+        pushSub = null;
+      }
+    }
+    if (!pushSub) {
+      const appKey = urlBase64ToUint8Array(json.publicKey);
+      pushSub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: appKey.buffer as ArrayBuffer,
+      });
+    }
+
+    const p256dh = arrayBufferToBase64Url(pushSub.getKey('p256dh'));
+    const auth = arrayBufferToBase64Url(pushSub.getKey('auth'));
+    if (!pushSub.endpoint || !p256dh || !auth) return null;
+
+    const matched = params.existingSubscriptions.find(
+      (s) => s.deviceId === params.deviceId && s.endpoint === pushSub.endpoint
+    );
+    if (
+      matched &&
+      matched.p256dh === p256dh &&
+      matched.auth === auth &&
+      matched.actorName === params.actorName
+    ) {
+      return null;
+    }
+
+    return {
+      deviceId: params.deviceId,
+      actorName: params.actorName,
+      endpoint: pushSub.endpoint,
+      p256dh,
+      auth,
+      updatedAt: Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function dispatchSpesaPushToPeers(params: {
   idToken: string | null;
   subscriptions: SpesaPushSubscriptionRecord[];
@@ -592,6 +690,7 @@ export async function dispatchSpesaPushToPeers(params: {
   try {
     const resp = await fetch(notifyUrl, {
       method: 'POST',
+      keepalive: true,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${params.idToken}`,
@@ -599,7 +698,7 @@ export async function dispatchSpesaPushToPeers(params: {
       body: JSON.stringify({
         title: params.title,
         body: params.body,
-        tag: params.tag || 'myhome-spesa-sync',
+        tag: params.tag || `myhome-spesa-${Date.now()}`,
         subscriptions: targets,
       }),
     });
