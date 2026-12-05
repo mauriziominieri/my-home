@@ -84,6 +84,34 @@ def add_duration_to_iso(iso: str, years: float = 0, months: float = 0, days: flo
     return target.strftime("%Y-%m-%d")
 
 
+def is_non_deadline_document_reminder(r: Optional[Dict[str, Any]]) -> bool:
+    if not isinstance(r, dict) or r.get("isQuick") or r.get("sourceCarDeadlineKey"):
+        return False
+    title = str(r.get("title") or "").strip()
+    notes = str(r.get("notes") or "").strip()
+    hay = f"{title} {notes}".lower()
+    is_auto_created = bool(re.search(r"creato da documento:", notes, re.I) or r.get("sourceDocId"))
+    is_anpr_hay = bool(
+        re.search(
+            r"\b(?:certificat[oi]\s+anagrafic[oi]|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale)\b|\banpr\b",
+            hay,
+            re.I,
+        )
+    )
+    is_exact_auto_anpr_title = bool(
+        re.match(r"^certificato\s+anagrafic[oi]\s+anpr(?:\s+20\d{2})?$", title, re.I)
+    )
+    if (is_auto_created and is_anpr_hay) or is_exact_auto_anpr_title:
+        return True
+    if is_auto_created and re.search(
+        r"\b(?:cedolino|busta\s*paga|buste\s*paga|prospetto\s*paga|statino\s*paga)\b",
+        hay,
+        re.I,
+    ):
+        return True
+    return False
+
+
 def init_firestore_reminders_client() -> Tuple[Any, Any, str]:
     import firebase_admin
     from firebase_admin import credentials, firestore
@@ -337,6 +365,11 @@ def main() -> None:
             if isinstance(parsed_rem, dict):
                 if not parsed_rem.get("title") and fields.get("name"):
                     parsed_rem["title"] = str(fields["name"])
+                if is_non_deadline_document_reminder(parsed_rem):
+                    print(
+                        f'Ignorato documento non scadenzario in __promemoria__: "{parsed_rem.get("title", doc_id)}"'
+                    )
+                    continue
                 live_reminders.append((snap.reference, parsed_rem))
 
     if not force_run and cfg_obj.get("lastDailyReminderRunDate") == today_iso:

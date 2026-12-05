@@ -217,7 +217,7 @@ function runDailyRemindersCore_(forceRun) {
 
       if (docId === 'rem_notify_config') {
         notifyConfigExists = true;
-        if (doc.name) notifyConfigDocName = doc.name;
+        if (doc.name) notifyConfigDocName = toFirestoreDocUrl_(doc.name);
         try {
           var cfg = JSON.parse(rawJson || '{}');
           if (cfg && typeof cfg === 'object') notifyConfigObj = cfg;
@@ -255,6 +255,14 @@ function runDailyRemindersCore_(forceRun) {
         if (parsed && typeof parsed === 'object') {
           if (!parsed.title && fields.name && fields.name.stringValue) {
             parsed.title = fields.name.stringValue;
+          }
+          if (isNonDeadlineDocumentReminder_(parsed)) {
+            Logger.log(
+              'Ignorato documento non scadenzario in __promemoria__: "' +
+                (parsed.title || docId) +
+                '"'
+            );
+            return;
           }
           liveReminders.push({
             docName: doc.name,
@@ -594,9 +602,39 @@ function runDailyRemindersCore_(forceRun) {
   }
 }
 
+function toFirestoreDocUrl_(docName) {
+  if (!docName) return '';
+  var s = String(docName).trim();
+  if (s.indexOf('https://') === 0) return s;
+  if (s.indexOf('http://') === 0) return 'https://' + s.slice(7);
+  return 'https://firestore.googleapis.com/v1/' + s.replace(/^\/+/, '');
+}
+
+function isNonDeadlineDocumentReminder_(r) {
+  if (!r || r.isQuick || r.sourceCarDeadlineKey) return false;
+  var title = String(r.title || '').trim();
+  var notes = String(r.notes || '').trim();
+  var hay = (title + ' ' + notes).toLowerCase();
+  var isAutoCreated = /creato da documento:/i.test(notes) || Boolean(r.sourceDocId);
+  var isAnprHay =
+    /\b(?:certificat[oi]\s+anagrafic[oi]|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale)\b|\banpr\b/i.test(
+      hay
+    );
+  var isExactAutoAnprTitle = /^certificato\s+anagrafic[oi]\s+anpr(?:\s+20\d{2})?$/i.test(title);
+  if ((isAutoCreated && isAnprHay) || isExactAutoAnprTitle) return true;
+  if (
+    isAutoCreated &&
+    /\b(?:cedolino|busta\s*paga|buste\s*paga|prospetto\s*paga|statino\s*paga)\b/i.test(hay)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function saveReminderRunStateToFirestore_(docUrl, docExists, ownerUid, currentCfg, oauthToken, state) {
   try {
-    if (!docUrl || !oauthToken) return;
+    var normalizedDocUrl = toFirestoreDocUrl_(docUrl);
+    if (!normalizedDocUrl || !oauthToken) return;
     var nextCfg = {};
     if (currentCfg && typeof currentCfg === 'object') {
       for (var k in currentCfg) {
@@ -632,7 +670,7 @@ function saveReminderRunStateToFirestore_(docUrl, docExists, ownerUid, currentCf
 
     var serialized = JSON.stringify(nextCfg).slice(0, 12000);
     if (docExists) {
-      var patchUrl = docUrl + '?updateMask.fieldPaths=manualExtractText';
+      var patchUrl = normalizedDocUrl + '?updateMask.fieldPaths=manualExtractText';
       var patchResp = UrlFetchApp.fetch(patchUrl, {
         method: 'patch',
         contentType: 'application/json',
@@ -644,11 +682,21 @@ function saveReminderRunStateToFirestore_(docUrl, docExists, ownerUid, currentCf
         }),
         muteHttpExceptions: true
       });
-      Logger.log('Stato giornaliero promemoria salvato su Firestore (HTTP ' + patchResp.getResponseCode() + ').');
+      var patchCode = patchResp.getResponseCode();
+      if (patchCode >= 200 && patchCode < 300) {
+        Logger.log('Stato giornaliero promemoria salvato su Firestore (HTTP ' + patchCode + ').');
+      } else {
+        Logger.log(
+          'Errore salvataggio stato giornaliero su Firestore (HTTP ' +
+            patchCode +
+            '): ' +
+            String(patchResp.getContentText() || '').slice(0, 300)
+        );
+      }
     } else {
-      var createUrl = docUrl + '?documentId=rem_notify_config';
-      var parentCollectionUrl = docUrl.replace(/\/rem_notify_config$/, '');
-      var commitResp = UrlFetchApp.fetch(parentCollectionUrl + '?documentId=rem_notify_config', {
+      var parentCollectionUrl = normalizedDocUrl.replace(/\/rem_notify_config$/, '');
+      var createUrl = parentCollectionUrl + '?documentId=rem_notify_config';
+      var commitResp = UrlFetchApp.fetch(createUrl, {
         method: 'post',
         contentType: 'application/json',
         headers: { Authorization: 'Bearer ' + oauthToken },
@@ -675,13 +723,17 @@ function saveReminderRunStateToFirestore_(docUrl, docExists, ownerUid, currentCf
         }),
         muteHttpExceptions: true
       });
-      Logger.log(
-        'Creato rem_notify_config su Firestore (HTTP ' +
-          commitResp.getResponseCode() +
-          ', url=' +
-          createUrl +
-          ').'
-      );
+      var commitCode = commitResp.getResponseCode();
+      if (commitCode >= 200 && commitCode < 300) {
+        Logger.log('Creato rem_notify_config su Firestore (HTTP ' + commitCode + ').');
+      } else {
+        Logger.log(
+          'Errore creazione rem_notify_config su Firestore (HTTP ' +
+            commitCode +
+            '): ' +
+            String(commitResp.getContentText() || '').slice(0, 300)
+        );
+      }
     }
   } catch (err) {
     Logger.log('Errore salvataggio stato giornaliero su Firestore: ' + err);
@@ -700,11 +752,8 @@ function markReminderNotifiedToday_(docName, reminderObj, todayIso, oauthToken) 
     }
     nextObj.lastNotifiedDate = todayIso;
     var serialized = JSON.stringify(nextObj).slice(0, 12000);
-    var docUrl =
-      docName.indexOf('https://') === 0
-        ? docName
-        : 'https://firestore.googleapis.com/v1/' + docName.replace(/^\/+/, '');
-    UrlFetchApp.fetch(docUrl + '?updateMask.fieldPaths=manualExtractText', {
+    var docUrl = toFirestoreDocUrl_(docName);
+    var markResp = UrlFetchApp.fetch(docUrl + '?updateMask.fieldPaths=manualExtractText', {
       method: 'patch',
       contentType: 'application/json',
       headers: { Authorization: 'Bearer ' + oauthToken },
@@ -715,6 +764,17 @@ function markReminderNotifiedToday_(docName, reminderObj, todayIso, oauthToken) 
       }),
       muteHttpExceptions: true
     });
+    var markCode = markResp.getResponseCode();
+    if (markCode < 200 || markCode >= 300) {
+      Logger.log(
+        'Nota aggiornamento lastNotifiedDate (' +
+          docName +
+          ') HTTP ' +
+          markCode +
+          ': ' +
+          String(markResp.getContentText() || '').slice(0, 200)
+      );
+    }
   } catch (err) {
     Logger.log('Nota aggiornamento lastNotifiedDate (' + docName + '): ' + err);
   }

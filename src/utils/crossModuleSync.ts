@@ -620,6 +620,21 @@ function normalizeTitleKey(raw?: string): string {
     .trim();
 }
 
+function isAnprCertificateDocument(
+  doc: Pick<HomeDocumentRecord, 'title' | 'provider' | 'fileName' | 'notes' | 'referenceCode'>
+): boolean {
+  if (parseRecurringDocumentRef(doc.referenceCode) === 'anpr_certificati') {
+    return true;
+  }
+  const hay = [doc.title, doc.provider, doc.fileName, doc.notes, doc.referenceCode]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return /\b(?:certificat[oi]\s+anagrafic[oi]|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale)\b|\banpr\b/i.test(
+    hay
+  );
+}
+
 function inferReminderRuleForDocument(
   doc: HomeDocumentRecord,
   carPlate: string
@@ -734,11 +749,7 @@ function inferReminderRuleForDocument(
   }
 
   const isCedolino = recurringRef === 'cedolino' || isCedolinoDocument(doc);
-  const isAnprCertificate =
-    recurringRef === 'anpr_certificati' ||
-    /\b(?:certificat[oi]\s+anagrafic[oi]|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale)\b|\banpr\b/i.test(
-      hay
-    );
+  const isAnprCertificate = isAnprCertificateDocument(doc);
   const isExpiringRecurringTemplate = recurringRef === 'isee_inps';
 
   if (recurringRef === 'isee_inps') {
@@ -811,18 +822,28 @@ export function isAutoCreatedNonExpiringDocReminder(
   if (linkedDoc && isCedolinoDocument(linkedDoc)) {
     return true;
   }
+  if (!reminder.isQuick && linkedDoc && isAnprCertificateDocument(linkedDoc)) {
+    return true;
+  }
+  const hay = `${reminder.title} ${reminder.notes || ''}`.toLowerCase();
+  if (
+    !reminder.isQuick &&
+    /^certificato\s+anagrafic[oi]\s+anpr(?:\s+20\d{2})?$/i.test((reminder.title || '').trim())
+  ) {
+    return true;
+  }
   const hasAutoCreatedNote = Boolean(reminder.notes && /creato da documento:/i.test(reminder.notes));
   if (!hasAutoCreatedNote) return false;
-  const hay = `${reminder.title} ${reminder.notes || ''}`.toLowerCase();
+  if (
+    !reminder.isQuick &&
+    /\b(?:certificat[oi]\s+anagrafic[oi]|stato\s*di\s*famiglia|certificato\s*(?:di\s*)?residenza|certificato\s*contestuale)\b|\banpr\b/i.test(
+      hay
+    )
+  ) {
+    return true;
+  }
   if (linkedDoc) {
     const recId = parseRecurringDocumentRef(linkedDoc.referenceCode);
-    if (
-      recId === 'anpr_certificati' &&
-      (!linkedDoc.expiryDate?.trim() ||
-        (reminder.durationYears === 0 && reminder.durationMonths === 6 && !reminder.renewable))
-    ) {
-      return true;
-    }
     if (
       (recId === 'cu_cud' ||
         recId === 'modello_730' ||
@@ -832,15 +853,6 @@ export function isAutoCreatedNonExpiringDocReminder(
     ) {
       return true;
     }
-  }
-  if (
-    !reminder.sourceCarDeadlineKey &&
-    reminder.durationYears === 0 &&
-    reminder.durationMonths === 6 &&
-    !reminder.renewable &&
-    /\b(?:certificat[oi]\s+anagrafic[oi]|anpr)\b/.test(hay)
-  ) {
-    return true;
   }
   return /\b(?:cedolino|busta\s*paga|buste\s*paga|prospetto\s*paga|statino\s*paga)\b/.test(hay);
 }
@@ -886,13 +898,15 @@ export function buildSyncPlanFromDocument(params: {
   const plate = (carProfile.plate || 'EA218ES').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'EA218ES';
   const isCedolino =
     parseRecurringDocumentRef(doc.referenceCode) === 'cedolino' || isCedolinoDocument(fullDoc);
+  const isAnprDoc = isAnprCertificateDocument(fullDoc);
   const isCarDoc =
     !isCedolino &&
+    !isAnprDoc &&
     (isCarLinkedDocument(fullDoc, plate) ||
       Boolean(carData && Object.values(carData).some((v) => v !== undefined && v !== '')));
 
   const enrichedDoc: Omit<HomeDocumentRecord, 'id'> = { ...doc };
-  if (isCedolino) {
+  if (isCedolino || isAnprDoc) {
     enrichedDoc.expiryDate = undefined;
     enrichedDoc.linkedReminderId = undefined;
   }
@@ -1047,7 +1061,7 @@ export function buildSyncPlanFromDocument(params: {
     }
   }
 
-  if (!isCedolino && !wasExplicitlyUnlinked) {
+  if (!isCedolino && !isAnprDoc && !wasExplicitlyUnlinked) {
     // Sync to Promemoria only for expiring / renewable documents (or explicit manual link)
     const rule = inferReminderRuleForDocument({ ...fullDoc, ...enrichedDoc }, plate);
     let matchedReminder: HomeReminderRecord | undefined =
