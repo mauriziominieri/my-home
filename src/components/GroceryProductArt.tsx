@@ -32,7 +32,9 @@ export type GroceryArtKey =
   | 'legumes'
   | 'milk'
   | 'eggs'
+  | 'ricotta'
   | 'mozzarella'
+  | 'cream'
   | 'cheese'
   | 'yogurt'
   | 'butter'
@@ -40,9 +42,12 @@ export type GroceryArtKey =
   | 'gnocchi'
   | 'pasta'
   | 'rice'
+  | 'piadina'
   | 'pizza'
   | 'bread'
+  | 'chips'
   | 'cracker'
+  | 'sugar'
   | 'flour'
   | 'cookie_abbracci'
   | 'cookie_gocciole'
@@ -65,12 +70,15 @@ export type GroceryArtKey =
   | 'tea'
   | 'poultry'
   | 'cured_meat'
+  | 'sausage'
   | 'meat'
   | 'shrimp'
   | 'canned'
   | 'fish'
   | 'salt'
   | 'oil'
+  | 'vinegar'
+  | 'tomato_sauce'
   | 'sauce'
   | 'nuts'
   | 'water'
@@ -97,9 +105,9 @@ interface GroceryProductArtProps {
 }
 
 const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
-  // Specific multi-word & override rules first
+  // Household, paper, hygiene & cleaning overrides first (prevents e.g. "acqua micellare", "latte detergente", "capsule lavatrice" collisions)
   {
-    pattern: /\b(carta\s+(?:igienica|da\s+forno|forno)|scottex|rotolon[ie]?|tovagliol[io]?|fazzolett[io]?|pellicol[ae]?|alluminio|stagnola)\b/,
+    pattern: /\b(carta\s+(?:igienica|da\s+forno|forno|assorbente|casa)|scottex|rotolon[ie]?|tovagliol[io]?|fazzolett[io]?|pellicol[ae]?|alluminio|stagnola)\b/,
     key: 'paper',
   },
   {
@@ -110,6 +118,16 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     pattern: /\b(spugn[ae]?|pagliett[ae]?|panno\s+microfibra)\b/,
     key: 'sponge',
   },
+  {
+    pattern: /\b(detersiv\w*|candeggina|varechina|amuchina|ammorbidente|sgrassatore|lavastoviglie|lavapiatti|brillantante|anticalcare|disinfettante|lysoform|viakal|svelto|finish|pril|dixan|dash|pastigli\w*|capsul\w*\s+(?:lavatrice|lavastoviglie))\b/,
+    key: 'cleaning',
+  },
+  {
+    pattern: /\b(sapon\w*|shampoo|balsamo|bagnoschiuma|bagnodoccia|docciaschiuma|dentifricio|spazzolin\w*|collutorio|filo\s+interdentale|deodorante|assorbent\w*|salviette|dischetti|cotone|crema\s+(?:corpo|viso|mani|solare)|latte\s+detergente|acqua\s+(?:micellare|ossigenata|di\s+rose)|rasoi[io]?|lamett\w*)\b/,
+    key: 'hygiene',
+  },
+
+  // Sweet spreads, jams, honey, frozen & biscuits
   {
     pattern: /\b(nutella|crema\s+spalmabile(?:\s+(?:di\s+)?nocciole|\s+al\s+cacao)?|burro\s+(?:di|d)\s*arachid[ie]|pan\s+di\s+stelle\s+crema)\b/,
     key: 'spread',
@@ -127,7 +145,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'ice_cream',
   },
   {
-    pattern: /\b(surgelat\w*|sofficin[io]?|minestrone)\b/,
+    pattern: /\b(surgelat\w*|sofficin[io]?|minestrone|ghiaccio)\b/,
     key: 'frozen',
   },
   { pattern: /\b(abbracc\w*)\b/, key: 'cookie_abbracci' },
@@ -147,16 +165,42 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     pattern: /\b(biscott\w*|frollin[io]|cookies?)\b/,
     key: 'cookie',
   },
+  { pattern: /\b(cioccolat\w*|cacao|giandui\w*|ovett\w*|kinder)\b/, key: 'chocolate' },
+
+  // Condiments & Sauces (before raw fruit/veg so "aceto di mele" or "passata di pomodoro" get bottles/jars)
   {
-    pattern: /\b(olio(?:\s+(?:di|d|evo)\s*\w+)*|aceto(?:\s+balsamico)?)\b/,
+    pattern: /\b(aceto(?:\s+balsamico|\s+di\s+\w+)?|glassa(?:\s+balsamica)?)\b/,
+    key: 'vinegar',
+  },
+  {
+    pattern: /\b(olio(?:\s+(?:di|d|evo)\s*\w+)*)\b/,
     key: 'oil',
+  },
+  {
+    pattern: /\b(passat[ae]|pelat[io]|polpa(?:\s+di\s+pomodoro)?|concentrato|sugo|sughi|ragu|ketchup|salsa\s+di\s+pomodoro|barbecue)\b/,
+    key: 'tomato_sauce',
+  },
+
+  // Dairy & Eggs (ricotta, mozzarella & cream before milk so "fior di latte" / "fiocchi di latte" never match milk carton)
+  { pattern: /\b(uov[ao]|albume)\b/, key: 'eggs' },
+  { pattern: /\b(ricott\w*|fiocchi\s+di\s+latte|fior\s+di\s+ricotta)\b/, key: 'ricotta' },
+  { pattern: /\b(mozzarell\w*|burrat[ae]|stracciatell[ae]|fiordilatte|fior\s+di\s+latte|primo\s+sale|tomino)\b/, key: 'mozzarella' },
+  { pattern: /\b(panna(?:\s+(?:da\s+cucina|fresca|montata|vegetale))?|besciamell[ae])\b/, key: 'cream' },
+  { pattern: /\b(yogurt|kefir|budin[io]|dessert)\b/, key: 'yogurt' },
+  { pattern: /\b(burro|margarin[ae])\b/, key: 'butter' },
+  {
+    pattern: /\b(formagg\w*|parmigian\w*|grana|pecorin\w*|provol\w*|scamorz\w*|sottilett\w*|brie|feta|gorgonzol\w*|asiago|emmental|fontin[ae]|mascarpon\w*|philadelphia|stracchino|crescenza|robiol\w*|spalmabile|caciott[ae]|taleggio|cheddar|edamer)\b/,
+    key: 'cheese',
   },
   {
     pattern: /\b(latte(?:\s+(?:di|d)\s*\w+)*|bevanda\s+vegetale)\b/,
     key: 'milk',
   },
+
+  // Baking, Coffee, Tea, Canned & Juice
+  { pattern: /\b(zuccher\w*|dolcificante|stevia|fruttosio)\b/, key: 'sugar' },
   {
-    pattern: /\b(farina(?:\s+(?:di|d)\s*\w+)*|semola|amido|maizena|lievito|zucchero|polenta|vanillina)\b/,
+    pattern: /\b(farina(?:\s+(?:di|d)\s*\w+)*|semola|amido|maizena|lievito|polenta|vanillina)\b/,
     key: 'flour',
   },
   {
@@ -164,23 +208,24 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'canned',
   },
   {
-    pattern: /\b(succo|spremut[ae]|nettare)\b/,
+    pattern: /\b(succo|succhi|spremut[ae]|nettare)\b/,
     key: 'juice',
   },
   {
     pattern: /\b(the|te|tea|camomill[ae]|tisan[ae]|infus[io]|matcha)\b/,
     key: 'tea',
   },
+  { pattern: /\b(caffe|espresso|cappuccino|decaffeinat\w*|orzo\s+solubile|ciald\w*|capsul\w*)\b/, key: 'coffee' },
 
   // Specific fruits
   { pattern: /\b(mel[ae]|renett[ae]?|fuji|golden|stark|melinda)\b/, key: 'apple' },
   { pattern: /\b(banan[ae])\b/, key: 'banana' },
   { pattern: /\b(limon[ei]|lime|cedro)\b/, key: 'lemon' },
-  { pattern: /\b(aranci[ae]|mandarin[io]|clementin[ae]|pompelm[io])\b/, key: 'orange' },
+  { pattern: /\b(aranci[ae]|mandarin[io]|mandaranc\w*|clementin[ae]|pompelm[io])\b/, key: 'orange' },
   { pattern: /\b(ciliegi[ae]|amaren[ae]|visciol[ae])\b/, key: 'cherry' },
   { pattern: /\b(fragol\w*|lampon\w*|mirtill\w*|frutti\s+di\s+bosco|ribes|mor[ae])\b/, key: 'strawberry' },
   { pattern: /\b(uva|uvetta)\b/, key: 'grape' },
-  { pattern: /\b(pesc[ae]|pesche|nettarin[ae]|albicocc\w*|susin[ae]|prugn[ae])\b/, key: 'peach' },
+  { pattern: /\b(pesc[ae]|pesche|nettarin[ae]|albicocc\w*|susin[ae]|prugn[ae]|mang[ho]|papaya)\b/, key: 'peach' },
   { pattern: /\b(melon[ei]|anguri[ae]|cocomer[io]|cantalupo)\b/, key: 'melon' },
   { pattern: /\b(kiwi)\b/, key: 'kiwi' },
   { pattern: /\b(ananas)\b/, key: 'pineapple' },
@@ -188,7 +233,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(per[ae]|fic[ohi]+|cachi|melogran[io]|frutta)\b/, key: 'pear' },
 
   // Specific vegetables, herbs & legumes
-  { pattern: /\b(pomodor\w*|passat[ae]|pelat[io]|polpa|concentrato|sugo|ragu|ketchup)\b/, key: 'tomato' },
+  { pattern: /\b(pomodor\w*|datterin\w*|ciliegin\w*|san\s+marzano|pachin\w*)\b/, key: 'tomato' },
   { pattern: /\b(carot[ae])\b/, key: 'carrot' },
   { pattern: /\b(spinac\w*|biet\w*|erbette|cime\s+di\s+rapa|cicori[ae])\b/, key: 'spinach' },
   { pattern: /\b(zucchin\w*|cetriol\w*)\b/, key: 'zucchini' },
@@ -207,17 +252,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'greens',
   },
 
-  // Dairy & Eggs
-  { pattern: /\b(uov[ao]|albume)\b/, key: 'eggs' },
-  { pattern: /\b(burro|margarin[ae])\b/, key: 'butter' },
-  { pattern: /\b(mozzarell\w*|burrat[ae]|stracciatell[ae]|ricott[ae]|fiordilatte|primo\s+sale|tomino)\b/, key: 'mozzarella' },
-  { pattern: /\b(yogurt|kefir|panna|besciamell[ae]|budino)\b/, key: 'yogurt' },
-  {
-    pattern: /\b(formagg\w*|parmigian\w*|grana|pecorin\w*|provol\w*|scamorz\w*|sottilett\w*|brie|feta|gorgonzol\w*|asiago|emmental|fontin[ae]|mascarpon\w*|philadelphia|stracchino|crescenza|spalmabile|caciott[ae]|taleggio|cheddar)\b/,
-    key: 'cheese',
-  },
-
-  // Stuffed pasta, Gnocchi, Pasta, Rice, Bakery & Breakfast
+  // Stuffed pasta, Gnocchi, Pasta, Rice, Bakery, Bread & Snacks
   { pattern: /\b(tortell\w*|raviol\w*|cappellett\w*|agnolott\w*|fagottin\w*|pansot\w*|cannellon\w*)\b/, key: 'tortelloni' },
   { pattern: /\b(gnocch\w*|chicche)\b/, key: 'gnocchi' },
   {
@@ -225,24 +260,28 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'pasta',
   },
   { pattern: /\b(riso|risott\w*|carnaroli|basmati|jasmin|venere|farro|orzo|quinoa|cous\s*cous|couscous)\b/, key: 'rice' },
-  { pattern: /\b(pizz[ae]|margherita|focacci[ae]|piadin[ae]|pinsa|calzon[ei])\b/, key: 'pizza' },
-  { pattern: /\b(cracker\w*|grissin[io]|tarall[io]|gallett\w*|crostin[io]|pangrattato|pan\s+grattato|patatin\w*|chips)\b/, key: 'cracker' },
+  { pattern: /\b(piadin[ae]|wrap|tortill\w*|tigell[ae]|crepes?)\b/, key: 'piadina' },
+  { pattern: /\b(pizz[ae]|margherita|pinsa|calzon[ei])\b/, key: 'pizza' },
+  {
+    pattern: /\b(pane|panin\w*|pangrattato|pan\s+grattato|pane\s+grattugiato|mollica|saltimbocca|bauletto|pancarr\w*|pan\s+carre|baguette|ciabatt[ae]|rosett[ae]|michett[ae]|filone|pagnott[ae]|focacci[ae]|schiacciat[ae]|tramezzin\w*|frisell\w*|panettone|pandoro|colomba)\b/,
+    key: 'bread',
+  },
+  { pattern: /\b(patatin\w*|chips|nachos|pop\s*corn|popcorn|salatini|pringles|fonzies)\b/, key: 'chips' },
+  { pattern: /\b(cracker\w*|grissin[io]|tarall[io]|gallett\w*|crostin[io])\b/, key: 'cracker' },
   { pattern: /\b(cereali|muesli|avena|fiocchi|granola|corn\s*flakes)\b/, key: 'cereal' },
-  { pattern: /\b(brioche|cornett\w*|croissant|merendin\w*|plumcake|tort[ae]|muffin|pangoccioli)\b/, key: 'croissant' },
-  { pattern: /\b(cioccolat\w*|cacao)\b/, key: 'chocolate' },
-  { pattern: /\b(caffe|espresso|decaffeinat\w*|ciald\w*|capsul\w*)\b/, key: 'coffee' },
-  { pattern: /\b(pane|panin\w*|saltimbocca|bauletto|pancarr\w*|baguette|ciabatt[ae]|rosett[ae]|panettone|pandoro)\b/, key: 'bread' },
+  { pattern: /\b(brioche|cornett\w*|croissant|merendin\w*|plumcake|tort[ae]|muffin|pangoccioli|krapfen|bombolon\w*)\b/, key: 'croissant' },
 
-  // Meat, Deli & Fish
+  // Meat, Deli, Sausage & Fish
   { pattern: /\b(pollo|petto|coscia|tacchino|fesa|alette)\b/, key: 'poultry' },
   {
     pattern: /\b(prosciutt\w*|salam\w*|speck|bresaol\w*|mortadell\w*|pancett\w*|bacon|guanciale|coppa|culatello|affettat\w*|salum[ei])\b/,
     key: 'cured_meat',
   },
+  { pattern: /\b(salsicc\w*|wurstel|cotechino|zampone|luganega)\b/, key: 'sausage' },
   { pattern: /\b(gamber\w*|scampi|mazzancoll\w*|calamar\w*|polpo|cozze|vongole|seppie)\b/, key: 'shrimp' },
   { pattern: /\b(pesce|salmon\w*|merluzz\w*|orat[ae]|branzin\w*|spigol[ae]|trot[ae]|bastoncini|surimi|baccala)\b/, key: 'fish' },
   {
-    pattern: /\b(carne|manzo|vitello|maiale|suino|bistecc\w*|macinato|hamburger|svizzer\w*|salsicc\w*|wurstel|polpett\w*|arrosticin\w*|fettin\w*|costin\w*)\b/,
+    pattern: /\b(carne|manzo|vitello|maiale|suino|bistecc\w*|macinato|hamburger|svizzer\w*|polpett\w*|arrosticin\w*|fettin\w*|costin\w*)\b/,
     key: 'meat',
   },
 
@@ -251,25 +290,15 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     pattern: /\b(sale|salino|salgemma|pepe|spezi[ae]|origano|rosmarino|salvia|timo|paprika|curry|curcuma|cannella|noce\s+moscata|zafferano|bicarbonato)\b/,
     key: 'salt',
   },
-  { pattern: /\b(pesto|maionese|senape|sals[ae]|dado|brodo)\b/, key: 'sauce' },
+  { pattern: /\b(pesto|maionese|senape|sals[ae]|dado|brodo|hummus|guacamole)\b/, key: 'sauce' },
   {
     pattern: /\b(mandorl\w*|nocciol\w*|noc[ei]|pistacch\w*|pinol[io]|arachid\w*|anacard\w*|frutta\s+secca|semi|chia|sesamo|granell\w*)\b/,
     key: 'nuts',
   },
+  { pattern: /\b(cola|coca|pepsi|aranciata|fanta|gassosa|sprite|tonica|acqua\s+tonica|limonata|chinotto|ginger|bibit\w*)\b/, key: 'soda' },
   { pattern: /\b(acqua)\b/, key: 'water' },
   { pattern: /\b(birr[ae]|ipa|lager|pils)\b/, key: 'beer' },
   { pattern: /\b(vino|prosecco|spumante|champagne|spritz|aperitiv\w*)\b/, key: 'wine' },
-  { pattern: /\b(cola|coca|pepsi|aranciata|fanta|gassosa|sprite|tonica|limonata|chinotto|bibit\w*)\b/, key: 'soda' },
-
-  // Personal care & Cleaning
-  {
-    pattern: /\b(sapon\w*|shampoo|balsamo|bagnoschiuma|docciaschiuma|dentifricio|spazzolin\w*|deodorante|assorbent\w*|crema\s+(?:corpo|viso|mani)|rasoio)\b/,
-    key: 'hygiene',
-  },
-  {
-    pattern: /\b(detersiv\w*|candeggina|ammorbidente|sgrassatore|lavastoviglie|brillantante|anticalcare|disinfettante|pastiglie)\b/,
-    key: 'cleaning',
-  },
   {
     pattern: /\b(integrale|integrali|segale|kamut|senatore\s+cappelli|cereali\s+antichi)\b/,
     key: 'whole_grain',
@@ -674,6 +703,35 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
         </>
       );
 
+    case 'ricotta':
+      return (
+        <>
+          {/* Classic molded Italian ricotta fuscella cone on dairy blue saucer */}
+          <ellipse cx="20" cy="31.5" rx="13" ry="3.4" fill="#38bdf8" />
+          <path
+            d="M10.5 29.8 L12.8 14.5 C13.2 11 16.2 9 20 9 C23.8 9 26.8 11 27.2 14.5 L29.5 29.8 C29.5 31.2 25.2 32.2 20 32.2 C14.8 32.2 10.5 31.2 10.5 29.8 Z"
+            fill="#f8fafc"
+            stroke="#cbd5e1"
+            strokeWidth="1.2"
+          />
+          <path
+            d="M12.4 18.2 C15.2 19.2 24.8 19.2 27.6 18.2 M11.7 23.2 C15 24.3 25 24.3 28.3 23.2 M11 27.8 C14.8 29 25.2 29 29 27.8"
+            stroke="#cbd5e1"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M16.5 11.8 L15.2 29.5 M23.5 11.8 L24.8 29.5"
+            stroke="#e2e8f0"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path d="M15.2 12.2 C17 10.5 21.2 10.3 23.5 11.6" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
     case 'mozzarella':
       return (
         <>
@@ -681,6 +739,16 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
           <path d="M8 21 C8 14.5 12.5 11 18.5 11 C24.5 11 29 14.5 29 21 C29 27.5 24.5 31 18.5 31 C12.5 31 8 27.5 8 21 Z" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.4" />
           <path d="M12 16 C11 18 11 21 12 23" stroke="#e2e8f0" strokeWidth="2" strokeLinecap="round" fill="none" />
           <path d="M24 10 C27.5 7 32.5 8 31.5 12 C28.5 13 25.5 12 24 10 Z" fill="#16a34a" />
+        </>
+      );
+
+    case 'cream':
+      return (
+        <>
+          <path d="M12 13 L20 7.5 L28 13 L28 32.5 C28 33.6 27 34.2 25.8 34.2 L14.2 34.2 C13 34.2 12 33.6 12 32.5 Z" fill="#fff1f2" stroke="#fda4af" strokeWidth="1.2" />
+          <path d="M12 13 L28 13 L24.5 9 L15.5 9 Z" fill="#fb7185" />
+          <rect x="12.6" y="18.5" width="14.8" height="9" fill="#f43f5e" />
+          <path d="M16 24.8 C16 22.8 18 22 20 20.5 C22 22 24 22.8 24 24.8 Z" fill="#ffffff" />
         </>
       );
 
@@ -763,6 +831,18 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
         </>
       );
 
+    case 'piadina':
+      return (
+        <>
+          {/* Folded golden flatbread with fresh greens and tomato peek */}
+          <path d="M9.5 24 C10.5 16.5 14.5 12 20 12 C25.5 12 29.5 16.5 30.5 24 Z" fill="#22c55e" />
+          <circle cx="15" cy="18.5" r="2.6" fill="#ef4444" />
+          <circle cx="24.5" cy="18.5" r="2.6" fill="#ef4444" />
+          <path d="M7 22.5 C12.5 18 27.5 18 33 22.5 C31.5 29 26.5 32.5 20 32.5 C13.5 32.5 8.5 29 7 22.5 Z" fill="#fde68a" stroke="#d97706" strokeWidth="1.2" />
+          <path d="M12.5 24.5 L15.5 28 M19 23.8 L22 28.5 M25 24.2 L27.5 27.5" stroke="#b45309" strokeWidth="1.6" strokeLinecap="round" opacity="0.7" />
+        </>
+      );
+
     case 'pizza':
       return (
         <>
@@ -784,6 +864,19 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
         </>
       );
 
+    case 'chips':
+      return (
+        <>
+          {/* Bright snack foil bag with wavy golden potato chip */}
+          <path d="M10.5 11.5 L29.5 11.5 L28 30.5 L12 30.5 Z" fill="#ef4444" />
+          <rect x="9.5" y="8.5" width="21" height="3.5" rx="1.2" fill="#dc2626" />
+          <rect x="11" y="29.5" width="18" height="3.5" rx="1.2" fill="#dc2626" />
+          <path d="M11.5 14.5 L28.5 14.5" stroke="#facc15" strokeWidth="1.8" />
+          <ellipse cx="20" cy="22" rx="6" ry="4.4" transform="rotate(-16 20 22)" fill="#fde047" stroke="#f59e0b" strokeWidth="1.1" />
+          <path d="M16.5 22.5 Q18.5 20.5 20 22 T23.5 21.5" stroke="#d97706" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+        </>
+      );
+
     case 'cracker':
       return (
         <>
@@ -798,6 +891,19 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
           <circle cx="15" cy="25" r="1.1" fill="#92400e" />
           <circle cx="20" cy="25" r="1.1" fill="#92400e" />
           <circle cx="25" cy="25" r="1.1" fill="#92400e" />
+        </>
+      );
+
+    case 'sugar':
+      return (
+        <>
+          {/* Crisp stacked sugar cubes on sky-blue saucer */}
+          <ellipse cx="20" cy="31" rx="12" ry="3.2" fill="#38bdf8" />
+          <rect x="10" y="19" width="10.5" height="10.5" rx="2" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.2" />
+          <rect x="19.5" y="19" width="10.5" height="10.5" rx="2" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.2" />
+          <rect x="14.8" y="10.5" width="10.5" height="10.5" rx="2" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.2" />
+          <circle cx="18.5" cy="14" r="0.9" fill="#bae6fd" />
+          <circle cx="21.5" cy="16.5" r="0.9" fill="#bae6fd" />
         </>
       );
 
@@ -1123,6 +1229,17 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
         </>
       );
 
+    case 'sausage':
+      return (
+        <>
+          <path d="M9.5 17 C12 10.5 20 9.5 24.5 14 C26.5 16 28 16.5 30.5 15.5" stroke="#dc2626" strokeWidth="7" strokeLinecap="round" fill="none" />
+          <path d="M11 16 C13 11.5 19.5 10.8 23.2 14.2" stroke="#fca5a5" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+          <path d="M10.5 26 C14.5 30.5 23 30.5 29.5 24.5" stroke="#ea580c" strokeWidth="7" strokeLinecap="round" fill="none" />
+          <path d="M13 26.5 C16.5 29.2 22.5 29 27 25.2" stroke="#fdba74" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+          <circle cx="19.5" cy="20.5" r="1.4" fill="#991b1b" />
+        </>
+      );
+
     case 'meat':
       return (
         <>
@@ -1189,6 +1306,27 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
           <path d="M17.5 10.5 L22.5 10.5 L23.5 14.5 L27.5 18.5 L27.5 32.5 C27.5 33.8 26.5 34.5 25 34.5 L15 34.5 C13.5 34.5 12.5 33.8 12.5 32.5 L12.5 18.5 L16.5 14.5 Z" fill="#65a30d" />
           <rect x="14" y="21" width="12" height="8.5" rx="1.5" fill="#fef08a" />
           <circle cx="20" cy="25.2" r="2.2" fill="#4d7c0f" />
+        </>
+      );
+
+    case 'vinegar':
+      return (
+        <>
+          <rect x="17.5" y="6.5" width="5" height="4" rx="1" fill="#9f1239" />
+          <path d="M17.5 10.5 L22.5 10.5 L23.5 14.5 L27 18.5 L27 32.5 C27 33.8 26 34.5 24.5 34.5 L15.5 34.5 C14 34.5 13 33.8 13 32.5 L13 18.5 L16.5 14.5 Z" fill="#4c0519" />
+          <rect x="14" y="21" width="12" height="8.5" rx="1.5" fill="#fef3c7" />
+          <circle cx="20" cy="25.2" r="2.3" fill="#881337" />
+        </>
+      );
+
+    case 'tomato_sauce':
+      return (
+        <>
+          <rect x="15.5" y="6.5" width="9" height="4.2" rx="1.4" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.1" />
+          <path d="M16 10.7 L24 10.7 L26.5 15 L27.5 32 C27.5 33.5 26.2 34.2 24.5 34.2 L15.5 34.2 C13.8 34.2 12.5 33.5 12.5 32 L13.5 15 Z" fill="#dc2626" />
+          <rect x="14" y="19" width="12" height="9.5" rx="1.5" fill="#fff1f2" />
+          <circle cx="20" cy="24.2" r="2.6" fill="#ef4444" />
+          <path d="M20 21 C21.5 19.8 23 20 22.8 21.5 C21.5 21.8 20.5 21.6 20 21 Z" fill="#16a34a" />
         </>
       );
 
