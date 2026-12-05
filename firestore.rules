@@ -20,7 +20,26 @@ service cloud.firestore {
     }
 
     function isPrimaryOwnerEmail() {
-      return isSignedIn() && request.auth.token.email == 'mauminieri@gmail.com';
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'mauminieri@gmail.com';
+    }
+
+    function isHouseholdMemberEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in [
+          'mauminieri@gmail.com',
+          'dellangeloroberta@gmail.com'
+        ];
+    }
+
+    function isHouseholdMember(userId) {
+      return isPublicDataOwner(userId) && isHouseholdMemberEmail();
+    }
+
+    function canManageHouse(userId) {
+      return isOwner(userId) || isHouseholdMember(userId);
     }
 
     function isValidId(id) {
@@ -181,14 +200,14 @@ service cloud.firestore {
 
     match /users/{userId}/energyReadings/{readingId} {
       allow get: if isValidId(readingId)
-        && (isOwner(userId) || isPublicDataOwner(userId));
-      allow list: if (isOwner(userId) || isPublicDataOwner(userId))
+        && (canManageHouse(userId) || isPublicDataOwner(userId));
+      allow list: if (canManageHouse(userId) || isPublicDataOwner(userId))
         && existing().ownerId == userId;
-      allow create: if isOwner(userId)
+      allow create: if canManageHouse(userId)
         && isValidId(readingId)
         && isValidEnergyReading(incoming(), userId)
         && incoming().createdAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if canManageHouse(userId)
         && isValidId(readingId)
         && isValidEnergyReading(incoming(), userId)
         && incoming().ownerId == existing().ownerId
@@ -196,17 +215,17 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'date', 'f1Kwh', 'f2Kwh', 'f3Kwh', 'totalKwh', 'peakKw', 'estimatedCostEur', 'source', 'notes', 'createdAt'
         ]);
-      allow delete: if isOwner(userId) && isValidId(readingId);
+      allow delete: if canManageHouse(userId) && isValidId(readingId);
     }
 
     match /users/{userId}/homeConfig/{configId} {
-      allow get: if isOwner(userId) && isValidId(configId);
-      allow list: if isOwner(userId) && existing().ownerId == userId;
-      allow create: if isOwner(userId)
+      allow get: if canManageHouse(userId) && isValidId(configId);
+      allow list: if canManageHouse(userId) && existing().ownerId == userId;
+      allow create: if canManageHouse(userId)
         && isValidId(configId)
         && isValidHomeConfig(incoming(), userId)
         && incoming().updatedAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if canManageHouse(userId)
         && isValidId(configId)
         && isValidHomeConfig(incoming(), userId)
         && incoming().ownerId == existing().ownerId
@@ -217,7 +236,7 @@ service cloud.firestore {
           'neasmartTargetHumidity', 'neasmartFanSpeed', 'dewPointProtection',
           'tariffEurPerKwh', 'podCode', 'updatedAt'
         ]);
-      allow delete: if isOwner(userId) && isValidId(configId);
+      allow delete: if canManageHouse(userId) && isValidId(configId);
     }
 
     function isValidClimateSession(data, userId) {
@@ -245,14 +264,14 @@ service cloud.firestore {
 
     match /users/{userId}/climateLogs/{logId} {
       allow get: if isValidId(logId)
-        && (isOwner(userId) || isPublicDataOwner(userId));
-      allow list: if (isOwner(userId) || isPublicDataOwner(userId))
+        && (canManageHouse(userId) || isPublicDataOwner(userId));
+      allow list: if (canManageHouse(userId) || isPublicDataOwner(userId))
         && existing().ownerId == userId;
-      allow create: if isOwner(userId)
+      allow create: if canManageHouse(userId)
         && isValidId(logId)
         && isValidClimateSession(incoming(), userId)
         && incoming().createdAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if canManageHouse(userId)
         && isValidId(logId)
         && isValidClimateSession(incoming(), userId)
         && incoming().ownerId == existing().ownerId
@@ -260,7 +279,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'date', 'mode', 'startTime', 'endTime', 'targetTemp', 'rooms', 'timeSlots', 'vmcMax', 'notes', 'createdAt'
         ]);
-      allow delete: if isOwner(userId) && isValidId(logId);
+      allow delete: if canManageHouse(userId) && isValidId(logId);
     }
 
     function isValidVmcDay(data, userId) {
@@ -275,14 +294,14 @@ service cloud.firestore {
 
     match /users/{userId}/vmcDays/{dayId} {
       allow get: if isValidId(dayId)
-        && (isOwner(userId) || isPublicDataOwner(userId));
-      allow list: if (isOwner(userId) || isPublicDataOwner(userId))
+        && (canManageHouse(userId) || isPublicDataOwner(userId));
+      allow list: if (canManageHouse(userId) || isPublicDataOwner(userId))
         && existing().ownerId == userId;
-      allow create: if isOwner(userId)
+      allow create: if canManageHouse(userId)
         && isValidId(dayId)
         && isValidVmcDay(incoming(), userId)
         && incoming().createdAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if canManageHouse(userId)
         && isValidId(dayId)
         && isValidVmcDay(incoming(), userId)
         && incoming().ownerId == existing().ownerId
@@ -290,7 +309,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'date', 'enabled', 'note', 'createdAt'
         ]);
-      allow delete: if isOwner(userId) && isValidId(dayId);
+      allow delete: if canManageHouse(userId) && isValidId(dayId);
     }
 
     function isValidElectricityBill(data, userId) {
@@ -326,16 +345,16 @@ service cloud.firestore {
 
     match /users/{userId}/electricityBills/{billId} {
       allow get: if isValidId(billId)
-        && (isOwner(userId)
+        && (canManageHouse(userId)
           || (isPublicDataOwner(userId) && existing().ownerId == userId
             && isPdfBackedBill(existing(), 'bill_elec_')));
-      allow list: if (isOwner(userId) || isPublicDataOwner(userId))
+      allow list: if (canManageHouse(userId) || isPublicDataOwner(userId))
         && existing().ownerId == userId;
-      allow create: if isOwner(userId)
+      allow create: if canManageHouse(userId)
         && isValidId(billId)
         && isValidElectricityBill(incoming(), userId)
         && incoming().createdAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if canManageHouse(userId)
         && isValidId(billId)
         && isValidElectricityBill(incoming(), userId)
         && incoming().ownerId == existing().ownerId
@@ -345,7 +364,7 @@ service cloud.firestore {
           'offerName', 'kwh', 'punText', 'variableCostPerKwh', 'canoneTv',
           'electricityOnly', 'totalPaid', 'note', 'createdAt'
         ]);
-      allow delete: if isOwner(userId) && isValidId(billId);
+      allow delete: if canManageHouse(userId) && isValidId(billId);
     }
 
     function isValidWaterBill(data, userId) {
@@ -373,16 +392,16 @@ service cloud.firestore {
 
     match /users/{userId}/waterBills/{billId} {
       allow get: if isValidId(billId)
-        && (isOwner(userId)
+        && (canManageHouse(userId)
           || (isPublicDataOwner(userId) && existing().ownerId == userId
             && isPdfBackedBill(existing(), 'bill_water_')));
-      allow list: if (isOwner(userId) || isPublicDataOwner(userId))
+      allow list: if (canManageHouse(userId) || isPublicDataOwner(userId))
         && existing().ownerId == userId;
-      allow create: if isOwner(userId)
+      allow create: if canManageHouse(userId)
         && isValidId(billId)
         && isValidWaterBill(incoming(), userId)
         && incoming().createdAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if canManageHouse(userId)
         && isValidId(billId)
         && isValidWaterBill(incoming(), userId)
         && incoming().ownerId == existing().ownerId
@@ -391,7 +410,7 @@ service cloud.firestore {
           'invoiceNumber', 'issueDate', 'year', 'period', 'cubicMeters',
           'fixedCostEur', 'totalPaid', 'note', 'createdAt'
         ]);
-      allow delete: if isOwner(userId) && isValidId(billId);
+      allow delete: if canManageHouse(userId) && isValidId(billId);
     }
 
     function isValidTariBill(data, userId) {
@@ -421,16 +440,16 @@ service cloud.firestore {
 
     match /users/{userId}/tariBills/{billId} {
       allow get: if isValidId(billId)
-        && (isOwner(userId)
+        && (canManageHouse(userId)
           || (isPublicDataOwner(userId) && existing().ownerId == userId
             && isPdfBackedBill(existing(), 'bill_tari_')));
-      allow list: if (isOwner(userId) || isPublicDataOwner(userId))
+      allow list: if (canManageHouse(userId) || isPublicDataOwner(userId))
         && existing().ownerId == userId;
-      allow create: if isOwner(userId)
+      allow create: if canManageHouse(userId)
         && isValidId(billId)
         && isValidTariBill(incoming(), userId)
         && incoming().createdAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if canManageHouse(userId)
         && isValidId(billId)
         && isValidTariBill(incoming(), userId)
         && incoming().ownerId == existing().ownerId
@@ -439,7 +458,7 @@ service cloud.firestore {
           'noticeNumber', 'pdfFileKey', 'issueDate', 'dueDate', 'year', 'period',
           'supplier', 'totalPaid', 'paid', 'source', 'note', 'createdAt'
         ]);
-      allow delete: if isOwner(userId) && isValidId(billId);
+      allow delete: if canManageHouse(userId) && isValidId(billId);
     }
 
     function isValidGsePayment(data, userId) {
@@ -464,13 +483,13 @@ service cloud.firestore {
     }
 
     match /users/{userId}/gsePayments/{paymentId} {
-      allow get: if isOwner(userId) && isValidId(paymentId);
-      allow list: if isOwner(userId) && existing().ownerId == userId;
-      allow create: if isOwner(userId)
+      allow get: if canManageHouse(userId) && isValidId(paymentId);
+      allow list: if canManageHouse(userId) && existing().ownerId == userId;
+      allow create: if canManageHouse(userId)
         && isValidId(paymentId)
         && isValidGsePayment(incoming(), userId)
         && incoming().createdAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if canManageHouse(userId)
         && isValidId(paymentId)
         && isValidGsePayment(incoming(), userId)
         && incoming().ownerId == existing().ownerId
@@ -479,7 +498,7 @@ service cloud.firestore {
           'paymentDate', 'year', 'paymentType', 'period',
           'amountEur', 'kwhInjected', 'reference', 'note', 'attachmentFileKey', 'createdAt'
         ]);
-      allow delete: if isOwner(userId) && isValidId(paymentId);
+      allow delete: if canManageHouse(userId) && isValidId(paymentId);
     }
 
     function hasHomeArticleManual(data, userId) {
@@ -535,17 +554,17 @@ service cloud.firestore {
 
     match /users/{userId}/homeArticles/{articleId} {
       allow get: if isValidId(articleId)
-        && (isOwner(userId)
+        && (canManageHouse(userId)
           || (articleId == 'climate_autopilot_state' && isPublicDataOwner(userId))
           || (articleId == 'grocery_shopping_list_state' && isPublicDataOwner(userId))
           || (articleId == 'spesa_push_subscriptions_state' && isSpesaPartnerForUser(userId))
           || (isPublicDataOwner(userId) && existing().room == '__spesa__' && articleId != 'spesa_push_subscriptions_state'));
-      allow list: if (isOwner(userId) && existing().ownerId == userId)
+      allow list: if (canManageHouse(userId) && existing().ownerId == userId)
         || (isPublicDataOwner(userId) && existing().room == '__spesa__');
       allow create: if isValidId(articleId)
         && isValidHomeArticle(incoming(), userId)
         && incoming().createdAt == request.time
-        && (isOwner(userId)
+        && (canManageHouse(userId)
           || (isSpesaPartnerForUser(userId) && isSpesaPartnerWritableArticle(articleId, incoming())));
       allow update: if isValidId(articleId)
         && isValidHomeArticle(incoming(), userId)
@@ -556,12 +575,12 @@ service cloud.firestore {
           'purchaseDate', 'purchasePriceEur', 'warrantyEnd', 'familyWarranty', 'serialNumber',
           'specs', 'notes', 'manualFileKey', 'manualFileName', 'manualExtractText', 'createdAt'
         ])
-        && (isOwner(userId)
+        && (canManageHouse(userId)
           || (isSpesaPartnerForUser(userId)
             && isSpesaPartnerWritableArticle(articleId, existing())
             && isSpesaPartnerWritableArticle(articleId, incoming())));
       allow delete: if isValidId(articleId)
-        && (isOwner(userId)
+        && (canManageHouse(userId)
           || (isSpesaPartnerForUser(userId)
             && existing().room == '__spesa__'
             && articleId != 'app_settings_state'
@@ -625,14 +644,14 @@ service cloud.firestore {
 
     match /users/{userId}/productResearches/{researchId} {
       allow get: if isValidId(researchId)
-        && (isOwner(userId) || isPublicDataOwner(userId));
-      allow list: if (isOwner(userId) || isPublicDataOwner(userId))
+        && (canManageHouse(userId) || isPublicDataOwner(userId));
+      allow list: if (canManageHouse(userId) || isPublicDataOwner(userId))
         && existing().ownerId == userId;
-      allow create: if isOwner(userId)
+      allow create: if canManageHouse(userId)
         && isValidId(researchId)
         && isValidProductResearch(incoming(), userId)
         && incoming().createdAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if canManageHouse(userId)
         && isValidId(researchId)
         && isValidProductResearch(incoming(), userId)
         && incoming().ownerId == existing().ownerId
@@ -642,7 +661,7 @@ service cloud.firestore {
           'priceEur', 'paidPriceEur', 'imageUrl', 'brand', 'color', 'availableColors',
           'colorImages', 'size', 'availableSizes', 'model', 'specs', 'notes', 'familyWarranty', 'createdAt'
         ]);
-      allow delete: if isOwner(userId) && isValidId(researchId);
+      allow delete: if canManageHouse(userId) && isValidId(researchId);
     }
 
     function isValidVaultFile(data, userId) {
@@ -666,13 +685,13 @@ service cloud.firestore {
     }
 
     match /users/{userId}/vaultFiles/{fileId} {
-      allow get: if isOwner(userId) && isValidId(fileId);
-      allow list: if isOwner(userId) && existing().ownerId == userId;
-      allow create: if isOwner(userId)
+      allow get: if canManageHouse(userId) && isValidId(fileId);
+      allow list: if canManageHouse(userId) && existing().ownerId == userId;
+      allow create: if canManageHouse(userId)
         && isValidId(fileId)
         && isValidVaultFile(incoming(), userId)
         && incoming().updatedAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if canManageHouse(userId)
         && isValidId(fileId)
         && isValidVaultFile(incoming(), userId)
         && incoming().ownerId == existing().ownerId
@@ -681,7 +700,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'fileName', 'mimeType', 'size', 'chunkCount', 'storageBackend', 'updatedAt'
         ]);
-      allow delete: if isOwner(userId) && isValidId(fileId);
+      allow delete: if canManageHouse(userId) && isValidId(fileId);
     }
 
     function isValidVaultFileChunk(data, userId) {
@@ -699,13 +718,13 @@ service cloud.firestore {
     }
 
     match /users/{userId}/vaultFileChunks/{chunkId} {
-      allow get: if isOwner(userId) && isValidId(chunkId);
-      allow list: if isOwner(userId) && existing().ownerId == userId;
-      allow create: if isOwner(userId)
+      allow get: if canManageHouse(userId) && isValidId(chunkId);
+      allow list: if canManageHouse(userId) && existing().ownerId == userId;
+      allow create: if canManageHouse(userId)
         && isValidId(chunkId)
         && isValidVaultFileChunk(incoming(), userId)
         && incoming().createdAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if canManageHouse(userId)
         && isValidId(chunkId)
         && isValidVaultFileChunk(incoming(), userId)
         && incoming().ownerId == existing().ownerId
@@ -715,7 +734,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'data', 'createdAt'
         ]);
-      allow delete: if isOwner(userId) && isValidId(chunkId);
+      allow delete: if canManageHouse(userId) && isValidId(chunkId);
     }
   }
 }

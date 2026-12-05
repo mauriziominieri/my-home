@@ -19,10 +19,13 @@ import {
 } from 'recharts';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Award,
   BarChart3,
   BookOpen,
   Briefcase,
+  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -99,6 +102,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { PayslipInteractiveModal, PayslipInteractiveTarget } from './PayslipInteractiveModal';
 import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
+import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 import { VaultLockModal, VaultLockModalMode } from './VaultLockModal';
 
@@ -138,6 +142,7 @@ interface WorkCareerViewProps {
 
 type WorkSectionId =
   | 'kpi_crescita'
+  | 'crescita_netto'
   | 'andamento_mensile'
   | 'buoni_pasto'
   | 'scuola_compensi'
@@ -147,8 +152,30 @@ type WorkSectionId =
   | 'scenari_pensione'
   | 'elenco_dati';
 
+type WorkPayslipSortKey = 'period' | 'net_pay';
+
+const WORK_PAYSLIP_SORT_OPTIONS: readonly SplitSortOption<WorkPayslipSortKey>[] = [
+  {
+    key: 'period',
+    label: 'Ordine (Periodo)',
+    shortLabel: 'Ordine',
+    defaultDir: 'desc',
+    ascLabel: 'Dal più vecchio al più recente',
+    descLabel: 'Dal più recente al più vecchio',
+  },
+  {
+    key: 'net_pay',
+    label: 'Compenso cedolino (Netto)',
+    shortLabel: 'Compenso',
+    defaultDir: 'desc',
+    ascLabel: 'Dal compenso più basso al più alto',
+    descLabel: 'Dal compenso più alto al più basso',
+  },
+];
+
 const DEFAULT_WORK_SECTION_ORDER: readonly WorkSectionId[] = [
   'kpi_crescita',
+  'crescita_netto',
   'andamento_mensile',
   'buoni_pasto',
   'scuola_compensi',
@@ -205,11 +232,18 @@ export function WorkCareerView({
   const vaultState = useVaultCryptoState();
 
   const [activeHolder, setActiveHolder] = useState<WorkHolderId>('maurizio');
+  const [selectedWorkYear, setSelectedWorkYear] = useState<'all' | number>('all');
   const [selectedMonthlyYear, setSelectedMonthlyYear] = useState<'all' | number>('all');
   const [selectedTicketYear, setSelectedTicketYear] = useState<'all' | number>('all');
   const [selectedBreakdownPeriod, setSelectedBreakdownPeriod] = useState<
     'latest' | 'all' | number | `cu_${number}`
   >('latest');
+  const [netGrowthMode, setNetGrowthMode] = useState<'monthly' | 'annual'>('monthly');
+  const [netTrendExcludeSpecial, setNetTrendExcludeSpecial] = useState(true);
+  const [payslipSort, setPayslipSort] = useState<{
+    key: WorkPayslipSortKey;
+    dir: 'asc' | 'desc';
+  }>({ key: 'period', dir: 'desc' });
   const [dataTab, setDataTab] = useState<'cedolini' | 'cu_docs' | 'ral'>('cedolini');
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'warn'; text: string } | null>(
     null
@@ -292,6 +326,7 @@ export function WorkCareerView({
     setWhatIfExtraPct(null);
     setWhatIfTargetAge(null);
     setWhatIfTfrMode(null);
+    setSelectedWorkYear('all');
     setSelectedMonthlyYear('all');
     setSelectedTicketYear('all');
     setSelectedBreakdownPeriod('latest');
@@ -336,7 +371,7 @@ export function WorkCareerView({
     getHeaderHoldProps,
     suppressClickRef,
   } = useReorderableSections<WorkSectionId>(
-    'myhome_lavoro_section_order_v1',
+    'myhome_lavoro_section_order_v2',
     DEFAULT_WORK_SECTION_ORDER
   );
 
@@ -599,18 +634,233 @@ export function WorkCareerView({
     return Array.from(set).sort((a, b) => b - a);
   }, [analytics.monthlySeries]);
 
+  const getOfficialDocYear = (doc: HomeDocumentRecord): number | null => {
+    const cu = findCuRalForDoc(doc);
+    if (cu?.year) return cu.year;
+    const issueMatch = (doc.issueDate || '').match(/\b(20\d{2})\b/);
+    if (issueMatch) return Number(issueMatch[1]);
+    const titleMatch = `${doc.title || ''} ${doc.fileName || ''}`.match(/\b(20\d{2})\b/);
+    return titleMatch ? Number(titleMatch[1]) : null;
+  };
+
+  const availableWorkYears = useMemo(() => {
+    const set = new Set<number>();
+    for (const m of analytics.monthlySeries) set.add(m.year);
+    for (const a of analytics.annualSeries) set.add(a.year);
+    for (const d of holderOfficialCareerDocs) {
+      const yr = getOfficialDocYear(d);
+      if (yr) set.add(yr);
+    }
+    return Array.from(set).sort((a, b) => b - a);
+  }, [analytics.monthlySeries, analytics.annualSeries, holderOfficialCareerDocs]);
+
+  const handleSelectGlobalWorkYear = (nextYear: 'all' | number) => {
+    triggerHaptic('selection');
+    setSelectedWorkYear(nextYear);
+    if (nextYear === 'all') {
+      setSelectedMonthlyYear('all');
+      setSelectedTicketYear('all');
+      setSelectedBreakdownPeriod('latest');
+      return;
+    }
+    setSelectedMonthlyYear(nextYear);
+    setSelectedTicketYear(nextYear);
+    const hasPayslipsInYear = analytics.monthlySeries.some((m) => m.year === nextYear);
+    const hasCuInYear = analytics.annualSeries.some(
+      (a) =>
+        a.year === nextYear &&
+        (a.ralSource === 'cu_cud' ||
+          a.netSource === 'cu_cud' ||
+          a.taxableIrpefEur !== undefined)
+    );
+    if (hasPayslipsInYear) {
+      setSelectedBreakdownPeriod(nextYear);
+    } else if (hasCuInYear) {
+      setSelectedBreakdownPeriod(`cu_${nextYear}`);
+    } else {
+      setSelectedBreakdownPeriod(nextYear);
+    }
+  };
+
+  const yearFilteredOfficialCareerDocs = useMemo(() => {
+    if (selectedWorkYear === 'all') return holderOfficialCareerDocs;
+    return holderOfficialCareerDocs.filter((doc) => getOfficialDocYear(doc) === selectedWorkYear);
+  }, [holderOfficialCareerDocs, selectedWorkYear, savedProfile.ralHistory]);
+
+  const yearFilteredAnnualSeries = useMemo(() => {
+    if (selectedWorkYear === 'all') return analytics.annualSeries;
+    return analytics.annualSeries.filter((row) => row.year === selectedWorkYear);
+  }, [analytics.annualSeries, selectedWorkYear]);
+
+  const yearFilteredPayslipSeries = useMemo(() => {
+    if (selectedWorkYear === 'all') return analytics.monthlySeries;
+    return analytics.monthlySeries.filter((m) => m.year === selectedWorkYear);
+  }, [analytics.monthlySeries, selectedWorkYear]);
+
+  const sortedFilteredPayslipSeries = useMemo(() => {
+    const dirMult = payslipSort.dir === 'asc' ? 1 : -1;
+    const tagWeight = (t?: 'Tredicesima' | 'Quattordicesima' | null) =>
+      t === 'Quattordicesima' ? 1 : t === 'Tredicesima' ? 2 : 0;
+
+    return [...yearFilteredPayslipSeries].sort((a, b) => {
+      if (payslipSort.key === 'net_pay') {
+        const diff = a.netPayEur - b.netPayEur;
+        if (Math.abs(diff) > 0.001) return diff * dirMult;
+      }
+      if (a.year !== b.year) return (a.year - b.year) * dirMult;
+      if (a.month !== b.month) return (a.month - b.month) * dirMult;
+      return (tagWeight(a.specialTag) - tagWeight(b.specialTag)) * dirMult;
+    });
+  }, [yearFilteredPayslipSeries, payslipSort]);
+
+  const scopedYearKpis = useMemo(() => {
+    if (selectedWorkYear === 'all') return null;
+    const rows = yearFilteredPayslipSeries;
+    const ordinary = rows.filter((m) => m.month <= 12 && !m.specialTag);
+    const annRow = analytics.annualSeries.find((a) => a.year === selectedWorkYear) || null;
+    const latestRow = rows[rows.length - 1] || null;
+    const avgOrdNet =
+      ordinary.length > 0
+        ? Math.round((ordinary.reduce((s, m) => s + m.netPayEur, 0) / ordinary.length) * 100) / 100
+        : annRow?.avgMonthlyNetEur ?? null;
+    const sumNet = Math.round(rows.reduce((s, m) => s + m.netPayEur, 0) * 100) / 100;
+    const ticketRows = rows.filter((m) => m.mealVouchersTotalEur > 0 || m.mealVouchersCount > 0);
+    const sumTicketsEur =
+      Math.round(rows.reduce((s, m) => s + m.mealVouchersTotalEur, 0) * 100) / 100;
+    const sumTicketsCount = rows.reduce((s, m) => s + m.mealVouchersCount, 0);
+    const latestTicket = ticketRows[ticketRows.length - 1] || null;
+    const sumAccessoriScuola =
+      Math.round(rows.reduce((s, m) => s + m.accessoriScuolaEur, 0) * 100) / 100;
+    const latestAccessori =
+      rows.length > 0 ? rows[rows.length - 1].accessoriScuolaEur : null;
+    const latestRpd =
+      [...rows].reverse().find((r) => r.rpdFixedEur > 0)?.rpdFixedEur ??
+      analytics.latestRpdFixedEur;
+    const sumTfrEur =
+      rows.length > 0
+        ? Math.round(rows.reduce((s, m) => s + m.tfrMonthEur, 0) * 100) / 100
+        : annRow?.totalTfrAccruedEur ?? 0;
+
+    return {
+      year: selectedWorkYear,
+      latestRow,
+      avgOrdNet,
+      sumNet,
+      payslipCount: rows.length,
+      annRow,
+      sumTicketsEur,
+      sumTicketsCount,
+      latestTicket,
+      sumAccessoriScuola,
+      latestAccessori,
+      latestRpd,
+      sumTfrEur,
+    };
+  }, [selectedWorkYear, yearFilteredPayslipSeries, analytics]);
+
+  const netGrowthAnalytics = useMemo(() => {
+    const baseMonthlyAll = yearFilteredPayslipSeries;
+    const hasSpecialMonthly = baseMonthlyAll.some(
+      (m) => m.specialTag === 'Tredicesima' || m.specialTag === 'Quattordicesima' || m.month > 12
+    );
+    const filteredMonthly =
+      netTrendExcludeSpecial && baseMonthlyAll.some((m) => m.month <= 12 && !m.specialTag)
+        ? baseMonthlyAll.filter((m) => m.month <= 12 && !m.specialTag)
+        : baseMonthlyAll;
+
+    const firstMonthlyNet = filteredMonthly[0]?.netPayEur ?? null;
+    const monthlyPoints = filteredMonthly.map((m) => {
+      const deltaEur =
+        firstMonthlyNet !== null
+          ? Math.round((m.netPayEur - firstMonthlyNet) * 100) / 100
+          : 0;
+      const deltaPct =
+        firstMonthlyNet && firstMonthlyNet > 0
+          ? Math.round(((m.netPayEur - firstMonthlyNet) / firstMonthlyNet) * 1000) / 10
+          : 0;
+      return {
+        ...m,
+        deltaFromStartEur: deltaEur,
+        deltaFromStartPct: deltaPct,
+      };
+    });
+
+    const firstMonthly = monthlyPoints[0] || null;
+    const lastMonthly = monthlyPoints[monthlyPoints.length - 1] || null;
+    const monthlyGainEur =
+      firstMonthly && lastMonthly
+        ? Math.round((lastMonthly.netPayEur - firstMonthly.netPayEur) * 100) / 100
+        : null;
+    const monthlyGainPct =
+      firstMonthly && lastMonthly && firstMonthly.netPayEur > 0
+        ? Math.round(
+            ((lastMonthly.netPayEur - firstMonthly.netPayEur) / firstMonthly.netPayEur) * 1000
+          ) / 10
+        : null;
+
+    const validAnnual = analytics.annualSeries.filter((a) => a.netAnnualEur > 0);
+    const firstAnnualNet = validAnnual[0]?.netAnnualEur ?? null;
+    const annualPoints = validAnnual.map((a) => {
+      const deltaEur =
+        firstAnnualNet !== null
+          ? Math.round((a.netAnnualEur - firstAnnualNet) * 100) / 100
+          : 0;
+      const deltaPct =
+        firstAnnualNet && firstAnnualNet > 0
+          ? Math.round(((a.netAnnualEur - firstAnnualNet) / firstAnnualNet) * 1000) / 10
+          : 0;
+      return {
+        ...a,
+        yearLabel: String(a.year),
+        deltaFromStartEur: deltaEur,
+        cumulativeNetPct: deltaPct,
+      };
+    });
+    const firstAnnual = annualPoints[0] || null;
+    const lastAnnual = annualPoints[annualPoints.length - 1] || null;
+    const annualGainEur =
+      firstAnnual && lastAnnual
+        ? Math.round((lastAnnual.netAnnualEur - firstAnnual.netAnnualEur) * 100) / 100
+        : null;
+    const annualGainPct =
+      firstAnnual && lastAnnual && firstAnnual.netAnnualEur > 0
+        ? Math.round(
+            ((lastAnnual.netAnnualEur - firstAnnual.netAnnualEur) / firstAnnual.netAnnualEur) * 1000
+          ) / 10
+        : null;
+
+    return {
+      hasSpecialMonthly,
+      monthlyPoints,
+      firstMonthly,
+      lastMonthly,
+      monthlyGainEur,
+      monthlyGainPct,
+      annualPoints,
+      firstAnnual,
+      lastAnnual,
+      annualGainEur,
+      annualGainPct,
+    };
+  }, [yearFilteredPayslipSeries, analytics.annualSeries, netTrendExcludeSpecial]);
+
+  const effectiveMonthlyYear =
+    selectedWorkYear !== 'all' ? selectedWorkYear : selectedMonthlyYear;
+  const effectiveTicketYear =
+    selectedWorkYear !== 'all' ? selectedWorkYear : selectedTicketYear;
+
   const filteredMonthlySeries = useMemo(() => {
-    if (selectedMonthlyYear === 'all') return analytics.monthlySeries;
-    return analytics.monthlySeries.filter((m) => m.year === selectedMonthlyYear);
-  }, [analytics.monthlySeries, selectedMonthlyYear]);
+    if (effectiveMonthlyYear === 'all') return analytics.monthlySeries;
+    return analytics.monthlySeries.filter((m) => m.year === effectiveMonthlyYear);
+  }, [analytics.monthlySeries, effectiveMonthlyYear]);
 
   const filteredTicketSeries = useMemo(() => {
     const base =
-      selectedTicketYear === 'all'
+      effectiveTicketYear === 'all'
         ? analytics.monthlySeries
-        : analytics.monthlySeries.filter((m) => m.year === selectedTicketYear);
+        : analytics.monthlySeries.filter((m) => m.year === effectiveTicketYear);
     return base.filter((m) => m.mealVouchersTotalEur > 0 || m.mealVouchersCount > 0 || !m.specialTag);
-  }, [analytics.monthlySeries, selectedTicketYear]);
+  }, [analytics.monthlySeries, effectiveTicketYear]);
 
   const hasAnyTicketData = useMemo(
     () => analytics.monthlySeries.some((m) => m.mealVouchersTotalEur > 0 || m.mealVouchersCount > 0),
@@ -641,8 +891,8 @@ export function WorkCareerView({
         ? Math.round((periodTotalEur / withTickets.length) * 100) / 100
         : 0;
     const targetYear =
-      typeof selectedTicketYear === 'number'
-        ? selectedTicketYear
+      typeof effectiveTicketYear === 'number'
+        ? effectiveTicketYear
         : analytics.monthlySeries[analytics.monthlySeries.length - 1]?.year ||
           new Date().getFullYear();
     const yearRows = analytics.monthlySeries.filter((m) => m.year === targetYear);
@@ -659,7 +909,7 @@ export function WorkCareerView({
       periodCount,
       monthsWithTicketsCount: withTickets.length,
     };
-  }, [filteredTicketSeries, selectedTicketYear, analytics.monthlySeries]);
+  }, [filteredTicketSeries, effectiveTicketYear, analytics.monthlySeries]);
 
   const adjacentInspectingPayslips = useMemo(() => {
     if (!inspectingPayslip) return { prev: null as WorkPayslipEntry | null, next: null as WorkPayslipEntry | null };
@@ -1247,9 +1497,27 @@ export function WorkCareerView({
         title: isTeacherPa
           ? 'Numeri Chiave: Stipendio, Accessori Scuola & Pensione'
           : 'Numeri Chiave: Stipendio, Ticket & Pensione',
-        subtitle: `${formatEur(analytics.currentRalEur)} lordo annuo · ${analytics.totalContributiveYearsToday} anni contributi`,
+        subtitle:
+          selectedWorkYear !== 'all'
+            ? `Anno ${selectedWorkYear} selezionato · ${analytics.totalContributiveYearsToday} anni contributi`
+            : `${formatEur(analytics.currentRalEur)} lordo annuo · ${analytics.totalContributiveYearsToday} anni contributi`,
         icon: <Award className="w-4 h-4" />,
         iconSurfaceClass: 'bg-brand-500/15 text-brand-600 dark:text-brand-400',
+      },
+      crescita_netto: {
+        title: 'Quanto è Aumentato il Tuo Stipendio Netto nel Tempo',
+        subtitle:
+          netGrowthAnalytics.monthlyGainEur !== null && netGrowthAnalytics.monthlyPoints.length >= 2
+            ? `${netGrowthAnalytics.monthlyGainEur >= 0 ? '+' : ''}${formatEur(netGrowthAnalytics.monthlyGainEur, 0)}/mese (${formatPct(netGrowthAnalytics.monthlyGainPct, true)}) dal primo cedolino${selectedWorkYear !== 'all' ? ` · ${selectedWorkYear}` : ''}`
+            : netGrowthAnalytics.annualGainEur !== null && netGrowthAnalytics.annualPoints.length >= 2
+              ? `${netGrowthAnalytics.annualGainEur >= 0 ? '+' : ''}${formatEur(netGrowthAnalytics.annualGainEur, 0)}/anno (${formatPct(netGrowthAnalytics.annualGainPct, true)}) nel tempo`
+              : 'Soldi netti in più in tasca mese dopo mese e anno dopo anno',
+        count:
+          netGrowthMode === 'annual'
+            ? netGrowthAnalytics.annualPoints.length
+            : netGrowthAnalytics.monthlyPoints.length,
+        icon: <TrendingUp className="w-4 h-4" />,
+        iconSurfaceClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
       },
       andamento_mensile: {
         title: isTeacherPa ? 'Andamento Mensile Stipendio NoiPA' : 'Andamento Mensile Stipendio',
@@ -1283,7 +1551,7 @@ export function WorkCareerView({
       crescita_annuale: {
         title: 'Crescita Stipendio Anno per Anno',
         subtitle: 'Come salgono lordo annuo (RAL) e netto',
-        count: analytics.annualSeries.length,
+        count: yearFilteredAnnualSeries.length,
         icon: <TrendingUp className="w-4 h-4" />,
         iconSurfaceClass: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
       },
@@ -1318,17 +1586,22 @@ export function WorkCareerView({
         title: isTeacherPa
           ? 'Archivio Cedolini NoiPA, CU & Storico RAL'
           : 'Archivio Cedolini, CU/CUD & Storico RAL',
-        subtitle: `${holderPayslips.length} buste paga · ${holderOfficialCareerDocs.length} CU/INPS · ${analytics.annualSeries.length} anni carriera`,
+        subtitle: `${yearFilteredPayslipSeries.length} buste paga · ${yearFilteredOfficialCareerDocs.length} CU/INPS · ${yearFilteredAnnualSeries.length} anni carriera`,
         icon: <FileText className="w-4 h-4" />,
         iconSurfaceClass: 'bg-slate-500/15 text-slate-600 dark:text-slate-300',
       },
     }),
     [
       isTeacherPa,
+      selectedWorkYear,
       analytics,
+      netGrowthAnalytics,
+      netGrowthMode,
       filteredMonthlySeries.length,
+      yearFilteredAnnualSeries.length,
       effectiveProfile.targetRetirementAge,
-      holderPayslips.length,
+      yearFilteredPayslipSeries.length,
+      yearFilteredOfficialCareerDocs.length,
     ]
   );
 
@@ -1459,30 +1732,50 @@ export function WorkCareerView({
                 <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/25 bg-emerald-50/60 dark:bg-emerald-500/5 p-3 sm:p-3.5 space-y-1">
                   <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 gap-1">
                     <span className="truncate">
-                      {(() => {
-                        const latestPt =
-                          analytics.monthlySeries[analytics.monthlySeries.length - 1];
-                        if (latestPt?.specialTag === 'Tredicesima' || latestPt?.month === 13) {
-                          return 'Netto (13ª)';
-                        }
-                        if (latestPt?.specialTag === 'Quattordicesima' || latestPt?.month === 14) {
-                          return 'Netto (14ª)';
-                        }
-                        return 'Netto in Banca';
-                      })()}
+                      {scopedYearKpis
+                        ? `Netto Medio ${scopedYearKpis.year}`
+                        : (() => {
+                            const latestPt =
+                              analytics.monthlySeries[analytics.monthlySeries.length - 1];
+                            if (latestPt?.specialTag === 'Tredicesima' || latestPt?.month === 13) {
+                              return 'Netto (13ª)';
+                            }
+                            if (latestPt?.specialTag === 'Quattordicesima' || latestPt?.month === 14) {
+                              return 'Netto (14ª)';
+                            }
+                            return 'Netto in Banca';
+                          })()}
                     </span>
                     <Euro className="w-3.5 h-3.5 shrink-0" />
                   </div>
                   <div className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                    {analytics.latestMonthlyNetEur !== null
-                      ? formatEur(analytics.latestMonthlyNetEur, 2)
-                      : analytics.avgMonthlyNet12mEur !== null
-                        ? formatEur(analytics.avgMonthlyNet12mEur, 0)
-                        : '—'}
+                    {scopedYearKpis
+                      ? scopedYearKpis.avgOrdNet !== null
+                        ? formatEur(scopedYearKpis.avgOrdNet, 2)
+                        : scopedYearKpis.annRow
+                          ? formatEur(scopedYearKpis.annRow.avgMonthlyNetEur, 0)
+                          : '—'
+                      : analytics.latestMonthlyNetEur !== null
+                        ? formatEur(analytics.latestMonthlyNetEur, 2)
+                        : analytics.avgMonthlyNet12mEur !== null
+                          ? formatEur(analytics.avgMonthlyNet12mEur, 0)
+                          : '—'}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1">
                     <span>
-                      {(() => {
+                      {scopedYearKpis ? (
+                        <>
+                          Tot. anno:{' '}
+                          <strong className="font-mono text-slate-800 dark:text-slate-200">
+                            {formatEur(
+                              scopedYearKpis.sumNet > 0
+                                ? scopedYearKpis.sumNet
+                                : scopedYearKpis.annRow?.netAnnualEur,
+                              0
+                            )}
+                          </strong>
+                        </>
+                      ) : (() => {
                         const latestAnnual = [...analytics.annualSeries]
                           .reverse()
                           .find((a) => a.ralEur > 0);
@@ -1510,7 +1803,9 @@ export function WorkCareerView({
                       })()}
                     </span>
                     <span className="font-mono text-emerald-700 dark:text-emerald-300">
-                      {effectiveProfile.mensilitaCount} mens.
+                      {scopedYearKpis
+                        ? `${scopedYearKpis.payslipCount} ced.`
+                        : `${effectiveProfile.mensilitaCount} mens.`}
                     </span>
                   </div>
                 </div>
@@ -1519,51 +1814,70 @@ export function WorkCareerView({
                 {isTeacherPa ? (
                   <div className="rounded-xl border border-teal-200/80 dark:border-teal-500/25 bg-teal-50/60 dark:bg-teal-500/5 p-3 sm:p-3.5 space-y-1">
                     <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-300">
-                      <span className="truncate">Accessori & R.P.D.</span>
+                      <span className="truncate">
+                        {scopedYearKpis ? `Accessori ${scopedYearKpis.year}` : 'Accessori & R.P.D.'}
+                      </span>
                       <GraduationCap className="w-3.5 h-3.5 shrink-0" />
                     </div>
                     <div className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                      {analytics.totalAccessoriScuolaEur > 0
-                        ? formatEur(
-                            analytics.latestAccessoriScuolaEur ??
-                              analytics.currentYearAccessoriScuolaEur,
-                            0
-                          )
-                        : analytics.latestRpdFixedEur
-                          ? `${formatEur(analytics.latestRpdFixedEur, 2)}/m`
-                          : '500 €/a'}
+                      {scopedYearKpis
+                        ? scopedYearKpis.sumAccessoriScuola > 0
+                          ? formatEur(scopedYearKpis.sumAccessoriScuola, 0)
+                          : scopedYearKpis.latestRpd
+                            ? `${formatEur(scopedYearKpis.latestRpd, 2)}/m`
+                            : '500 €/a'
+                        : analytics.totalAccessoriScuolaEur > 0
+                          ? formatEur(
+                              analytics.latestAccessoriScuolaEur ??
+                                analytics.currentYearAccessoriScuolaEur,
+                              0
+                            )
+                          : analytics.latestRpdFixedEur
+                            ? `${formatEur(analytics.latestRpdFixedEur, 2)}/m`
+                            : '500 €/a'}
                     </div>
                     <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1">
                       <span className="truncate">
-                        {analytics.latestRpdFixedEur
-                          ? `R.P.D. ${formatEur(analytics.latestRpdFixedEur, 2)}/m`
+                        {(scopedYearKpis ? scopedYearKpis.latestRpd : analytics.latestRpdFixedEur)
+                          ? `R.P.D. ${formatEur(
+                              scopedYearKpis ? scopedYearKpis.latestRpd : analytics.latestRpdFixedEur,
+                              2
+                            )}/m`
                           : 'FIS · Ore ecc. · Esami'}
                       </span>
                       <span className="font-mono font-semibold text-teal-700 dark:text-teal-300">
-                        {analytics.currentYearAccessoriScuolaEur > 0
-                          ? `Anno ${formatEur(analytics.currentYearAccessoriScuolaEur, 0)}`
-                          : `Carta Doc. ${formatEur(analytics.cartaDocenteAnnualEur, 0)}`}
+                        {scopedYearKpis
+                          ? `Carta Doc. ${formatEur(analytics.cartaDocenteAnnualEur, 0)}`
+                          : analytics.currentYearAccessoriScuolaEur > 0
+                            ? `Anno ${formatEur(analytics.currentYearAccessoriScuolaEur, 0)}`
+                            : `Carta Doc. ${formatEur(analytics.cartaDocenteAnnualEur, 0)}`}
                       </span>
                     </div>
                   </div>
                 ) : (
                   <div className="rounded-xl border border-orange-200/80 dark:border-orange-500/25 bg-orange-50/60 dark:bg-orange-500/5 p-3 sm:p-3.5 space-y-1">
                     <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-orange-700 dark:text-orange-300">
-                      <span className="truncate">Buoni Pasto</span>
+                      <span className="truncate">
+                        {scopedYearKpis ? `Buoni Pasto ${scopedYearKpis.year}` : 'Buoni Pasto'}
+                      </span>
                       <Utensils className="w-3.5 h-3.5 shrink-0" />
                     </div>
                     <div className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                      {analytics.latestMealVouchersEur !== null
-                        ? formatEur(analytics.latestMealVouchersEur, 2)
-                        : '—'}
+                      {scopedYearKpis
+                        ? formatEur(scopedYearKpis.sumTicketsEur, 2)
+                        : analytics.latestMealVouchersEur !== null
+                          ? formatEur(analytics.latestMealVouchersEur, 2)
+                          : '—'}
                     </div>
                     <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1">
                       <span>
-                        {analytics.latestMealVouchersCount && analytics.latestMealVoucherUnitEur
-                          ? `${analytics.latestMealVouchersCount} × ${formatEur(analytics.latestMealVoucherUnitEur, 0)}`
-                          : 'Esenti tasse'}
+                        {scopedYearKpis
+                          ? `${scopedYearKpis.sumTicketsCount} ticket nell’anno`
+                          : analytics.latestMealVouchersCount && analytics.latestMealVoucherUnitEur
+                            ? `${analytics.latestMealVouchersCount} × ${formatEur(analytics.latestMealVoucherUnitEur, 0)}`
+                            : 'Esenti tasse'}
                       </span>
-                      {analytics.currentYearMealVouchersEur > 0 && (
+                      {!scopedYearKpis && analytics.currentYearMealVouchersEur > 0 && (
                         <span className="font-mono font-semibold text-orange-700 dark:text-orange-300">
                           Anno {formatEur(analytics.currentYearMealVouchersEur, 0)}
                         </span>
@@ -1575,24 +1889,50 @@ export function WorkCareerView({
                 {/* KPI 3: RAL & Crescita */}
                 <div className="rounded-xl border border-sky-200/80 dark:border-sky-500/25 bg-sky-50/60 dark:bg-sky-500/5 p-3 sm:p-3.5 space-y-1">
                   <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">
-                    <span className="truncate">{isTeacherPa ? 'Lordo Annuo (MIM)' : 'Lordo Annuo'}</span>
+                    <span className="truncate">
+                      {scopedYearKpis
+                        ? `Lordo Anno ${scopedYearKpis.year}`
+                        : isTeacherPa
+                          ? 'Lordo Annuo (MIM)'
+                          : 'Lordo Annuo'}
+                    </span>
                     <TrendingUp className="w-3.5 h-3.5 shrink-0" />
                   </div>
                   <div className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                    {analytics.currentRalEur > 0 ? formatEur(analytics.currentRalEur, 0) : '—'}
+                    {scopedYearKpis
+                      ? scopedYearKpis.annRow && scopedYearKpis.annRow.ralEur > 0
+                        ? formatEur(scopedYearKpis.annRow.ralEur, 0)
+                        : '—'
+                      : analytics.currentRalEur > 0
+                        ? formatEur(analytics.currentRalEur, 0)
+                        : '—'}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1">
                     <span className="truncate">
-                      {analytics.totalRalGrowthPct !== null
-                        ? `${analytics.totalRalGrowthEur >= 0 ? '+' : ''}${formatEur(analytics.totalRalGrowthEur, 0)} (${formatPct(analytics.totalRalGrowthPct, true)})`
-                        : isTeacherPa
-                          ? 'Stipendio statale'
-                          : 'RAL annua'}
+                      {scopedYearKpis
+                        ? scopedYearKpis.annRow?.yoyRalDeltaEur !== null &&
+                          scopedYearKpis.annRow?.yoyRalDeltaEur !== undefined
+                          ? `${scopedYearKpis.annRow.yoyRalDeltaEur >= 0 ? '+' : ''}${formatEur(scopedYearKpis.annRow.yoyRalDeltaEur, 0)} vs anno prec.`
+                          : `RAL anno ${scopedYearKpis.year}`
+                        : analytics.totalRalGrowthPct !== null
+                          ? `${analytics.totalRalGrowthEur >= 0 ? '+' : ''}${formatEur(analytics.totalRalGrowthEur, 0)} (${formatPct(analytics.totalRalGrowthPct, true)})`
+                          : isTeacherPa
+                            ? 'Stipendio statale'
+                            : 'RAL annua'}
                     </span>
-                    {analytics.ralCagrPct !== null && (
-                      <span className="font-mono text-sky-700 dark:text-sky-300">
-                        {formatPct(analytics.ralCagrPct, true)}/anno
-                      </span>
+                    {scopedYearKpis ? (
+                      scopedYearKpis.annRow?.yoyRalPct !== null &&
+                      scopedYearKpis.annRow?.yoyRalPct !== undefined && (
+                        <span className="font-mono text-sky-700 dark:text-sky-300">
+                          {formatPct(scopedYearKpis.annRow.yoyRalPct, true)}
+                        </span>
+                      )
+                    ) : (
+                      analytics.ralCagrPct !== null && (
+                        <span className="font-mono text-sky-700 dark:text-sky-300">
+                          {formatPct(analytics.ralCagrPct, true)}/anno
+                        </span>
+                      )
                     )}
                   </div>
                 </div>
@@ -1601,13 +1941,15 @@ export function WorkCareerView({
                 <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/60 dark:bg-amber-500/5 p-3 sm:p-3.5 space-y-1">
                   <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
                     <span className="truncate">
-                      {isTeacherPa
-                        ? analytics.inpsContributiveSource === 'documento_inps'
-                          ? 'Anni Stato & TFS'
-                          : 'Anni Ruolo (stima)'
-                        : analytics.inpsContributiveSource === 'documento_inps'
-                          ? 'Anni INPS & TFR'
-                          : 'Anni (stima) & TFR'}
+                      {scopedYearKpis
+                        ? `${isTeacherPa ? 'TFS/TFR' : 'TFR'} ${scopedYearKpis.year}`
+                        : isTeacherPa
+                          ? analytics.inpsContributiveSource === 'documento_inps'
+                            ? 'Anni Stato & TFS'
+                            : 'Anni Ruolo (stima)'
+                          : analytics.inpsContributiveSource === 'documento_inps'
+                            ? 'Anni INPS & TFR'
+                            : 'Anni (stima) & TFR'}
                     </span>
                     <Clock className="w-3.5 h-3.5 shrink-0" />
                   </div>
@@ -1618,7 +1960,10 @@ export function WorkCareerView({
                     </span>
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1">
-                    <span>+{formatEur(analytics.estimatedAnnualTfrEur, 0)}/anno</span>
+                    <span>
+                      +{formatEur(scopedYearKpis ? scopedYearKpis.sumTfrEur : analytics.estimatedAnnualTfrEur, 0)}
+                      {scopedYearKpis ? ` (${scopedYearKpis.year})` : '/anno'}
+                    </span>
                     <span className="font-mono text-amber-700 dark:text-amber-300 truncate">
                       {analytics.latestTfrFundTotalEur !== null
                         ? `${
@@ -1784,6 +2129,305 @@ export function WorkCareerView({
       );
     }
 
+    if (id === 'crescita_netto') {
+      const effectiveMode: 'monthly' | 'annual' =
+        netGrowthMode === 'monthly' &&
+        netGrowthAnalytics.monthlyPoints.length < 2 &&
+        netGrowthAnalytics.annualPoints.length >= 2
+          ? 'annual'
+          : netGrowthMode;
+      const isAnnual = effectiveMode === 'annual';
+      const firstPt = isAnnual ? netGrowthAnalytics.firstAnnual : netGrowthAnalytics.firstMonthly;
+      const lastPt = isAnnual ? netGrowthAnalytics.lastAnnual : netGrowthAnalytics.lastMonthly;
+      const gainEur = isAnnual ? netGrowthAnalytics.annualGainEur : netGrowthAnalytics.monthlyGainEur;
+      const gainPct = isAnnual ? netGrowthAnalytics.annualGainPct : netGrowthAnalytics.monthlyGainPct;
+      const startVal = isAnnual
+        ? netGrowthAnalytics.firstAnnual?.netAnnualEur ?? null
+        : netGrowthAnalytics.firstMonthly?.netPayEur ?? null;
+      const endVal = isAnnual
+        ? netGrowthAnalytics.lastAnnual?.netAnnualEur ?? null
+        : netGrowthAnalytics.lastMonthly?.netPayEur ?? null;
+      const chartData = isAnnual
+        ? netGrowthAnalytics.annualPoints.map((a) => ({
+            xLabel: a.yearLabel,
+            netValue: a.netAnnualEur,
+            tooltipTitle: `Anno ${a.year}`,
+            deltaFromStartEur: a.deltaFromStartEur,
+            deltaPct: a.cumulativeNetPct,
+          }))
+        : netGrowthAnalytics.monthlyPoints.map((m) => ({
+            xLabel: m.shortLabel,
+            netValue: m.netPayEur,
+            tooltipTitle: m.label,
+            deltaFromStartEur: m.deltaFromStartEur,
+            deltaPct: m.deltaFromStartPct,
+          }));
+
+      return (
+        <section
+          key={id}
+          ref={getSectionRef(id)}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs dark:shadow-none overflow-hidden"
+        >
+          {renderSectionHeader(
+            id,
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {effectiveMode === 'monthly' && netGrowthAnalytics.hasSpecialMonthly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setNetTrendExcludeSpecial((prev) => !prev);
+                  }}
+                  className={`min-h-[38px] sm:min-h-[30px] px-2.5 py-1 rounded-xl sm:rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                    netTrendExcludeSpecial
+                      ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                  title="Esclude 13ª e 14ª dal grafico mensile così vedi solo i mesi normali"
+                >
+                  {netTrendExcludeSpecial ? 'Solo mesi normali' : 'Incl. 13ª/14ª'}
+                </button>
+              )}
+              <div className="inline-flex rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 p-1 sm:p-0.5 text-[11px] gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setNetGrowthMode('monthly');
+                  }}
+                  className={`min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-lg sm:rounded-md font-semibold transition-colors ${
+                    effectiveMode === 'monthly'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Mensile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setNetGrowthMode('annual');
+                  }}
+                  className={`min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-lg sm:rounded-md font-semibold transition-colors ${
+                    effectiveMode === 'annual'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Annuo
+                </button>
+              </div>
+            </div>
+          )}
+          {!collapsed && (
+            <div className="p-3.5 sm:p-4 space-y-3.5">
+              {chartData.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2.5">
+                  <TrendingUp className="w-7 h-7 mx-auto text-emerald-500" />
+                  <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    {selectedWorkYear !== 'all'
+                      ? `Nessun cedolino nel ${selectedWorkYear} per mostrare la crescita mensile.`
+                      : 'Carica almeno due cedolini PDF o due CU per vedere quanto è aumentato il tuo stipendio netto nel tempo.'}
+                  </p>
+                  {selectedWorkYear !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectGlobalWorkYear('all')}
+                      className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-semibold"
+                    >
+                      Vedi tutta la storia
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* 3 Plain-Language KPI Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 space-y-0.5">
+                      <div className="text-[10px] uppercase tracking-wide font-semibold text-slate-500 dark:text-slate-400">
+                        All’inizio (Partenza)
+                      </div>
+                      <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                        {formatEur(startVal, isAnnual ? 0 : 2)}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {isAnnual
+                          ? firstPt
+                            ? `Anno ${(firstPt as (typeof netGrowthAnalytics.annualPoints)[number]).year}`
+                            : 'Primo anno'
+                          : firstPt
+                            ? (firstPt as (typeof netGrowthAnalytics.monthlyPoints)[number]).label
+                            : 'Primo cedolino'}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-sky-200/80 dark:border-sky-500/25 bg-sky-50/60 dark:bg-sky-500/5 p-3 space-y-0.5">
+                      <div className="text-[10px] uppercase tracking-wide font-semibold text-sky-700 dark:text-sky-300">
+                        {isAnnual ? 'Ultimo Anno' : 'Ultimo Mese'}
+                      </div>
+                      <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                        {formatEur(endVal, isAnnual ? 0 : 2)}
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                        {isAnnual
+                          ? lastPt
+                            ? `Anno ${(lastPt as (typeof netGrowthAnalytics.annualPoints)[number]).year}`
+                            : 'Ultimo anno'
+                          : lastPt
+                            ? (lastPt as (typeof netGrowthAnalytics.monthlyPoints)[number]).label
+                            : 'Ultimo cedolino'}
+                      </div>
+                    </div>
+
+                    <div
+                      className={`rounded-xl border p-3 space-y-0.5 ${
+                        (gainEur ?? 0) >= 0
+                          ? 'border-emerald-200/80 dark:border-emerald-500/25 bg-emerald-50/60 dark:bg-emerald-500/5'
+                          : 'border-rose-200/80 dark:border-rose-500/25 bg-rose-50/60 dark:bg-rose-500/5'
+                      }`}
+                    >
+                      <div
+                        className={`text-[10px] uppercase tracking-wide font-semibold ${
+                          (gainEur ?? 0) >= 0
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : 'text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {isAnnual ? 'Aumento Netto Annuo' : 'Aumento Netto Mensile'}
+                      </div>
+                      <div
+                        className={`text-base sm:text-lg font-bold font-mono tabular-nums ${
+                          (gainEur ?? 0) >= 0
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : 'text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {gainEur !== null
+                          ? `${gainEur >= 0 ? '+' : ''}${formatEur(gainEur, isAnnual ? 0 : 2)}`
+                          : '—'}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400 flex items-center justify-between gap-2">
+                        <span>
+                          {gainPct !== null ? formatPct(gainPct, true) : 'Serve almeno 2 dati'}
+                        </span>
+                        {!isAnnual &&
+                          netGrowthAnalytics.annualGainEur !== null &&
+                          netGrowthAnalytics.annualPoints.length >= 2 && (
+                            <span className="text-[10px] text-emerald-700 dark:text-emerald-300 truncate">
+                              Annuo: {netGrowthAnalytics.annualGainEur >= 0 ? '+' : ''}
+                              {formatEur(netGrowthAnalytics.annualGainEur, 0)}
+                            </span>
+                          )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {selectedWorkYear !== 'all' && !isAnnual && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-50/80 dark:bg-brand-500/10 border border-brand-200/80 dark:border-brand-500/25 px-3 py-2 text-[11px] text-brand-900 dark:text-brand-200">
+                      <span>
+                        Stai vedendo solo l’andamento dentro il <strong>{selectedWorkYear}</strong>.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectGlobalWorkYear('all')}
+                        className="font-semibold underline underline-offset-2 hover:text-brand-700 dark:hover:text-brand-100"
+                      >
+                        Vedi tutta la storia
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Net Growth AreaChart */}
+                  <div className="h-[240px] sm:h-[290px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart
+                        data={chartData}
+                        margin={{ top: 12, right: 10, left: 0, bottom: 8 }}
+                      >
+                        <defs>
+                          <linearGradient id="netGrowthAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.34} />
+                            <stop offset="95%" stopColor="#10b981" stopOpacity={0.03} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
+                        <XAxis
+                          dataKey="xLabel"
+                          minTickGap={14}
+                          tick={{ fontSize: 10, fill: '#94a3b8' }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          domain={['auto', 'auto']}
+                          tick={{ fontSize: 10, fill: '#94a3b8' }}
+                          axisLine={false}
+                          tickLine={false}
+                          tickFormatter={(v) =>
+                            isAnnual
+                              ? `€${Math.round(Number(v) / 1000)}k`
+                              : `€${Math.round(Number(v))}`
+                          }
+                          width={50}
+                        />
+                        {startVal !== null && (
+                          <ReferenceLine
+                            y={startVal}
+                            stroke="#64748b"
+                            strokeDasharray="4 4"
+                            label={{
+                              value: `Partenza ${formatEur(startVal, 0)}`,
+                              position: 'insideTopLeft',
+                              fill: '#94a3b8',
+                              fontSize: 10,
+                            }}
+                          />
+                        )}
+                        <Tooltip
+                          contentStyle={tooltipContentStyle}
+                          formatter={(value) => [
+                            formatEur(Number(value), isAnnual ? 0 : 2),
+                            isAnnual ? 'Netto Annuo in banca' : 'Netto in banca',
+                          ]}
+                          labelFormatter={(_lbl, payload) => {
+                            const row = payload?.[0]?.payload as
+                              | (typeof chartData)[number]
+                              | undefined;
+                            if (!row) return '';
+                            const dEur = row.deltaFromStartEur ?? 0;
+                            const dPct = row.deltaPct ?? 0;
+                            return `${row.tooltipTitle} · ${dEur >= 0 ? '+' : ''}${formatEur(dEur, isAnnual ? 0 : 2)} (${formatPct(dPct, true)} vs inizio)`;
+                          }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="netValue"
+                          stroke="#10b981"
+                          strokeWidth={2.5}
+                          fill="url(#netGrowthAreaGrad)"
+                          dot={{ r: 3.5, fill: '#10b981', strokeWidth: 0 }}
+                          activeDot={{ r: 5.5, fill: '#10b981', stroke: '#ffffff', strokeWidth: 2 }}
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 bg-slate-50/80 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 rounded-xl px-3.5 py-2 leading-relaxed">
+                    <strong>Come leggerlo in 2 secondi:</strong> la linea grigia tratteggiata è lo
+                    stipendio netto che prendevi all’inizio. Ogni volta che la curva verde sta sopra
+                    quella riga, stai portando a casa più soldi veri in banca rispetto al punto di
+                    partenza.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </section>
+      );
+    }
+
     if (id === 'andamento_mensile') {
       return (
         <section
@@ -1796,13 +2440,13 @@ export function WorkCareerView({
             availableMonthlyYears.length > 0 && (
               <select
                 aria-label="Filtra anno andamento mensile"
-                value={selectedMonthlyYear}
+                value={effectiveMonthlyYear}
                 onChange={(e) =>
-                  setSelectedMonthlyYear(
+                  handleSelectGlobalWorkYear(
                     e.target.value === 'all' ? 'all' : Number(e.target.value)
                   )
                 }
-                className="min-h-[40px] sm:min-h-[34px] text-xs px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
+                className="min-h-[40px] sm:min-h-[34px] text-base sm:text-xs px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
               >
                 <option value="all">Tutti gli anni ({analytics.monthlySeries.length})</option>
                 {availableMonthlyYears.map((yr) => (
@@ -2004,13 +2648,13 @@ export function WorkCareerView({
             availableMonthlyYears.length > 0 && (
               <select
                 aria-label="Filtra anno buoni pasto"
-                value={selectedTicketYear}
+                value={effectiveTicketYear}
                 onChange={(e) =>
-                  setSelectedTicketYear(
+                  handleSelectGlobalWorkYear(
                     e.target.value === 'all' ? 'all' : Number(e.target.value)
                   )
                 }
-                className="min-h-[40px] sm:min-h-[34px] text-xs px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
+                className="min-h-[40px] sm:min-h-[34px] text-base sm:text-xs px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
               >
                 <option value="all">Tutti gli anni ({allTicketChartCount})</option>
                 {availableMonthlyYears.map((yr) => (
@@ -2087,7 +2731,7 @@ export function WorkCareerView({
 
                     <div className="rounded-xl border border-violet-200/80 dark:border-violet-500/25 bg-violet-50/60 dark:bg-violet-500/5 p-3">
                       <div className="text-[10px] uppercase tracking-wide font-semibold text-violet-700 dark:text-violet-300">
-                        {selectedTicketYear === 'all' ? 'Totale Storico' : `Periodo ${selectedTicketYear}`}
+                        {effectiveTicketYear === 'all' ? 'Totale Storico' : `Periodo ${effectiveTicketYear}`}
                       </div>
                       <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
                         {formatEur(ticketDisplayStats.periodTotalEur, 2)}
@@ -2284,8 +2928,8 @@ export function WorkCareerView({
 
     if (id === 'scuola_compensi') {
       const targetYear =
-        typeof selectedMonthlyYear === 'number'
-          ? selectedMonthlyYear
+        typeof effectiveMonthlyYear === 'number'
+          ? effectiveMonthlyYear
           : analytics.monthlySeries[analytics.monthlySeries.length - 1]?.year ||
             new Date().getFullYear();
       const seriesWithRpdOrAccessori = filteredMonthlySeries;
@@ -2300,13 +2944,13 @@ export function WorkCareerView({
             availableMonthlyYears.length > 0 && (
               <select
                 aria-label="Filtra anno compensi scuola"
-                value={selectedMonthlyYear}
+                value={effectiveMonthlyYear}
                 onChange={(e) =>
-                  setSelectedMonthlyYear(
+                  handleSelectGlobalWorkYear(
                     e.target.value === 'all' ? 'all' : Number(e.target.value)
                   )
                 }
-                className="min-h-[40px] sm:min-h-[34px] text-xs px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
+                className="min-h-[40px] sm:min-h-[34px] text-base sm:text-xs px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-mono"
               >
                 <option value="all">Tutti gli anni ({analytics.monthlySeries.length})</option>
                 {availableMonthlyYears.map((yr) => (
@@ -2339,7 +2983,12 @@ export function WorkCareerView({
                     Accessori Anno {targetYear}
                   </div>
                   <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                    {formatEur(analytics.currentYearAccessoriScuolaEur, 2)}
+                    {formatEur(
+                      typeof effectiveMonthlyYear === 'number' && scopedYearKpis
+                        ? scopedYearKpis.sumAccessoriScuola
+                        : analytics.currentYearAccessoriScuolaEur,
+                      2
+                    )}
                   </div>
                   <div className="text-[10px] text-slate-500 dark:text-slate-400">
                     FIS, ore eccedenti, esami, arretrati CCNL
@@ -2587,7 +3236,19 @@ export function WorkCareerView({
 
                   {/* Mobile Year Cards */}
                   <div className="md:hidden space-y-2.5">
-                    {[...analytics.annualSeries].reverse().map((row) => (
+                    {yearFilteredAnnualSeries.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                        Nessun riepilogo annuale per il {selectedWorkYear}.{' '}
+                        <button
+                          type="button"
+                          onClick={() => handleSelectGlobalWorkYear('all')}
+                          className="font-semibold text-brand-600 dark:text-brand-400 underline underline-offset-2"
+                        >
+                          Mostra tutti gli anni
+                        </button>
+                      </div>
+                    ) : (
+                      [...yearFilteredAnnualSeries].reverse().map((row) => (
                       <div
                         key={row.year}
                         className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3 space-y-2"
@@ -2662,7 +3323,8 @@ export function WorkCareerView({
                           </div>
                         </div>
                       </div>
-                    ))}
+                      ))
+                    )}
                   </div>
 
                   {/* Desktop Table */}
@@ -2685,7 +3347,7 @@ export function WorkCareerView({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                        {analytics.annualSeries.map((row) => (
+                        {yearFilteredAnnualSeries.map((row) => (
                           <tr key={row.year} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                             <td className="py-2 pr-3 font-mono font-semibold text-slate-900 dark:text-slate-100">
                               {row.year}
@@ -3632,7 +4294,7 @@ export function WorkCareerView({
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              Cedolini ({holderPayslips.length})
+              Cedolini ({yearFilteredPayslipSeries.length})
             </button>
             <button
               type="button"
@@ -3643,7 +4305,7 @@ export function WorkCareerView({
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              CU & Documenti ({holderOfficialCareerDocs.length})
+              CU & Documenti ({yearFilteredOfficialCareerDocs.length})
             </button>
             <button
               type="button"
@@ -3654,7 +4316,7 @@ export function WorkCareerView({
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              RAL ({analytics.annualSeries.length})
+              RAL ({yearFilteredAnnualSeries.length})
             </button>
           </div>
         )}
@@ -3703,11 +4365,50 @@ export function WorkCareerView({
                     )}
                   </div>
                 </div>
+              ) : sortedFilteredPayslipSeries.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2.5">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Nessuna busta paga trovata per l’anno <strong>{selectedWorkYear}</strong>.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGlobalWorkYear('all')}
+                    className="min-h-[40px] sm:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-semibold"
+                  >
+                    Mostra tutti gli anni
+                  </button>
+                </div>
               ) : (
                 <>
+                  {/* Cedolini Toolbar: Count + Split Sort Control */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-0.5">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {sortedFilteredPayslipSeries.length}{' '}
+                      {sortedFilteredPayslipSeries.length === 1 ? 'cedolino' : 'cedolini'}
+                      {selectedWorkYear !== 'all' ? ` · Anno ${selectedWorkYear}` : ''}
+                    </span>
+                    <SplitSortControl
+                      value={payslipSort.key}
+                      direction={payslipSort.dir}
+                      options={WORK_PAYSLIP_SORT_OPTIONS}
+                      ariaLabel="Ordina cedolini"
+                      directionAriaLabel="Inverti ordine cedolini"
+                      onChangeKey={(nextKey) => {
+                        const opt = WORK_PAYSLIP_SORT_OPTIONS.find((o) => o.key === nextKey);
+                        setPayslipSort({ key: nextKey, dir: opt?.defaultDir ?? 'desc' });
+                      }}
+                      onToggleDirection={() =>
+                        setPayslipSort((prev) => ({
+                          ...prev,
+                          dir: prev.dir === 'asc' ? 'desc' : 'asc',
+                        }))
+                      }
+                    />
+                  </div>
+
                   {/* Mobile Payslip Touch Cards */}
                   <div className="md:hidden space-y-2.5">
-                    {[...analytics.monthlySeries].reverse().map((m) => {
+                    {sortedFilteredPayslipSeries.map((m) => {
                       const raw = holderPayslips.find((p) => p.id === m.entryId);
                       if (!raw) return null;
                       const itemCount = raw.lineItems?.length || 0;
@@ -3876,11 +4577,61 @@ export function WorkCareerView({
                     <table className="w-full text-xs border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                          <th className="text-left py-2 pr-3">Periodo</th>
+                          <th className="text-left py-2 pr-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setPayslipSort((prev) =>
+                                  prev.key === 'period'
+                                    ? { key: 'period', dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+                                    : { key: 'period', dir: 'desc' }
+                                );
+                              }}
+                              className={`inline-flex items-center gap-1 uppercase hover:text-slate-900 dark:hover:text-slate-100 ${
+                                payslipSort.key === 'period'
+                                  ? 'text-brand-600 dark:text-brand-400 font-bold'
+                                  : ''
+                              }`}
+                            >
+                              <span>Periodo</span>
+                              {payslipSort.key === 'period' &&
+                                (payslipSort.dir === 'asc' ? (
+                                  <ArrowUp className="w-3 h-3" />
+                                ) : (
+                                  <ArrowDown className="w-3 h-3" />
+                                ))}
+                            </button>
+                          </th>
                           <th className="text-left py-2 px-2">
                             {isTeacherPa ? 'Ente / Scuola' : 'Azienda'}
                           </th>
-                          <th className="text-right py-2 px-2">Netto</th>
+                          <th className="text-right py-2 px-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setPayslipSort((prev) =>
+                                  prev.key === 'net_pay'
+                                    ? { key: 'net_pay', dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+                                    : { key: 'net_pay', dir: 'desc' }
+                                );
+                              }}
+                              className={`inline-flex items-center justify-end gap-1 uppercase hover:text-slate-900 dark:hover:text-slate-100 ml-auto ${
+                                payslipSort.key === 'net_pay'
+                                  ? 'text-brand-600 dark:text-brand-400 font-bold'
+                                  : ''
+                              }`}
+                            >
+                              <span>Netto</span>
+                              {payslipSort.key === 'net_pay' &&
+                                (payslipSort.dir === 'asc' ? (
+                                  <ArrowUp className="w-3 h-3" />
+                                ) : (
+                                  <ArrowDown className="w-3 h-3" />
+                                ))}
+                            </button>
+                          </th>
                           <th className="text-right py-2 px-2">
                             {isTeacherPa ? 'Accessori / RPD' : 'Buoni Pasto'}
                           </th>
@@ -3896,7 +4647,7 @@ export function WorkCareerView({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                        {[...analytics.monthlySeries].reverse().map((m) => {
+                        {sortedFilteredPayslipSeries.map((m) => {
                           const raw = holderPayslips.find((p) => p.id === m.entryId);
                           if (!raw) return null;
                           const itemCount = raw.lineItems?.length || 0;
@@ -4035,13 +4786,22 @@ export function WorkCareerView({
                 </>
               )
             ) : dataTab === 'cu_docs' ? (
-              holderOfficialCareerDocs.length === 0 ? (
+              yearFilteredOfficialCareerDocs.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2.5">
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Nessuna Certificazione Unica (CU/CUD), Estratto Conto INPS o Prospetto Fondo
-                    caricato per {formatCedolinoHolderLabel(activeHolder)}.
+                    {holderOfficialCareerDocs.length > 0 && selectedWorkYear !== 'all'
+                      ? `Nessun documento CU / INPS / Fondo trovato per l’anno ${selectedWorkYear}.`
+                      : `Nessuna Certificazione Unica (CU/CUD), Estratto Conto INPS o Prospetto Fondo caricato per ${formatCedolinoHolderLabel(activeHolder)}.`}
                   </p>
-                  {!readOnly && onUploadOfficialCareerDocument ? (
+                  {holderOfficialCareerDocs.length > 0 && selectedWorkYear !== 'all' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectGlobalWorkYear('all')}
+                      className="min-h-[40px] sm:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-semibold"
+                    >
+                      Mostra tutti gli anni
+                    </button>
+                  ) : !readOnly && onUploadOfficialCareerDocument ? (
                     <button
                       type="button"
                       disabled={uploadingOfficialDocs}
@@ -4066,7 +4826,7 @@ export function WorkCareerView({
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {holderOfficialCareerDocs.map((doc) => {
+                  {yearFilteredOfficialCareerDocs.map((doc) => {
                     const kind = getOfficialCareerDocKind(doc);
                     const isCu = kind === 'cu_cud';
                     const isInps = kind === 'inps_estratto';
@@ -4246,28 +5006,39 @@ export function WorkCareerView({
                   })}
                 </div>
               )
-            ) : analytics.annualSeries.length === 0 ? (
+            ) : yearFilteredAnnualSeries.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2.5">
                 <p className="text-xs text-slate-600 dark:text-slate-400">
-                  Nessun anno di RAL ancora calcolato. Carica i tuoi cedolini PDF, una
-                  Certificazione Unica (CU) o l’Estratto Conto INPS: la RAL annua viene ricavata in
-                  automatico senza inserimenti manuali.
+                  {analytics.annualSeries.length > 0 && selectedWorkYear !== 'all'
+                    ? `Nessun dato RAL trovato per l’anno ${selectedWorkYear}.`
+                    : 'Nessun anno di RAL ancora calcolato. Carica i tuoi cedolini PDF, una Certificazione Unica (CU) o l’Estratto Conto INPS: la RAL annua viene ricavata in automatico senza inserimenti manuali.'}
                 </p>
-                {!readOnly && onUploadOfficialCareerDocument && (
+                {analytics.annualSeries.length > 0 && selectedWorkYear !== 'all' ? (
                   <button
                     type="button"
-                    disabled={uploadingOfficialDocs}
-                    onClick={triggerOfficialCareerFilePicker}
-                    className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
+                    onClick={() => handleSelectGlobalWorkYear('all')}
+                    className="min-h-[40px] sm:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-semibold"
                   >
-                    <FileUp className="w-3.5 h-3.5 shrink-0" />
-                    <span>Carica PDF (Cedolino / CU / INPS)</span>
+                    Mostra tutti gli anni
                   </button>
+                ) : (
+                  !readOnly &&
+                  onUploadOfficialCareerDocument && (
+                    <button
+                      type="button"
+                      disabled={uploadingOfficialDocs}
+                      onClick={triggerOfficialCareerFilePicker}
+                      className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold"
+                    >
+                      <FileUp className="w-3.5 h-3.5 shrink-0" />
+                      <span>Carica PDF (Cedolino / CU / INPS)</span>
+                    </button>
+                  )
                 )}
               </div>
             ) : (
               <div className="space-y-2">
-                {[...analytics.annualSeries]
+                {[...yearFilteredAnnualSeries]
                   .sort((a, b) => b.year - a.year)
                   .map((row) => {
                     const sourceBadge =
@@ -4573,6 +5344,48 @@ export function WorkCareerView({
           )}
         </div>
       </div>
+
+      {/* Global Page-Wide Year Filter Bar */}
+      {availableWorkYears.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 shadow-xs dark:shadow-none">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 shrink-0 pr-1">
+            <Calendar className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+            <span>Anno:</span>
+          </div>
+          <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            <button
+              type="button"
+              onClick={() => handleSelectGlobalWorkYear('all')}
+              className={`min-h-[38px] sm:min-h-[32px] px-3 py-1 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                selectedWorkYear === 'all'
+                  ? 'bg-brand-600 text-white dark:bg-brand-500 shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+              }`}
+            >
+              Tutti gli anni
+            </button>
+            {availableWorkYears.map((yr) => (
+              <button
+                key={yr}
+                type="button"
+                onClick={() => handleSelectGlobalWorkYear(yr)}
+                className={`min-h-[38px] sm:min-h-[32px] px-3 py-1 rounded-xl sm:rounded-lg text-xs font-mono font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  selectedWorkYear === yr
+                    ? 'bg-brand-600 text-white dark:bg-brand-500 shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+                }`}
+              >
+                {yr}
+              </button>
+            ))}
+          </div>
+          {selectedWorkYear !== 'all' && (
+            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg bg-brand-50 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300 shrink-0">
+              Filtro pagina attivo: {selectedWorkYear}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Vault Locked Callout when encrypted PDFs await automatic catch-up sync */}
       {!readOnly &&

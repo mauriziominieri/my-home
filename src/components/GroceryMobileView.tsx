@@ -36,6 +36,7 @@ import type {
 } from './GroceryView';
 import { GroceryProductArt } from './GroceryProductArt';
 import { SortState } from './SortableHeader';
+import { SplitSortControl } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
 type MobileGroceryLayoutMode = 'grid' | 'list';
@@ -2225,48 +2226,21 @@ export function GroceryMobileView({
           )}
         </div>
 
-        <div
-          className="col-span-2 min-w-0 inline-flex items-stretch rounded-xl border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 overflow-hidden"
-          role="group"
-          aria-label="Ordinamento prodotti"
-        >
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setActivePicker('sort');
-            }}
-            aria-label="Scegli criterio ordinamento"
-            className="flex-1 min-w-0 min-h-[44px] pl-2.5 pr-1.5 text-slate-800 dark:text-slate-200 text-[12.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap active:bg-slate-100 dark:active:bg-slate-800 transition-colors"
-          >
-            <span className="truncate">{activeSortCriterion.shortLabel}</span>
-            <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60 ml-auto" />
-          </button>
-          <span className="w-px bg-slate-200 dark:bg-slate-800 my-2" aria-hidden="true" />
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              onSetSort({
-                key: sort.key,
-                dir: sort.dir === 'asc' ? 'desc' : 'asc',
-              });
-            }}
-            aria-label={
-              sort.dir === 'asc'
-                ? 'Ordine crescente, tocca per invertire'
-                : 'Ordine decrescente, tocca per invertire'
-            }
-            title={sort.dir === 'asc' ? activeSortCriterion.ascLabel : activeSortCriterion.descLabel}
-            className="min-w-[34px] min-h-[44px] inline-flex items-center justify-center text-sky-700 dark:text-sky-300 hover:bg-slate-50 dark:hover:bg-slate-800/70 active:scale-95 transition-all shrink-0"
-          >
-            {sort.dir === 'asc' ? (
-              <ArrowUp className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <ArrowDown className="w-3.5 h-3.5 shrink-0" />
-            )}
-          </button>
-        </div>
+        <SplitSortControl
+          value={sort.key}
+          direction={sort.dir}
+          options={MOBILE_SORT_CRITERIA}
+          onOpenOptions={() => setActivePicker('sort')}
+          onChangeKey={(key, defaultDir) => onSetSort({ key, dir: defaultDir })}
+          onToggleDirection={() =>
+            onSetSort({
+              key: sort.key,
+              dir: sort.dir === 'asc' ? 'desc' : 'asc',
+            })
+          }
+          ariaLabel="Scegli criterio ordinamento"
+          className="col-span-2 w-full"
+        />
       </div>
 
       {/* Escape hatch only if desktop "onlyShoppingList" mode was left enabled */}

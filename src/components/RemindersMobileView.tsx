@@ -102,7 +102,7 @@ export interface ReminderUndoToast {
   previous: HomeReminderRecord;
 }
 
-const MOBILE_SORT_OPTIONS: Array<{
+export const REMINDER_SORT_OPTIONS: Array<{
   key: ReminderMobileSortKey;
   shortLabel: string;
   label: string;
@@ -171,6 +171,8 @@ interface RemindersMobileViewProps {
   onDismissNotice: () => void;
   filterCategory: ReminderFilterTab;
   onChangeFilterCategory: (next: ReminderFilterTab) => void;
+  sort: ReminderMobileSortState;
+  onChangeSort: React.Dispatch<React.SetStateAction<ReminderMobileSortState>>;
   onSignIn?: () => void;
   onOpenCar?: () => void;
   onOpenDocuments?: () => void;
@@ -226,6 +228,8 @@ export function RemindersMobileView({
   onDismissNotice,
   filterCategory,
   onChangeFilterCategory,
+  sort,
+  onChangeSort: setSort,
   onSignIn,
   onOpenCar,
   onOpenDocuments,
@@ -257,10 +261,6 @@ export function RemindersMobileView({
   onVerifyWhatsappBot,
   onClearWhatsappBotAlert,
 }: RemindersMobileViewProps) {
-  const [sort, setSort] = useState<ReminderMobileSortState>({
-    key: 'urgency',
-    dir: 'asc',
-  });
   const [openAttachmentsIds, setOpenAttachmentsIds] = useState<Record<string, boolean>>({});
   const [activePicker, setActivePicker] = useState<'category' | 'sort' | 'presets' | null>(null);
   const [presetGroupFilter, setPresetGroupFilter] = useState<'all' | ReminderPresetGroup>('all');
@@ -823,21 +823,31 @@ export function RemindersMobileView({
     }
 
     const dirMult = sort.dir === 'asc' ? 1 : -1;
+    const nowSortMs = Date.now();
+    const getDueSortMs = (entry: EnrichedReminderEntry) => {
+      if (entry.reminder.isQuick && typeof entry.reminder.targetAtMs === 'number') {
+        return entry.reminder.targetAtMs;
+      }
+      return nowSortMs + entry.lifecycle.remainingDays * 86_400_000;
+    };
+
     return [...filtered].sort((a, b) => {
       if (sort.key === 'urgency') {
         if (a.reminder.completed !== b.reminder.completed) {
-          return a.reminder.completed ? -1 : 1;
+          return a.reminder.completed ? 1 : -1;
         }
+        const rank = (x: EnrichedReminderEntry) =>
+          x.lifecycle.isOverdue || Boolean(x.lifecycle.isQuickTriggered)
+            ? 2
+            : x.lifecycle.isInWarningWindow
+              ? 1
+              : 0;
+        const rDiff = rank(a) - rank(b);
+        if (rDiff !== 0) return rDiff;
         return b.lifecycle.remainingDays - a.lifecycle.remainingDays;
       }
       if (sort.key === 'due_date') {
-        const aVal = a.reminder.isQuick && a.reminder.targetAtMs
-          ? a.reminder.targetAtMs
-          : a.lifecycle.remainingDays * 86_400_000;
-        const bVal = b.reminder.isQuick && b.reminder.targetAtMs
-          ? b.reminder.targetAtMs
-          : b.lifecycle.remainingDays * 86_400_000;
-        return (aVal - bVal) * dirMult;
+        return (getDueSortMs(a) - getDueSortMs(b)) * dirMult;
       }
       if (sort.key === 'progress') {
         return (a.lifecycle.effectiveProgressPct - b.lifecycle.effectiveProgressPct) * dirMult;
@@ -932,7 +942,7 @@ export function RemindersMobileView({
   }, [filterCategory]);
 
   const activeSortOption =
-    MOBILE_SORT_OPTIONS.find((o) => o.key === sort.key) ?? MOBILE_SORT_OPTIONS[0];
+    REMINDER_SORT_OPTIONS.find((o) => o.key === sort.key) ?? REMINDER_SORT_OPTIONS[0];
 
   // ==================== PORTALED BOTTOM THUMB DOCK ====================
   const bottomDockPortalNode = (
@@ -1669,7 +1679,7 @@ export function RemindersMobileView({
             </>
           ) : activePicker === 'sort' ? (
             <div className="space-y-1.5">
-              {MOBILE_SORT_OPTIONS.map((opt) => {
+              {REMINDER_SORT_OPTIONS.map((opt) => {
                 const active = sort.key === opt.key;
                 const effectiveDir = active ? sort.dir : opt.defaultDir;
                 const dirLabel = effectiveDir === 'asc' ? opt.ascLabel : opt.descLabel;

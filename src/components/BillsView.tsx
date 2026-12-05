@@ -94,8 +94,39 @@ import {
   SortState,
   toggleSort,
 } from './SortableHeader';
+import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { doc } from 'firebase/firestore';
 import { auth, db, trackedGetDoc as getDoc } from '../firebase';
+
+export type AllBillsSortKey =
+  | 'date_desc'
+  | 'date_asc'
+  | 'amount_desc'
+  | 'amount_asc'
+  | 'name_asc'
+  | 'name_desc';
+export type AllBillsSortField = 'date' | 'amount' | 'name';
+
+export function allBillsSortToParts(sort: AllBillsSortKey): {
+  key: AllBillsSortField;
+  dir: SplitSortDirection;
+} {
+  if (sort === 'date_asc') return { key: 'date', dir: 'asc' };
+  if (sort === 'amount_desc') return { key: 'amount', dir: 'desc' };
+  if (sort === 'amount_asc') return { key: 'amount', dir: 'asc' };
+  if (sort === 'name_asc') return { key: 'name', dir: 'asc' };
+  if (sort === 'name_desc') return { key: 'name', dir: 'desc' };
+  return { key: 'date', dir: 'desc' };
+}
+
+export function partsToAllBillsSort(
+  key: AllBillsSortField,
+  dir: SplitSortDirection
+): AllBillsSortKey {
+  if (key === 'amount') return dir === 'asc' ? 'amount_asc' : 'amount_desc';
+  if (key === 'name') return dir === 'asc' ? 'name_asc' : 'name_desc';
+  return dir === 'asc' ? 'date_asc' : 'date_desc';
+}
 
 interface BillsViewProps {
   readings: EnergyReading[];
@@ -103,6 +134,7 @@ interface BillsViewProps {
   waterBills?: WaterBillRecord[];
   tariBills?: TariBillRecord[];
   gsePayments?: GsePaymentRecord[];
+  ownerUid?: string | null;
   readOnly?: boolean;
   isGmailConnected?: boolean;
   onSignIn?: () => void;
@@ -244,6 +276,7 @@ export function BillsView({
   waterBills: propWaterBills,
   tariBills: propTariBills = [],
   gsePayments: propGsePayments = [],
+  ownerUid = null,
   readOnly = false,
   isGmailConnected = false,
   onSignIn,
@@ -266,9 +299,7 @@ export function BillsView({
   const [utilityTab, setUtilityTab] = useState<UtilityTab>('tutte');
   const [searchQuery, setSearchQuery] = useState('');
   const [groupAllBills, setGroupAllBills] = useState(true);
-  const [allBillsSort, setAllBillsSort] = useState<
-    'date_desc' | 'date_asc' | 'amount_desc' | 'name_asc'
-  >('date_desc');
+  const [allBillsSort, setAllBillsSort] = useState<AllBillsSortKey>('date_desc');
   const [allBillsYear, setAllBillsYear] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
     try {
@@ -753,7 +784,7 @@ export function BillsView({
         bills: waterBills,
         onUpdateWaterBill,
         forceAll: true,
-        ownerUid: auth.currentUser?.uid,
+        ownerUid: ownerUid || undefined,
       });
       if (summary.updatedCount > 0) {
         setAttachNotice(
@@ -784,7 +815,7 @@ export function BillsView({
         bills: tariBills,
         onUpdateTariBill,
         forceAll: true,
-        ownerUid: auth.currentUser?.uid,
+        ownerUid: ownerUid || undefined,
       });
       if (summary.updatedCount > 0) {
         setAttachNotice(
@@ -1405,8 +1436,12 @@ export function BillsView({
           return a.dateMs - b.dateMs || a.title.localeCompare(b.title, 'it');
         case 'amount_desc':
           return b.amount - a.amount || b.dateMs - a.dateMs;
+        case 'amount_asc':
+          return a.amount - b.amount || b.dateMs - a.dateMs;
         case 'name_asc':
           return a.title.localeCompare(b.title, 'it') || b.dateMs - a.dateMs;
+        case 'name_desc':
+          return b.title.localeCompare(a.title, 'it') || b.dateMs - a.dateMs;
         case 'date_desc':
         default:
           return b.dateMs - a.dateMs || a.title.localeCompare(b.title, 'it');
@@ -2124,24 +2159,36 @@ export function BillsView({
           {/* Filter Bar */}
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-between gap-2">
             <div className="col-span-2 sm:col-span-1 flex items-center gap-2">
-              <div className="relative flex-1 sm:flex-initial h-11 md:h-9 inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 gap-1.5">
-                <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <select
-                  aria-label="Ordina tutte le bollette"
-                  value={allBillsSort}
-                  onChange={(e) =>
-                    setAllBillsSort(
-                      e.target.value as 'date_desc' | 'date_asc' | 'amount_desc' | 'name_asc'
-                    )
-                  }
-                  className="w-full h-full text-base md:text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none"
-                >
-                  <option value="date_desc">Data: più recenti</option>
-                  <option value="date_asc">Data: meno recenti</option>
-                  <option value="amount_desc">Importo: più alto</option>
-                  <option value="name_asc">Titolo A–Z</option>
-                </select>
-              </div>
+              {(() => {
+                const sortParts = allBillsSortToParts(allBillsSort);
+                return (
+                  <SplitSortControl
+                    value={sortParts.key}
+                    direction={sortParts.dir}
+                    options={
+                      [
+                        { key: 'date', label: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                        { key: 'amount', label: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                        { key: 'name', label: 'Titolo', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                      ] satisfies SplitSortOption<AllBillsSortField>[]
+                    }
+                    onChangeKey={(key, defaultDir) =>
+                      setAllBillsSort(partsToAllBillsSort(key, defaultDir))
+                    }
+                    onToggleDirection={() =>
+                      setAllBillsSort(
+                        partsToAllBillsSort(
+                          sortParts.key,
+                          sortParts.dir === 'asc' ? 'desc' : 'asc'
+                        )
+                      )
+                    }
+                    ariaLabel="Ordina tutte le bollette"
+                    size="sm"
+                    className="flex-1 sm:flex-initial"
+                  />
+                );
+              })()}
 
               {allCombinedYears.length > 0 && (
                 <div className="relative flex-1 sm:flex-initial h-11 md:h-9 inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 gap-1.5">

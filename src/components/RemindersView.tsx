@@ -97,7 +97,12 @@ import {
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { PendingAttachmentCard, ReminderAttachmentsPanel } from './ReminderAttachmentsPanel';
-import { RemindersMobileView } from './RemindersMobileView';
+import {
+  REMINDER_SORT_OPTIONS,
+  ReminderMobileSortState,
+  RemindersMobileView,
+} from './RemindersMobileView';
+import { SplitSortControl } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
 interface RemindersViewProps {
@@ -572,6 +577,34 @@ export function RemindersView({
     }
     return 'list';
   });
+  const [sort, setSort] = useState<ReminderMobileSortState>(() => {
+    try {
+      const saved = window.localStorage.getItem('myhome_reminders_sort_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<ReminderMobileSortState>;
+        if (
+          (parsed.key === 'urgency' ||
+            parsed.key === 'due_date' ||
+            parsed.key === 'progress' ||
+            parsed.key === 'title') &&
+          (parsed.dir === 'asc' || parsed.dir === 'desc')
+        ) {
+          return { key: parsed.key, dir: parsed.dir };
+        }
+      }
+    } catch {
+      // ignore storage issues
+    }
+    return { key: 'urgency', dir: 'asc' };
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('myhome_reminders_sort_v1', JSON.stringify(sort));
+    } catch {
+      // ignore storage issues
+    }
+  }, [sort]);
+
   useEffect(() => {
     try {
       window.localStorage.setItem('myhome_reminders_view_mode_v1', viewMode);
@@ -830,7 +863,7 @@ export function RemindersView({
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredItems = useMemo(() => {
-    return enrichedReminders.filter(({ reminder, lifecycle }) => {
+    const filtered = enrichedReminders.filter(({ reminder, lifecycle }) => {
       if (
         filterCategory === 'in_scadenza' &&
         !(lifecycle.isInWarningWindow || lifecycle.isOverdue || lifecycle.isQuickTriggered)
@@ -877,12 +910,50 @@ export function RemindersView({
       }
       return true;
     });
+
+    if (sort.key === 'urgency' && sort.dir === 'asc') {
+      return filtered;
+    }
+
+    const dirMult = sort.dir === 'asc' ? 1 : -1;
+    const getDueSortMs = (entry: EnrichedReminderEntry) => {
+      if (entry.reminder.isQuick && typeof entry.reminder.targetAtMs === 'number') {
+        return entry.reminder.targetAtMs;
+      }
+      return nowMs + entry.lifecycle.remainingDays * 86_400_000;
+    };
+
+    return [...filtered].sort((a, b) => {
+      if (sort.key === 'urgency') {
+        if (a.reminder.completed !== b.reminder.completed) {
+          return a.reminder.completed ? 1 : -1;
+        }
+        const rank = (x: EnrichedReminderEntry) =>
+          x.lifecycle.isOverdue || Boolean(x.lifecycle.isQuickTriggered)
+            ? 2
+            : x.lifecycle.isInWarningWindow
+              ? 1
+              : 0;
+        const rDiff = rank(a) - rank(b);
+        if (rDiff !== 0) return rDiff;
+        return b.lifecycle.remainingDays - a.lifecycle.remainingDays;
+      }
+      if (sort.key === 'due_date') {
+        return (getDueSortMs(a) - getDueSortMs(b)) * dirMult;
+      }
+      if (sort.key === 'progress') {
+        return (a.lifecycle.effectiveProgressPct - b.lifecycle.effectiveProgressPct) * dirMult;
+      }
+      return a.reminder.title.localeCompare(b.reminder.title, 'it', { sensitivity: 'base' }) * dirMult;
+    });
   }, [
     enrichedReminders,
     filterCategory,
     normalizedQuery,
     pinnedReminderIds,
     attachmentContextByReminderId,
+    sort,
+    nowMs,
   ]);
 
   const availablePresets = useMemo(
@@ -2646,6 +2717,8 @@ export function RemindersView({
         onDismissNotice={() => setNotice(null)}
         filterCategory={filterCategory}
         onChangeFilterCategory={setFilterCategory}
+        sort={sort}
+        onChangeSort={setSort}
         onSignIn={onSignIn}
         onOpenCar={onOpenCar}
         onOpenDocuments={onOpenDocuments}
@@ -3368,6 +3441,21 @@ export function RemindersView({
               </button>
             )}
           </div>
+
+          <SplitSortControl
+            value={sort.key}
+            direction={sort.dir}
+            options={REMINDER_SORT_OPTIONS}
+            onChangeKey={(key, defaultDir) => setSort({ key, dir: defaultDir })}
+            onToggleDirection={() =>
+              setSort((prev) => ({
+                key: prev.key,
+                dir: prev.dir === 'asc' ? 'desc' : 'asc',
+              }))
+            }
+            ariaLabel="Ordina promemoria"
+            className="hidden md:inline-flex"
+          />
 
           <div className="hidden md:inline-flex items-center p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900 shrink-0">
             <button

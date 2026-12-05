@@ -69,6 +69,7 @@ import {
   GroceryPhotoPreviewTarget,
 } from './GroceryPhotoLightbox';
 import { GroceryProductArt } from './GroceryProductArt';
+import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
 export interface RecentRemovedGroceryEntry {
@@ -3105,25 +3106,26 @@ export function GroceryView({
               ))}
             </select>
 
-            <select
-              aria-label="Ordina prodotti"
-              value={sortSelectValue}
-              onChange={(e) => handleSortSelectChange(e.target.value)}
-              className="min-h-[44px] md:min-h-[34px] px-3 py-2 md:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
-            >
-              <option value="name_asc">Ordina: Nome (A-Z)</option>
-              <option value="name_desc">Ordina: Nome (Z-A)</option>
-              <option value="saving_desc">Risparmio più alto (€)</option>
-              <option value="saving_asc">Risparmio più basso (€)</option>
-              <option value="ins_asc">Prezzo IN&apos;S crescente</option>
-              <option value="ins_desc">Prezzo IN&apos;S decrescente</option>
-              <option value="md_asc">Prezzo MD crescente</option>
-              <option value="md_desc">Prezzo MD decrescente</option>
-              <option value="conad_asc">Prezzo CONAD crescente</option>
-              <option value="conad_desc">Prezzo CONAD decrescente</option>
-              <option value="category_asc">Categoria (A-Z)</option>
-              <option value="category_desc">Categoria (Z-A)</option>
-            </select>
+            <SplitSortControl
+              value={sort.key}
+              direction={sort.dir}
+              options={
+                [
+                  { key: 'name', label: 'Nome', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                  { key: 'saving', label: 'Risparmio €', defaultDir: 'desc', ascLabel: 'Risparmio minore', descLabel: 'Risparmio maggiore' },
+                  { key: 'ins', label: "Prezzo IN'S", defaultDir: 'asc', ascLabel: 'Dal più economico', descLabel: 'Dal più caro' },
+                  { key: 'md', label: 'Prezzo MD', defaultDir: 'asc', ascLabel: 'Dal più economico', descLabel: 'Dal più caro' },
+                  { key: 'conad', label: 'Prezzo CONAD', defaultDir: 'asc', ascLabel: 'Dal più economico', descLabel: 'Dal più caro' },
+                  { key: 'category', label: 'Categoria', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                ] satisfies SplitSortOption<SortKey>[]
+              }
+              onChangeKey={(key, defaultDir) => setSort({ key, dir: defaultDir })}
+              onToggleDirection={() =>
+                setSort((prev) => ({ ...prev, dir: prev.dir === 'asc' ? 'desc' : 'asc' }))
+              }
+              ariaLabel="Ordina prodotti"
+              size="sm"
+            />
 
             {hasActiveFilters && (
               <button

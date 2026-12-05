@@ -88,6 +88,7 @@ import { ResearchSiteRefreshDiff } from '../utils/researchDiff';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { PdfItalianTrimTarget } from './PdfItalianTrimModal';
+import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
 export interface MobileResearchRoomGroup {
@@ -3120,6 +3121,39 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         </div>
       )}
 
+      {/* Inline Context & Split Sort Strip */}
+      {allResearches.length > 0 && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 truncate tabular-nums">
+            {filteredResearches.length}{' '}
+            {filteredResearches.length === 1 ? 'prodotto' : 'prodotti'}
+          </span>
+          <SplitSortControl
+            value={sortField}
+            direction={sortDirection}
+            options={
+              [
+                { key: 'title', label: 'Nome', shortLabel: 'Nome', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                { key: 'price', label: 'Prezzo', shortLabel: 'Prezzo', defaultDir: 'asc', ascLabel: 'Crescente (€)', descLabel: 'Decrescente (€)' },
+                { key: 'brand', label: 'Marca', shortLabel: 'Marca', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                { key: 'store', label: 'Negozio', shortLabel: 'Negozio', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                { key: 'room', label: 'Stanza', shortLabel: 'Stanza', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                { key: 'status', label: 'Stato', shortLabel: 'Stato', defaultDir: 'asc', ascLabel: 'Crescente', descLabel: 'Decrescente' },
+                { key: 'recent', label: 'Più recenti', shortLabel: 'Recenti', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+              ] satisfies SplitSortOption<ResearchSortField>[]
+            }
+            onChangeKey={(key, defaultDir) => {
+              setSortField(key);
+              setSortDirection(defaultDir);
+            }}
+            onToggleDirection={() =>
+              setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+            }
+            ariaLabel="Ordina prodotti per"
+          />
+        </div>
+      )}
+
       {/* Main Product Feed */}
       {filteredResearches.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 px-5 py-10 text-center space-y-3">
@@ -3656,29 +3690,24 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Ordina per
                 </label>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={sortField}
-                    onChange={(e) => setSortField(e.target.value as ResearchSortField)}
-                    className="flex-1 min-w-0 min-h-[46px] px-3.5 py-2 text-base bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark]"
-                  >
-                    {(Object.keys(SORT_LABELS) as ResearchSortField[]).map((k) => (
-                      <option key={k} value={k}>
-                        {SORT_LABELS[k]}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-                    }}
-                    className="min-h-[46px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 shrink-0"
-                  >
-                    {sortDirection === 'asc' ? 'Crescente' : 'Decrescente'}
-                  </button>
-                </div>
+                <SplitSortControl
+                  value={sortField}
+                  direction={sortDirection}
+                  options={(Object.keys(SORT_LABELS) as ResearchSortField[]).map((k) => ({
+                    key: k,
+                    label: SORT_LABELS[k],
+                    defaultDir: k === 'recent' ? 'desc' : 'asc',
+                  }))}
+                  onChangeKey={(key, defaultDir) => {
+                    setSortField(key);
+                    setSortDirection(defaultDir);
+                  }}
+                  onToggleDirection={() =>
+                    setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+                  }
+                  ariaLabel="Ordina prodotti per"
+                  className="w-full"
+                />
               </div>
             </div>
           </div>

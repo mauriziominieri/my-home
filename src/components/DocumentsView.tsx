@@ -203,6 +203,7 @@ import {
   parseItalianDateParts,
 } from '../utils/billNaming';
 import { repairWaterBillsFromVault } from '../utils/waterBillRepair';
+import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 
 interface DocumentsViewProps {
   documents: HomeDocumentRecord[];
@@ -275,7 +276,35 @@ export type DocumentSortBy = 'pinned_name' | 'name_asc' | 'product_origin' | 'da
 export type SortDirection = 'asc' | 'desc';
 type DomainSectionId = 'periodici' | 'casa' | 'prodotti' | 'auto' | 'bollette';
 export type BillKindFilter = 'all' | 'luce' | 'acqua' | 'tari' | 'gse';
-export type BillSortOption = 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc' | 'name_asc';
+export type BillSortOption =
+  | 'date_desc'
+  | 'date_asc'
+  | 'amount_desc'
+  | 'amount_asc'
+  | 'name_asc'
+  | 'name_desc';
+export type DocBillSortField = 'date' | 'amount' | 'name';
+
+export function billSortOptionToParts(sort: BillSortOption): {
+  key: DocBillSortField;
+  dir: SplitSortDirection;
+} {
+  if (sort === 'date_asc') return { key: 'date', dir: 'asc' };
+  if (sort === 'amount_desc') return { key: 'amount', dir: 'desc' };
+  if (sort === 'amount_asc') return { key: 'amount', dir: 'asc' };
+  if (sort === 'name_asc') return { key: 'name', dir: 'asc' };
+  if (sort === 'name_desc') return { key: 'name', dir: 'desc' };
+  return { key: 'date', dir: 'desc' };
+}
+
+export function partsToBillSortOption(
+  key: DocBillSortField,
+  dir: SplitSortDirection
+): BillSortOption {
+  if (key === 'amount') return dir === 'asc' ? 'amount_asc' : 'amount_desc';
+  if (key === 'name') return dir === 'asc' ? 'name_asc' : 'name_desc';
+  return dir === 'asc' ? 'date_asc' : 'date_desc';
+}
 
 const VIEW_MODE_STORAGE_KEY = 'myhome_documents_view_mode_v1';
 const GROUP_BY_PRODUCT_STORAGE_KEY = 'myhome_documents_group_by_product_v1';
@@ -607,7 +636,8 @@ function readInitialBillSortBy(): BillSortOption {
       saved === 'date_asc' ||
       saved === 'amount_desc' ||
       saved === 'amount_asc' ||
-      saved === 'name_asc'
+      saved === 'name_asc' ||
+      saved === 'name_desc'
     ) {
       return saved;
     }
@@ -2912,7 +2942,7 @@ export function DocumentsView({
         bills: waterBills,
         onUpdateWaterBill,
         forceAll: true,
-        ownerUid: auth.currentUser?.uid,
+        ownerUid: ownerUid || auth.currentUser?.uid,
       });
       await reloadVaultMeta();
       if (summary.updatedCount > 0) {
@@ -4966,6 +4996,11 @@ export function DocumentsView({
         }
         case 'name_asc': {
           const cmp = a.displayTitle.localeCompare(b.displayTitle, 'it');
+          if (cmp !== 0) return cmp;
+          return (dateB ?? 0) - (dateA ?? 0);
+        }
+        case 'name_desc': {
+          const cmp = b.displayTitle.localeCompare(a.displayTitle, 'it');
           if (cmp !== 0) return cmp;
           return (dateB ?? 0) - (dateA ?? 0);
         }
@@ -8001,21 +8036,36 @@ export function DocumentsView({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
-                      <div className="inline-flex items-center h-10 md:h-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl md:rounded-lg px-2.5 md:px-2 gap-1.5 max-w-full">
-                        <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <select
-                          aria-label="Ordina bollette"
-                          value={billSortBy}
-                          onChange={(e) => handleChangeBillSortBy(e.target.value as BillSortOption)}
-                          className="text-base md:text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1 min-w-0"
-                        >
-                          <option value="date_desc">Data: più recenti</option>
-                          <option value="date_asc">Data: meno recenti</option>
-                          <option value="amount_desc">Importo: dal più alto</option>
-                          <option value="amount_asc">Importo: dal più basso</option>
-                          <option value="name_asc">Titolo</option>
-                        </select>
-                      </div>
+                      {(() => {
+                        const billParts = billSortOptionToParts(billSortBy);
+                        return (
+                          <SplitSortControl
+                            value={billParts.key}
+                            direction={billParts.dir}
+                            options={
+                              [
+                                { key: 'date', label: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                                { key: 'amount', label: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                                { key: 'name', label: 'Titolo', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                              ] satisfies SplitSortOption<DocBillSortField>[]
+                            }
+                            onChangeKey={(key, defaultDir) =>
+                              handleChangeBillSortBy(partsToBillSortOption(key, defaultDir))
+                            }
+                            onToggleDirection={() =>
+                              handleChangeBillSortBy(
+                                partsToBillSortOption(
+                                  billParts.key,
+                                  billParts.dir === 'asc' ? 'desc' : 'asc'
+                                )
+                              )
+                            }
+                            ariaLabel="Ordina bollette"
+                            size="sm"
+                            arrowClassName="text-brand-600 dark:text-brand-400"
+                          />
+                        );
+                      })()}
 
                       {billKindFilter === 'acqua' && waterBills.length > 0 && (
                         <button
@@ -8231,35 +8281,23 @@ export function DocumentsView({
         );
 
         const renderSectionSortControl = () => (
-          <div className="inline-flex items-center h-10 md:h-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl md:rounded-lg overflow-hidden max-w-full">
-            <div className="inline-flex items-center gap-1.5 pl-2.5 md:pl-2 pr-1 h-full min-w-0">
-              <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <select
-                aria-label="Ordina documenti"
-                value={sortBy}
-                onChange={(e) => handleChangeSortBy(e.target.value as DocumentSortBy)}
-                className="text-base md:text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none pr-1 min-w-0"
-              >
-                <option value="pinned_name">Preferiti e Nome</option>
-                <option value="name_asc">Nome ({sortDirection === 'asc' ? 'A → Z' : 'Z → A'})</option>
-                <option value="product_origin">Prodotto / Origine</option>
-                <option value="date_desc">Data</option>
-              </select>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleSortDirection}
-              aria-label={sortDirection === 'asc' ? 'Ordine crescente (clicca per decrescente)' : 'Ordine decrescente (clicca per crescente)'}
-              title={sortDirection === 'asc' ? 'Ordine crescente · Clicca per invertire' : 'Ordine decrescente · Clicca per invertire'}
-              className="w-10 md:w-8 h-full inline-flex items-center justify-center border-l border-slate-200 dark:border-slate-700/80 text-brand-600 dark:text-brand-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shrink-0"
-            >
-              {sortDirection === 'asc' ? (
-                <ArrowUp className="w-3.5 h-3.5" />
-              ) : (
-                <ArrowDown className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
+          <SplitSortControl
+            value={sortBy}
+            direction={sortDirection}
+            options={
+              [
+                { key: 'pinned_name', label: 'Preferiti e Nome', defaultDir: 'asc', ascLabel: 'Preferiti · A → Z', descLabel: 'Preferiti · Z → A' },
+                { key: 'name_asc', label: 'Nome', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                { key: 'product_origin', label: 'Prodotto / Origine', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                { key: 'date_desc', label: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+              ] satisfies SplitSortOption<DocumentSortBy>[]
+            }
+            onChangeKey={(key) => handleChangeSortBy(key)}
+            onToggleDirection={handleToggleSortDirection}
+            ariaLabel="Ordina documenti"
+            size="sm"
+            arrowClassName="text-brand-600 dark:text-brand-400"
+          />
         );
 
         const renderFlatDocCollection = (

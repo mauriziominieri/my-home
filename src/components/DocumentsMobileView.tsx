@@ -71,15 +71,19 @@ import { VaultCryptoStateSnapshot } from '../utils/vaultCrypto';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { RecurringDocumentsSection } from './RecurringDocumentsSection';
+import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 import {
   BillKindFilter,
   BillSortOption,
+  billSortOptionToParts,
   CATEGORY_ICON_STYLE,
+  DocBillSortField,
   DocumentSortBy,
   formatDisplayDocumentNotes,
   formatScopedDocumentTitle,
   OriginFilter,
+  partsToBillSortOption,
   SmartImportSummaryItem,
   SortDirection,
   UnifiedBillShareItem,
@@ -175,7 +179,8 @@ const BILL_SORT_OPTIONS: Array<{
   { key: 'date_asc', label: 'Data: meno recenti' },
   { key: 'amount_desc', label: 'Importo: dal più alto' },
   { key: 'amount_asc', label: 'Importo: dal più basso' },
-  { key: 'name_asc', label: 'Titolo alfabetico' },
+  { key: 'name_asc', label: 'Titolo (A → Z)' },
+  { key: 'name_desc', label: 'Titolo (Z → A)' },
 ];
 
 export interface DocumentsMobileViewProps {
@@ -1113,13 +1118,6 @@ export function DocumentsMobileView({
     billKindFilter,
     yearFilter,
   ]);
-
-  const activeSortShortLabel = useMemo(() => {
-    if (originFilter === 'bollette' || activeTab === 'bollette') {
-      return BILL_SORT_OPTIONS.find((o) => o.key === billSortBy)?.label || 'Data';
-    }
-    return DOC_SORT_OPTIONS.find((o) => o.key === sortBy)?.shortLabel || 'Ordina';
-  }, [originFilter, activeTab, billSortBy, sortBy]);
 
   const visibleCount = useMemo(() => {
     if (originFilter === 'periodici') return recurringTemplates.length;
@@ -2668,18 +2666,49 @@ export function DocumentsMobileView({
           </span>
         )}
 
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('light');
-            setActivePicker('sort');
-          }}
-          aria-label="Ordina e raggruppa"
-          className="shrink-0 min-h-[40px] px-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200 text-[13px] font-semibold inline-flex items-center gap-1.5 active:scale-[0.98] transition-transform"
-        >
-          <ArrowUpDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-          <span className="whitespace-nowrap">{activeSortShortLabel}</span>
-        </button>
+        {originFilter === 'bollette' || activeTab === 'bollette' ? (
+          (() => {
+            const billParts = billSortOptionToParts(billSortBy);
+            return (
+              <SplitSortControl
+                value={billParts.key}
+                direction={billParts.dir}
+                options={
+                  [
+                    { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                    { key: 'amount', label: 'Importo', shortLabel: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                    { key: 'name', label: 'Titolo', shortLabel: 'Titolo', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                  ] satisfies SplitSortOption<DocBillSortField>[]
+                }
+                onOpenOptions={() => setActivePicker('sort')}
+                onChangeKey={(key, defaultDir) =>
+                  onChangeBillSortBy(partsToBillSortOption(key, defaultDir))
+                }
+                onToggleDirection={() =>
+                  onChangeBillSortBy(
+                    partsToBillSortOption(
+                      billParts.key,
+                      billParts.dir === 'asc' ? 'desc' : 'asc'
+                    )
+                  )
+                }
+                ariaLabel="Ordina bollette"
+                size="sm"
+              />
+            );
+          })()
+        ) : (
+          <SplitSortControl
+            value={sortBy}
+            direction={sortDirection}
+            options={DOC_SORT_OPTIONS}
+            onOpenOptions={() => setActivePicker('sort')}
+            onChangeKey={(key) => onChangeSortBy(key)}
+            onToggleDirection={onToggleSortDirection}
+            ariaLabel="Ordina documenti"
+            size="sm"
+          />
+        )}
       </div>
 
       {/* Bill kind filter pills when looking at Bollette */}

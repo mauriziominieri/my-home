@@ -29,6 +29,7 @@ import {
   vintedSaleDedupeKey,
 } from '../utils/vintedStore';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
 interface VintedViewProps {
@@ -41,7 +42,34 @@ interface VintedViewProps {
   onDeleteSale: (id: string) => Promise<void>;
 }
 
-type SortKey = 'date_desc' | 'profit_desc' | 'price_desc';
+type SortField = 'date' | 'profit' | 'price';
+
+const VINTED_SORT_OPTIONS: readonly SplitSortOption<SortField>[] = [
+  {
+    key: 'date',
+    label: 'Data vendita',
+    shortLabel: 'Data',
+    defaultDir: 'desc',
+    ascLabel: 'Meno recenti prima',
+    descLabel: 'Più recenti prima',
+  },
+  {
+    key: 'profit',
+    label: 'Profitto netto',
+    shortLabel: 'Profitto',
+    defaultDir: 'desc',
+    ascLabel: 'Profitto più basso',
+    descLabel: 'Profitto più alto',
+  },
+  {
+    key: 'price',
+    label: 'Prezzo vendita',
+    shortLabel: 'Prezzo',
+    defaultDir: 'desc',
+    ascLabel: 'Prezzo più basso',
+    descLabel: 'Prezzo più alto',
+  },
+];
 
 const STATUS_SHORT_LABELS: Record<VintedSaleStatus, string> = {
   venduto: 'Da spedire',
@@ -83,7 +111,8 @@ export function VintedView({
   const [filterCat, setFilterCat] = useState<'all' | VintedItemCategory>('all');
   const [filterStatus, setFilterStatus] = useState<'all' | VintedSaleStatus>('all');
   const [filterYear, setFilterYear] = useState<string>('all');
-  const [sortBy, setSortBy] = useState<SortKey>('date_desc');
+  const [sortField, setSortField] = useState<SortField>('date');
+  const [sortDirection, setSortDirection] = useState<SplitSortDirection>('desc');
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -162,11 +191,12 @@ export function VintedView({
         return true;
       })
       .sort((a, b) => {
-        if (sortBy === 'profit_desc') return b.netProfitEur - a.netProfitEur;
-        if (sortBy === 'price_desc') return b.salePriceEur - a.salePriceEur;
-        return parseItDateTs(b.saleDate) - parseItDateTs(a.saleDate);
+        const dir = sortDirection === 'asc' ? 1 : -1;
+        if (sortField === 'profit') return (a.netProfitEur - b.netProfitEur) * dir;
+        if (sortField === 'price') return (a.salePriceEur - b.salePriceEur) * dir;
+        return (parseItDateTs(a.saleDate) - parseItDateTs(b.saleDate)) * dir;
       });
-  }, [sales, search, filterCat, filterStatus, filterYear, sortBy]);
+  }, [sales, search, filterCat, filterStatus, filterYear, sortField, sortDirection]);
 
   const stats = useMemo(() => {
     let grossRevenue = 0;
@@ -677,18 +707,19 @@ export function VintedView({
             </select>
           )}
 
-          <select
-            aria-label="Ordina vendite"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortKey)}
-            className={`min-h-[44px] sm:min-h-[36px] px-3 py-2 sm:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-teal-500 ${
-              years.length === 0 ? 'col-span-1' : 'col-span-2 sm:col-span-1'
-            }`}
-          >
-            <option value="date_desc">Più recenti</option>
-            <option value="profit_desc">Profitto più alto</option>
-            <option value="price_desc">Prezzo più alto</option>
-          </select>
+          <SplitSortControl
+            value={sortField}
+            direction={sortDirection}
+            options={VINTED_SORT_OPTIONS}
+            onChangeKey={(key, defaultDir) => {
+              setSortField(key);
+              setSortDirection(defaultDir);
+            }}
+            onToggleDirection={() => setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+            ariaLabel="Ordina vendite"
+            arrowClassName="text-teal-700 dark:text-teal-300"
+            className={years.length === 0 ? 'col-span-1' : 'col-span-2 sm:col-span-1'}
+          />
 
           {hasActiveFilters && (
             <button

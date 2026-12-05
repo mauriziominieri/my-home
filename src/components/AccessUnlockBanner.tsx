@@ -1,5 +1,6 @@
 import React from 'react';
 import { Lock, Mail, Sparkles } from 'lucide-react';
+import { auth } from '../firebase';
 
 interface AccessUnlockBannerProps {
   isSignedIn: boolean;
@@ -19,6 +20,7 @@ export function AccessUnlockBanner({
   pageName,
 }: AccessUnlockBannerProps) {
   const hasGmailExtras = Boolean(gmailFeatures && gmailFeatures.length > 0);
+  const authenticatedEmail = auth.currentUser?.email?.trim() || '';
 
   if (isSignedIn) {
     return null;
@@ -33,7 +35,9 @@ export function AccessUnlockBanner({
             Sola Lettura
           </span>
           <span className="font-semibold text-slate-900 dark:text-slate-100">
-            Accedi con Google per sbloccare tutte le funzioni in {pageName}
+            {authenticatedEmail
+              ? `Account ${authenticatedEmail} connesso in sola lettura per ${pageName}`
+              : `Accedi con Google per sbloccare tutte le funzioni in ${pageName}`}
           </span>
         </div>
 
@@ -56,7 +60,7 @@ export function AccessUnlockBanner({
         )}
       </div>
 
-      {onSignIn && (
+      {onSignIn && !authenticatedEmail && (
         <button
           type="button"
           onClick={onSignIn}

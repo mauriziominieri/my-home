@@ -592,6 +592,7 @@ import {
   notifyVaultUpdated,
   sanitizeVaultFileKey,
   saveVaultFile,
+  setVaultHouseOwnerUid,
   SYSTEM_ROOM_DOCUMENTS,
   triggerBlobDownload,
   VAULT_UPDATED_EVENT,
@@ -894,6 +895,11 @@ const PUBLIC_GROCERY_LIST_CACHE_KEY = 'myhome_spesa_list_cache_public';
 const DEFAULT_SPESA_PARTNER_EMAILS = new Set([
   'mauminieri@gmail.com',
   'dellangeloroberta@gmail.com'
+]);
+const PRIMARY_OWNER_EMAIL = 'mauminieri@gmail.com';
+const HOUSEHOLD_OWNER_EMAILS = new Set([
+  PRIMARY_OWNER_EMAIL,
+  'dellangeloroberta@gmail.com',
 ]);
 
 interface RawDocEntry {
@@ -1266,6 +1272,7 @@ export default function App() {
   const [vmcDays, setVmcDays] = useState<VmcDayRecord[]>([]);
   const [productResearches, setProductResearches] = useState<ProductResearchRecord[]>([]);
   const [publicOwnerUid, setPublicOwnerUid] = useState<string | null>(null);
+  const [ownerMetaLoaded, setOwnerMetaLoaded] = useState(false);
   const [publicClimateAutopilot, setPublicClimateAutopilot] =
     useState<ClimateAutopilotConfig | null>(null);
   const [electricityBills, setElectricityBills] = useState<BillRecord[]>([]);
@@ -1454,14 +1461,25 @@ export default function App() {
 
   const activeUid = user?.uid ?? null;
   const userEmailLower = (user?.email || '').trim().toLowerCase();
-  const isHouseOwner = Boolean(
-    user &&
-      (!publicOwnerUid ||
-        user.uid === publicOwnerUid ||
-        userEmailLower === 'mauminieri@gmail.com')
-  );
+  const isPrimaryOwner = Boolean(user && userEmailLower === PRIMARY_OWNER_EMAIL);
+  const isHouseholdEmail = Boolean(user && HOUSEHOLD_OWNER_EMAILS.has(userEmailLower));
+  const dataOwnerUid = useMemo<string | null>(() => {
+    if (!user) return null;
+    if (isPrimaryOwner) return user.uid;
+    if (isHouseholdEmail) {
+      return ownerMetaLoaded ? publicOwnerUid || user.uid : null;
+    }
+    if (publicOwnerUid && user.uid === publicOwnerUid) return user.uid;
+    return null;
+  }, [user, isPrimaryOwner, isHouseholdEmail, ownerMetaLoaded, publicOwnerUid]);
+
+  useEffect(() => {
+    setVaultHouseOwnerUid(dataOwnerUid);
+  }, [dataOwnerUid]);
+
+  const isHouseOwner = Boolean(user && dataOwnerUid);
   const canEdit = isHouseOwner;
-  const spesaOwnerUid = isHouseOwner ? activeUid || publicOwnerUid : publicOwnerUid;
+  const spesaOwnerUid = dataOwnerUid || publicOwnerUid;
   const canEditSpesa = Boolean(
     user &&
       spesaOwnerUid &&
@@ -1518,6 +1536,7 @@ export default function App() {
     if (
       !authReady ||
       !user ||
+      !dataOwnerUid ||
       !canEdit ||
       waterBills.length === 0 ||
       appSettings.firestoreWritesDisabled ||
@@ -1533,17 +1552,18 @@ export default function App() {
     void repairWaterBillsFromVault({
       bills: waterBills,
       onUpdateWaterBill: handleUpdateWaterBill,
-      ownerUid: user.uid,
+      ownerUid: dataOwnerUid,
     }).finally(() => {
       waterBillRepairInFlightRef.current = false;
     });
-  }, [authReady, user, canEdit, waterBills, vaultRevision, appSettings.firestoreWritesDisabled]);
+  }, [authReady, user, dataOwnerUid, canEdit, waterBills, vaultRevision, appSettings.firestoreWritesDisabled]);
 
   const tariBillRepairInFlightRef = useRef(false);
   useEffect(() => {
     if (
       !authReady ||
       !user ||
+      !dataOwnerUid ||
       !canEdit ||
       tariBills.length === 0 ||
       appSettings.firestoreWritesDisabled ||
@@ -1559,23 +1579,23 @@ export default function App() {
     void repairTariBillsFromVault({
       bills: tariBills,
       onUpdateTariBill: handleUpdateTariBill,
-      ownerUid: user.uid,
+      ownerUid: dataOwnerUid,
     }).finally(() => {
       tariBillRepairInFlightRef.current = false;
     });
-  }, [authReady, user, canEdit, tariBills, vaultRevision, appSettings.firestoreWritesDisabled]);
+  }, [authReady, user, dataOwnerUid, canEdit, tariBills, vaultRevision, appSettings.firestoreWritesDisabled]);
 
   useEffect(() => {
-    if (!activeUid) {
+    if (!dataOwnerUid) {
       registerCloudSettingsSaver(null);
       cloudSettingsSeededRef.current = null;
       return;
     }
-    const settingsPath = `users/${activeUid}/homeArticles/${APP_SETTINGS_DOC_ID}`;
+    const settingsPath = `users/${dataOwnerUid}/homeArticles/${APP_SETTINGS_DOC_ID}`;
     registerCloudSettingsSaver((nextSettings) => {
       void saveSystemStateDoc(
         settingsPath,
-        buildAppSettingsFirestorePayload(activeUid, nextSettings, serverTimestamp())
+        buildAppSettingsFirestorePayload(dataOwnerUid, nextSettings, serverTimestamp())
       ).catch((err) => {
         console.warn('Errore sincronizzazione impostazioni app su Firestore:', err);
       });
@@ -1583,7 +1603,7 @@ export default function App() {
     return () => {
       registerCloudSettingsSaver(null);
     };
-  }, [activeUid]);
+  }, [dataOwnerUid]);
 
   const telemetrySyncStateRef = useRef<{
     lastRenderSignature: string;
@@ -1625,7 +1645,7 @@ export default function App() {
   });
 
   useEffect(() => {
-    if (!user || !canEdit || !activeUid || !homeArticlesLoaded) return;
+    if (!user || !canEdit || !dataOwnerUid || !homeArticlesLoaded) return;
     const { browserId, browserLabel } = getBrowserDeviceInfo();
     const todayKey = getFirestoreQuotaDayIsoDate();
     const existingCloud = parseBrowserTelemetryFromArticles(homeArticles, todayKey).find(
@@ -1712,11 +1732,11 @@ export default function App() {
       st.lastCloudSavedAt = now;
       st.lastCloudReadUnits = entry.readUnits;
       st.lastCloudWriteUnits = entry.writeUnits;
-      const docPath = `users/${activeUid}/homeArticles/${getTelemetryDocId(browserId)}`;
+      const docPath = `users/${dataOwnerUid}/homeArticles/${getTelemetryDocId(browserId)}`;
       await saveSystemStateDoc(
         docPath,
         buildBrowserTelemetryArticlePayload(
-          activeUid,
+          dataOwnerUid,
           browserId,
           browserLabel,
           {
@@ -1761,7 +1781,7 @@ export default function App() {
       if (renderTimer !== null) window.clearTimeout(renderTimer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [user, canEdit, activeUid, homeArticlesLoaded, appSettings.backendApiUrl, appSettings.firestoreWritesDisabled]);
+  }, [user, canEdit, dataOwnerUid, homeArticlesLoaded, appSettings.backendApiUrl, appSettings.firestoreWritesDisabled]);
 
   const autoPlantParams = useMemo(
     () => derivePlantParamsFromBills(electricityBills),
@@ -1825,7 +1845,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [autoPlantParams.latestBill, activeUid, vaultRevision]);
+  }, [autoPlantParams.latestBill, dataOwnerUid, vaultRevision]);
 
   const effectiveHomeConfig = useMemo<HomeSystemConfig>(() => {
     const autoTariff = autoPlantParams.tariffEurPerKwh;
@@ -1852,6 +1872,7 @@ export default function App() {
         const ownerUid = snap.exists() ? snap.data().ownerUid : null;
         if (typeof ownerUid !== 'string' || ownerUid.length === 0) {
           setPublicOwnerUid(null);
+          setOwnerMetaLoaded(true);
           if (!activeUid) {
             setFirestoreReadings([]);
             setClimateLogs([]);
@@ -1860,9 +1881,11 @@ export default function App() {
           return;
         }
         setPublicOwnerUid(ownerUid);
+        setOwnerMetaLoaded(true);
       },
       (error) => {
         setPublicOwnerUid(null);
+        setOwnerMetaLoaded(true);
         if (!activeUid) {
           setFirestoreReadings([]);
           setClimateLogs([]);
@@ -1909,7 +1932,7 @@ export default function App() {
 
   // Registra l'ownerUid su appMeta/owner solo se mancante o diverso, una volta per UID
   useEffect(() => {
-    if (!authReady || !user || user.email !== 'mauminieri@gmail.com') return;
+    if (!authReady || !user || userEmailLower !== PRIMARY_OWNER_EMAIL) return;
     if (isFirestoreWritesDisabled()) return;
     if (ownerCheckedUidRef.current === user.uid) return;
     ownerCheckedUidRef.current = user.uid;
@@ -1932,12 +1955,12 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, activeUid, user]);
+  }, [authReady, userEmailLower, user]);
 
-  // Subscribe to private Firestore data when signed in as primary house owner.
+  // Subscribe to private Firestore data when signed in as house owner or co-owner.
   useEffect(() => {
     if (!authReady) return;
-    if (!activeUid || !isHouseOwner) {
+    if (!dataOwnerUid || !isHouseOwner) {
       rawSnapshotsRef.current = {
         uid: null,
         energyReadings: null,
@@ -1970,7 +1993,7 @@ export default function App() {
     if (!isAppForeground) return;
 
     rawSnapshotsRef.current = {
-      uid: activeUid,
+      uid: dataOwnerUid,
       energyReadings: null,
       homeConfig: null,
       climateLogs: null,
@@ -1984,10 +2007,10 @@ export default function App() {
     };
 
     setReadingsLoading(true);
-    const readingsPath = `users/${activeUid}/energyReadings`;
+    const readingsPath = `users/${dataOwnerUid}/energyReadings`;
     const readingsQuery = query(
       collection(db, readingsPath),
-      where('ownerId', '==', activeUid)
+      where('ownerId', '==', dataOwnerUid)
     );
 
     const unsubReadings = onSnapshot(
@@ -1995,15 +2018,15 @@ export default function App() {
       (snap) => {
         const rawDocs: RawDocEntry[] = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
         rawSnapshotsRef.current.energyReadings = rawDocs;
-        const baseFiltered = mapRawReadings(rawDocs, activeUid);
+        const baseFiltered = mapRawReadings(rawDocs, dataOwnerUid);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(readingsPath, rawDocs);
-        setFirestoreReadings(mapRawReadings(mergedDocs, activeUid));
+        setFirestoreReadings(mapRawReadings(mergedDocs, dataOwnerUid));
         if (!snap.metadata.fromCache) {
           setFirestoreFallbackNotice(null);
         }
         try {
           const serialized = JSON.stringify(baseFiltered);
-          localStorage.setItem(`myhome_readings_cache_${activeUid}`, serialized);
+          localStorage.setItem(`myhome_readings_cache_${dataOwnerUid}`, serialized);
           localStorage.setItem('myhome_readings_cache_last', serialized);
         } catch {
           // ignore storage quota
@@ -2019,7 +2042,7 @@ export default function App() {
           const currentTodayIso = getLocalTodayIso();
           const byDate = new Map<string, EnergyReading>();
           try {
-            const cached = localStorage.getItem(`myhome_readings_cache_${activeUid}`);
+            const cached = localStorage.getItem(`myhome_readings_cache_${dataOwnerUid}`);
             if (cached) {
               const parsed = JSON.parse(cached) as EnergyReading[];
               for (const r of parsed) {
@@ -2035,7 +2058,7 @@ export default function App() {
           }));
           rawSnapshotsRef.current.energyReadings = rawFallback;
           const mergedDocs = mergeSimulatedOpsIntoRawDocs(readingsPath, rawFallback);
-          setFirestoreReadings(mapRawReadings(mergedDocs, activeUid));
+          setFirestoreReadings(mapRawReadings(mergedDocs, dataOwnerUid));
           setReadingsLoading(false);
           return;
         }
@@ -2043,7 +2066,7 @@ export default function App() {
       }
     );
 
-    const configCollectionPath = `users/${activeUid}/homeConfig`;
+    const configCollectionPath = `users/${dataOwnerUid}/homeConfig`;
     const configPath = `${configCollectionPath}/main`;
     const unsubConfig = onSnapshot(
       doc(db, configPath),
@@ -2052,11 +2075,11 @@ export default function App() {
           ? [{ id: 'main', data: snap.data() }]
           : [];
         rawSnapshotsRef.current.homeConfig = rawDocs;
-        const baseCfg = mapRawHomeConfig(rawDocs, activeUid);
+        const baseCfg = mapRawHomeConfig(rawDocs, dataOwnerUid);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(configCollectionPath, rawDocs);
-        setHomeConfig(mapRawHomeConfig(mergedDocs, activeUid));
+        setHomeConfig(mapRawHomeConfig(mergedDocs, dataOwnerUid));
         try {
-          localStorage.setItem(`myhome_config_cache_${activeUid}`, JSON.stringify(baseCfg));
+          localStorage.setItem(`myhome_config_cache_${dataOwnerUid}`, JSON.stringify(baseCfg));
         } catch {
           // ignore
         }
@@ -2069,7 +2092,7 @@ export default function App() {
           );
           let rawFallback: RawDocEntry[] = [];
           try {
-            const cached = localStorage.getItem(`myhome_config_cache_${activeUid}`);
+            const cached = localStorage.getItem(`myhome_config_cache_${dataOwnerUid}`);
             if (cached) {
               const parsedCfg = JSON.parse(cached) as HomeSystemConfig;
               rawFallback = [{ id: 'main', data: { ...parsedCfg } }];
@@ -2079,28 +2102,28 @@ export default function App() {
           }
           rawSnapshotsRef.current.homeConfig = rawFallback;
           const mergedDocs = mergeSimulatedOpsIntoRawDocs(configCollectionPath, rawFallback);
-          setHomeConfig(mapRawHomeConfig(mergedDocs, activeUid));
+          setHomeConfig(mapRawHomeConfig(mergedDocs, dataOwnerUid));
           return;
         }
         handleFirestoreError(error, OperationType.GET, configPath);
       }
     );
 
-    const climatePath = `users/${activeUid}/climateLogs`;
+    const climatePath = `users/${dataOwnerUid}/climateLogs`;
     const climateQuery = query(
       collection(db, climatePath),
-      where('ownerId', '==', activeUid)
+      where('ownerId', '==', dataOwnerUid)
     );
     const unsubClimate = onSnapshot(
       climateQuery,
       (snap) => {
         const rawDocs: RawDocEntry[] = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
         rawSnapshotsRef.current.climateLogs = rawDocs;
-        const baseList = mapRawClimateLogs(rawDocs, activeUid);
+        const baseList = mapRawClimateLogs(rawDocs, dataOwnerUid);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(climatePath, rawDocs);
-        setClimateLogs(mapRawClimateLogs(mergedDocs, activeUid));
+        setClimateLogs(mapRawClimateLogs(mergedDocs, dataOwnerUid));
         try {
-          localStorage.setItem(`myhome_climate_cache_${activeUid}`, JSON.stringify(baseList));
+          localStorage.setItem(`myhome_climate_cache_${dataOwnerUid}`, JSON.stringify(baseList));
         } catch {
           // ignore
         }
@@ -2113,7 +2136,7 @@ export default function App() {
           );
           let rawFallback: RawDocEntry[] = [];
           try {
-            const cached = localStorage.getItem(`myhome_climate_cache_${activeUid}`);
+            const cached = localStorage.getItem(`myhome_climate_cache_${dataOwnerUid}`);
             if (cached) {
               const parsed = JSON.parse(cached) as ClimateSession[];
               rawFallback = parsed.map((c) => ({ id: c.id, data: { ...c } }));
@@ -2123,17 +2146,17 @@ export default function App() {
           }
           rawSnapshotsRef.current.climateLogs = rawFallback;
           const mergedDocs = mergeSimulatedOpsIntoRawDocs(climatePath, rawFallback);
-          setClimateLogs(mapRawClimateLogs(mergedDocs, activeUid));
+          setClimateLogs(mapRawClimateLogs(mergedDocs, dataOwnerUid));
           return;
         }
         handleFirestoreError(error, OperationType.LIST, climatePath);
       }
     );
 
-    const elecBillsPath = `users/${activeUid}/electricityBills`;
+    const elecBillsPath = `users/${dataOwnerUid}/electricityBills`;
     const elecBillsQuery = query(
       collection(db, elecBillsPath),
-      where('ownerId', '==', activeUid)
+      where('ownerId', '==', dataOwnerUid)
     );
     const unsubElecBills = onSnapshot(
       elecBillsQuery,
@@ -2144,7 +2167,7 @@ export default function App() {
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(elecBillsPath, rawDocs);
         setElectricityBills(mapRawElectricityBills(mergedDocs));
         try {
-          localStorage.setItem(`myhome_elec_bills_cache_${activeUid}`, JSON.stringify(baseList));
+          localStorage.setItem(`myhome_elec_bills_cache_${dataOwnerUid}`, JSON.stringify(baseList));
         } catch {
           // ignore
         }
@@ -2156,7 +2179,7 @@ export default function App() {
           );
           let rawFallback: RawDocEntry[] = [];
           try {
-            const cached = localStorage.getItem(`myhome_elec_bills_cache_${activeUid}`);
+            const cached = localStorage.getItem(`myhome_elec_bills_cache_${dataOwnerUid}`);
             if (cached) {
               const parsed = JSON.parse(cached) as BillRecord[];
               rawFallback = parsed.map((b, idx) => ({
@@ -2176,10 +2199,10 @@ export default function App() {
       }
     );
 
-    const waterBillsPath = `users/${activeUid}/waterBills`;
+    const waterBillsPath = `users/${dataOwnerUid}/waterBills`;
     const waterBillsQuery = query(
       collection(db, waterBillsPath),
-      where('ownerId', '==', activeUid)
+      where('ownerId', '==', dataOwnerUid)
     );
     const unsubWaterBills = onSnapshot(
       waterBillsQuery,
@@ -2190,7 +2213,7 @@ export default function App() {
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(waterBillsPath, rawDocs);
         setWaterBills(mapRawWaterBills(mergedDocs));
         try {
-          localStorage.setItem(`myhome_water_bills_cache_${activeUid}`, JSON.stringify(baseList));
+          localStorage.setItem(`myhome_water_bills_cache_${dataOwnerUid}`, JSON.stringify(baseList));
         } catch {
           // ignore
         }
@@ -2202,7 +2225,7 @@ export default function App() {
           );
           let rawFallback: RawDocEntry[] = [];
           try {
-            const cached = localStorage.getItem(`myhome_water_bills_cache_${activeUid}`);
+            const cached = localStorage.getItem(`myhome_water_bills_cache_${dataOwnerUid}`);
             if (cached) {
               const parsed = JSON.parse(cached) as WaterBillRecord[];
               rawFallback = parsed.map((w) => ({ id: w.id, data: { ...w } }));
@@ -2219,10 +2242,10 @@ export default function App() {
       }
     );
 
-    const tariBillsPath = `users/${activeUid}/tariBills`;
+    const tariBillsPath = `users/${dataOwnerUid}/tariBills`;
     const tariBillsQuery = query(
       collection(db, tariBillsPath),
-      where('ownerId', '==', activeUid)
+      where('ownerId', '==', dataOwnerUid)
     );
     const unsubTariBills = onSnapshot(
       tariBillsQuery,
@@ -2233,7 +2256,7 @@ export default function App() {
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(tariBillsPath, rawDocs);
         setTariBills(mapRawTariBills(mergedDocs));
         try {
-          localStorage.setItem(`myhome_tari_bills_cache_${activeUid}`, JSON.stringify(baseList));
+          localStorage.setItem(`myhome_tari_bills_cache_${dataOwnerUid}`, JSON.stringify(baseList));
         } catch {
           // ignore
         }
@@ -2245,7 +2268,7 @@ export default function App() {
           );
           let rawFallback: RawDocEntry[] = [];
           try {
-            const cached = localStorage.getItem(`myhome_tari_bills_cache_${activeUid}`);
+            const cached = localStorage.getItem(`myhome_tari_bills_cache_${dataOwnerUid}`);
             if (cached) {
               const parsed = JSON.parse(cached) as TariBillRecord[];
               rawFallback = parsed.map((t) => ({ id: t.id, data: { ...t } }));
@@ -2262,8 +2285,8 @@ export default function App() {
       }
     );
 
-    const gsePath = `users/${activeUid}/gsePayments`;
-    const gseQuery = query(collection(db, gsePath), where('ownerId', '==', activeUid));
+    const gsePath = `users/${dataOwnerUid}/gsePayments`;
+    const gseQuery = query(collection(db, gsePath), where('ownerId', '==', dataOwnerUid));
     const unsubGse = onSnapshot(
       gseQuery,
       (snap) => {
@@ -2273,7 +2296,7 @@ export default function App() {
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(gsePath, rawDocs);
         setGsePayments(mapRawGsePayments(mergedDocs));
         try {
-          localStorage.setItem(`myhome_gse_payments_cache_${activeUid}`, JSON.stringify(baseList));
+          localStorage.setItem(`myhome_gse_payments_cache_${dataOwnerUid}`, JSON.stringify(baseList));
         } catch {
           // ignore
         }
@@ -2285,7 +2308,7 @@ export default function App() {
           );
           let rawFallback: RawDocEntry[] = [];
           try {
-            const cached = localStorage.getItem(`myhome_gse_payments_cache_${activeUid}`);
+            const cached = localStorage.getItem(`myhome_gse_payments_cache_${dataOwnerUid}`);
             if (cached) {
               const parsed = JSON.parse(cached) as GsePaymentRecord[];
               rawFallback = parsed.map((g) => ({ id: g.id, data: { ...g } }));
@@ -2302,10 +2325,10 @@ export default function App() {
       }
     );
 
-    const articlesPath = `users/${activeUid}/homeArticles`;
+    const articlesPath = `users/${dataOwnerUid}/homeArticles`;
     const articlesQuery = query(
       collection(db, articlesPath),
-      where('ownerId', '==', activeUid)
+      where('ownerId', '==', dataOwnerUid)
     );
     const unsubArticles = onSnapshot(
       articlesQuery,
@@ -2318,18 +2341,18 @@ export default function App() {
             cloudSettingsDoc.data.specs,
             typeof cloudSettingsDoc.data?.notes === 'string' ? cloudSettingsDoc.data.notes : null
           );
-        } else if (!snap.metadata.fromCache && cloudSettingsSeededRef.current !== activeUid) {
-          cloudSettingsSeededRef.current = activeUid;
+        } else if (!snap.metadata.fromCache && cloudSettingsSeededRef.current !== dataOwnerUid) {
+          cloudSettingsSeededRef.current = dataOwnerUid;
           void saveSystemStateDoc(
             `${articlesPath}/${APP_SETTINGS_DOC_ID}`,
-            buildAppSettingsFirestorePayload(activeUid, getAppSettings(), serverTimestamp())
+            buildAppSettingsFirestorePayload(dataOwnerUid, getAppSettings(), serverTimestamp())
           ).catch(() => {});
         }
         const baseList = mapRawHomeArticles(rawDocs);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(articlesPath, rawDocs);
         const mergedList = mapRawHomeArticles(mergedDocs);
         setHomeArticles(mergedList);
-        syncVaultE2eeContextFromArticles(activeUid, mergedList);
+        syncVaultE2eeContextFromArticles(dataOwnerUid, mergedList);
         if (!snap.empty || !snap.metadata.fromCache) {
           setHomeArticlesLoaded(true);
         }
@@ -2338,9 +2361,9 @@ export default function App() {
         }
         try {
           if (baseList.some((a) => a.id === MIGRATION_DONE_DOC_ID)) {
-            localStorage.setItem(`myhome_migration_done_${activeUid}`, '1');
+            localStorage.setItem(`myhome_migration_done_${dataOwnerUid}`, '1');
           }
-          localStorage.setItem(`myhome_articles_cache_${activeUid}`, JSON.stringify(baseList));
+          localStorage.setItem(`myhome_articles_cache_${dataOwnerUid}`, JSON.stringify(baseList));
         } catch {
           // ignore
         }
@@ -2352,7 +2375,7 @@ export default function App() {
           );
           let rawFallback: RawDocEntry[] = [];
           try {
-            const cached = localStorage.getItem(`myhome_articles_cache_${activeUid}`);
+            const cached = localStorage.getItem(`myhome_articles_cache_${dataOwnerUid}`);
             if (cached) {
               const articles = (JSON.parse(cached) as HomeArticleRecord[]).filter(
                 (article) =>
@@ -2368,7 +2391,7 @@ export default function App() {
           const mergedDocs = mergeSimulatedOpsIntoRawDocs(articlesPath, rawFallback);
           const mergedList = mapRawHomeArticles(mergedDocs);
           setHomeArticles(mergedList);
-          syncVaultE2eeContextFromArticles(activeUid, mergedList);
+          syncVaultE2eeContextFromArticles(dataOwnerUid, mergedList);
           setHomeArticlesLoaded(true);
           return;
         }
@@ -2376,18 +2399,18 @@ export default function App() {
       }
     );
 
-    const vmcPath = `users/${activeUid}/vmcDays`;
-    const vmcQuery = query(collection(db, vmcPath), where('ownerId', '==', activeUid));
+    const vmcPath = `users/${dataOwnerUid}/vmcDays`;
+    const vmcQuery = query(collection(db, vmcPath), where('ownerId', '==', dataOwnerUid));
     const unsubVmcDays = onSnapshot(
       vmcQuery,
       (snap) => {
         const rawDocs: RawDocEntry[] = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
         rawSnapshotsRef.current.vmcDays = rawDocs;
-        const baseList = mapRawVmcDays(rawDocs, activeUid);
+        const baseList = mapRawVmcDays(rawDocs, dataOwnerUid);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(vmcPath, rawDocs);
-        setVmcDays(mapRawVmcDays(mergedDocs, activeUid));
+        setVmcDays(mapRawVmcDays(mergedDocs, dataOwnerUid));
         try {
-          localStorage.setItem(`myhome_vmc_cache_${activeUid}`, JSON.stringify(baseList));
+          localStorage.setItem(`myhome_vmc_cache_${dataOwnerUid}`, JSON.stringify(baseList));
         } catch {
           // ignore
         }
@@ -2396,7 +2419,7 @@ export default function App() {
         if (isResilientFirestoreOutage(error)) {
           let rawFallback: RawDocEntry[] = [];
           try {
-            const cached = localStorage.getItem(`myhome_vmc_cache_${activeUid}`);
+            const cached = localStorage.getItem(`myhome_vmc_cache_${dataOwnerUid}`);
             if (cached) {
               const parsed = JSON.parse(cached) as VmcDayRecord[];
               rawFallback = parsed.map((v) => ({ id: v.id, data: { ...v } }));
@@ -2406,28 +2429,28 @@ export default function App() {
           }
           rawSnapshotsRef.current.vmcDays = rawFallback;
           const mergedDocs = mergeSimulatedOpsIntoRawDocs(vmcPath, rawFallback);
-          setVmcDays(mapRawVmcDays(mergedDocs, activeUid));
+          setVmcDays(mapRawVmcDays(mergedDocs, dataOwnerUid));
           return;
         }
         handleFirestoreError(error, OperationType.LIST, vmcPath);
       }
     );
 
-    const researchesPath = `users/${activeUid}/productResearches`;
+    const researchesPath = `users/${dataOwnerUid}/productResearches`;
     const researchesQuery = query(
       collection(db, researchesPath),
-      where('ownerId', '==', activeUid)
+      where('ownerId', '==', dataOwnerUid)
     );
     const unsubResearches = onSnapshot(
       researchesQuery,
       (snap) => {
         const rawDocs: RawDocEntry[] = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
         rawSnapshotsRef.current.productResearches = rawDocs;
-        const baseList = mapRawProductResearches(rawDocs, activeUid);
+        const baseList = mapRawProductResearches(rawDocs, dataOwnerUid);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(researchesPath, rawDocs);
-        setProductResearches(mapRawProductResearches(mergedDocs, activeUid));
+        setProductResearches(mapRawProductResearches(mergedDocs, dataOwnerUid));
         try {
-          localStorage.setItem(`myhome_ricerche_cache_${activeUid}`, JSON.stringify(baseList));
+          localStorage.setItem(`myhome_ricerche_cache_${dataOwnerUid}`, JSON.stringify(baseList));
         } catch {
           // ignore
         }
@@ -2436,7 +2459,7 @@ export default function App() {
         if (isResilientFirestoreOutage(error)) {
           let rawFallback: RawDocEntry[] = [];
           try {
-            const cached = localStorage.getItem(`myhome_ricerche_cache_${activeUid}`);
+            const cached = localStorage.getItem(`myhome_ricerche_cache_${dataOwnerUid}`);
             if (cached) {
               const parsed = JSON.parse(cached) as ProductResearchRecord[];
               rawFallback = parsed.map((r) => ({ id: r.id, data: { ...r } }));
@@ -2446,7 +2469,7 @@ export default function App() {
           }
           rawSnapshotsRef.current.productResearches = rawFallback;
           const mergedDocs = mergeSimulatedOpsIntoRawDocs(researchesPath, rawFallback);
-          setProductResearches(mapRawProductResearches(mergedDocs, activeUid));
+          setProductResearches(mapRawProductResearches(mergedDocs, dataOwnerUid));
           return;
         }
         handleFirestoreError(error, OperationType.LIST, researchesPath);
@@ -2465,7 +2488,7 @@ export default function App() {
       unsubVmcDays();
       unsubResearches();
     };
-  }, [authReady, activeUid, isHouseOwner, isAppForeground]);
+  }, [authReady, dataOwnerUid, isHouseOwner, isAppForeground]);
 
   // Real-time Spesa listener (catalog + shopping list) active for owner, partner, and read-only view
   useEffect(() => {
@@ -2580,65 +2603,65 @@ export default function App() {
 
   // Recompute all state immediately whenever simulatedOps changes (add, discard, clear, flush)
   useEffect(() => {
-    if (!authReady || !activeUid) return;
+    if (!authReady || !dataOwnerUid) return;
     const raw = rawSnapshotsRef.current;
-    if (raw.uid !== activeUid) return;
+    if (raw.uid !== dataOwnerUid) return;
 
     if (raw.energyReadings) {
       setFirestoreReadings(
         mapRawReadings(
-          mergeSimulatedOpsIntoRawDocs(`users/${activeUid}/energyReadings`, raw.energyReadings),
-          activeUid
+          mergeSimulatedOpsIntoRawDocs(`users/${dataOwnerUid}/energyReadings`, raw.energyReadings),
+          dataOwnerUid
         )
       );
     }
     if (raw.homeConfig) {
       setHomeConfig(
         mapRawHomeConfig(
-          mergeSimulatedOpsIntoRawDocs(`users/${activeUid}/homeConfig`, raw.homeConfig),
-          activeUid
+          mergeSimulatedOpsIntoRawDocs(`users/${dataOwnerUid}/homeConfig`, raw.homeConfig),
+          dataOwnerUid
         )
       );
     }
     if (raw.climateLogs) {
       setClimateLogs(
         mapRawClimateLogs(
-          mergeSimulatedOpsIntoRawDocs(`users/${activeUid}/climateLogs`, raw.climateLogs),
-          activeUid
+          mergeSimulatedOpsIntoRawDocs(`users/${dataOwnerUid}/climateLogs`, raw.climateLogs),
+          dataOwnerUid
         )
       );
     }
     if (raw.electricityBills) {
       setElectricityBills(
         mapRawElectricityBills(
-          mergeSimulatedOpsIntoRawDocs(`users/${activeUid}/electricityBills`, raw.electricityBills)
+          mergeSimulatedOpsIntoRawDocs(`users/${dataOwnerUid}/electricityBills`, raw.electricityBills)
         )
       );
     }
     if (raw.waterBills) {
       setWaterBills(
         mapRawWaterBills(
-          mergeSimulatedOpsIntoRawDocs(`users/${activeUid}/waterBills`, raw.waterBills)
+          mergeSimulatedOpsIntoRawDocs(`users/${dataOwnerUid}/waterBills`, raw.waterBills)
         )
       );
     }
     if (raw.tariBills) {
       setTariBills(
         mapRawTariBills(
-          mergeSimulatedOpsIntoRawDocs(`users/${activeUid}/tariBills`, raw.tariBills)
+          mergeSimulatedOpsIntoRawDocs(`users/${dataOwnerUid}/tariBills`, raw.tariBills)
         )
       );
     }
     if (raw.gsePayments) {
       setGsePayments(
         mapRawGsePayments(
-          mergeSimulatedOpsIntoRawDocs(`users/${activeUid}/gsePayments`, raw.gsePayments)
+          mergeSimulatedOpsIntoRawDocs(`users/${dataOwnerUid}/gsePayments`, raw.gsePayments)
         )
       );
     }
     if (raw.homeArticles) {
       const mergedHomeDocs = mergeSimulatedOpsIntoRawDocs(
-        `users/${activeUid}/homeArticles`,
+        `users/${dataOwnerUid}/homeArticles`,
         raw.homeArticles
       );
       setHomeArticles(mapRawHomeArticles(mergedHomeDocs));
@@ -2646,8 +2669,8 @@ export default function App() {
     if (raw.vmcDays) {
       setVmcDays(
         mapRawVmcDays(
-          mergeSimulatedOpsIntoRawDocs(`users/${activeUid}/vmcDays`, raw.vmcDays),
-          activeUid
+          mergeSimulatedOpsIntoRawDocs(`users/${dataOwnerUid}/vmcDays`, raw.vmcDays),
+          dataOwnerUid
         )
       );
     }
@@ -2655,17 +2678,17 @@ export default function App() {
       setProductResearches(
         mapRawProductResearches(
           mergeSimulatedOpsIntoRawDocs(
-            `users/${activeUid}/productResearches`,
+            `users/${dataOwnerUid}/productResearches`,
             raw.productResearches
           ),
-          activeUid
+          dataOwnerUid
         )
       );
     }
-  }, [simulatedOps, authReady, activeUid]);
+  }, [simulatedOps, authReady, dataOwnerUid]);
 
   useEffect(() => {
-    if (!authReady || (activeUid && isHouseOwner) || !publicOwnerUid) return;
+    if (!authReady || (dataOwnerUid && isHouseOwner) || !publicOwnerUid) return;
     if (!isAppForeground || activeNav === 'spesa') return;
 
     setReadingsLoading(true);
@@ -2974,7 +2997,7 @@ export default function App() {
       unsubPublicVmcDays();
       unsubPublicResearches();
     };
-  }, [authReady, activeUid, publicOwnerUid, isHouseOwner, isAppForeground, activeNav]);
+  }, [authReady, dataOwnerUid, publicOwnerUid, isHouseOwner, isAppForeground, activeNav]);
 
   const readings = useMemo(
     () => firestoreReadings.filter((r) => r.date && r.date <= todayIso),
@@ -2982,12 +3005,12 @@ export default function App() {
   );
 
   async function handleRunLegacyMigration() {
-    if (!user || migratingDb) return;
+    if (!user || !dataOwnerUid || migratingDb) return;
     setMigratingDb(true);
     setAuthError(null);
     setMigrationProgress('Avvio migrazione...');
     try {
-      const res = await migrateFromLegacyProject(user.uid, (msg) =>
+      const res = await migrateFromLegacyProject(dataOwnerUid, (msg) =>
         setMigrationProgress(msg)
       );
       setGmailNotice({
@@ -3007,8 +3030,8 @@ export default function App() {
   }
 
   async function handleImportCsv(items: ParsedReadingInput[]) {
-    if (!user || items.length === 0) return;
-    const basePath = `users/${user.uid}/energyReadings`;
+    if (!user || !dataOwnerUid || items.length === 0) return;
+    const basePath = `users/${dataOwnerUid}/energyReadings`;
     try {
       // Chunk into batches of 400 to stay safely below Firestore's 500-op limit
       for (let i = 0; i < items.length; i += 400) {
@@ -3019,7 +3042,7 @@ export default function App() {
           const estimatedCostEur =
             Math.round(item.totalKwh * effectiveHomeConfig.tariffEurPerKwh * 100) / 100;
           const payload: Record<string, unknown> = {
-            ownerId: user.uid,
+            ownerId: dataOwnerUid,
             date: item.date,
             f1Kwh: item.f1Kwh,
             f2Kwh: item.f2Kwh,
@@ -3044,7 +3067,7 @@ export default function App() {
             const docId = `day_${item.date.replace(/-/g, '')}`;
             map.set(item.date, {
               id: docId,
-              ownerId: user.uid,
+              ownerId: dataOwnerUid,
               date: item.date,
               f1Kwh: item.f1Kwh,
               f2Kwh: item.f2Kwh,
@@ -3066,8 +3089,8 @@ export default function App() {
   }
 
   async function handleClearAllReadings() {
-    if (!user || firestoreReadings.length === 0) return;
-    const basePath = `users/${user.uid}/energyReadings`;
+    if (!user || !dataOwnerUid || firestoreReadings.length === 0) return;
+    const basePath = `users/${dataOwnerUid}/energyReadings`;
     try {
       for (let i = 0; i < firestoreReadings.length; i += 400) {
         const chunk = firestoreReadings.slice(i, i + 400);
@@ -3131,14 +3154,23 @@ export default function App() {
 
   async function handleSignOut() {
     const signingOutUid = user?.uid;
+    const houseUidToClear = dataOwnerUid;
     lockVaultCrypto();
     if (signingOutUid) {
       void clearVaultDeviceSession(signingOutUid);
     }
+    if (houseUidToClear && houseUidToClear !== signingOutUid) {
+      void clearVaultDeviceSession(houseUidToClear);
+    }
     clearVaultSessionMetadataCaches();
     syncVaultE2eeContextFromArticles(null, []);
+    setVaultHouseOwnerUid(null);
+    autoVaultInitAttemptedRef.current = null;
     try {
-      if (signingOutUid) {
+      const uidsToClean = Array.from(
+        new Set([signingOutUid, houseUidToClear].filter((u): u is string => Boolean(u)))
+      );
+      if (uidsToClean.length > 0) {
         const prefixes = [
           'myhome_articles_cache_',
           'myhome_elec_bills_cache_',
@@ -3151,8 +3183,10 @@ export default function App() {
           'myhome_climate_cache_',
           'myhome_readings_cache_',
         ];
-        for (const p of prefixes) {
-          localStorage.removeItem(`${p}${signingOutUid}`);
+        for (const uidItem of uidsToClean) {
+          for (const p of prefixes) {
+            localStorage.removeItem(`${p}${uidItem}`);
+          }
         }
       }
       localStorage.removeItem('myhome_bill_pod_cache_v1');
@@ -3184,7 +3218,7 @@ export default function App() {
   }, [tariBills]);
 
   const runGmailSyncWithToken = useCallback(
-    async (currentUser: User, token: string) => {
+    async (houseOwnerUid: string, token: string) => {
       if (gmailSyncInFlightRef.current) return;
       gmailSyncInFlightRef.current = true;
       setGmailSyncing(true);
@@ -3263,7 +3297,7 @@ export default function App() {
                 pdfBlob,
                 pdfAtt.fileName,
                 pdfAtt.mimeType || 'application/pdf',
-                currentUser.uid
+                houseOwnerUid
               );
               if (!saved.cloudSynced) {
                 throw new Error(
@@ -3276,7 +3310,7 @@ export default function App() {
           } catch (error) {
             await deleteVaultFiles(
               scan.pdfAttachments.map((attachment) => attachment.key),
-              currentUser.uid
+              houseOwnerUid
             );
             throw error;
           }
@@ -3284,7 +3318,7 @@ export default function App() {
 
         // 1. Save energy readings to Firestore in <=400-op batches
         if (scan.readings.length > 0) {
-          const basePath = `users/${currentUser.uid}/energyReadings`;
+          const basePath = `users/${houseOwnerUid}/energyReadings`;
           for (let i = 0; i < scan.readings.length; i += 400) {
             const chunk = scan.readings.slice(i, i + 400);
             const batch = writeBatch(db);
@@ -3293,7 +3327,7 @@ export default function App() {
               const estimatedCostEur =
                 Math.round(item.totalKwh * effectiveHomeConfig.tariffEurPerKwh * 100) / 100;
               const payload: Record<string, unknown> = {
-                ownerId: currentUser.uid,
+                ownerId: houseOwnerUid,
                 date: item.date.slice(0, 20),
                 f1Kwh: item.f1Kwh,
                 f2Kwh: item.f2Kwh,
@@ -3315,13 +3349,13 @@ export default function App() {
 
         // 2. Save electricity bills to Firestore
         if (scan.electricityBills.length > 0) {
-          const elecPath = `users/${currentUser.uid}/electricityBills`;
+          const elecPath = `users/${houseOwnerUid}/electricityBills`;
           const batch = writeBatch(db);
           for (const b of scan.electricityBills) {
             const cleanInv = b.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
             const docId = `edison_${cleanInv || Date.now()}`;
             const payload: Record<string, unknown> = {
-              ownerId: currentUser.uid,
+              ownerId: houseOwnerUid,
               invoiceNumber: b.invoiceNumber.slice(0, 40),
               pdfFileKey: getElectricityBillFileKey(b.invoiceNumber),
               issueDate: b.issueDate.slice(0, 20),
@@ -3346,13 +3380,13 @@ export default function App() {
 
         // 3. Save water bills to Firestore
         if (scan.waterBills.length > 0) {
-          const waterPath = `users/${currentUser.uid}/waterBills`;
+          const waterPath = `users/${houseOwnerUid}/waterBills`;
           const batch = writeBatch(db);
           for (const w of scan.waterBills) {
             const cleanInv = w.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
             const docId = `acegas_${cleanInv || Date.now()}`;
             const payload: Record<string, unknown> = {
-              ownerId: currentUser.uid,
+              ownerId: houseOwnerUid,
               invoiceNumber: w.invoiceNumber.slice(0, 40),
               pdfFileKey: getWaterBillFileKey(w.invoiceNumber),
               issueDate: w.issueDate.slice(0, 20),
@@ -3371,13 +3405,13 @@ export default function App() {
 
         // 4. Save TARI bills to Firestore
         if (scan.tariBills.length > 0) {
-          const tariPath = `users/${currentUser.uid}/tariBills`;
+          const tariPath = `users/${houseOwnerUid}/tariBills`;
           const batch = writeBatch(db);
           for (const t of scan.tariBills) {
             const cleanNotice = t.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '');
             const docId = `tari_${cleanNotice || Date.now()}`;
             const payload: Record<string, unknown> = {
-              ownerId: currentUser.uid,
+              ownerId: houseOwnerUid,
               noticeNumber: t.noticeNumber.slice(0, 50),
               pdfFileKey: getTariBillFileKey(t.noticeNumber),
               issueDate: (t.issueDate || t.dueDate || '—').slice(0, 20),
@@ -3421,7 +3455,7 @@ export default function App() {
               for (const item of scan.readings) {
                 map.set(item.date, {
                   id: `day_${item.date.replace(/-/g, '')}`,
-                  ownerId: currentUser.uid,
+                  ownerId: houseOwnerUid,
                   date: item.date.slice(0, 20),
                   f1Kwh: item.f1Kwh,
                   f2Kwh: item.f2Kwh,
@@ -3542,7 +3576,13 @@ export default function App() {
       }
     }
 
-    if (!activeUser || !token) {
+    const targetOwnerUid =
+      dataOwnerUid ||
+      (HOUSEHOLD_OWNER_EMAILS.has((activeUser.email || '').trim().toLowerCase())
+        ? publicOwnerUid || activeUser.uid
+        : activeUser.uid);
+
+    if (!activeUser || !targetOwnerUid || !token) {
       setGmailNotice({
         tone: 'warn',
         text: 'Accesso Gmail non ottenuto: riprova a collegare la casella.',
@@ -3550,7 +3590,7 @@ export default function App() {
       return;
     }
 
-    await runGmailSyncWithToken(activeUser, token);
+    await runGmailSyncWithToken(targetOwnerUid, token);
   }
 
   async function handleConfirmTrashMessages() {
@@ -3679,11 +3719,11 @@ export default function App() {
   async function handleAddClimateLog(
     session: Omit<ClimateSession, 'id' | 'ownerId'>
   ) {
-    if (!user) return;
-    const basePath = `users/${user.uid}/climateLogs`;
+    if (!user || !dataOwnerUid) return;
+    const basePath = `users/${dataOwnerUid}/climateLogs`;
     const docId = `log_${session.date.replace(/-/g, '')}_${Date.now()}`;
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       date: session.date,
       mode: session.mode,
       startTime: session.startTime,
@@ -3700,7 +3740,7 @@ export default function App() {
       payload.notes = session.notes.slice(0, 240);
     }
     const vmcDocId = `vmc_${session.date.replace(/-/g, '')}`;
-    const vmcDocPath = `users/${user.uid}/vmcDays/${vmcDocId}`;
+    const vmcDocPath = `users/${dataOwnerUid}/vmcDays/${vmcDocId}`;
     const currentVmcEntry = vmcDays.find((v) => v.date === session.date);
     const currentVmcEnabled = currentVmcEntry ? Boolean(currentVmcEntry.enabled) : false;
     const desiredVmc = Boolean(session.vmcMax);
@@ -3709,13 +3749,13 @@ export default function App() {
 
     const newSessionObj: ClimateSession = {
       id: docId,
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       ...session,
     };
     const coupled =
       session.date === todayIso
         ? buildCoupledAutopilotUpdate(
-            user.uid,
+            dataOwnerUid,
             [...climateLogs.filter((l) => l.date === todayIso), newSessionObj],
             typeof session.vmcMax === 'boolean' ? desiredVmc : undefined
           )
@@ -3738,7 +3778,7 @@ export default function App() {
         batch.set(doc(db, basePath, docId), payload);
         if (shouldWriteVmc) {
           batch.set(doc(db, vmcDocPath), {
-            ownerId: user.uid,
+            ownerId: dataOwnerUid,
             date: session.date,
             enabled: desiredVmc,
             createdAt: serverTimestamp(),
@@ -3762,7 +3802,7 @@ export default function App() {
             const filtered = prev.filter((v) => v.date !== session.date);
             return [
               ...filtered,
-              { id: vmcDocId, ownerId: user.uid, date: session.date, enabled: desiredVmc },
+              { id: vmcDocId, ownerId: dataOwnerUid, date: session.date, enabled: desiredVmc },
             ];
           });
         }
@@ -3785,11 +3825,11 @@ export default function App() {
     id: string,
     session: Omit<ClimateSession, 'id' | 'ownerId'>
   ) {
-    if (!user) return;
-    const path = `users/${user.uid}/climateLogs/${id}`;
+    if (!user || !dataOwnerUid) return;
+    const path = `users/${dataOwnerUid}/climateLogs/${id}`;
     const prevLog = climateLogs.find((l) => l.id === id);
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       date: session.date,
       mode: session.mode,
       startTime: session.startTime,
@@ -3824,7 +3864,7 @@ export default function App() {
       }
     }
     const vmcDocId = `vmc_${session.date.replace(/-/g, '')}`;
-    const vmcDocPath = `users/${user.uid}/vmcDays/${vmcDocId}`;
+    const vmcDocPath = `users/${dataOwnerUid}/vmcDays/${vmcDocId}`;
     const currentVmcEntry = vmcDays.find((v) => v.date === session.date);
     const currentVmcEnabled = currentVmcEntry ? Boolean(currentVmcEntry.enabled) : false;
     const desiredVmc = Boolean(session.vmcMax);
@@ -3836,13 +3876,13 @@ export default function App() {
       ? [
           ...climateLogs.filter((l) => l.id !== id && l.date === todayIso),
           ...(session.date === todayIso
-            ? [{ id, ownerId: user.uid, ...session }]
+            ? [{ id, ownerId: dataOwnerUid, ...session }]
             : []),
         ]
       : [];
     const coupled = touchesToday
       ? buildCoupledAutopilotUpdate(
-          user.uid,
+          dataOwnerUid,
           nextTodaySessions,
           session.date === todayIso && typeof session.vmcMax === 'boolean'
             ? desiredVmc
@@ -3863,7 +3903,7 @@ export default function App() {
         batch.set(doc(db, path), payload, { merge: true });
         if (shouldWriteVmc) {
           batch.set(doc(db, vmcDocPath), {
-            ownerId: user.uid,
+            ownerId: dataOwnerUid,
             date: session.date,
             enabled: desiredVmc,
             createdAt: serverTimestamp(),
@@ -3887,7 +3927,7 @@ export default function App() {
             const filtered = prev.filter((v) => v.date !== session.date);
             return [
               ...filtered,
-              { id: vmcDocId, ownerId: user.uid, date: session.date, enabled: desiredVmc },
+              { id: vmcDocId, ownerId: dataOwnerUid, date: session.date, enabled: desiredVmc },
             ];
           });
         }
@@ -3907,15 +3947,15 @@ export default function App() {
   }
 
   async function handleDeleteClimateLog(id: string) {
-    if (!user) return;
-    const path = `users/${user.uid}/climateLogs/${id}`;
+    if (!user || !dataOwnerUid) return;
+    const path = `users/${dataOwnerUid}/climateLogs/${id}`;
     const existingLog = climateLogs.find((l) => l.id === id);
     if (existingLog) {
       setSimulatedOpTitleHint(path, `${existingLog.mode} · ${existingLog.date}`);
     }
 
     const vmcDocId = existingLog ? `vmc_${existingLog.date.replace(/-/g, '')}` : '';
-    const vmcPath = existingLog ? `users/${user.uid}/vmcDays/${vmcDocId}` : '';
+    const vmcPath = existingLog ? `users/${dataOwnerUid}/vmcDays/${vmcDocId}` : '';
     const otherLogsOnDate = existingLog
       ? climateLogs.filter((l) => l.id !== id && l.date === existingLog.date)
       : [];
@@ -3946,7 +3986,7 @@ export default function App() {
     );
 
     const touchesToday = existingLog?.date === todayIso;
-    const autopilotPath = `users/${user.uid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`;
+    const autopilotPath = `users/${dataOwnerUid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`;
     const baseHadAutopilot = touchesToday && localVmcFallback ? hasRegisteredBaseDoc(autopilotPath) : false;
     const baseAutopilotData =
       baseHadAutopilot ? getRegisteredBaseDocData(autopilotPath) : undefined;
@@ -3968,7 +4008,7 @@ export default function App() {
     );
     const coupled =
       touchesToday && !shouldDeleteLocalAutopilot && !shouldRestoreBaseAutopilot
-        ? buildCoupledAutopilotUpdate(user.uid, otherLogsOnDate)
+        ? buildCoupledAutopilotUpdate(dataOwnerUid, otherLogsOnDate)
         : null;
 
     try {
@@ -3985,7 +4025,7 @@ export default function App() {
           batch.delete(doc(db, vmcPath));
         } else if (shouldRestoreBaseVmc) {
           batch.set(doc(db, vmcPath), {
-            ownerId: user.uid,
+            ownerId: dataOwnerUid,
             date: existingLog!.date,
             enabled: baseVmcEnabled,
             createdAt: serverTimestamp(),
@@ -4046,12 +4086,12 @@ export default function App() {
   }
 
   async function handleToggleVmcDays(dates: string[], enabled: boolean) {
-    if (!user || dates.length === 0) return;
+    if (!user || !dataOwnerUid || dates.length === 0) return;
     const validDates = Array.from(
       new Set(dates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
     );
     if (validDates.length === 0) return;
-    const vmcPath = `users/${user.uid}/vmcDays`;
+    const vmcPath = `users/${dataOwnerUid}/vmcDays`;
     const todayLogsUpdated = validDates.includes(todayIso)
       ? climateLogs
           .filter((l) => l.date === todayIso)
@@ -4059,7 +4099,7 @@ export default function App() {
       : [];
     const coupled =
       todayLogsUpdated.length > 0
-        ? buildCoupledAutopilotUpdate(user.uid, todayLogsUpdated, Boolean(enabled))
+        ? buildCoupledAutopilotUpdate(dataOwnerUid, todayLogsUpdated, Boolean(enabled))
         : null;
 
     try {
@@ -4067,14 +4107,14 @@ export default function App() {
       for (const dateIso of validDates) {
         const docId = `vmc_${dateIso.replace(/-/g, '')}`;
         batch.set(doc(db, vmcPath, docId), {
-          ownerId: user.uid,
+          ownerId: dataOwnerUid,
           date: dateIso,
           enabled: Boolean(enabled),
           createdAt: serverTimestamp(),
         });
         for (const log of climateLogs.filter((l) => l.date === dateIso)) {
           batch.set(
-            doc(db, `users/${user.uid}/climateLogs`, log.id),
+            doc(db, `users/${dataOwnerUid}/climateLogs`, log.id),
             { vmcMax: Boolean(enabled) },
             { merge: true }
           );
@@ -4091,7 +4131,7 @@ export default function App() {
           const kept = prev.filter((v) => !dateSet.has(v.date));
           const added = validDates.map((d) => ({
             id: `vmc_${d.replace(/-/g, '')}`,
-            ownerId: user.uid,
+            ownerId: dataOwnerUid,
             date: d,
             enabled: Boolean(enabled),
           }));
@@ -4118,16 +4158,16 @@ export default function App() {
   async function handleAddProductResearch(
     item: Omit<ProductResearchRecord, 'id' | 'ownerId' | 'createdAtMs'>
   ): Promise<string> {
-    if (!user) throw new Error('Accedi con Google per salvare i prodotti.');
+    if (!user || !dataOwnerUid) throw new Error('Accedi con Google per salvare i prodotti.');
     const urlTrim = item.url.trim().slice(0, 1000);
     if (!/^https?:\/\/.+/.test(urlTrim)) {
       throw new Error('Link non valido: deve iniziare con http:// o https://.');
     }
-    const basePath = `users/${user.uid}/productResearches`;
+    const basePath = `users/${dataOwnerUid}/productResearches`;
     const docId = `res_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const normalizedRoom = normalizeResearchRoom(item.room);
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       url: urlTrim,
       title: item.title.trim().slice(0, 160),
       store: item.store.trim().slice(0, 60),
@@ -4242,7 +4282,7 @@ export default function App() {
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         const newResearch: ProductResearchRecord = {
           id: docId,
-          ownerId: user.uid,
+          ownerId: dataOwnerUid,
           url: urlTrim,
           title: String(payload.title),
           store: String(payload.store),
@@ -4303,10 +4343,10 @@ export default function App() {
     id: string,
     item: Omit<ProductResearchRecord, 'id' | 'ownerId' | 'createdAtMs'>
   ) {
-    if (!user || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
+    if (!user || !dataOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
     const urlTrim = item.url.trim().slice(0, 1000);
     if (!/^https?:\/\/.+/.test(urlTrim)) return;
-    const path = `users/${user.uid}/productResearches/${id}`;
+    const path = `users/${dataOwnerUid}/productResearches/${id}`;
     const normalizedRoom = normalizeResearchRoom(item.room);
     const cleanColors = Array.isArray(item.availableColors)
       ? Array.from(
@@ -4329,7 +4369,7 @@ export default function App() {
     const cleanColorImages = sanitizeColorImagesMap(item.colorImages);
     const normalizedStatus = normalizeResearchStatus(item.status);
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       url: urlTrim,
       title: item.title.trim().slice(0, 160),
       store: item.store.trim().slice(0, 60),
@@ -4416,7 +4456,7 @@ export default function App() {
     let writePayload: Record<string, unknown> = payload;
     if (prevResearch && changedKeys.size > 0) {
       const partialPayload: Record<string, unknown> = {
-        ownerId: user.uid,
+        ownerId: dataOwnerUid,
       };
       for (const key of changedKeys) {
         if (key in payload) {
@@ -4500,8 +4540,8 @@ export default function App() {
   }
 
   async function handleDeleteProductResearch(id: string) {
-    if (!user || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
-    const path = `users/${user.uid}/productResearches/${id}`;
+    if (!user || !dataOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
+    const path = `users/${dataOwnerUid}/productResearches/${id}`;
     const targetResearch = productResearches.find((r) => r.id === id);
     const researchTitle = targetResearch?.title || id;
     if (targetResearch) {
@@ -4521,7 +4561,7 @@ export default function App() {
       const removedFileNames: string[] = [];
       for (const linked of linkedDocs) {
         if (/^[a-zA-Z0-9_-]+$/.test(linked.id)) {
-          const linkedPath = `users/${user.uid}/homeArticles/${linked.id}`;
+          const linkedPath = `users/${dataOwnerUid}/homeArticles/${linked.id}`;
           const linkedLabel = resolveDocumentDisplayFileName(
             linked.title,
             linked.fileName,
@@ -4550,7 +4590,7 @@ export default function App() {
         }
       }
       if (keysToDelete.length > 0) {
-        await deleteVaultFiles(keysToDelete, user.uid, {
+        await deleteVaultFiles(keysToDelete, dataOwnerUid, {
           groupKey: `research:${id}`,
           groupSection: 'Prodotti',
           groupTitle: researchTitle,
@@ -4575,12 +4615,12 @@ export default function App() {
   }
 
   async function handleUpdateConfig(patch: Partial<HomeSystemConfig>) {
-    if (!user) return;
-    const configPath = `users/${user.uid}/homeConfig/main`;
+    if (!user || !dataOwnerUid) return;
+    const configPath = `users/${dataOwnerUid}/homeConfig/main`;
     const nextConfig: HomeSystemConfig = {
       ...homeConfig,
       ...patch,
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
     };
     const cfgFields: string[] = [];
     const cfgDetails: string[] = [];
@@ -4633,7 +4673,7 @@ export default function App() {
     }
     if (!isFirestoreWritesDisabled()) {
       try {
-        localStorage.setItem(`myhome_config_cache_${user.uid}`, JSON.stringify(nextConfig));
+        localStorage.setItem(`myhome_config_cache_${dataOwnerUid}`, JSON.stringify(nextConfig));
       } catch {
         // ignore
       }
@@ -4646,7 +4686,7 @@ export default function App() {
       (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) &&
       configExistsInBase &&
       rawSnapshotsRef.current.homeConfig
-        ? mapRawHomeConfig(rawSnapshotsRef.current.homeConfig, user.uid)
+        ? mapRawHomeConfig(rawSnapshotsRef.current.homeConfig, dataOwnerUid)
         : homeConfig;
     const queueCfgFields: string[] = [];
     const queueCfgDetails: string[] = [];
@@ -4706,7 +4746,7 @@ export default function App() {
           doc(db, configPath),
           {
             ...patch,
-            ownerId: user.uid,
+            ownerId: dataOwnerUid,
             updatedAt: serverTimestamp(),
           },
           { merge: true }
@@ -4749,15 +4789,15 @@ export default function App() {
   }
 
   async function handleAddElectricityBill(bill: BillRecord, pdfFile?: File) {
-    if (!user) throw new Error('È necessario autenticarsi per importare bollette.');
+    if (!user || !dataOwnerUid) throw new Error('È necessario autenticarsi per importare bollette.');
     if (!pdfFile) throw new Error('Per registrare una bolletta è necessario caricare il PDF originale.');
-    const basePath = `users/${user.uid}/electricityBills`;
+    const basePath = `users/${dataOwnerUid}/electricityBills`;
     const cleanInv = bill.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
     const docId = `manual_elec_${cleanInv || Date.now()}`;
     const pdfFileKey = getElectricityBillFileKey(bill.invoiceNumber);
-    await saveBillPdfFile(pdfFileKey, pdfFile, user.uid);
+    await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       invoiceNumber: bill.invoiceNumber.slice(0, 40),
       pdfFileKey,
       issueDate: bill.issueDate.slice(0, 20),
@@ -4787,7 +4827,7 @@ export default function App() {
         );
       }
     } catch (error) {
-      await deleteVaultFiles([pdfFileKey], user.uid);
+      await deleteVaultFiles([pdfFileKey], dataOwnerUid);
       handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
       throw error;
     }
@@ -4797,8 +4837,8 @@ export default function App() {
     currentInvoiceNumber: string,
     bill: BillRecord
   ) {
-    if (!user) throw new Error('È necessario autenticarsi per aggiornare la bolletta.');
-    const basePath = `users/${user.uid}/electricityBills`;
+    if (!user || !dataOwnerUid) throw new Error('È necessario autenticarsi per aggiornare la bolletta.');
+    const basePath = `users/${dataOwnerUid}/electricityBills`;
     const mergedElecDocs = mergeSimulatedOpsIntoRawDocs(
       basePath,
       rawSnapshotsRef.current.electricityBills || []
@@ -4814,7 +4854,7 @@ export default function App() {
 
     if (!targetDocId && !isFirestoreWritesDisabled() && !isFirestoreQuotaExceededActive()) {
       const snap = await getDocs(
-        query(collection(db, basePath), where('ownerId', '==', user.uid))
+        query(collection(db, basePath), where('ownerId', '==', dataOwnerUid))
       );
       const found = snap.docs.find(
         (d) => String(d.data().invoiceNumber || '') === currentInvoiceNumber
@@ -4838,7 +4878,7 @@ export default function App() {
       getElectricityBillFileKey(currentInvoiceNumber || bill.invoiceNumber);
 
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       invoiceNumber: bill.invoiceNumber.slice(0, 40),
       pdfFileKey,
       issueDate: bill.issueDate.slice(0, 20),
@@ -4875,13 +4915,13 @@ export default function App() {
   }
 
   async function handleDeleteElectricityBill(bill: BillRecord) {
-    if (!user) return;
+    if (!user || !dataOwnerUid) return;
     const fileKey = getElectricityBillFileKey(bill.invoiceNumber);
     const keysToDelete = Array.from(
       new Set([bill.pdfFileKey, fileKey].filter((k): k is string => Boolean(k)))
     );
     if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
-      const basePath = `users/${user.uid}/electricityBills`;
+      const basePath = `users/${dataOwnerUid}/electricityBills`;
       const mergedDocs = mergeSimulatedOpsIntoRawDocs(
         basePath,
         rawSnapshotsRef.current.electricityBills || []
@@ -4897,9 +4937,9 @@ export default function App() {
         }
       }
       if (keysToDelete.length === 1) {
-        await deleteVaultFile(keysToDelete[0], user.uid);
+        await deleteVaultFile(keysToDelete[0], dataOwnerUid);
       } else if (keysToDelete.length > 1) {
-        await deleteVaultFiles(keysToDelete, user.uid);
+        await deleteVaultFiles(keysToDelete, dataOwnerUid);
       }
       setElectricityBills((prev) =>
         prev.filter((b) => b.invoiceNumber !== bill.invoiceNumber)
@@ -4907,9 +4947,9 @@ export default function App() {
       return;
     }
 
-    const basePath = `users/${user.uid}/electricityBills`;
+    const basePath = `users/${dataOwnerUid}/electricityBills`;
     const billsSnap = await getDocs(
-      query(collection(db, basePath), where('ownerId', '==', user.uid))
+      query(collection(db, basePath), where('ownerId', '==', dataOwnerUid))
     );
     const matchingDocs = billsSnap.docs.filter(
       (billDoc) => String(billDoc.data().invoiceNumber || '') === bill.invoiceNumber
@@ -4918,7 +4958,7 @@ export default function App() {
       throw new Error('La bolletta non è stata trovata nell’archivio Firebase.');
     }
 
-    const fileMetaRef = doc(db, `users/${user.uid}/vaultFiles`, fileKey);
+    const fileMetaRef = doc(db, `users/${dataOwnerUid}/vaultFiles`, fileKey);
     const fileMetaSnap = await getDoc(fileMetaRef);
     const batch = writeBatch(db);
     for (const billDoc of matchingDocs) batch.delete(billDoc.ref);
@@ -4927,25 +4967,25 @@ export default function App() {
       const chunkCount = Math.min(16, Math.max(0, Number(fileMetaSnap.data()?.chunkCount || 0)));
       batch.delete(fileMetaRef);
       for (let i = 0; i < chunkCount; i++) {
-        batch.delete(doc(db, `users/${user.uid}/vaultFileChunks`, `${fileKey}_chunk_${i}`));
+        batch.delete(doc(db, `users/${dataOwnerUid}/vaultFileChunks`, `${fileKey}_chunk_${i}`));
       }
     }
 
     try {
       await batch.commit();
-      await deleteVaultFile(fileKey, user.uid);
+      await deleteVaultFile(fileKey, dataOwnerUid);
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `${basePath}/${fileKey}`);
     }
   }
 
   async function handleClearAllBills() {
-    if (!user) throw new Error('È necessario autenticarsi per eliminare le bollette.');
+    if (!user || !dataOwnerUid) throw new Error('È necessario autenticarsi per eliminare le bollette.');
     if (clearingBillArchiveRef.current) return;
 
     clearingBillArchiveRef.current = true;
     try {
-      const uid = user.uid;
+      const uid = dataOwnerUid;
       const electricityPath = `users/${uid}/electricityBills`;
       const waterPath = `users/${uid}/waterBills`;
       const tariPath = `users/${uid}/tariBills`;
@@ -5129,15 +5169,15 @@ export default function App() {
   }
 
   async function handleAddWaterBill(bill: Omit<WaterBillRecord, 'id'>, pdfFile?: File) {
-    if (!user) throw new Error('È necessario autenticarsi per importare bollette.');
+    if (!user || !dataOwnerUid) throw new Error('È necessario autenticarsi per importare bollette.');
     if (!pdfFile) throw new Error('Per registrare una bolletta è necessario caricare il PDF originale.');
-    const basePath = `users/${user.uid}/waterBills`;
+    const basePath = `users/${dataOwnerUid}/waterBills`;
     const cleanInv = bill.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
     const docId = `manual_water_${cleanInv || Date.now()}`;
     const pdfFileKey = getWaterBillFileKey(bill.invoiceNumber);
-    await saveBillPdfFile(pdfFileKey, pdfFile, user.uid);
+    await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       invoiceNumber: bill.invoiceNumber.slice(0, 40),
       pdfFileKey,
       issueDate: bill.issueDate.slice(0, 20),
@@ -5157,7 +5197,7 @@ export default function App() {
         setWaterBills((prev) => [...prev, { ...bill, id: docId, pdfFileKey }]);
       }
     } catch (error) {
-      await deleteVaultFiles([pdfFileKey], user.uid);
+      await deleteVaultFiles([pdfFileKey], dataOwnerUid);
       handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
       throw error;
     }
@@ -5167,8 +5207,8 @@ export default function App() {
     id: string,
     bill: Omit<WaterBillRecord, 'id'>
   ) {
-    if (!user) throw new Error('È necessario autenticarsi per aggiornare la bolletta acqua.');
-    const basePath = `users/${user.uid}/waterBills`;
+    if (!user || !dataOwnerUid) throw new Error('È necessario autenticarsi per aggiornare la bolletta acqua.');
+    const basePath = `users/${dataOwnerUid}/waterBills`;
     const cachedMatch = (rawSnapshotsRef.current.waterBills || []).find(
       (entry) =>
         entry.id === id ||
@@ -5188,7 +5228,7 @@ export default function App() {
 
     if (!targetDocId && !isFirestoreWritesDisabled() && !isFirestoreQuotaExceededActive()) {
       const snap = await getDocs(
-        query(collection(db, basePath), where('ownerId', '==', user.uid))
+        query(collection(db, basePath), where('ownerId', '==', dataOwnerUid))
       );
       const found = snap.docs.find(
         (d) => d.id === id || String(d.data().invoiceNumber || '') === bill.invoiceNumber
@@ -5207,7 +5247,7 @@ export default function App() {
 
     // Preserve pdfFileKey exactly as stored (firestore.rules forbids changing pdfFileKey on waterBills update)
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       invoiceNumber: bill.invoiceNumber.slice(0, 40),
       pdfFileKey: existingPdfFileKey,
       issueDate: bill.issueDate.slice(0, 20),
@@ -5240,10 +5280,10 @@ export default function App() {
   }
 
   async function handleDeleteWaterBill(bill: WaterBillRecord) {
-    if (!user) return;
+    if (!user || !dataOwnerUid) return;
     const fileKey = bill.pdfFileKey || getWaterBillFileKey(bill.invoiceNumber);
     if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
-      const basePath = `users/${user.uid}/waterBills`;
+      const basePath = `users/${dataOwnerUid}/waterBills`;
       const matchedIds = new Set<string>();
       if (bill.id && /^[a-zA-Z0-9_-]+$/.test(bill.id)) {
         matchedIds.add(bill.id);
@@ -5264,16 +5304,16 @@ export default function App() {
       for (const docId of matchedIds) {
         await deleteDoc(doc(db, basePath, docId));
       }
-      await deleteVaultFile(fileKey, user.uid);
+      await deleteVaultFile(fileKey, dataOwnerUid);
       setWaterBills((prev) =>
         prev.filter((b) => b.id !== bill.id && b.invoiceNumber !== bill.invoiceNumber)
       );
       return;
     }
 
-    const basePath = `users/${user.uid}/waterBills`;
+    const basePath = `users/${dataOwnerUid}/waterBills`;
     const billsSnap = await getDocs(
-      query(collection(db, basePath), where('ownerId', '==', user.uid))
+      query(collection(db, basePath), where('ownerId', '==', dataOwnerUid))
     );
     const matchingDocs = billsSnap.docs.filter(
       (billDoc) =>
@@ -5284,7 +5324,7 @@ export default function App() {
       throw new Error('La bolletta acqua non è stata trovata nell’archivio Firebase.');
     }
 
-    const fileMetaRef = doc(db, `users/${user.uid}/vaultFiles`, fileKey);
+    const fileMetaRef = doc(db, `users/${dataOwnerUid}/vaultFiles`, fileKey);
     const fileMetaSnap = await getDoc(fileMetaRef);
     const batch = writeBatch(db);
     for (const billDoc of matchingDocs) batch.delete(billDoc.ref);
@@ -5293,28 +5333,28 @@ export default function App() {
       const chunkCount = Math.min(16, Math.max(0, Number(fileMetaSnap.data()?.chunkCount || 0)));
       batch.delete(fileMetaRef);
       for (let i = 0; i < chunkCount; i++) {
-        batch.delete(doc(db, `users/${user.uid}/vaultFileChunks`, `${fileKey}_chunk_${i}`));
+        batch.delete(doc(db, `users/${dataOwnerUid}/vaultFileChunks`, `${fileKey}_chunk_${i}`));
       }
     }
 
     try {
       await batch.commit();
-      await deleteVaultFile(fileKey, user.uid);
+      await deleteVaultFile(fileKey, dataOwnerUid);
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `${basePath}/${fileKey}`);
     }
   }
 
   async function handleAddTariBill(bill: Omit<TariBillRecord, 'id'>, pdfFile?: File) {
-    if (!user) throw new Error('È necessario autenticarsi per importare bollette.');
+    if (!user || !dataOwnerUid) throw new Error('È necessario autenticarsi per importare bollette.');
     if (!pdfFile) throw new Error('Per registrare una bolletta è necessario caricare il PDF originale.');
-    const basePath = `users/${user.uid}/tariBills`;
+    const basePath = `users/${dataOwnerUid}/tariBills`;
     const cleanNotice = bill.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '');
     const docId = `tari_${cleanNotice || Date.now()}`;
     const pdfFileKey = getTariBillFileKey(bill.noticeNumber);
-    await saveBillPdfFile(pdfFileKey, pdfFile, user.uid);
+    await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       noticeNumber: bill.noticeNumber.slice(0, 50),
       pdfFileKey,
       issueDate: (bill.issueDate || bill.dueDate || '—').slice(0, 20),
@@ -5336,7 +5376,7 @@ export default function App() {
         setTariBills((prev) => [...prev, { ...bill, id: docId, pdfFileKey }]);
       }
     } catch (error) {
-      await deleteVaultFiles([pdfFileKey], user.uid);
+      await deleteVaultFiles([pdfFileKey], dataOwnerUid);
       handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
       throw error;
     }
@@ -5346,8 +5386,8 @@ export default function App() {
     id: string,
     bill: Omit<TariBillRecord, 'id'>
   ) {
-    if (!user) throw new Error('È necessario autenticarsi per aggiornare la bolletta TARI.');
-    const basePath = `users/${user.uid}/tariBills`;
+    if (!user || !dataOwnerUid) throw new Error('È necessario autenticarsi per aggiornare la bolletta TARI.');
+    const basePath = `users/${dataOwnerUid}/tariBills`;
     const cleanNotice = bill.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '');
     const docId =
       id && /^[a-zA-Z0-9_-]+$/.test(id) ? id : `tari_${cleanNotice || Date.now()}`;
@@ -5356,7 +5396,7 @@ export default function App() {
       bill.pdfFileKey ||
       getTariBillFileKey(bill.noticeNumber);
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       noticeNumber: bill.noticeNumber.slice(0, 50),
       pdfFileKey: existingPdfFileKey,
       issueDate: (bill.issueDate || bill.dueDate || '—').slice(0, 20),
@@ -5390,15 +5430,15 @@ export default function App() {
   }
 
   async function handleToggleTariPaid(bill: TariBillRecord) {
-    if (!user) return;
-    const basePath = `users/${user.uid}/tariBills`;
+    if (!user || !dataOwnerUid) return;
+    const basePath = `users/${dataOwnerUid}/tariBills`;
     const cleanNotice = bill.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '');
     const docId =
       bill.id && /^[a-zA-Z0-9_-]+$/.test(bill.id)
         ? bill.id
         : `tari_${cleanNotice || Date.now()}`;
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       noticeNumber: bill.noticeNumber.slice(0, 50),
       pdfFileKey: bill.pdfFileKey || getTariBillFileKey(bill.noticeNumber),
       issueDate: (bill.issueDate || bill.dueDate || '—').slice(0, 20),
@@ -5435,9 +5475,9 @@ export default function App() {
   }
 
   async function handleDeleteTariBill(id: string) {
-    if (!user || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
+    if (!user || !dataOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
     const target = tariBills.find((t) => t.id === id);
-    const path = `users/${user.uid}/tariBills/${id}`;
+    const path = `users/${dataOwnerUid}/tariBills/${id}`;
     if (target) {
       setSimulatedOpTitleHint(path, target.period || target.noticeNumber || id);
     }
@@ -5446,7 +5486,7 @@ export default function App() {
       if (target) {
         await deleteVaultFile(
           target.pdfFileKey || getTariBillFileKey(target.noticeNumber),
-          user.uid
+          dataOwnerUid
         );
       }
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
@@ -5458,12 +5498,12 @@ export default function App() {
   }
 
   async function handleAddGsePayment(payment: Omit<GsePaymentRecord, 'id'>) {
-    if (!user) return;
-    const basePath = `users/${user.uid}/gsePayments`;
+    if (!user || !dataOwnerUid) return;
+    const basePath = `users/${dataOwnerUid}/gsePayments`;
     const dateSlug = payment.paymentDate.replace(/[^0-9]/g, '');
     const docId = `gse_${dateSlug || Date.now()}_${Date.now().toString().slice(-4)}`;
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       paymentDate: payment.paymentDate.slice(0, 20),
       year: Number(payment.year),
       paymentType: payment.paymentType,
@@ -5498,12 +5538,12 @@ export default function App() {
     id: string,
     payment: Omit<GsePaymentRecord, 'id'>
   ) {
-    if (!user || !/^[a-zA-Z0-9_-]+$/.test(id)) {
+    if (!user || !dataOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(id)) {
       throw new Error('Non è stato possibile aggiornare il bonifico GSE.');
     }
-    const path = `users/${user.uid}/gsePayments/${id}`;
+    const path = `users/${dataOwnerUid}/gsePayments/${id}`;
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       paymentDate: payment.paymentDate.slice(0, 20),
       year: Number(payment.year),
       paymentType: payment.paymentType,
@@ -5533,8 +5573,8 @@ export default function App() {
   }
 
   async function handleDeleteGsePayment(id: string) {
-    if (!user || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
-    const path = `users/${user.uid}/gsePayments/${id}`;
+    if (!user || !dataOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
+    const path = `users/${dataOwnerUid}/gsePayments/${id}`;
     const payment = gsePayments.find((entry) => entry.id === id);
     if (payment) {
       setSimulatedOpTitleHint(path, payment.period || payment.paymentDate || id);
@@ -5542,7 +5582,7 @@ export default function App() {
     try {
       await deleteDoc(doc(db, path));
       if (payment?.attachmentFileKey) {
-        await deleteVaultFiles([payment.attachmentFileKey], user.uid);
+        await deleteVaultFiles([payment.attachmentFileKey], dataOwnerUid);
       }
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         setGsePayments((prev) => prev.filter((p) => p.id !== id));
@@ -5607,14 +5647,14 @@ export default function App() {
     _manualFile?: File,
     docQueueOptions?: { isOlderVersion?: boolean; forcedId?: string }
   ): Promise<string | undefined> {
-    if (!user) return undefined;
-    const basePath = `users/${user.uid}/homeArticles`;
+    if (!user || !dataOwnerUid) return undefined;
+    const basePath = `users/${dataOwnerUid}/homeArticles`;
     const safePrefix = customPrefix.replace(/[^a-zA-Z0-9_-]/g, '') || 'art';
     const cleanForced = docQueueOptions?.forcedId?.replace(/[^a-zA-Z0-9_-]/g, '');
     const docId =
       cleanForced || `${safePrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       name: article.name.slice(0, 80),
       brand: article.brand.slice(0, 60),
       model: article.model.slice(0, 80),
@@ -5987,7 +6027,7 @@ export default function App() {
   }
 
   async function handleSaveSpesaPartnerEmails(emails: string[]) {
-    if (!user || !canEdit) return;
+    if (!user || !isPrimaryOwner) return;
     const clean = Array.from(
       new Set(
         emails
@@ -6273,12 +6313,12 @@ export default function App() {
       }
     }
 
-    if (!rawText && docRecord.attachmentKey && activeUid) {
-      await waitForPendingAccountAutoUnlock(activeUid);
+    if (!rawText && docRecord.attachmentKey && dataOwnerUid) {
+      await waitForPendingAccountAutoUnlock(dataOwnerUid);
       const currentCryptoSnap = getVaultCryptoState();
       if (!currentCryptoSnap.configured || currentCryptoSnap.unlocked) {
         try {
-          const stored = await getVaultFile(docRecord.attachmentKey, activeUid);
+          const stored = await getVaultFile(docRecord.attachmentKey, dataOwnerUid);
           if (stored) {
             const bytes = new Uint8Array(await stored.blob.arrayBuffer());
             const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 6);
@@ -6454,7 +6494,7 @@ export default function App() {
     docRecord: HomeDocumentRecord,
     source?: { file?: File; extractedText?: string; denseText?: string }
   ): Promise<{ synced: boolean; entry?: WorkPayslipEntry }> {
-    if (!user || !isCedolinoDocument(docRecord)) return { synced: false };
+    if (!user || !dataOwnerUid || !isCedolinoDocument(docRecord)) return { synced: false };
     cedolinoAutoSyncAttemptedRef.current.add(docRecord.id);
     const built = await buildDeepPayslipFromSource(docRecord, source);
     if (!built) return { synced: false };
@@ -6471,7 +6511,7 @@ export default function App() {
       preferredHolder?: WorkHolderId;
     }
   ) {
-    if (!user || !isOfficialCareerDocument(docRecord)) return null;
+    if (!user || !dataOwnerUid || !isOfficialCareerDocument(docRecord)) return null;
     officialCareerDocSyncAttemptedRef.current.add(docRecord.id);
 
     let rawText = source?.extractedText || '';
@@ -6492,12 +6532,12 @@ export default function App() {
       }
     }
 
-    if (!rawText && docRecord.attachmentKey && activeUid) {
-      await waitForPendingAccountAutoUnlock(activeUid);
+    if (!rawText && docRecord.attachmentKey && dataOwnerUid) {
+      await waitForPendingAccountAutoUnlock(dataOwnerUid);
       const currentCryptoSnap = getVaultCryptoState();
       if (!currentCryptoSnap.configured || currentCryptoSnap.unlocked) {
         try {
-          const stored = await getVaultFile(docRecord.attachmentKey, activeUid);
+          const stored = await getVaultFile(docRecord.attachmentKey, dataOwnerUid);
           if (stored) {
             const bytes = new Uint8Array(await stored.blob.arrayBuffer());
             const inspected = await extractPdfTextAndMetadataFromBytes(bytes, 12);
@@ -6749,8 +6789,8 @@ export default function App() {
     salesToImport: Omit<VintedSaleRecord, 'id'>[],
     options?: { writeSeedMarker?: boolean; idPrefix?: string }
   ): Promise<number> {
-    if (!user) return 0;
-    const basePath = `users/${user.uid}/homeArticles`;
+    if (!user || !dataOwnerUid) return 0;
+    const basePath = `users/${dataOwnerUid}/homeArticles`;
     const existingKeys = new Set(
       latestHomeArticlesRef.current
         .filter((a) => a.room === SYSTEM_ROOM_VINTED)
@@ -6778,7 +6818,7 @@ export default function App() {
         .toString(36)
         .slice(2, 6)}`;
       const payload: Record<string, unknown> = {
-        ownerId: user.uid,
+        ownerId: dataOwnerUid,
         name: article.name.slice(0, 80),
         brand: article.brand.slice(0, 60),
         model: article.model.slice(0, 80),
@@ -6821,7 +6861,7 @@ export default function App() {
       ops.push({
         docId: VINTED_CSV_SEED_MARKER_ID,
         payload: {
-          ownerId: user.uid,
+          ownerId: dataOwnerUid,
           name: 'Vinted CSV Seed 2026-07',
           brand: 'Vinted',
           model: 'seed-v1',
@@ -6908,8 +6948,8 @@ export default function App() {
   async function handleBatchUpsertWorkPayslips(
     items: { entry: Omit<WorkPayslipEntry, 'id'>; id?: string }[]
   ): Promise<number> {
-    if (!user || items.length === 0) return 0;
-    const basePath = `users/${user.uid}/homeArticles`;
+    if (!user || !dataOwnerUid || items.length === 0) return 0;
+    const basePath = `users/${dataOwnerUid}/homeArticles`;
     const addedOrUpdated: HomeArticleRecord[] = [];
     const ops: { docId: string; payload: Record<string, unknown>; record: HomeArticleRecord }[] = [];
 
@@ -6920,7 +6960,7 @@ export default function App() {
           : buildWorkPayslipDocId(item.entry);
       const article = workPayslipToArticlePayload(item.entry);
       const payload: Record<string, unknown> = {
-        ownerId: user.uid,
+        ownerId: dataOwnerUid,
         name: article.name.slice(0, 80),
         brand: article.brand.slice(0, 60),
         model: article.model.slice(0, 80),
@@ -7003,9 +7043,9 @@ export default function App() {
       preferredHolder?: WorkHolderId;
     }
   ): Promise<HomeDocumentRecord> {
-    if (!user) throw new Error('Accedi per archiviare il documento su Firebase.');
+    if (!user || !dataOwnerUid) throw new Error('Accedi per archiviare il documento su Firebase.');
     const isOlderVersion = Boolean(options?.isOlderVersion);
-    const basePath = `users/${user.uid}/homeArticles`;
+    const basePath = `users/${dataOwnerUid}/homeArticles`;
     const docId = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const attachmentKey = docItem.attachmentKey
       ? sanitizeVaultFileKey(docItem.attachmentKey)
@@ -7073,7 +7113,7 @@ export default function App() {
       file,
       file.name,
       file.type || 'application/octet-stream',
-      user.uid,
+      dataOwnerUid,
       {
         ...linkedGroupHint,
         encrypt: shouldEncrypt,
@@ -7083,7 +7123,7 @@ export default function App() {
       }
     );
     if (!stored.cloudSynced) {
-      await deleteVaultFiles([attachmentKey], user.uid);
+      await deleteVaultFiles([attachmentKey], dataOwnerUid);
       throw new Error(
         stored.cloudTooLarge
           ? `Il file supera il limite di ${Math.floor(MAX_CLOUD_FILE_BYTES / 1_000_000)} MB su Firebase.`
@@ -7115,7 +7155,7 @@ export default function App() {
     const articlePayload = homeDocumentToArticlePayload(uploadedRecord);
 
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       name: articlePayload.name.slice(0, 80),
       brand: articlePayload.brand.slice(0, 60),
       model: articlePayload.model.slice(0, 80),
@@ -7186,7 +7226,7 @@ export default function App() {
       }
       return uploadedRecord;
     } catch (error) {
-      await deleteVaultFiles([attachmentKey], user.uid);
+      await deleteVaultFiles([attachmentKey], dataOwnerUid);
       handleFirestoreError(error, OperationType.CREATE, `${basePath}/${docId}`);
       throw error;
     }
@@ -7204,7 +7244,7 @@ export default function App() {
     docKind?: OfficialCareerDocKind | 'cedolino';
     docId?: string;
   }> {
-    if (!user) throw new Error('Accedi per archiviare il documento.');
+    if (!user || !dataOwnerUid) throw new Error('Accedi per archiviare il documento.');
     const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
     if (!isPdf) {
       throw new Error('Carica il file PDF ufficiale originale (es. Estratto Conto INPS, CU o Fondo Pensione).');
@@ -7221,9 +7261,9 @@ export default function App() {
       );
     }
 
-    await waitForPendingAccountAutoUnlock(user.uid);
+    await waitForPendingAccountAutoUnlock(dataOwnerUid);
     if (!getVaultCryptoState().configured) {
-      const { config } = await createGoogleAccountVaultSetup({ uid: user.uid });
+      const { config } = await createGoogleAccountVaultSetup({ uid: dataOwnerUid });
       await handleSaveVaultE2eeConfig(config);
     }
 
@@ -7461,7 +7501,7 @@ export default function App() {
     researchId: string,
     docType: ArticleAttachmentType
   ) {
-    if (!user || !/^[a-zA-Z0-9_-]+$/.test(docId)) return;
+    if (!user || !dataOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(docId)) return;
     const existingDoc = homeDocuments.find((d) => d.id === docId);
     if (!existingDoc) return;
     const { id: _ignoredId, ...rest } = existingDoc;
@@ -7483,7 +7523,7 @@ export default function App() {
   }
 
   async function handleToggleLinkedDocumentPinned(doc: HomeDocumentRecord) {
-    if (!canEdit || !user || !/^[a-zA-Z0-9_-]+$/.test(doc.id)) return;
+    if (!canEdit || !user || !dataOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(doc.id)) return;
     const { id: _ignoredId, ...rest } = doc;
     await handleUpdateArticle(
       doc.id,
@@ -7495,7 +7535,7 @@ export default function App() {
   }
 
   async function handleRenameLinkedDocumentTitle(doc: HomeDocumentRecord, nextTitle: string) {
-    if (!canEdit || !user || !/^[a-zA-Z0-9_-]+$/.test(doc.id)) return;
+    if (!canEdit || !user || !dataOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(doc.id)) return;
     const cleanTitle = nextTitle.trim().slice(0, 120);
     if (!cleanTitle || cleanTitle === (doc.title || '').trim()) return;
     const { id: _ignoredId, ...rest } = doc;
@@ -7510,9 +7550,9 @@ export default function App() {
 
   const migrationCompleted = useMemo(() => {
     if (homeArticles.some((a) => a.id === MIGRATION_DONE_DOC_ID)) return true;
-    if (activeUid && typeof window !== 'undefined') {
+    if (dataOwnerUid && typeof window !== 'undefined') {
       try {
-        if (window.localStorage.getItem(`myhome_migration_done_${activeUid}`) === '1') {
+        if (window.localStorage.getItem(`myhome_migration_done_${dataOwnerUid}`) === '1') {
           return true;
         }
       } catch {
@@ -7520,7 +7560,7 @@ export default function App() {
       }
     }
     return false;
-  }, [homeArticles, activeUid]);
+  }, [homeArticles, dataOwnerUid]);
 
   const telemetryArticles = useMemo(
     () => homeArticles.filter((a) => a.room === SYSTEM_ROOM_TELEMETRY),
@@ -7606,7 +7646,7 @@ export default function App() {
 
   const cleanedNonExpiringRemIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!canEdit || !user?.uid || isFirestoreWritesDisabled()) return;
+    if (!canEdit || !dataOwnerUid || isFirestoreWritesDisabled()) return;
     const toRemove = staleNonExpiringDocReminders.filter(
       (r) => !cleanedNonExpiringRemIdsRef.current.has(r.id)
     );
@@ -7621,7 +7661,7 @@ export default function App() {
         }
       }
     })();
-  }, [canEdit, user?.uid, staleNonExpiringDocReminders]);
+  }, [canEdit, dataOwnerUid, staleNonExpiringDocReminders]);
 
   const reminders = useMemo<HomeReminderRecord[]>(
     () => rawReminders.filter((r) => !staleNonExpiringReminderIds.has(r.id)),
@@ -7871,6 +7911,7 @@ export default function App() {
     if (
       !authReady ||
       !user ||
+      !dataOwnerUid ||
       !canEdit ||
       !homeArticlesLoaded ||
       !homeArticlesServerSynced ||
@@ -7880,19 +7921,27 @@ export default function App() {
     }
     const existingCfg = articleToVaultE2eeConfig(homeArticles);
     if (existingCfg) {
-      autoVaultInitAttemptedRef.current = user.uid;
+      autoVaultInitAttemptedRef.current = dataOwnerUid;
       return;
     }
-    if (autoVaultInitAttemptedRef.current === user.uid) return;
-    autoVaultInitAttemptedRef.current = user.uid;
+    if (autoVaultInitAttemptedRef.current === dataOwnerUid) return;
+    autoVaultInitAttemptedRef.current = dataOwnerUid;
 
-    void createGoogleAccountVaultSetup({ uid: user.uid })
+    void createGoogleAccountVaultSetup({ uid: dataOwnerUid })
       .then(({ config }) => handleSaveVaultE2eeConfig(config))
       .catch((err) => {
         console.warn('Inizializzazione cifratura automatica account Google:', err);
         autoVaultInitAttemptedRef.current = null;
       });
-  }, [authReady, user, canEdit, homeArticlesLoaded, homeArticlesServerSynced, homeArticles]);
+  }, [
+    authReady,
+    user,
+    dataOwnerUid,
+    canEdit,
+    homeArticlesLoaded,
+    homeArticlesServerSynced,
+    homeArticles,
+  ]);
 
   // Automatic catch-up & deep upgrade of Vault cedolini & official career docs into Lavoro whenever Vault is unlocked
   const prevVaultRevisionForSyncRef = useRef<number>(vaultRevision);
@@ -8151,7 +8200,9 @@ export default function App() {
 
   // Auto-seed ConTe.it car policy once for owner if not yet persisted
   useEffect(() => {
-    if (!user || !canEdit || !homeArticlesLoaded || carPolicySeededRef.current) return;
+    if (!user || !dataOwnerUid || !canEdit || !homeArticlesLoaded || carPolicySeededRef.current) {
+      return;
+    }
     if (isFirestoreWritesDisabled()) return;
     if (homeArticles.some((a) => a.id === CAR_POLICY_ID)) {
       carPolicySeededRef.current = true;
@@ -8160,7 +8211,7 @@ export default function App() {
     carPolicySeededRef.current = true;
     const artPayload = carInsuranceToArticlePayload(DEFAULT_CONTE_POLICY_OWNER);
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       name: artPayload.name.slice(0, 80),
       brand: artPayload.brand.slice(0, 60),
       model: artPayload.model.slice(0, 80),
@@ -8177,12 +8228,12 @@ export default function App() {
     if (artPayload.manualExtractText) {
       payload.manualExtractText = artPayload.manualExtractText.slice(0, 12_000);
     }
-    void setDoc(doc(db, `users/${user.uid}/homeArticles/${CAR_POLICY_ID}`), payload).catch(
+    void setDoc(doc(db, `users/${dataOwnerUid}/homeArticles/${CAR_POLICY_ID}`), payload).catch(
       (err) => {
         console.warn('Auto-seed polizza ConTe.it saltato:', err);
       }
     );
-  }, [user, homeArticlesLoaded, homeArticles]);
+  }, [user, dataOwnerUid, canEdit, homeArticlesLoaded, homeArticles]);
 
   // Auto-seed Vinted CSV sold items once for owner if not yet persisted
   useEffect(() => {
@@ -8227,12 +8278,12 @@ export default function App() {
     () =>
       articleToClimateAutopilot(
         homeArticles.find((a) => a.id === CLIMATE_AUTOPILOT_DOC_ID)
-      ) ?? (!activeUid ? publicClimateAutopilot : null),
-    [homeArticles, activeUid, publicClimateAutopilot]
+      ) ?? (!dataOwnerUid ? publicClimateAutopilot : null),
+    [homeArticles, dataOwnerUid, publicClimateAutopilot]
   );
 
   const effectiveClimateLogs = useMemo(() => {
-    const logsOwnerUid = activeUid ?? publicOwnerUid;
+    const logsOwnerUid = dataOwnerUid ?? publicOwnerUid;
     if (!climateAutopilot?.active || !logsOwnerUid) return climateLogs;
     const existingDates = new Set(climateLogs.map((l) => l.date));
     const dates = enumerateIsoDatesInclusive(climateAutopilot.startDate, todayIso);
@@ -8242,10 +8293,10 @@ export default function App() {
       .map((d) => buildAutopilotSessionForDate(d, climateAutopilot, logsOwnerUid));
     if (missing.length === 0) return climateLogs;
     return [...climateLogs, ...missing];
-  }, [climateLogs, climateAutopilot, todayIso, activeUid, publicOwnerUid]);
+  }, [climateLogs, climateAutopilot, todayIso, dataOwnerUid, publicOwnerUid]);
 
   async function handleActivateClimateAutopilot(input: ClimateAutopilotInput) {
-    if (!user) return;
+    if (!user || !dataOwnerUid) return;
     const datesToApply =
       input.startDate <= todayIso ? enumerateIsoDatesInclusive(input.startDate, todayIso) : [];
     const lastAppliedDate =
@@ -8266,12 +8317,12 @@ export default function App() {
     };
 
     const batch = writeBatch(db);
-    const logsPath = `users/${user.uid}/climateLogs`;
+    const logsPath = `users/${dataOwnerUid}/climateLogs`;
     const applyDateSet = new Set(datesToApply);
     for (const dateIso of datesToApply) {
-      const session = buildAutopilotSessionForDate(dateIso, nextCfg, user.uid);
+      const session = buildAutopilotSessionForDate(dateIso, nextCfg, dataOwnerUid);
       const logPayload: Record<string, unknown> = {
-        ownerId: user.uid,
+        ownerId: dataOwnerUid,
         date: session.date,
         mode: session.mode,
         startTime: session.startTime,
@@ -8290,8 +8341,8 @@ export default function App() {
       batch.set(doc(db, logsPath, session.id), logPayload);
 
       if (vmcDaysMap.has(dateIso) || nextCfg.vmcMax) {
-        batch.set(doc(db, `users/${user.uid}/vmcDays`, `vmc_${dateIso.replace(/-/g, '')}`), {
-          ownerId: user.uid,
+        batch.set(doc(db, `users/${dataOwnerUid}/vmcDays`, `vmc_${dateIso.replace(/-/g, '')}`), {
+          ownerId: dataOwnerUid,
           date: dateIso,
           enabled: Boolean(nextCfg.vmcMax),
           createdAt: serverTimestamp(),
@@ -8308,7 +8359,7 @@ export default function App() {
 
     const artPayload = climateAutopilotToArticlePayload(nextCfg);
     const statePayload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       name: artPayload.name.slice(0, 80),
       brand: artPayload.brand.slice(0, 60),
       model: artPayload.model.slice(0, 80),
@@ -8323,12 +8374,12 @@ export default function App() {
     if (artPayload.specs) statePayload.specs = artPayload.specs.slice(0, 240);
     if (artPayload.notes) statePayload.notes = artPayload.notes.slice(0, 240);
 
-    const statePath = `users/${user.uid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`;
+    const statePath = `users/${dataOwnerUid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`;
     batch.set(doc(db, statePath), statePayload);
 
     const slotsKey = getAutopilotSlots(nextCfg).map(formatTimeSlotString).join(',');
     try {
-      lastAutopilotSyncKeyRef.current = `${user.uid}:${todayIso}:${nextCfg.startDate}:${nextCfg.mode}:${slotsKey}:${nextCfg.vmcMax ? 1 : 0}:${nextCfg.targetTemp}`;
+      lastAutopilotSyncKeyRef.current = `${dataOwnerUid}:${todayIso}:${nextCfg.startDate}:${nextCfg.mode}:${slotsKey}:${nextCfg.vmcMax ? 1 : 0}:${nextCfg.targetTemp}`;
       await batch.commit();
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         setHomeArticles((prev) => {
@@ -8341,7 +8392,7 @@ export default function App() {
           );
           const existingAutoIds = new Set(filtered.map((l) => l.id));
           const additions = datesToApply
-            .map((d) => buildAutopilotSessionForDate(d, nextCfg, user.uid))
+            .map((d) => buildAutopilotSessionForDate(d, nextCfg, dataOwnerUid))
             .filter((s) => !existingAutoIds.has(s.id));
           return [...filtered, ...additions];
         });
@@ -8354,7 +8405,7 @@ export default function App() {
   }
 
   async function handleTurnOffClimateAutopilot(removeTodayAutoSession: boolean) {
-    if (!user || !climateAutopilot) return;
+    if (!user || !dataOwnerUid || !climateAutopilot) return;
     const nextCfg: ClimateAutopilotConfig = {
       ...climateAutopilot,
       active: false,
@@ -8362,7 +8413,7 @@ export default function App() {
     const batch = writeBatch(db);
     const artPayload = climateAutopilotToArticlePayload(nextCfg);
     const statePayload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       name: artPayload.name.slice(0, 80),
       brand: artPayload.brand.slice(0, 60),
       model: artPayload.model.slice(0, 80),
@@ -8377,15 +8428,15 @@ export default function App() {
     if (artPayload.specs) statePayload.specs = artPayload.specs.slice(0, 240);
     if (artPayload.notes) statePayload.notes = artPayload.notes.slice(0, 240);
 
-    const statePath = `users/${user.uid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`;
+    const statePath = `users/${dataOwnerUid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`;
     batch.set(doc(db, statePath), statePayload);
 
     if (removeTodayAutoSession) {
       for (const log of climateLogs.filter((l) => l.date === todayIso)) {
-        batch.delete(doc(db, `users/${user.uid}/climateLogs/${log.id}`));
+        batch.delete(doc(db, `users/${dataOwnerUid}/climateLogs/${log.id}`));
       }
       const todayDocId = getAutoClimateDocId(todayIso);
-      batch.delete(doc(db, `users/${user.uid}/climateLogs/${todayDocId}`));
+      batch.delete(doc(db, `users/${dataOwnerUid}/climateLogs/${todayDocId}`));
     }
 
     try {
@@ -8408,7 +8459,7 @@ export default function App() {
 
   // Automatic daily propagation of the active climate combination across subsequent days
   useEffect(() => {
-    if (!user || !climateAutopilot || !climateAutopilot.active) return;
+    if (!user || !dataOwnerUid || !climateAutopilot || !climateAutopilot.active) return;
     if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) return;
     if (climateAutopilot.startDate > todayIso) return;
     if (autopilotSyncInFlightRef.current) return;
@@ -8421,7 +8472,7 @@ export default function App() {
     if (missingDates.length === 0 && !needsStateAdvance) return;
 
     const slotsKey = getAutopilotSlots(climateAutopilot).map(formatTimeSlotString).join(',');
-    const syncKey = `${user.uid}:${todayIso}:${climateAutopilot.startDate}:${missingDates.length}:${climateAutopilot.mode}:${slotsKey}:${climateAutopilot.vmcMax ? 1 : 0}:${climateAutopilot.targetTemp}`;
+    const syncKey = `${dataOwnerUid}:${todayIso}:${climateAutopilot.startDate}:${missingDates.length}:${climateAutopilot.mode}:${slotsKey}:${climateAutopilot.vmcMax ? 1 : 0}:${climateAutopilot.targetTemp}`;
     if (lastAutopilotSyncKeyRef.current === syncKey) return;
     lastAutopilotSyncKeyRef.current = syncKey;
     autopilotSyncInFlightRef.current = true;
@@ -8432,11 +8483,11 @@ export default function App() {
     };
 
     const batch = writeBatch(db);
-    const logsPath = `users/${user.uid}/climateLogs`;
+    const logsPath = `users/${dataOwnerUid}/climateLogs`;
     for (const dateIso of missingDates) {
-      const session = buildAutopilotSessionForDate(dateIso, updatedCfg, user.uid);
+      const session = buildAutopilotSessionForDate(dateIso, updatedCfg, dataOwnerUid);
       const logPayload: Record<string, unknown> = {
-        ownerId: user.uid,
+        ownerId: dataOwnerUid,
         date: session.date,
         mode: session.mode,
         startTime: session.startTime,
@@ -8457,7 +8508,7 @@ export default function App() {
 
     const artPayload = climateAutopilotToArticlePayload(updatedCfg);
     const statePayload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       name: artPayload.name.slice(0, 80),
       brand: artPayload.brand.slice(0, 60),
       model: artPayload.model.slice(0, 80),
@@ -8472,7 +8523,7 @@ export default function App() {
     if (artPayload.specs) statePayload.specs = artPayload.specs.slice(0, 240);
     if (artPayload.notes) statePayload.notes = artPayload.notes.slice(0, 240);
 
-    batch.set(doc(db, `users/${user.uid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`), statePayload);
+    batch.set(doc(db, `users/${dataOwnerUid}/homeArticles/${CLIMATE_AUTOPILOT_DOC_ID}`), statePayload);
 
     batch
       .commit()
@@ -8482,18 +8533,18 @@ export default function App() {
       .finally(() => {
         autopilotSyncInFlightRef.current = false;
       });
-  }, [user, climateAutopilot, climateLogs, todayIso]);
+  }, [user, dataOwnerUid, climateAutopilot, climateLogs, todayIso]);
 
   async function handleUpdateArticle(
     id: string,
     article: Omit<HomeArticleRecord, 'id'>
   ) {
-    if (!user || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
-    const path = `users/${user.uid}/homeArticles/${id}`;
+    if (!user || !dataOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
+    const path = `users/${dataOwnerUid}/homeArticles/${id}`;
     const existingArticle = homeArticles.find((entry) => entry.id === id);
     const existingManualKey = existingArticle?.manualFileKey;
     const payload: Record<string, unknown> = {
-      ownerId: user.uid,
+      ownerId: dataOwnerUid,
       name: article.name.slice(0, 80),
       brand: article.brand.slice(0, 60),
       model: article.model.slice(0, 80),
@@ -8566,7 +8617,7 @@ export default function App() {
     if (prevArticle && changedArticleKeys.size > 0) {
       useArticleMerge = true;
       const partialArticlePayload: Record<string, unknown> = {
-        ownerId: user.uid,
+        ownerId: dataOwnerUid,
       };
       if (changedArticleKeys.has('manualFileKey')) {
         changedArticleKeys.add('manualFileName');
@@ -8622,7 +8673,7 @@ export default function App() {
     }
     const newManualKey = article.manualFileKey;
     if (existingManualKey && existingManualKey !== newManualKey) {
-      await deleteVaultFiles([existingManualKey], user.uid, {
+      await deleteVaultFiles([existingManualKey], dataOwnerUid, {
         groupKey: `article:${id}`,
         groupSection: 'Archivio',
         groupTitle: article.name.slice(0, 80),
@@ -8633,9 +8684,9 @@ export default function App() {
   }
 
   async function handleDeleteLinkedDocument(docId: string) {
-    if (!user || !/^[a-zA-Z0-9_-]+$/.test(docId)) return;
+    if (!user || !dataOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(docId)) return;
     const targetDoc = homeDocuments.find((d) => d.id === docId);
-    const path = `users/${user.uid}/homeArticles/${docId}`;
+    const path = `users/${dataOwnerUid}/homeArticles/${docId}`;
     const resRef = targetDoc ? parseResearchDocumentRef(targetDoc.referenceCode) : null;
     const artRef = targetDoc ? parseArticleDocumentRef(targetDoc.referenceCode) : null;
     const parentRes = resRef
@@ -8689,7 +8740,7 @@ export default function App() {
     try {
       await deleteDoc(doc(db, path));
       if (targetDoc?.attachmentKey) {
-        await deleteVaultFiles([targetDoc.attachmentKey], user.uid, {
+        await deleteVaultFiles([targetDoc.attachmentKey], dataOwnerUid, {
           ...effectiveGroupHint,
           actionLabel: 'File allegato rimosso',
           displayTitle: resolveDocumentDisplayFileName(
@@ -8737,7 +8788,7 @@ export default function App() {
         .map(articleToWorkPayslip)
         .filter((p): p is WorkPayslipEntry => Boolean(p && p.sourceDocId === docId));
       for (const pay of linkedPayslips) {
-        setSimulatedOpDetailHint(`users/${user.uid}/homeArticles/${pay.id}`, {
+        setSimulatedOpDetailHint(`users/${dataOwnerUid}/homeArticles/${pay.id}`, {
           title: readableTargetTitle,
           actionLabel: 'Voce cedolino rimossa da Lavoro',
           ...effectiveGroupHint,
@@ -8866,7 +8917,8 @@ export default function App() {
       }
       return;
     }
-    const path = `users/${user.uid}/homeArticles/${id}`;
+    if (!dataOwnerUid) return;
+    const path = `users/${dataOwnerUid}/homeArticles/${id}`;
     const article = homeArticles.find((entry) => entry.id === id);
     const articleTitle = article?.name || id;
     const isRegularArt = Boolean(article && !article.room.startsWith('__') && !id.startsWith('car_'));
@@ -8910,7 +8962,7 @@ export default function App() {
       }
       for (const linked of linkedDocs) {
         if (/^[a-zA-Z0-9_-]+$/.test(linked.id)) {
-          const linkedPath = `users/${user.uid}/homeArticles/${linked.id}`;
+          const linkedPath = `users/${dataOwnerUid}/homeArticles/${linked.id}`;
           setSimulatedOpDetailHint(linkedPath, {
             title: resolveDocumentDisplayFileName(linked.title, linked.fileName, linked.id),
             actionLabel: 'Allegato rimosso',
@@ -8930,7 +8982,7 @@ export default function App() {
         }
       }
       if (keysToDelete.length > 0) {
-        await deleteVaultFiles(keysToDelete, user.uid, {
+        await deleteVaultFiles(keysToDelete, dataOwnerUid, {
           ...(isRegularArt
             ? {
                 groupKey: `article:${id}`,
@@ -9885,6 +9937,7 @@ export default function App() {
               waterBills={waterBills}
               tariBills={tariBills}
               gsePayments={gsePayments}
+              ownerUid={dataOwnerUid}
               readOnly={!canEdit}
               isGmailConnected={Boolean(gmailToken)}
               onSignIn={handleSignIn}
@@ -9935,7 +9988,7 @@ export default function App() {
               gsePayments={gsePayments}
               researches={productResearches}
               carPlate={carProfile.plate}
-              ownerUid={activeUid}
+              ownerUid={dataOwnerUid}
               ownerEmail={user?.email || null}
               readOnly={!canEdit}
               isGmailConnected={Boolean(gmailToken)}
@@ -9996,7 +10049,7 @@ export default function App() {
               carDocuments={carDocuments}
               allDocuments={homeDocuments}
               todayIso={todayIso}
-              ownerUid={activeUid}
+              ownerUid={dataOwnerUid}
               readOnly={!canEdit}
               isGmailConnected={Boolean(gmailToken)}
               sendingEmail={sendingReminderEmail}
@@ -10036,7 +10089,7 @@ export default function App() {
               payslips={workPayslips}
               cedolinoDocuments={cedolinoDocuments}
               officialCareerDocuments={officialCareerDocuments}
-              ownerUid={activeUid}
+              ownerUid={dataOwnerUid}
               userEmail={user?.email || null}
               readOnly={!canEdit}
               onSignIn={handleSignIn}
@@ -10056,7 +10109,7 @@ export default function App() {
               catalogLoaded={spesaArticlesLoaded}
               cloudShoppingListState={cloudShoppingListState}
               readOnly={!canEditSpesa}
-              isHouseOwner={canEdit}
+              isHouseOwner={isPrimaryOwner}
               userEmail={user?.email || null}
               spesaDeviceId={spesaDeviceId}
               spesaActorName={spesaActorName}

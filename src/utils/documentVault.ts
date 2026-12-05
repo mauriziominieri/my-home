@@ -633,11 +633,21 @@ export async function listLocalCachedVaultKeys(): Promise<Set<string>> {
   return keys;
 }
 
+let activeVaultHouseOwnerUid: string | null = null;
+
+export function setVaultHouseOwnerUid(uid: string | null): void {
+  const clean = (uid || '').trim() || null;
+  if (activeVaultHouseOwnerUid === clean) return;
+  activeVaultHouseOwnerUid = clean;
+  cloudMetaCache.clear();
+}
+
 function getAuthenticatedUid(preferredUid?: string): string | null {
   const currentUid = auth.currentUser?.uid || null;
   if (!currentUid) return null;
-  if (preferredUid && preferredUid !== currentUid) return null;
-  return currentUid;
+  const preferred = (preferredUid || '').trim();
+  if (preferred) return preferred;
+  return activeVaultHouseOwnerUid || currentUid;
 }
 
 export function clearVaultSessionMetadataCaches(): void {

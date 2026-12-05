@@ -558,12 +558,10 @@ async function verifyFirebaseIdToken(
   const allowedEmails = new Set(
     (allowedEnv
       ? allowedEnv.split(',')
-      : options?.allowSpesaPartners
-        ? [
-            'mauminieri@gmail.com',
-            'dellangeloroberta@gmail.com'
-          ]
-        : ['mauminieri@gmail.com']
+      : [
+          'mauminieri@gmail.com',
+          'dellangeloroberta@gmail.com',
+        ]
     )
       .map((e) => e.trim().toLowerCase())
       .filter(Boolean)
@@ -602,6 +600,49 @@ async function verifyFirebaseIdToken(
   }
 
   return { uid: payload.sub, email };
+}
+
+let cachedHouseholdOwnerUid: { value: string; expiresAt: number } | null = null;
+
+async function resolveHouseholdOwnerUid(
+  verified: { uid: string; email: string },
+  authHeader: string | undefined,
+  projectId: string,
+  databaseId: string
+): Promise<string> {
+  if (verified.email === 'mauminieri@gmail.com') {
+    cachedHouseholdOwnerUid = { value: verified.uid, expiresAt: Date.now() + 10 * 60_000 };
+    return verified.uid;
+  }
+  if (cachedHouseholdOwnerUid && cachedHouseholdOwnerUid.expiresAt > Date.now()) {
+    return cachedHouseholdOwnerUid.value;
+  }
+  const rawHeader = typeof authHeader === 'string' ? authHeader.trim() : '';
+  const token = rawHeader.toLowerCase().startsWith('bearer ') ? rawHeader.slice(7).trim() : '';
+  if (projectId && databaseId) {
+    try {
+      const fsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        projectId
+      )}/databases/${encodeURIComponent(databaseId)}/documents/appMeta/owner`;
+      const resp = await fetch(fsUrl, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: AbortSignal.timeout(5000),
+      });
+      if (resp.ok) {
+        const json = (await resp.json().catch(() => null)) as {
+          fields?: { ownerUid?: { stringValue?: string } };
+        } | null;
+        const ownerUid = json?.fields?.ownerUid?.stringValue?.trim();
+        if (ownerUid) {
+          cachedHouseholdOwnerUid = { value: ownerUid, expiresAt: Date.now() + 10 * 60_000 };
+          return ownerUid;
+        }
+      }
+    } catch {
+      // ignore fallback to cached or verified uid
+    }
+  }
+  return cachedHouseholdOwnerUid?.value || verified.uid;
 }
 
 function getPtOffsetMinutes(utcMs: number): number {
@@ -7203,7 +7244,7 @@ async function startServer() {
   });
 
   app.post('/api/firestore/telemetry', async (req, res) => {
-    const { projectId } = readAppletFirebaseConfig();
+    const { projectId, databaseId } = readAppletFirebaseConfig();
     let verified: { uid: string; email: string };
     try {
       verified = await verifyFirebaseIdToken(req.headers.authorization, projectId);
@@ -7251,7 +7292,13 @@ async function startServer() {
       }))
       .filter((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.ptDate));
 
-    const browsers = upsertMultiBrowserTelemetry(verified.uid, {
+    const telemetryUid = await resolveHouseholdOwnerUid(
+      verified,
+      req.headers.authorization,
+      projectId,
+      databaseId
+    );
+    const browsers = upsertMultiBrowserTelemetry(telemetryUid, {
       ptDate,
       browserId: rawBrowserId,
       browserLabel,
@@ -7286,6 +7333,12 @@ async function startServer() {
       return;
     }
 
+    const telemetryUid = await resolveHouseholdOwnerUid(
+      verified,
+      req.headers.authorization,
+      projectId,
+      databaseId
+    );
     const todayPt = getPtQuotaWindowRange().ptDate;
     const rawPeriod = typeof req.query.period === 'string' ? req.query.period.trim() : 'day';
     const periodMode: TelemetryPeriodMode =
@@ -7307,7 +7360,7 @@ async function startServer() {
     if (periodMode !== 'day' || periodValue !== todayPt) {
       res.json(
         buildFreeSparkQuotaPayload(
-          verified.uid,
+          telemetryUid,
           projectId,
           databaseId,
           'missing_service_account',
@@ -7321,12 +7374,12 @@ async function startServer() {
 
     const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
     try {
-      const result = await fetchFirestoreMonitoringQuota(forceRefresh, verified.uid);
+      const result = await fetchFirestoreMonitoringQuota(forceRefresh, telemetryUid);
       res.json(result);
     } catch (err) {
       console.error('Errore interrogazione quota Firestore:', err instanceof Error ? err.message : err);
       res.json(
-        buildFreeSparkQuotaPayload(verified.uid, projectId, databaseId, 'billing_required')
+        buildFreeSparkQuotaPayload(telemetryUid, projectId, databaseId, 'billing_required')
       );
     }
   });
@@ -7549,7 +7602,7 @@ async function startServer() {
   });
 
   app.post('/api/vault/upload', async (req, res) => {
-    const { projectId } = readAppletFirebaseConfig();
+    const { projectId, databaseId } = readAppletFirebaseConfig();
     let verified: { uid: string; email: string };
     try {
       verified = await verifyFirebaseIdToken(req.headers.authorization, projectId);
@@ -7584,7 +7637,13 @@ async function startServer() {
       return;
     }
 
-    const objectKey = `users/${verified.uid}/${cleanKey}`;
+    const vaultOwnerUid = await resolveHouseholdOwnerUid(
+      verified,
+      req.headers.authorization,
+      projectId,
+      databaseId
+    );
+    const objectKey = `users/${vaultOwnerUid}/${cleanKey}`;
     try {
       const upstream = await requestS3Signed(cfg.s3, 'PUT', objectKey, rawBytes, mimeType);
       if (!upstream || !upstream.ok) {
@@ -7613,7 +7672,7 @@ async function startServer() {
   });
 
   app.get('/api/vault/file/:key', async (req, res) => {
-    const { projectId } = readAppletFirebaseConfig();
+    const { projectId, databaseId } = readAppletFirebaseConfig();
     let verified: { uid: string; email: string };
     try {
       verified = await verifyFirebaseIdToken(req.headers.authorization, projectId);
@@ -7629,8 +7688,14 @@ async function startServer() {
       return;
     }
 
+    const vaultOwnerUid = await resolveHouseholdOwnerUid(
+      verified,
+      req.headers.authorization,
+      projectId,
+      databaseId
+    );
     const cleanKey = sanitizeVaultObjectKeyPart(req.params.key || '');
-    const objectKey = `users/${verified.uid}/${cleanKey}`;
+    const objectKey = `users/${vaultOwnerUid}/${cleanKey}`;
     try {
       const upstream = cfg.s3 ? await requestS3Signed(cfg.s3, 'GET', objectKey) : null;
       if (!upstream) {
@@ -7659,7 +7724,7 @@ async function startServer() {
   });
 
   app.delete('/api/vault/file/:key', async (req, res) => {
-    const { projectId } = readAppletFirebaseConfig();
+    const { projectId, databaseId } = readAppletFirebaseConfig();
     let verified: { uid: string; email: string };
     try {
       verified = await verifyFirebaseIdToken(req.headers.authorization, projectId);
@@ -7675,8 +7740,14 @@ async function startServer() {
       return;
     }
 
+    const vaultOwnerUid = await resolveHouseholdOwnerUid(
+      verified,
+      req.headers.authorization,
+      projectId,
+      databaseId
+    );
     const cleanKey = sanitizeVaultObjectKeyPart(req.params.key || '');
-    const objectKey = `users/${verified.uid}/${cleanKey}`;
+    const objectKey = `users/${vaultOwnerUid}/${cleanKey}`;
     try {
       if (cfg.s3) {
         await requestS3Signed(cfg.s3, 'DELETE', objectKey);
@@ -7691,7 +7762,7 @@ async function startServer() {
   });
 
   app.post('/api/vault/delete-batch', async (req, res) => {
-    const { projectId } = readAppletFirebaseConfig();
+    const { projectId, databaseId } = readAppletFirebaseConfig();
     let verified: { uid: string; email: string };
     try {
       verified = await verifyFirebaseIdToken(req.headers.authorization, projectId);
@@ -7714,12 +7785,18 @@ async function startServer() {
       new Set(rawKeys.slice(0, 100).map((k) => sanitizeVaultObjectKeyPart(String(k || ''))))
     ).filter(Boolean);
 
+    const vaultOwnerUid = await resolveHouseholdOwnerUid(
+      verified,
+      req.headers.authorization,
+      projectId,
+      databaseId
+    );
     let deletedCount = 0;
     for (let i = 0; i < cleanKeys.length; i += 8) {
       const slice = cleanKeys.slice(i, i + 8);
       await Promise.all(
         slice.map(async (cleanKey) => {
-          const objectKey = `users/${verified.uid}/${cleanKey}`;
+          const objectKey = `users/${vaultOwnerUid}/${cleanKey}`;
           try {
             if (cfg.s3) {
               const r = await requestS3Signed(cfg.s3, 'DELETE', objectKey);

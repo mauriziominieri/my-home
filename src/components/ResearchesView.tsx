@@ -1,8 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDownWideNarrow,
-  ArrowUpNarrowWide,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -128,6 +126,7 @@ import { ShareSheetModal } from './ShareSheetModal';
 import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal';
 import { ResearchesMobileView } from './ResearchesMobileView';
 import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
+import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 import { useReorderableSections } from '../hooks/useReorderableSections';
 import { autoTrimMultilingualManualPdf, PdfExtractResult } from '../utils/pdfItalianExtractor';
@@ -7530,41 +7529,31 @@ export function ResearchesView({
                     ))}
                   </select>
 
-                  <div className="flex items-center gap-1.5 w-full sm:w-auto min-w-0">
-                    <select
-                      value={sortField}
-                      onChange={(e) => setSortField(e.target.value as ResearchSortField)}
-                      aria-label="Ordina articoli per"
-                      className="flex-1 sm:flex-initial min-w-0 min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 rounded-xl sm:rounded-lg [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 transition-colors"
-                    >
-                      <option value="title">Ordine: Nome</option>
-                      <option value="price">Ordine: Prezzo</option>
-                      <option value="brand">Ordine: Marca</option>
-                      <option value="store">Ordine: Negozio</option>
-                      <option value="room">Ordine: Stanza</option>
-                      <option value="status">Ordine: Stato</option>
-                      <option value="recent">Ordine: Salvato</option>
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-                      }
-                      title={
-                        sortDirection === 'asc'
-                          ? 'Ordine crescente — clicca per invertire in decrescente'
-                          : 'Ordine decrescente — clicca per invertire in crescente'
-                      }
-                      aria-label="Inverti ordine"
-                      className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-2.5 sm:p-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700 rounded-xl sm:rounded-lg transition-colors shrink-0"
-                    >
-                      {sortDirection === 'asc' ? (
-                        <ArrowUpNarrowWide className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600 dark:text-sky-400" />
-                      ) : (
-                        <ArrowDownWideNarrow className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600 dark:text-sky-400" />
-                      )}
-                    </button>
-                  </div>
+                  <SplitSortControl
+                    value={sortField}
+                    direction={sortDirection}
+                    options={
+                      [
+                        { key: 'title', label: 'Nome', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                        { key: 'price', label: 'Prezzo', defaultDir: 'asc', ascLabel: 'Crescente (€)', descLabel: 'Decrescente (€)' },
+                        { key: 'brand', label: 'Marca', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                        { key: 'store', label: 'Negozio', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                        { key: 'room', label: 'Stanza', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                        { key: 'status', label: 'Stato', defaultDir: 'asc', ascLabel: 'Crescente', descLabel: 'Decrescente' },
+                        { key: 'recent', label: 'Salvato', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                      ] satisfies SplitSortOption<ResearchSortField>[]
+                    }
+                    onChangeKey={(key, defaultDir) => {
+                      setSortField(key);
+                      setSortDirection(defaultDir);
+                    }}
+                    onToggleDirection={() =>
+                      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+                    }
+                    ariaLabel="Ordina articoli per"
+                    size="sm"
+                    className="w-full sm:w-auto"
+                  />
                 </div>
               </div>
 

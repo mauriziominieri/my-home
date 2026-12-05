@@ -67,15 +67,19 @@ import {
 } from './BillIngestionGuide';
 import { SwipeableSheet } from './SwipeableSheet';
 import { SortState } from './SortableHeader';
-import type {
+import { SplitSortControl, SplitSortOption } from './SplitSortControl';
+import {
+  AllBillsSortField,
+  AllBillsSortKey,
+  allBillsSortToParts,
   GroupedUtilityId,
   MobileBillActionTarget,
+  partsToAllBillsSort,
   SupplierOfferSummary,
   UnifiedOverviewBillItem,
   UtilityTab,
 } from './BillsView';
 
-type AllBillsSortKey = 'date_desc' | 'date_asc' | 'amount_desc' | 'name_asc';
 type ElecSortKey =
   | 'date'
   | 'period'
@@ -1174,7 +1178,9 @@ export function BillsMobileView({
                       { key: 'date_desc', label: 'Data: più recenti' },
                       { key: 'date_asc', label: 'Data: meno recenti' },
                       { key: 'amount_desc', label: 'Importo: più alto' },
+                      { key: 'amount_asc', label: 'Importo: più basso' },
                       { key: 'name_asc', label: 'Titolo A–Z' },
+                      { key: 'name_desc', label: 'Titolo Z–A' },
                     ] as const
                   ).map((opt) => {
                     const active = allBillsSort === opt.key;
@@ -2063,55 +2069,181 @@ export function BillsMobileView({
         </div>
       )}
 
-      {/* ==================== ACTIVE FILTERS / CONTEXT BAR ==================== */}
-      {hasActiveFilters && (
+      {/* ==================== ACTIVE FILTERS / CONTEXT & SPLIT SORT BAR ==================== */}
+      {(hasActiveFilters || totalArchiveCount > 0) && (
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 inline-flex items-stretch rounded-2xl border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/45 text-sky-900 dark:text-sky-100 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveSheet('filter');
-              }}
-              className="min-w-0 min-h-[38px] px-3 text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Tag className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
-                {[
-                  activeYearForTab !== 'all' ? `Anno ${activeYearForTab}` : '',
-                  utilityTab === 'luce' && selectedBillSupplier !== 'all'
-                    ? selectedBillSupplier
-                    : '',
-                  searchQuery.trim() ? `"${searchQuery.trim()}"` : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                resetActiveTabFilters();
-              }}
-              aria-label="Azzera filtri"
-              className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center border-l border-sky-200/80 dark:border-sky-500/30"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          {hasActiveFilters ? (
+            <div className="min-w-0 inline-flex items-stretch rounded-2xl border bg-sky-50 dark:bg-sky-500/15 border-sky-300 dark:border-sky-500/45 text-sky-900 dark:text-sky-100 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setActiveSheet('filter');
+                }}
+                className="min-w-0 min-h-[38px] px-3 text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Tag className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {[
+                    activeYearForTab !== 'all' ? `Anno ${activeYearForTab}` : '',
+                    utilityTab === 'luce' && selectedBillSupplier !== 'all'
+                      ? selectedBillSupplier
+                      : '',
+                    searchQuery.trim() ? `"${searchQuery.trim()}"` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  resetActiveTabFilters();
+                }}
+                aria-label="Azzera filtri"
+                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center border-l border-sky-200/80 dark:border-sky-500/30"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 truncate tabular-nums">
+              {utilityTab === 'tutte'
+                ? `${unifiedOverviewBills.length} movimenti`
+                : utilityTab === 'luce'
+                  ? `${sortedElecBills.length} bollette Luce`
+                  : utilityTab === 'acqua'
+                    ? `${sortedWaterBills.length} bollette Acqua`
+                    : utilityTab === 'tari'
+                      ? `${sortedTariBills.length} avvisi TARI`
+                      : `${sortedGsePayments.length} bonifici GSE`}
+            </span>
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setActiveSheet('filter');
-            }}
-            className="shrink-0 min-h-[38px] px-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
-          >
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-            <span>Ordina</span>
-          </button>
+          {utilityTab === 'tutte' &&
+            (() => {
+              const parts = allBillsSortToParts(allBillsSort);
+              return (
+                <SplitSortControl
+                  value={parts.key}
+                  direction={parts.dir}
+                  options={
+                    [
+                      { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                      { key: 'amount', label: 'Importo', shortLabel: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                      { key: 'name', label: 'Titolo', shortLabel: 'Titolo', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                    ] satisfies SplitSortOption<AllBillsSortField>[]
+                  }
+                  onOpenOptions={() => setActiveSheet('filter')}
+                  onChangeKey={(key, defaultDir) =>
+                    onChangeAllBillsSort(partsToAllBillsSort(key, defaultDir))
+                  }
+                  onToggleDirection={() =>
+                    onChangeAllBillsSort(
+                      partsToAllBillsSort(parts.key, parts.dir === 'asc' ? 'desc' : 'asc')
+                    )
+                  }
+                  ariaLabel="Ordina movimenti"
+                  size="sm"
+                />
+              );
+            })()}
+
+          {utilityTab === 'luce' && (
+            <SplitSortControl
+              value={elecSort.key}
+              direction={elecSort.dir}
+              options={
+                [
+                  { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                  { key: 'total', label: 'Totale €', shortLabel: 'Totale', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                  { key: 'kwh', label: 'Consumo kWh', shortLabel: 'kWh', defaultDir: 'desc', ascLabel: 'Consumo minore', descLabel: 'Consumo maggiore' },
+                ] satisfies SplitSortOption<ElecSortKey>[]
+              }
+              onOpenOptions={() => setActiveSheet('filter')}
+              onChangeKey={(key, defaultDir) => onChangeElecSort({ key, dir: defaultDir })}
+              onToggleDirection={() =>
+                onChangeElecSort({
+                  key: elecSort.key,
+                  dir: elecSort.dir === 'asc' ? 'desc' : 'asc',
+                })
+              }
+              ariaLabel="Ordina bollette luce"
+              size="sm"
+            />
+          )}
+
+          {utilityTab === 'acqua' && (
+            <SplitSortControl
+              value={waterSort.key}
+              direction={waterSort.dir}
+              options={
+                [
+                  { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                  { key: 'total', label: 'Importo €', shortLabel: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                  { key: 'mc', label: 'Consumo m³', shortLabel: 'm³', defaultDir: 'desc', ascLabel: 'Consumo minore', descLabel: 'Consumo maggiore' },
+                ] satisfies SplitSortOption<WaterSortKey>[]
+              }
+              onOpenOptions={() => setActiveSheet('filter')}
+              onChangeKey={(key, defaultDir) => onChangeWaterSort({ key, dir: defaultDir })}
+              onToggleDirection={() =>
+                onChangeWaterSort({
+                  key: waterSort.key,
+                  dir: waterSort.dir === 'asc' ? 'desc' : 'asc',
+                })
+              }
+              ariaLabel="Ordina bollette acqua"
+              size="sm"
+            />
+          )}
+
+          {utilityTab === 'tari' && (
+            <SplitSortControl
+              value={tariSort.key}
+              direction={tariSort.dir}
+              options={
+                [
+                  { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                  { key: 'due', label: 'Scadenza', shortLabel: 'Scadenza', defaultDir: 'desc', ascLabel: 'Più vicina', descLabel: 'Più lontana' },
+                  { key: 'total', label: 'Importo €', shortLabel: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                ] satisfies SplitSortOption<TariSortKey>[]
+              }
+              onOpenOptions={() => setActiveSheet('filter')}
+              onChangeKey={(key, defaultDir) => onChangeTariSort({ key, dir: defaultDir })}
+              onToggleDirection={() =>
+                onChangeTariSort({
+                  key: tariSort.key,
+                  dir: tariSort.dir === 'asc' ? 'desc' : 'asc',
+                })
+              }
+              ariaLabel="Ordina avvisi TARI"
+              size="sm"
+            />
+          )}
+
+          {utilityTab === 'gse' && (
+            <SplitSortControl
+              value={gseSort.key}
+              direction={gseSort.dir}
+              options={
+                [
+                  { key: 'date', label: 'Data', shortLabel: 'Data', defaultDir: 'desc', ascLabel: 'Meno recenti', descLabel: 'Più recenti' },
+                  { key: 'amount', label: 'Importo €', shortLabel: 'Importo', defaultDir: 'desc', ascLabel: 'Dal più basso', descLabel: 'Dal più alto' },
+                ] satisfies SplitSortOption<GseSortKey>[]
+              }
+              onOpenOptions={() => setActiveSheet('filter')}
+              onChangeKey={(key, defaultDir) => onChangeGseSort({ key, dir: defaultDir })}
+              onToggleDirection={() =>
+                onChangeGseSort({
+                  key: gseSort.key,
+                  dir: gseSort.dir === 'asc' ? 'desc' : 'asc',
+                })
+              }
+              ariaLabel="Ordina bonifici GSE"
+              size="sm"
+            />
+          )}
         </div>
       )}
 
