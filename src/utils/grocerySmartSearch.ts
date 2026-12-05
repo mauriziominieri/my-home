@@ -32,11 +32,208 @@ const PRESERVED_UPPER_ACRONYMS = new Set([
   'bio',
 ]);
 
+const MULTI_BUY_SINGULAR_TO_PLURAL: Readonly<Record<string, string>> = {
+  // Frutta
+  mela: 'mele',
+  pera: 'pere',
+  banana: 'banane',
+  arancia: 'arance',
+  mandarino: 'mandarini',
+  mandarancio: 'mandaranci',
+  clementina: 'clementine',
+  limone: 'limoni',
+  pesca: 'pesche',
+  nettarina: 'nettarine',
+  albicocca: 'albicocche',
+  susina: 'susine',
+  prugna: 'prugne',
+  ciliegia: 'ciliegie',
+  amarena: 'amarene',
+  fragola: 'fragole',
+  lampone: 'lamponi',
+  mirtillo: 'mirtilli',
+  mora: 'more',
+  fico: 'fichi',
+  caco: 'cachi',
+  nespola: 'nespole',
+  mandorla: 'mandorle',
+  noce: 'noci',
+  nocciola: 'nocciole',
+  arachide: 'arachidi',
+  castagna: 'castagne',
+  pistacchio: 'pistacchi',
+  dattero: 'datteri',
+  oliva: 'olive',
+  // Verdura, ortaggi & legumi
+  zucchina: 'zucchine',
+  zucchino: 'zucchine',
+  melanzana: 'melanzane',
+  peperone: 'peperoni',
+  pomodoro: 'pomodori',
+  pomodorino: 'pomodorini',
+  ciliegino: 'ciliegini',
+  datterino: 'datterini',
+  carota: 'carote',
+  patata: 'patate',
+  patatina: 'patatine',
+  cipolla: 'cipolle',
+  cipollotto: 'cipollotti',
+  cipollina: 'cipolline',
+  porro: 'porri',
+  cetriolo: 'cetrioli',
+  ravanello: 'ravanelli',
+  finocchio: 'finocchi',
+  carciofo: 'carciofi',
+  asparago: 'asparagi',
+  broccolo: 'broccoli',
+  broccoletto: 'broccoletti',
+  cavolino: 'cavolini',
+  fungo: 'funghi',
+  fagiolino: 'fagiolini',
+  fagiolo: 'fagioli',
+  pisello: 'piselli',
+  cece: 'ceci',
+  lenticchia: 'lenticchie',
+  fava: 'fave',
+  spinacio: 'spinaci',
+  erbetta: 'erbette',
+  cappero: 'capperi',
+  peperoncino: 'peperoncini',
+  // Dispensa, frigo, colazione & casa (articoli comprati multipli / in confezione)
+  uovo: 'uova',
+  biscotto: 'biscotti',
+  cornetto: 'cornetti',
+  merendina: 'merendine',
+  galletta: 'gallette',
+  grissino: 'grissini',
+  tarallo: 'taralli',
+  crostino: 'crostini',
+  tortellino: 'tortellini',
+  tortellone: 'tortelloni',
+  raviolo: 'ravioli',
+  cappelletto: 'cappelletti',
+  agnolotto: 'agnolotti',
+  gnocco: 'gnocchi',
+  spaghetto: 'spaghetti',
+  spaghettino: 'spaghettini',
+  spaghettone: 'spaghettoni',
+  fusillo: 'fusilli',
+  rigatone: 'rigatoni',
+  maccherone: 'maccheroni',
+  bucatino: 'bucatini',
+  tortiglione: 'tortiglioni',
+  ditalino: 'ditalini',
+  sedanino: 'sedanini',
+  pacchero: 'paccheri',
+  cavatappo: 'cavatappi',
+  capellino: 'capellini',
+  vermicello: 'vermicelli',
+  tubetto: 'tubetti',
+  corallino: 'corallini',
+  chiffero: 'chifferi',
+  lumacone: 'lumaconi',
+  maltagliato: 'maltagliati',
+  pizzocchero: 'pizzoccheri',
+  sottiletta: 'sottilette',
+  arrosticino: 'arrosticini',
+  polpetta: 'polpette',
+  gambero: 'gamberi',
+  gamberetto: 'gamberetti',
+  cozza: 'cozze',
+  vongola: 'vongole',
+  acciuga: 'acciughe',
+  alice: 'alici',
+  sofficino: 'sofficini',
+  bastoncino: 'bastoncini',
+  calzino: 'calzini',
+  calza: 'calze',
+  batteria: 'batterie',
+  pila: 'pile',
+  lampadina: 'lampadine',
+  tovagliolo: 'tovaglioli',
+  fazzoletto: 'fazzoletti',
+  sacchetto: 'sacchetti',
+  pastiglia: 'pastiglie',
+  capsula: 'capsule',
+  cialda: 'cialde',
+  vite: 'viti',
+  chiodo: 'chiodi',
+  tassello: 'tasselli',
+  fascetta: 'fascette',
+};
+
+const MULTI_BUY_MODIFIER_PLURAL: Readonly<Record<string, string>> = {
+  rosso: 'rossi',
+  rossa: 'rosse',
+  giallo: 'gialli',
+  gialla: 'gialle',
+  verde: 'verdi',
+  bianco: 'bianchi',
+  bianca: 'bianche',
+  nero: 'neri',
+  nera: 'nere',
+  dorato: 'dorati',
+  dorata: 'dorate',
+  dolce: 'dolci',
+  novello: 'novelli',
+  novella: 'novelle',
+  fresco: 'freschi',
+  fresca: 'fresche',
+  secco: 'secchi',
+  secca: 'secche',
+  pelato: 'pelati',
+  pelata: 'pelate',
+  ciliegino: 'ciliegini',
+  datterino: 'datterini',
+  surgelato: 'surgelati',
+  surgelata: 'surgelate',
+  integrale: 'integrali',
+  sportivo: 'sportivi',
+  renetta: 'renette',
+  porcino: 'porcini',
+};
+
+function pluralizeCountableItalianGroceryPhrase(phrase: string): string {
+  const words = phrase.split(' ').filter(Boolean);
+  if (words.length === 0) return phrase;
+
+  const firstLower = words[0].toLowerCase();
+  const fullLower = words.map((w) => w.toLowerCase()).join(' ');
+
+  // Never pluralize idiomatic singular phrases like "noce moscata"
+  if (fullLower === 'noce moscata' || fullLower.startsWith('noce moscata ')) {
+    return phrase;
+  }
+
+  // Handle "fetta biscottata" -> "fette biscottate"
+  if (fullLower === 'fetta biscottata') {
+    return 'Fette biscottate';
+  }
+
+  const pluralFirst = MULTI_BUY_SINGULAR_TO_PLURAL[firstLower];
+  if (!pluralFirst) return phrase;
+
+  // Only apply modifier agreement when followed by simple adjective/variety words (not "di ...", "con ...", "per ...")
+  const result = words.map((word, idx) => {
+    const lower = word.toLowerCase();
+    if (idx === 0) {
+      return pluralFirst.charAt(0).toUpperCase() + pluralFirst.slice(1);
+    }
+    if (idx === 1 && MULTI_BUY_MODIFIER_PLURAL[lower]) {
+      return MULTI_BUY_MODIFIER_PLURAL[lower];
+    }
+    if (PRESERVED_UPPER_ACRONYMS.has(lower)) {
+      return lower === 'wd40' ? 'WD-40' : lower.toUpperCase();
+    }
+    return word;
+  });
+
+  return result.join(' ').slice(0, 80);
+}
+
 /**
- * Normalizes product name capitalization cleanly:
- * - "mela", "MELA", "mEla", "MeLa" -> "Mela"
- * - "scotch carta", "SCOTCH CARTA" -> "Scotch carta"
- * - Preserves intentional multi-word/brand casing like "Pan di Stelle" or "Coca-Cola"
+ * Normalizes product name capitalization cleanly and pluralizes countable items
+ * typically bought in multiples (e.g. "mela" -> "Mele", "pera" -> "Pere", "zucchina" -> "Zucchine").
  */
 export function formatGroceryProductName(raw: string): string {
   const collapsed = raw.trim().replace(/\s+/g, ' ').slice(0, 80);
@@ -46,24 +243,25 @@ export function formatGroceryProductName(raw: string): string {
   const allUpper = collapsed.length > 1 && collapsed === collapsed.toUpperCase() && /[A-ZÀ-ÖØ-Þ]/.test(collapsed);
   const hasWeirdInnerCaps = /[a-zà-öø-ÿ][A-ZÀ-ÖØ-Þ]/.test(collapsed);
 
-  if (!startsLower && !allUpper && !hasWeirdInnerCaps) {
-    return collapsed;
-  }
+  const normalizedCase =
+    !startsLower && !allUpper && !hasWeirdInnerCaps
+      ? collapsed
+      : collapsed
+          .split(' ')
+          .map((word, idx) => {
+            const lower = word.toLowerCase();
+            if (PRESERVED_UPPER_ACRONYMS.has(lower)) {
+              return lower === 'wd40' ? 'WD-40' : lower.toUpperCase();
+            }
+            if (idx === 0) {
+              return lower.charAt(0).toUpperCase() + lower.slice(1);
+            }
+            return lower;
+          })
+          .join(' ')
+          .slice(0, 80);
 
-  return collapsed
-    .split(' ')
-    .map((word, idx) => {
-      const lower = word.toLowerCase();
-      if (PRESERVED_UPPER_ACRONYMS.has(lower)) {
-        return lower === 'wd40' ? 'WD-40' : lower.toUpperCase();
-      }
-      if (idx === 0) {
-        return lower.charAt(0).toUpperCase() + lower.slice(1);
-      }
-      return lower;
-    })
-    .join(' ')
-    .slice(0, 80);
+  return pluralizeCountableItalianGroceryPhrase(normalizedCase);
 }
 
 function getItalianWordEquivalenceForms(word: string): string[] {
@@ -225,25 +423,38 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
     ],
   },
   {
-    triggers: ['pasta', 'pastasciutta'],
+    triggers: ['pasta', 'pastasciutta', 'pastina'],
     members: [
+      'pasta',
+      'pasta mista',
       'spaghetti',
       'penne',
+      'penne rigate',
       'fusilli',
       'rigatoni',
       'farfalle',
       'maccheroni',
       'mezze maniche',
+      'sedani rigati',
+      'sedani',
+      'sedanini',
+      'paccheri',
+      'conchiglie',
+      'ditalini',
+      'tortiglioni',
+      'cavatappi',
       'bucatini',
       'linguine',
       'tagliatelle',
+      'fettuccine',
+      'pappardelle',
+      'casarecce',
+      'trofie',
+      'orecchiette',
       'tortellini',
       'ravioli',
       'gnocchi',
       'lasagne',
-      'trofie',
-      'orecchiette',
-      'pasta',
     ],
   },
   {
@@ -313,7 +524,7 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
     ],
   },
   {
-    triggers: ['pesc', 'mar'],
+    triggers: ['pesce', 'pesci', 'pesc', 'pescheria'],
     members: [
       'tonno',
       'salmone',
@@ -348,7 +559,7 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
     ],
   },
   {
-    triggers: ['puliz', 'detersiv', 'bagno', 'bucato', 'lav'],
+    triggers: ['puliz', 'detersiv', 'bagno', 'bucato', 'lavaggio', 'lavatrice'],
     members: [
       'detersivo',
       'candeggina',
@@ -428,6 +639,7 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
       'carote',
       'patate',
       'cipolle',
+      'cipollotti',
       'aglio',
       'broccoli',
       'cavolfiore',
@@ -435,6 +647,19 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
       'sedano',
       'funghi',
       'fagiolini',
+    ],
+  },
+  {
+    triggers: ['cipo', 'cipoll', 'scalogn', 'porr'],
+    members: [
+      'cipolle',
+      'cipolle dorate',
+      'cipolle rosse',
+      'cipolline',
+      'cipollotti',
+      'erba cipollina',
+      'scalogno',
+      'porri',
     ],
   },
   {
@@ -454,7 +679,7 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
     members: ['colla stick', 'supercolla attack', 'colla vinilica', 'silicone trasparente'],
   },
   {
-    triggers: ['pil', 'batter'],
+    triggers: ['pile', 'pila', 'batter'],
     members: ['batterie aa', 'batterie aaa', 'pile stilo', 'pile ministilo'],
   },
   {
@@ -462,7 +687,7 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
     members: ['lampadine led', 'lampadina'],
   },
   {
-    triggers: ['pan', 'pane'],
+    triggers: ['pane', 'panini', 'panetteria'],
     members: [
       'pane',
       'pan grattato',
@@ -575,6 +800,20 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Penne rigate', category: 'Dispensa', keywords: 'pasta' },
   { name: 'Fusilli', category: 'Dispensa', keywords: 'pasta' },
   { name: 'Rigatoni', category: 'Dispensa', keywords: 'pasta' },
+  { name: 'Pasta mista', category: 'Dispensa', keywords: 'pasta zuppa minestra' },
+  { name: 'Sedani rigati', category: 'Dispensa', keywords: 'pasta sedani' },
+  { name: 'Mezze maniche', category: 'Dispensa', keywords: 'pasta' },
+  { name: 'Farfalle', category: 'Dispensa', keywords: 'pasta' },
+  { name: 'Paccheri', category: 'Dispensa', keywords: 'pasta' },
+  { name: 'Orecchiette', category: 'Dispensa', keywords: 'pasta' },
+  { name: 'Trofie', category: 'Dispensa', keywords: 'pasta pesto' },
+  { name: 'Conchiglie', category: 'Dispensa', keywords: 'pasta' },
+  { name: 'Ditalini', category: 'Dispensa', keywords: 'pasta minestra pastina' },
+  { name: 'Tortiglioni', category: 'Dispensa', keywords: 'pasta' },
+  { name: 'Bucatini', category: 'Dispensa', keywords: 'pasta amatriciana' },
+  { name: 'Linguine', category: 'Dispensa', keywords: 'pasta' },
+  { name: 'Tagliatelle', category: 'Dispensa', keywords: 'pasta uovo' },
+  { name: 'Cavatappi', category: 'Dispensa', keywords: 'pasta' },
   { name: 'Riso Carnaroli', category: 'Dispensa', keywords: 'risotto' },
   { name: 'Riso Basmati', category: 'Dispensa', keywords: 'riso' },
   { name: 'Passata di pomodoro', category: 'Dispensa', keywords: 'sugo salsa mutti' },
@@ -650,8 +889,11 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Noci', category: 'Colazione & Dolci', keywords: 'frutta secca' },
 
   // Frutta & Verdura
-  { name: 'Mele', category: 'Frutta & Verdura', keywords: 'frutta' },
-  { name: 'Banane', category: 'Frutta & Verdura', keywords: 'frutta' },
+  { name: 'Mele', category: 'Frutta & Verdura', keywords: 'frutta mela' },
+  { name: 'Mele Golden', category: 'Frutta & Verdura', keywords: 'frutta mela gialle' },
+  { name: 'Mele Fuji', category: 'Frutta & Verdura', keywords: 'frutta mela rosse' },
+  { name: 'Pere', category: 'Frutta & Verdura', keywords: 'frutta pera abate' },
+  { name: 'Banane', category: 'Frutta & Verdura', keywords: 'frutta banana' },
   { name: 'Arance', category: 'Frutta & Verdura', keywords: 'frutta' },
   { name: 'Limoni', category: 'Frutta & Verdura', keywords: 'frutta' },
   { name: 'Fragole', category: 'Frutta & Verdura', keywords: 'frutta' },
@@ -660,7 +902,14 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Zucchine', category: 'Frutta & Verdura', keywords: 'verdura' },
   { name: 'Patate', category: 'Frutta & Verdura', keywords: 'verdura' },
   { name: 'Carote', category: 'Frutta & Verdura', keywords: 'verdura' },
-  { name: 'Cipolle', category: 'Frutta & Verdura', keywords: 'dorate rosse verdura' },
+  { name: 'Cipolle', category: 'Frutta & Verdura', keywords: 'dorate rosse bianche verdura soffritto' },
+  { name: 'Cipolle dorate', category: 'Frutta & Verdura', keywords: 'cipolla gialla soffritto verdura' },
+  { name: 'Cipolle rosse', category: 'Frutta & Verdura', keywords: 'cipolla tropea insalata verdura' },
+  { name: 'Cipolline', category: 'Frutta & Verdura', keywords: 'borettane cipolla agrodolce verdura' },
+  { name: 'Cipollotti', category: 'Frutta & Verdura', keywords: 'cipollotto freschi verdura' },
+  { name: 'Erba cipollina', category: 'Frutta & Verdura', keywords: 'erbe aromatiche fresco' },
+  { name: 'Scalogno', category: 'Frutta & Verdura', keywords: 'cipolla soffritto verdura' },
+  { name: 'Porri', category: 'Frutta & Verdura', keywords: 'porro cipolla zuppa verdura' },
   { name: 'Aglio', category: 'Frutta & Verdura', keywords: 'verdura' },
   { name: 'Peperoni', category: 'Frutta & Verdura', keywords: 'verdura' },
   { name: 'Melanzane', category: 'Frutta & Verdura', keywords: 'verdura' },
@@ -672,6 +921,7 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Acqua naturale', category: 'Bevande', keywords: 'bottiglie cassa' },
   { name: 'Acqua frizzante', category: 'Bevande', keywords: 'bottiglie cassa' },
   { name: 'Succo di frutta', category: 'Bevande', keywords: 'arancia pera pesca ace' },
+  { name: 'Succo di mela', category: 'Bevande', keywords: 'succo frutta mele' },
   { name: 'Coca-Cola', category: 'Bevande', keywords: 'bibita cola' },
   { name: 'Birra', category: 'Bevande', keywords: 'bottiglia lattina' },
   { name: 'Vino rosso', category: 'Bevande', keywords: 'bottiglia' },
@@ -707,11 +957,12 @@ function getSemanticExpansions(normQuery: string, queryTokens: string[]): string
   const expanded = new Set<string>();
   for (const cluster of SEMANTIC_CLUSTERS) {
     const matchesTrigger = cluster.triggers.some((t) => {
-      if (normQuery.length >= 2 && (normQuery.includes(t) || t.startsWith(normQuery))) return true;
+      if (normQuery.length >= 3 && t.startsWith(normQuery)) return true;
       return queryTokens.some(
         (qt) =>
-          qt.length >= 3 &&
-          (t.startsWith(qt) || qt.startsWith(t) || damerauLevenshtein(qt, t) <= 1)
+          (qt.length >= 3 && t.startsWith(qt)) ||
+          (t.length >= 4 && qt.startsWith(t)) ||
+          (qt.length >= 5 && t.length >= 4 && damerauLevenshtein(qt, t) <= 1)
       );
     });
     if (matchesTrigger) {
@@ -753,32 +1004,44 @@ export function scoreGrocerySearchCandidate(
 
   const nameTokens = tokenize(normName);
   const queryTokens = tokenize(normQuery);
+  const haystackTokens = tokenize(haystack);
 
-  // Word prefix in name (e.g. "biscott" matches "fette biscottate" cleanly!)
+  // Word prefix in name (e.g. "biscott" matches "fette biscottate", "cipo" matches "erba cipollina")
   if (nameTokens.some((wt) => wt.startsWith(normQuery))) {
     return { score: 840, matchKind: 'prefix' };
   }
 
-  if (normName.includes(normQuery)) {
+  // Exact word equivalence inside multi-word names (e.g. "mela" matches "Succo di mela" / "Aceto di mele")
+  if (queryTokens.length === 1 && nameTokens.some((wt) => areItalianWordsEquivalent(normQuery, wt))) {
+    return { score: 820, matchKind: 'prefix' };
+  }
+
+  if (normQuery.length >= 5 && normName.includes(normQuery)) {
     return { score: 780, matchKind: 'contains' };
   }
 
-  // Stemmed & multi-token match
+  // Stemmed & multi-token match (token-prefix and safe typo tolerance on 5+ char tokens)
   if (queryTokens.length > 0) {
     const allTokensHit = queryTokens.every((qt) => {
       const qStem = stemItalianGroceryWord(qt);
-      if (haystack.includes(qt) || (qStem.length >= 3 && haystack.includes(qStem))) {
+      if (
+        haystackTokens.some(
+          (ht) =>
+            ht.startsWith(qt) ||
+            areItalianWordsEquivalent(qt, ht) ||
+            (qStem.length >= 4 && ht.startsWith(qStem))
+        )
+      ) {
         return true;
       }
-      if (nameTokens.some((wt) => areItalianWordsEquivalent(qt, wt))) {
-        return true;
-      }
-      // Fuzzy typo tolerance on name words
-      if (qt.length >= 4) {
-        const maxDist = qt.length >= 7 ? 2 : 1;
+      // Fuzzy typo tolerance only on 5+ char words to avoid false positives like "mela" -> "gela(to)" / "pela(ti)"
+      if (qt.length >= 5) {
+        const maxDist = qt.length >= 8 ? 2 : 1;
         return nameTokens.some((wt) => {
-          if (damerauLevenshtein(qt, wt) <= maxDist) return true;
-          if (wt.length > qt.length + 1) {
+          if (Math.abs(qt.length - wt.length) <= maxDist && damerauLevenshtein(qt, wt) <= maxDist) {
+            return true;
+          }
+          if (wt.length > qt.length + 1 && qt[0] === wt[0]) {
             return damerauLevenshtein(qt, wt.slice(0, qt.length)) <= 1;
           }
           return false;
@@ -791,10 +1054,20 @@ export function scoreGrocerySearchCandidate(
       const allInName = queryTokens.every((qt) => {
         const qStem = stemItalianGroceryWord(qt);
         return (
-          normName.includes(qt) ||
-          (qStem.length >= 3 && normName.includes(qStem)) ||
-          nameTokens.some((wt) => areItalianWordsEquivalent(qt, wt)) ||
-          nameTokens.some((wt) => qt.length >= 4 && damerauLevenshtein(qt, wt) <= 1)
+          nameTokens.some(
+            (wt) =>
+              wt.startsWith(qt) ||
+              areItalianWordsEquivalent(qt, wt) ||
+              (qStem.length >= 4 && wt.startsWith(qStem))
+          ) ||
+          (qt.length >= 5 &&
+            nameTokens.some(
+              (wt) =>
+                (Math.abs(qt.length - wt.length) <= 1 && damerauLevenshtein(qt, wt) <= 1) ||
+                (wt.length > qt.length + 1 &&
+                  qt[0] === wt[0] &&
+                  damerauLevenshtein(qt, wt.slice(0, qt.length)) <= 1)
+            ))
         );
       });
       return {
@@ -804,15 +1077,19 @@ export function scoreGrocerySearchCandidate(
     }
   }
 
-  // Category/Notes substring
-  if (normCategory.includes(normQuery) || normNotes.includes(normQuery)) {
+  // Category/Notes token match (or 5+ char substring)
+  const metaTokens = tokenize(`${normCategory} ${normNotes}`);
+  if (
+    metaTokens.some((mt) => mt.startsWith(normQuery) || areItalianWordsEquivalent(normQuery, mt)) ||
+    (normQuery.length >= 5 && (normCategory.includes(normQuery) || normNotes.includes(normQuery)))
+  ) {
     return { score: 450, matchKind: 'smart' };
   }
 
   // Semantic culinary cluster expansion (e.g. "biscott" -> "Gocciole", "Pan di Stelle", "Wafer", "Fette biscottate")
   if (semanticMembers.length > 0) {
     const matchesSemantic = semanticMembers.some(
-      (member) => normName.includes(member) || member === normName
+      (member) => normName === member || nameTokens.includes(member) || normName.startsWith(`${member} `)
     );
     if (matchesSemantic) {
       return { score: 380, matchKind: 'smart' };
@@ -959,7 +1236,7 @@ export function runSmartGrocerySearch(
   return {
     catalogMatches,
     quickMatches,
-    suggestions: suggestions.slice(0, 7),
+    suggestions: suggestions.slice(0, 9),
     exactCatalogMatch,
     exactQuickMatch,
   };

@@ -190,7 +190,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   },
   { pattern: /\b(abbracc\w*)\b/, key: 'cookie_abbracci' },
   { pattern: /\b(gocciol\w*)\b/, key: 'cookie_gocciole' },
-  { pattern: /\b(pan\s+di\s+stelle|stellin[ae])\b/, key: 'cookie_pandistelle' },
+  { pattern: /\b(pan\s+di\s+stelle)\b/, key: 'cookie_pandistelle' },
   { pattern: /\b(macin[ae])\b/, key: 'cookie_macine' },
   { pattern: /\b(ritornell[io])\b/, key: 'cookie_ritornelli' },
   { pattern: /\b(fett[ae]\s+biscottat[ae]|biscottat[ae])\b/, key: 'rusk' },
@@ -283,20 +283,21 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(zucca)\b/, key: 'pumpkin' },
   { pattern: /\b(patat[ae])\b/, key: 'potato' },
   { pattern: /\b(aglio|aglietto)\b/, key: 'garlic' },
+  { pattern: /\b(erba\s+cipollina|basilico|prezzemolo|menta|rosmarino|salvia|timo|origano)\b/, key: 'greens' },
   { pattern: /\b(cipoll\w*|scalogn\w*|porr[io])\b/, key: 'onion' },
   { pattern: /\b(fungh\w*|champignon|porcin\w*|finferl\w*)\b/, key: 'mushroom' },
   { pattern: /\b(oliv[ae]|capper[io]|sottacet[io])\b/, key: 'olive' },
   { pattern: /\b(ceci|fagiol\w*|pisell\w*|lenticchi\w*|fav[ae]|edamame|mais|legum[ei])\b/, key: 'legumes' },
   {
-    pattern: /\b(insalat\w*|lattug[ae]|rucol[ae]|valerian[ae]|iceberg|radicchi\w*|scarol[ae]|finocch\w*|sedan\w*|asparag\w*|carciof\w*|verdur\w*|ortagg\w*|basilico|prezzemolo|menta)\b/,
+    pattern: /\b(insalat\w*|lattug[ae]|rucol[ae]|valerian[ae]|iceberg|radicchi\w*|scarol[ae]|finocch\w*|sedano|asparag\w*|carciof\w*|verdur\w*|ortagg\w*)\b/,
     key: 'greens',
   },
 
-  // Stuffed pasta, Gnocchi, Pasta, Rice, Bakery, Bread & Snacks
-  { pattern: /\b(tortell\w*|raviol\w*|cappellett\w*|agnolott\w*|fagottin\w*|pansot\w*|cannellon\w*)\b/, key: 'tortelloni' },
+  // Stuffed pasta, Gnocchi, Pasta, Rice, Bakery, Bread & Snackss
+  { pattern: /\b(tortell\w*|raviol\w*|cappellett\w*|agnolott\w*|fagottin\w*|cannellon\w*)\b/, key: 'tortelloni' },
   { pattern: /\b(gnocch\w*|chicche)\b/, key: 'gnocchi' },
   {
-    pattern: /\b(pasta|spaghett\w*|penne|fusill\w*|rigaton\w*|farfall\w*|maccheron\w*|lasagn\w*|tagliatell\w*|bucatini|linguine|trofie|orecchiette|mezze\s+maniche|sfoglia|brise\w*)\b/,
+    pattern: /\b(pasta(?:\s+(?:mista|corta|lunga|integrale|fresca|all\s*uovo|ripiena))?|pastin[ae]|spaghett\w*|penn[ae]\b(?!\s+(?:biro|bic|a\s+sfera|colorat\w*|gel))|pennett\w*|fusill\w*|rigaton\w*|farfall\w*|maccheron\w*|lasagn\w*|tagliatell\w*|tagliolin\w*|fettuccin\w*|pappardell\w*|tonnarell\w*|bucatini|linguin\w*|trofi[ae]|orecchiett\w*|mezze\s+maniche|mezzemaniche|sedani|sedanin\w*|paccher\w*|calamarat\w*|casarecc\w*|strozzapret\w*|malloreddus|dital\w*|conchigl\w*|pipe\s+rigate|pipett\w*|gomit\w*|elich[ae]|tortiglion\w*|cavatapp\w*|tubett\w*|lumach\w*|lumacon\w*|chiocciol\w*|stellin\w*|rison[ei]|tempestin\w*|quadrucc\w*|corallin\w*|chiffer\w*|capellin\w*|capelli\s+d\s*angelo|vermicell\w*|ziti|gramign\w*|maltagliat\w*|pizzoccher\w*|tajarin|bigol[io]|pici|bavett\w*|trenett\w*|mafaldin\w*|reginett\w*|scialatiell\w*|gemell\w*|sfoglia|brise\w*)\b/,
     key: 'pasta',
   },
   { pattern: /\b(riso|risott\w*|carnaroli|basmati|jasmin|venere|farro|orzo|quinoa|cous\s*cous|couscous)\b/, key: 'rice' },
@@ -420,7 +421,11 @@ export function resolveGroceryArtKey(
   return computed;
 }
 
-function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.ReactNode {
+function renderArtVector(
+  artKey: GroceryArtKey,
+  isWholeGrain = false,
+  productName = ''
+): React.ReactNode {
   switch (artKey) {
     case 'apple':
       return (
@@ -867,11 +872,64 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
     case 'pasta':
       return (
         <>
-          <path d="M9 14 L18 19 L9 24 C10.2 21 10.2 17 9 14 Z" fill={isWholeGrain ? '#b45309' : '#f59e0b'} />
-          <path d="M31 14 L22 19 L31 24 C29.8 21 29.8 17 31 14 Z" fill={isWholeGrain ? '#b45309' : '#f59e0b'} />
-          <rect x="17" y="16" width="6" height="6" rx="2" fill={isWholeGrain ? '#78350f' : '#d97706'} />
-          <path d="M10 29 C14 26 26 26 30 29" stroke="#ef4444" strokeWidth="2.8" strokeLinecap="round" fill="none" />
-          <circle cx="20" cy="30" r="2.2" fill="#22c55e" />
+          <path
+            d="M9.5 21.5 C9.5 14 14 11 20 11 C26 11 30.5 14 30.5 21.5 Z"
+            fill={isWholeGrain ? '#b45309' : '#fbbf24'}
+            stroke={isWholeGrain ? '#78350f' : '#d97706'}
+            strokeWidth="1.2"
+          />
+          <path
+            d="M12.2 19.8 C13.8 15.8 17 14 20.5 14.2 C24 14.4 26.8 16.5 27.8 19.8"
+            stroke={isWholeGrain ? '#78350f' : '#d97706'}
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M13 17 C15.2 14.5 17.8 13.2 20.8 13.2"
+            stroke={isWholeGrain ? '#fde68a' : '#fef3c7'}
+            strokeWidth="1.3"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M15 19.5 C17.5 17.4 21.2 17.2 24.5 18.8"
+            stroke={isWholeGrain ? '#fde68a' : '#fef3c7'}
+            strokeWidth="1.3"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M15.4 15.6 C16.2 12.6 23.6 12.5 24.6 15.4 C25 16.6 23.4 17.8 22 17.2 C20.6 16.6 19.6 18 18.2 17.6 C16.6 17.2 15 16.7 15.4 15.6 Z"
+            fill="#ef4444"
+          />
+          <circle cx="18.3" cy="14.5" r="0.9" fill="#fca5a5" />
+          <path
+            d="M20.2 13.3 C21.8 9.6 26.2 9.4 26.2 12.6 C24.2 14 21.8 14 20.2 13.3 Z"
+            fill="#16a34a"
+          />
+          <path
+            d="M7.5 21 L32.5 21 C31.8 28.2 27.2 32.5 20 32.5 C12.8 32.5 8.2 28.2 7.5 21 Z"
+            fill="#ffffff"
+            stroke="#94a3b8"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M9.6 24 C14 25.2 26 25.2 30.4 24"
+            stroke="#ef4444"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M15.8 32.5 L24.2 32.5 L23.3 34.2 L16.7 34.2 Z"
+            fill="#e2e8f0"
+            stroke="#94a3b8"
+            strokeWidth="1.1"
+            strokeLinejoin="round"
+          />
+          <path d="M7 21 L33 21" stroke="#64748b" strokeWidth="1.4" strokeLinecap="round" />
         </>
       );
 
@@ -1624,19 +1682,34 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
       );
 
     case 'pantry':
-    default:
+    default: {
+      const cleanName = productName.trim();
+      const firstChar = cleanName.charAt(0).toUpperCase();
+      const initial = /[A-Z0-9À-ÖØ-Þ]/.test(firstChar) ? firstChar : '?';
       return (
         <>
-          {/* Clean universal shopping bag icon for any generic or uncategorized item */}
-          <path d="M15 14.5 C15 9.2 17 6.8 20 6.8 C23 6.8 25 9.2 25 14.5" stroke="#64748b" strokeWidth="2.3" strokeLinecap="round" fill="none" />
-          <path d="M9.5 13 L30.5 13 L32 31 C32.2 32.9 30.8 34.5 28.8 34.5 L11.2 34.5 C9.2 34.5 7.8 32.9 8 31 Z" fill="#64748b" />
-          <rect x="9.5" y="13" width="21" height="4.2" rx="1.2" fill="#475569" />
-          <circle cx="15" cy="15.1" r="1.1" fill="#e2e8f0" />
-          <circle cx="25" cy="15.1" r="1.1" fill="#e2e8f0" />
-          <rect x="14.5" y="21.5" width="11" height="7" rx="2" fill="#f8fafc" />
-          <circle cx="20" cy="25" r="1.6" fill="#0ea5e9" />
+          <circle
+            cx="20"
+            cy="20"
+            r="15.5"
+            strokeWidth="1.8"
+            className="fill-slate-100 stroke-slate-300 dark:fill-slate-800 dark:stroke-slate-600"
+          />
+          <text
+            x="20"
+            y="20.8"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize="17"
+            fontWeight="800"
+            fontFamily="var(--font-sans)"
+            className="fill-slate-600 dark:fill-slate-200"
+          >
+            {initial}
+          </text>
         </>
       );
+    }
   }
 }
 
@@ -1679,7 +1752,7 @@ export const GroceryProductArt = React.memo(function GroceryProductArt({
             : 'opacity-100 transition-all duration-200'
         }
       >
-        {renderArtVector(artKey, isWholeGrain)}
+        {renderArtVector(artKey, isWholeGrain, name)}
       </g>
     </svg>
   );

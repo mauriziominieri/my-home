@@ -26,6 +26,7 @@ import {
   Trash2,
   TrendingDown,
   UserPlus,
+  Utensils,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -409,14 +410,14 @@ function inferGroceryCategory(rawName: string): string | null {
     return 'Frigo & Surgelati';
   }
   if (
-    /(mela|mele|banan|aranc|mandarin|limon|pera|pere|pesca|pesche|albicocc|cilieg|fragol|uva|kiwi|ananas|anguria|melone|avocado|frutta|verdur|insalat|lattuga|rucola|spinac|zucchin|melanzan|peperon|pomodor|carot|patat|cipoll|aglio|scalogn|cavol|broccol|finocchi|sedan|zucca|asparag|funghi|carciof|basilico|salvia|rosmarino|prezzemolo|menta|cetriol|ravanell)/.test(
+    /(\bmela\b|\bmele\b|banan|aranc|mandarin|limon|\bpera\b|\bpere\b|pesca|pesche|albicocc|cilieg|fragol|uva|kiwi|ananas|anguria|melone|avocado|frutta|verdur|insalat|lattuga|rucola|spinac|zucchin|melanzan|peperon|pomodor|carot|patat|cipoll|aglio|scalogn|cavol|broccol|finocchi|\bsedano\b|zucca|asparag|funghi|carciof|basilico|salvia|rosmarino|prezzemolo|menta|cetriol|ravanell)/.test(
       t
     )
   ) {
     return 'Frutta & Verdura';
   }
   if (
-    /(pasta|spaghett|penne|fusilli|rigatoni|farfalle|maccheroni|tortell|ravioli|gnocchi|lasagn|tagliatell|riso|risotto|carnaroli|basmati|jasmin|venere|farro|cous cous|pane|panin|bauletto|pancarr|focaccia|pizza|piadina|grissini|cracker|crostini|taralli|saltimbocca|fette|gallette|olio|aceto|sale|pepe|spezie|farina|amido|maizena|bicarbonato|passata|pelati|polpa|sugo|pesto|ragu|ceci|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|maionese|ketchup|senape|salsa|dado|brodo|insalatissime|olive|capperi|sottaceti|tonno in scatola|senza glutine)/.test(
+    /(pasta|pastina|spaghett|penne|pennett|fusill|rigaton|farfall|maccheron|tortell|raviol|gnocch|lasagn|tagliatell|tagliolin|fettuccin|pappardell|tonnarell|bucatini|linguin|trofie|orecchiett|mezze\s+maniche|mezzemaniche|sedani|sedanin|paccher|calamarat|casarecc|strozzapret|malloreddus|ditalin|conchigl|pipe\s+rigate|pipett|gomit|eliche|tortiglion|cavatapp|tubett|lumach|lumacon|chiocciol|stellin|risoni|tempestin|quadrucc|corallin|chiffer|capellin|vermicell|ziti|gramign|maltagliat|pizzoccher|bigoli|\bpici\b|bavett|trenett|mafaldin|scialatiell|riso|risotto|carnaroli|basmati|jasmin|venere|farro|cous cous|pane|panin|bauletto|pancarr|focaccia|pizza|piadina|grissini|cracker|crostini|taralli|saltimbocca|fette|gallette|olio|aceto|sale|pepe|spezie|farina|amido|maizena|bicarbonato|passata|pelati|polpa|sugo|pesto|ragu|ceci|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|maionese|ketchup|senape|salsa|dado|brodo|insalatissime|olive|capperi|sottaceti|tonno in scatola|senza glutine)/.test(
       t
     )
   ) {
@@ -735,6 +736,7 @@ export function GroceryView({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [onlyShoppingList, setOnlyShoppingList] = useState(false);
+  const [excludeNonFoodInList, setExcludeNonFoodInList] = useState(false);
   const [bestStoreFilter, setBestStoreFilter] = useState<'all' | SupermarketId>('all');
   const [priceFilter, setPriceFilter] = useState<GroceryPriceFilterMode>('all');
   const [formFocusTarget, setFormFocusTarget] = useState<'notes' | 'price' | 'place'>('notes');
@@ -1983,9 +1985,35 @@ export function GroceryView({
 
   const totalShoppingListCount = shoppingListItems.length + activeQuickItems.length;
 
+  const visibleShoppingListItems = useMemo(
+    () =>
+      excludeNonFoodInList
+        ? shoppingListItems.filter((p) => !p.nonFood)
+        : shoppingListItems,
+    [shoppingListItems, excludeNonFoodInList]
+  );
+
+  const visibleQuickItemsUnfiltered = useMemo(
+    () =>
+      excludeNonFoodInList
+        ? activeQuickItems.filter((q) => !q.nonFood)
+        : activeQuickItems,
+    [activeQuickItems, excludeNonFoodInList]
+  );
+
+  const hiddenNonFoodInListCount = useMemo(
+    () =>
+      shoppingListItems.filter((p) => Boolean(p.nonFood)).length +
+      activeQuickItems.filter((q) => Boolean(q.nonFood)).length,
+    [shoppingListItems, activeQuickItems]
+  );
+
+  const visibleShoppingListCount =
+    visibleShoppingListItems.length + visibleQuickItemsUnfiltered.length;
+
   const filteredQuickItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return activeQuickItems
+    return visibleQuickItemsUnfiltered
       .filter((item) => {
         if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
         if (!q) return true;
@@ -2004,7 +2032,7 @@ export function GroceryView({
         }
         return compareSortValues(a.name, b.name, 'asc');
       });
-  }, [activeQuickItems, searchQuery, selectedCategory, sort]);
+  }, [visibleQuickItemsUnfiltered, searchQuery, selectedCategory, sort]);
 
   const offListCatalogItems = useMemo(() => {
     const q = normalizeQuickNameKey(quickAddText);
@@ -2333,8 +2361,8 @@ export function GroceryView({
   }
 
   async function handleCopyShoppingList() {
-    if (totalShoppingListCount === 0) return;
-    const catalogLines = shoppingListItems.map((item) => {
+    if (visibleShoppingListCount === 0) return;
+    const catalogLines = visibleShoppingListItems.map((item) => {
       const best = getBestSupermarkets(item);
       const customUnit = formatCustomUnit(item.unit);
       const unitSuffix = customUnit ? ` (${customUnit})` : '';
@@ -2344,8 +2372,8 @@ export function GroceryView({
           : '';
       return `- ${item.name}${unitSuffix}${bestText}`;
     });
-    const quickLines = activeQuickItems.map((q) => `- ${q.name}`);
-    const text = `Lista spesa (${totalShoppingListCount}):\n${[...catalogLines, ...quickLines].join('\n')}`;
+    const quickLines = visibleQuickItemsUnfiltered.map((q) => `- ${q.name}`);
+    const text = `Lista spesa (${visibleShoppingListCount}):\n${[...catalogLines, ...quickLines].join('\n')}`;
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -2363,8 +2391,10 @@ export function GroceryView({
   }
 
   const basketSource = useMemo(() => {
-    return shoppingListItems.length > 0 ? shoppingListItems : effectiveProducts;
-  }, [shoppingListItems, effectiveProducts]);
+    if (visibleShoppingListItems.length > 0) return visibleShoppingListItems;
+    if (excludeNonFoodInList && shoppingListItems.length > 0) return [];
+    return effectiveProducts;
+  }, [visibleShoppingListItems, excludeNonFoodInList, shoppingListItems.length, effectiveProducts]);
 
   const basketSummary = useMemo(() => {
     let insTotal = 0;
@@ -2462,6 +2492,7 @@ export function GroceryView({
 
   function resetFilters() {
     setOnlyShoppingList(false);
+    setExcludeNonFoodInList(false);
     setSelectedCategory('all');
     setBestStoreFilter('all');
     setPriceFilter('all');
@@ -2494,7 +2525,7 @@ export function GroceryView({
         }
       }
 
-      if (p.inShoppingList) {
+      if (p.inShoppingList && (!excludeNonFoodInList || !p.nonFood)) {
         if (isWinnerHere && best.minPrice !== null) {
           listBuyHereCount++;
           listBuyHereTotal += best.minPrice;
@@ -2519,7 +2550,7 @@ export function GroceryView({
       catalogStrictWinCount,
       catalogSavingVsNextTotal: Math.round(catalogSavingVsNextTotal * 100) / 100,
     };
-  }, [effectiveProducts, bestStoreFilter]);
+  }, [effectiveProducts, bestStoreFilter, excludeNonFoodInList]);
 
   const smartCatalogMatchIds = useMemo(() => {
     const q = searchQuery.trim();
@@ -2532,6 +2563,7 @@ export function GroceryView({
     return effectiveProducts
       .filter((p) => {
         if (onlyShoppingList && !p.inShoppingList) return false;
+        if (excludeNonFoodInList && p.inShoppingList && p.nonFood) return false;
         if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
         if (priceFilter === 'no_prices') {
           if (p.nonFood || p.priceIns !== null || p.priceMd !== null || p.priceConad !== null) return false;
@@ -2565,7 +2597,7 @@ export function GroceryView({
 
         return compareByGrocerySort(a, b);
       });
-  }, [effectiveProducts, onlyShoppingList, selectedCategory, priceFilter, bestStoreFilter, smartCatalogMatchIds, sort]);
+  }, [effectiveProducts, onlyShoppingList, excludeNonFoodInList, selectedCategory, priceFilter, bestStoreFilter, smartCatalogMatchIds, sort]);
 
   const groupedInStoreProducts = useMemo(() => {
     if (bestStoreFilter === 'all' || onlyShoppingList) {
@@ -2809,7 +2841,7 @@ export function GroceryView({
         filteredProducts={filteredProducts}
         filteredQuickItems={filteredQuickItems}
         totalCatalogCount={products.length}
-        totalShoppingListCount={totalShoppingListCount}
+        totalShoppingListCount={visibleShoppingListCount}
         readOnly={readOnly}
         onSignIn={onSignIn}
         bestStoreFilter={bestStoreFilter}
@@ -2824,6 +2856,9 @@ export function GroceryView({
         nonFoodCount={nonFoodCount}
         onlyShoppingList={onlyShoppingList}
         onToggleOnlyShoppingList={() => setOnlyShoppingList((v) => !v)}
+        excludeNonFoodInList={excludeNonFoodInList}
+        onToggleExcludeNonFoodInList={() => setExcludeNonFoodInList((v) => !v)}
+        hiddenNonFoodInListCount={hiddenNonFoodInListCount}
         sortSelectValue={sortSelectValue}
         sort={sort}
         onSortSelectChange={handleSortSelectChange}
@@ -2880,7 +2915,7 @@ export function GroceryView({
           </p>
         </div>
 
-        {(totalShoppingListCount > 0 || !readOnly) && (
+        {(visibleShoppingListCount > 0 || !readOnly) && (
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
@@ -2895,7 +2930,7 @@ export function GroceryView({
               <span>Sync &amp; Notifiche</span>
             </button>
 
-            {totalShoppingListCount > 0 && (
+            {visibleShoppingListCount > 0 && (
               <button
                 type="button"
                 onClick={() => void handleCopyShoppingList()}
@@ -2912,7 +2947,7 @@ export function GroceryView({
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                    <span>Copia lista ({totalShoppingListCount})</span>
+                    <span>Copia lista ({visibleShoppingListCount})</span>
                   </>
                 )}
               </button>
@@ -2922,7 +2957,7 @@ export function GroceryView({
                 type="button"
                 onClick={openNewForm}
                 className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap ${
-                  totalShoppingListCount === 0 ? 'col-span-2 sm:col-span-1' : ''
+                  visibleShoppingListCount === 0 ? 'col-span-2 sm:col-span-1' : ''
                 }`}
               >
                 <Plus className="w-4 h-4 shrink-0" />
@@ -3325,9 +3360,8 @@ export function GroceryView({
 
               {!quickMatches.exactMatch &&
                 !quickMatches.exactQuickMatch &&
-                !quickMatches.suggestions.some(
-                  (s) =>
-                    normalizeQuickNameKey(s.name) === normalizeQuickNameKey(quickAddText)
+                !quickMatches.suggestions.some((s) =>
+                  areGroceryNamesEquivalent(s.name, formatGroceryProductName(quickAddText))
                 ) && (
                 <div className="flex items-center gap-2 pt-0.5">
                   <button
@@ -3419,9 +3453,15 @@ export function GroceryView({
             <span>
               Sync live attiva ·{' '}
               <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
-                {totalShoppingListCount}
+                {visibleShoppingListCount}
               </strong>{' '}
-              {totalShoppingListCount === 1 ? 'articolo' : 'articoli'}
+              {visibleShoppingListCount === 1 ? 'articolo' : 'articoli'}
+              {excludeNonFoodInList && hiddenNonFoodInListCount > 0 && (
+                <span className="text-amber-700 dark:text-amber-300 font-medium">
+                  {' '}
+                  ({hiddenNonFoodInListCount} non alimentari esclusi)
+                </span>
+              )}
             </span>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -3529,7 +3569,7 @@ export function GroceryView({
         {/* Search & Mobile-First Filter Controls */}
         <div className="space-y-2.5">
           <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
-                    {/* Quick Shopping List Toggle + No-Price Shortcut + Search */}
+                    {/* Quick Shopping List Toggle + Food-Only Toggle + No-Price Shortcut + Search */}
                     <button
             type="button"
             onClick={() => setOnlyShoppingList((v) => !v)}
@@ -3540,7 +3580,30 @@ export function GroceryView({
             }`}
           >
             <ShoppingBasket className="w-4 h-4 shrink-0" />
-            <span>Solo lista da comprare ({totalShoppingListCount})</span>
+            <span>Solo lista da comprare ({visibleShoppingListCount})</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={excludeNonFoodInList}
+            title={
+              excludeNonFoodInList
+                ? 'Mostra anche prodotti non alimentari nella lista da comprare'
+                : 'Escludi dalla lista da comprare i prodotti non alimentari'
+            }
+            onClick={() => setExcludeNonFoodInList((v) => !v)}
+            className={`w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors shrink-0 ${
+              excludeNonFoodInList
+                ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-slate-950 dark:border-emerald-400'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+            }`}
+          >
+            <Utensils className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {excludeNonFoodInList && hiddenNonFoodInListCount > 0
+                ? `Alimenti (-${hiddenNonFoodInListCount})`
+                : 'Alimenti'}
+            </span>
           </button>
 
           <button
@@ -3736,7 +3799,7 @@ export function GroceryView({
             </div>
           </div>
 
-          {shoppingListItems.length > 0 ? (
+          {visibleShoppingListItems.length > 0 ? (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
               <span>
                 <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
