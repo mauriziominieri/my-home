@@ -71,6 +71,7 @@ import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewModal';
 import { ShareSheetModal } from './ShareSheetModal';
 import { SwipeableSheet } from './SwipeableSheet';
+import { CarMobileView } from './CarMobileView';
 
 const Panda3DViewerLazy = lazy(() =>
   import('./Panda3DViewer').then((m) => ({ default: m.Panda3DViewer }))
@@ -184,6 +185,18 @@ export function CarView({
   onDeleteLog,
 }: CarViewProps) {
   const [activeTab, setActiveTab] = useState<CarTabId>(getInitialCarTab);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+
   const [openTechGroups, setOpenTechGroups] = useState<Record<TechGroupId, boolean>>({
     gpl: true,
     manutenzione: false,
@@ -298,6 +311,7 @@ export function CarView({
   const [savingLog, setSavingLog] = useState(false);
   const [filterType, setFilterType] = useState<'all' | CarEntryType>('all');
   const [pendingDelete, setPendingDelete] = useState<CarLogEntry | null>(null);
+  const [mobileLogActionTarget, setMobileLogActionTarget] = useState<CarLogEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const [lType, setLType] = useState<CarEntryType>('manutenzione');
@@ -1020,10 +1034,52 @@ export function CarView({
         className="hidden"
       />
 
+      <CarMobileView
+        isMobileViewport={isMobileViewport}
+        profile={profile}
+        insurancePolicy={insurancePolicy}
+        logs={logs}
+        carDocuments={carDocuments}
+        enrichedCarReminders={enrichedCarReminders}
+        totals={totals}
+        formattedPlate={formattedPlate}
+        docSlotStats={docSlotStats}
+        otherCarDocuments={otherCarDocuments}
+        batteryReminderCapacity={batteryReminderCapacity}
+        effectiveBatteryPct={effectiveBatteryPct}
+        effectiveBatteryDate={effectiveBatteryDate}
+        effectiveInsuranceExpiry={effectiveInsuranceExpiry}
+        effectiveCompany={effectiveCompany}
+        readOnly={readOnly}
+        uploadingDoc={uploadingDoc}
+        downloadingDocId={downloadingDocId}
+        docNotice={docNotice}
+        onDismissDocNotice={() => setDocNotice(null)}
+        onSignIn={onSignIn}
+        onOpenReminders={onOpenReminders}
+        onOpenDocuments={onOpenDocuments}
+        onOpenEditProfile={openEditProfile}
+        onOpenEditPolicy={openEditPolicy}
+        onOpenNewLog={() => {
+          resetLogForm();
+          setShowLogForm(true);
+        }}
+        onOpenEditLog={openEditLog}
+        onRequestDeleteLog={(log) => setPendingDelete(log)}
+        onTriggerUploadForSlot={triggerUploadForSlot}
+        onPreviewDoc={openCarDocPreview}
+        onDownloadDoc={handleDownloadDoc}
+        onShareDoc={(doc) => setShareDocItem(buildDocumentSharePayload(doc))}
+        onRequestDeleteDoc={(doc) => setPendingDeleteDoc(doc)}
+        canPreviewDoc={canPreviewCarDoc}
+        isPdfDoc={isPdfCarDoc}
+      />
+
+      <div className="hidden md:block space-y-5">
       {/* Header + Primary Actions */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 tracking-tight">
+          <h1 className="text-[22px] sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 tracking-tight">
             <Car className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
             <span className="truncate">
               {insurancePolicy.vehicleFullName || `${profile.brand} ${profile.model}`}
@@ -1292,24 +1348,26 @@ export function CarView({
             <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Modello 3D Interattivo
             </div>
-                  <Suspense
-                    fallback={
-                      <div className="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300">
-                        Caricamento modello 3D Fiat Panda...
-                      </div>
-                    }
-                  >
-                    <Panda3DViewerLazy
-                      plate={formattedPlate}
-                      brand={profile.brand}
-                      model={profile.model}
-                      fuelType={profile.fuelType}
-                      lpgTankLiters={profile.lpgTankLiters}
-                      currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
-                      profile={profile}
-                      batteryReminderCapacity={batteryReminderCapacity}
-                    />
-                  </Suspense>
+                  {!isMobileViewport && (
+                    <Suspense
+                      fallback={
+                        <div className="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300">
+                          Caricamento modello 3D Fiat Panda...
+                        </div>
+                      }
+                    >
+                      <Panda3DViewerLazy
+                        plate={formattedPlate}
+                        brand={profile.brand}
+                        model={profile.model}
+                        fuelType={profile.fuelType}
+                        lpgTankLiters={profile.lpgTankLiters}
+                        currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
+                        profile={profile}
+                        batteryReminderCapacity={batteryReminderCapacity}
+                      />
+                    </Suspense>
+                  )}
           </section>
 
           <section className="space-y-1.5">
@@ -1479,14 +1537,24 @@ export function CarView({
                                 </span>
                               )}
                               {!readOnly && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditLog(log)}
-                                  className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 rounded-xl"
-                                  aria-label={`Modifica ${log.title}`}
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setMobileLogActionTarget(log)}
+                                    className="sm:hidden w-11 h-11 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl"
+                                    aria-label={`Azioni ${log.title}`}
+                                  >
+                                    <MoreHorizontal className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditLog(log)}
+                                    className="hidden sm:inline-flex min-w-[36px] min-h-[36px] items-center justify-center text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 rounded-xl"
+                                    aria-label={`Modifica ${log.title}`}
+                                  >
+                                    <Pencil className="w-4 h-4" />
+                                  </button>
+                                </>
                               )}
                             </div>
                           </div>
@@ -1615,24 +1683,26 @@ export function CarView({
               <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Modello 3D Interattivo
               </div>
-              <Suspense
-                fallback={
-                  <div className="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300">
-                    Caricamento modello 3D Fiat Panda...
-                  </div>
-                }
-              >
-                <Panda3DViewerLazy
-                  plate={formattedPlate}
-                  brand={profile.brand}
-                  model={profile.model}
-                  fuelType={profile.fuelType}
-                  lpgTankLiters={profile.lpgTankLiters}
-                  currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
-                  profile={profile}
-                  batteryReminderCapacity={batteryReminderCapacity}
-                />
-              </Suspense>
+              {!isMobileViewport && (
+                <Suspense
+                  fallback={
+                    <div className="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300">
+                      Caricamento modello 3D Fiat Panda...
+                    </div>
+                  }
+                >
+                  <Panda3DViewerLazy
+                    plate={formattedPlate}
+                    brand={profile.brand}
+                    model={profile.model}
+                    fuelType={profile.fuelType}
+                    lpgTankLiters={profile.lpgTankLiters}
+                    currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
+                    profile={profile}
+                    batteryReminderCapacity={batteryReminderCapacity}
+                  />
+                </Suspense>
+              )}
             </section>
           )}
 
@@ -2551,7 +2621,7 @@ export function CarView({
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between sm:justify-end gap-3 pl-12 sm:pl-0 shrink-0">
+                      <div className="flex items-center justify-between sm:justify-end gap-2 pl-12 sm:pl-0 shrink-0">
                         {log.costEur !== undefined ? (
                           <div className="font-mono tabular-nums text-sm font-bold text-slate-900 dark:text-slate-100">
                             {formatEur(log.costEur)}
@@ -2560,24 +2630,34 @@ export function CarView({
                           <span />
                         )}
                         {!readOnly && (
-                          <div className="flex items-center gap-1">
+                          <>
                             <button
                               type="button"
-                              onClick={() => openEditLog(log)}
-                              className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                              aria-label={`Modifica ${log.title}`}
+                              onClick={() => setMobileLogActionTarget(log)}
+                              className="sm:hidden w-11 h-11 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                              aria-label={`Azioni ${log.title}`}
                             >
-                              <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                              <MoreHorizontal className="w-4 h-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setPendingDelete(log)}
-                              className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                              aria-label={`Elimina ${log.title}`}
-                            >
-                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                            </button>
-                          </div>
+                            <div className="hidden sm:flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditLog(log)}
+                                className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                                aria-label={`Modifica ${log.title}`}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDelete(log)}
+                                className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                                aria-label={`Elimina ${log.title}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </>
                         )}
                       </div>
                     </div>
@@ -2590,16 +2670,18 @@ export function CarView({
           )}
         </div>
       )}
+      </div>
 
       {/* ==================== MODAL / BOTTOM SHEET: MODIFICA POLIZZA ==================== */}
       {editingPolicy && !readOnly && (
         <SwipeableSheet
           asForm
+          portal
           mobileBreakpoint="sm"
           disabled={savingPolicy}
           onSubmit={handleSubmitPolicy}
           onDismiss={() => setEditingPolicy(false)}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-3xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={`Modifica Polizza ${policyDraft.company}`}
         >
@@ -2834,11 +2916,12 @@ export function CarView({
       {editingProfile && !readOnly && (
         <SwipeableSheet
           asForm
+          portal
           mobileBreakpoint="sm"
           disabled={savingProfile}
           onSubmit={handleSubmitProfile}
           onDismiss={() => setEditingProfile(false)}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-4xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={`Modifica Scheda Veicolo ${profile.plate}`}
         >
@@ -3296,6 +3379,7 @@ export function CarView({
       {showLogForm && !readOnly && (
         <SwipeableSheet
           asForm
+          portal
           mobileBreakpoint="sm"
           disabled={savingLog}
           onSubmit={handleSubmitLog}
@@ -3303,7 +3387,7 @@ export function CarView({
             setShowLogForm(false);
             resetLogForm();
           }}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={editingLogId ? 'Modifica intervento' : `Nuovo intervento ${profile.plate}`}
         >
@@ -3441,10 +3525,11 @@ export function CarView({
       {/* Modal Elimina Documento Auto */}
       {pendingDeleteDoc && (
         <SwipeableSheet
+          portal
           mobileBreakpoint="sm"
           disabled={deletingDoc}
           onDismiss={() => setPendingDeleteDoc(null)}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${resolveDocumentDisplayFileName(
             pendingDeleteDoc.title,
@@ -3496,10 +3581,11 @@ export function CarView({
       {/* Modal Elimina Log */}
       {pendingDelete && (
         <SwipeableSheet
+          portal
           mobileBreakpoint="sm"
           disabled={deleting}
           onDismiss={() => setPendingDelete(null)}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${pendingDelete.title}`}
         >
@@ -3541,9 +3627,10 @@ export function CarView({
       {/* Mobile Quick Action Bottom Sheet (<768px) per documenti macchina */}
       {mobileDocActionTarget && (
         <SwipeableSheet
+          portal
           mobileBreakpoint="md"
           onDismiss={() => setMobileDocActionTarget(null)}
-          backdropClassName="fixed inset-0 z-50 md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] md:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
           sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
           ariaLabel={mobileDocActionTarget.doc.title}
         >
@@ -3650,6 +3737,71 @@ export function CarView({
           <button
             type="button"
             onClick={() => setMobileDocActionTarget(null)}
+            className="min-h-[44px] w-full rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1"
+          >
+            Annulla
+          </button>
+        </SwipeableSheet>
+      )}
+
+      {/* Mobile Quick Action Bottom Sheet (<640px) per interventi veicolo */}
+      {mobileLogActionTarget && !readOnly && (
+        <SwipeableSheet
+          portal
+          mobileBreakpoint="sm"
+          onDismiss={() => setMobileLogActionTarget(null)}
+          backdropClassName="fixed inset-0 z-[85] sm:hidden flex items-end bg-slate-950/60 backdrop-blur-xs animate-sheet-backdrop-in"
+          sheetClassName="w-full max-h-[min(85vh,100%)] overflow-y-auto bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-1.5 shadow-2xl animate-sheet-slide-up"
+          ariaLabel={mobileLogActionTarget.title}
+        >
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-2" />
+          <div className="px-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+            <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+              {mobileLogActionTarget.title}
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+              {[
+                (ENTRY_TYPE_META[mobileLogActionTarget.entryType] || ENTRY_TYPE_META.manutenzione)
+                  .shortLabel,
+                mobileLogActionTarget.date,
+                mobileLogActionTarget.costEur !== undefined
+                  ? formatEur(mobileLogActionTarget.costEur)
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const target = mobileLogActionTarget;
+              setMobileLogActionTarget(null);
+              openEditLog(target);
+            }}
+            className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-sky-700 dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Pencil className="w-4 h-4 shrink-0" />
+            <span>Modifica intervento</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const target = mobileLogActionTarget;
+              setMobileLogActionTarget(null);
+              setPendingDelete(target);
+            }}
+            className="min-h-[48px] w-full flex items-center gap-3 px-3 rounded-xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+          >
+            <Trash2 className="w-4 h-4 shrink-0" />
+            <span>Elimina intervento</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileLogActionTarget(null)}
             className="min-h-[44px] w-full rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 mt-1"
           >
             Annulla

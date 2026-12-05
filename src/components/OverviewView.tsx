@@ -119,7 +119,7 @@ export function OverviewView({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
           <div className="flex items-baseline justify-between gap-3">
-            <h1 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
+            <h1 className="text-[22px] sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
               Panoramica Energetica {selectedYear}
             </h1>
             <span className="sm:hidden text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap">

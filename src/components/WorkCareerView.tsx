@@ -105,6 +105,7 @@ import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 import { VaultLockModal, VaultLockModalMode } from './VaultLockModal';
+import { WorkCareerMobileView } from './WorkCareerMobileView';
 
 interface WorkCareerViewProps {
   profiles: Record<WorkHolderId, WorkCareerProfile>;
@@ -5205,6 +5206,15 @@ export function WorkCareerView({
 
   return (
     <div className="space-y-4 sm:space-y-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-0">
+      <input
+        ref={officialUploadInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        multiple
+        className="hidden"
+        onChange={handleOfficialFileInputChange}
+      />
+
       <AccessUnlockBanner
         isSignedIn={!readOnly}
         onSignIn={onSignIn}
@@ -5217,6 +5227,99 @@ export function WorkCareerView({
         ]}
       />
 
+      <WorkCareerMobileView
+        activeHolder={activeHolder}
+        onChangeActiveHolder={setActiveHolder}
+        savedProfile={savedProfile}
+        effectiveProfile={effectiveProfile}
+        isTeacherPa={isTeacherPa}
+        readOnly={readOnly}
+        analytics={analytics}
+        availableWorkYears={availableWorkYears}
+        selectedWorkYear={selectedWorkYear}
+        onSelectWorkYear={handleSelectGlobalWorkYear}
+        scopedYearKpis={scopedYearKpis}
+        netGrowthMode={netGrowthMode}
+        onChangeNetGrowthMode={setNetGrowthMode}
+        netTrendExcludeSpecial={netTrendExcludeSpecial}
+        onToggleNetTrendExcludeSpecial={() => setNetTrendExcludeSpecial((v) => !v)}
+        netGrowthAnalytics={netGrowthAnalytics}
+        filteredMonthlySeries={filteredMonthlySeries}
+        filteredTicketSeries={filteredTicketSeries}
+        hasAnyTicketData={hasAnyTicketData}
+        ticketDisplayStats={ticketDisplayStats}
+        yearFilteredAnnualSeries={yearFilteredAnnualSeries}
+        yearFilteredPayslipSeries={yearFilteredPayslipSeries}
+        sortedFilteredPayslipSeries={sortedFilteredPayslipSeries}
+        payslipBySourceDocId={payslipBySourceDocId}
+        yearFilteredOfficialCareerDocs={yearFilteredOfficialCareerDocs}
+        cuAnnualYears={cuAnnualYears}
+        selectedBreakdownPeriod={selectedBreakdownPeriod}
+        onChangeBreakdownPeriod={setSelectedBreakdownPeriod}
+        breakdownMetrics={breakdownMetrics}
+        breakdownPieData={breakdownPieData}
+        scenarioComparisonChartData={scenarioComparisonChartData}
+        payslips={payslips}
+        cedolinoDocById={cedolinoDocById}
+        officialDocById={officialDocById}
+        holderOfficialCareerDocs={holderOfficialCareerDocs}
+        isRalItemFromCu={isRalItemFromCu}
+        payslipSort={payslipSort}
+        payslipSortOptions={WORK_PAYSLIP_SORT_OPTIONS}
+        onChangePayslipSort={setPayslipSort}
+        dataTab={dataTab}
+        onChangeDataTab={setDataTab}
+        whatIfSalaryGrowth={whatIfSalaryGrowth}
+        onChangeWhatIfSalaryGrowth={setWhatIfSalaryGrowth}
+        whatIfFundYield={whatIfFundYield}
+        onChangeWhatIfFundYield={setWhatIfFundYield}
+        whatIfExtraPct={whatIfExtraPct}
+        onChangeWhatIfExtraPct={setWhatIfExtraPct}
+        whatIfTargetAge={whatIfTargetAge}
+        onChangeWhatIfTargetAge={setWhatIfTargetAge}
+        whatIfTfrMode={whatIfTfrMode}
+        onChangeWhatIfTfrMode={setWhatIfTfrMode}
+        hasWhatIfChanges={hasWhatIfChanges}
+        savingWhatIf={savingWhatIf}
+        onResetWhatIf={() => {
+          setWhatIfSalaryGrowth(null);
+          setWhatIfFundYield(null);
+          setWhatIfExtraPct(null);
+          setWhatIfTargetAge(null);
+          setWhatIfTfrMode(null);
+        }}
+        onSaveWhatIfToProfile={handleSaveWhatIfToProfile}
+        uploadingOfficialDocs={uploadingOfficialDocs}
+        onTriggerOfficialUpload={triggerOfficialCareerFilePicker}
+        pendingAutoSyncCount={pendingAutoSyncCount}
+        vaultConfigured={vaultState.configured}
+        vaultUnlocked={vaultState.unlocked}
+        vaultAccountAutoUnlock={vaultState.accountAutoUnlock}
+        onOpenVaultUnlock={() => {
+          setVaultModalMode('unlock');
+          setVaultModalOpen(true);
+        }}
+        notice={notice}
+        onDismissNotice={() => setNotice(null)}
+        onOpenGlossary={() => {
+          setGlossaryCategory('all');
+          setShowGlossaryModal(true);
+        }}
+        onOpenProfileSettings={openProfileSettings}
+        onInspectPayslip={openInspectPayslipModal}
+        onEditPayslip={openEditPayslipModal}
+        onOpenInteractivePayslip={(entryId) => setInteractivePayslipEntryId(entryId)}
+        onInspectCuDoc={(docId) => setInspectingCuDocId(docId)}
+        onOpenInteractiveCuDoc={(docId) => setInteractiveCuDocId(docId)}
+        onRequestDeletePayslip={(params) => {
+          setAlsoDeleteSourceDoc(Boolean(params.sourceDocId));
+          setPendingDeleteId(params);
+        }}
+        onRequestDeleteRalYear={(yr) => setPendingDeleteRalYear(yr)}
+        onOpenDocuments={onOpenDocuments}
+      />
+
+      <div className="hidden md:block space-y-5">
       {/* Page Header */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="space-y-2 sm:space-y-1.5">
@@ -5285,14 +5388,6 @@ export function WorkCareerView({
 
         {/* Action Buttons */}
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-          <input
-            ref={officialUploadInputRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            multiple
-            className="hidden"
-            onChange={handleOfficialFileInputChange}
-          />
           {!readOnly && (
             <button
               type="button"
@@ -5471,6 +5566,7 @@ export function WorkCareerView({
         slotPitch={dragSlotPitch}
         getDragSlotRef={getDragSlotRef}
       />
+      </div>
 
       {/* Modal: Edit Legacy Manual Payslip (only if already saved without PDF) */}
       {showPayslipModal && editingPayslipId && (

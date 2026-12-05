@@ -2398,7 +2398,7 @@ export function RemindersMobileView({
                     </span>
                     <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 shrink-0">
                       {reminder.isQuick
-                        ? `Dal ${formatIsoToItDate(lifecycle.alertStartIso || lifecycle.dueDateIso)}`
+                        ? `${pctRounded.toFixed(0)}% · Dal ${formatIsoToItDate(lifecycle.alertStartIso || lifecycle.dueDateIso)}`
                         : `${pctRounded.toFixed(0)}% · → ${formatIsoToItDate(lifecycle.dueDateIso)}`}
                     </span>
                   </div>

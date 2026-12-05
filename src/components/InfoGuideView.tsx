@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { InfoGuideMobileView } from './InfoGuideMobileView';
 import {
   Activity,
   AlertCircle,
@@ -82,6 +83,19 @@ function GuideAccordionCard({
 }
 
 export function InfoGuideView() {
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
   const [activeTab, setActiveTab] = useState<GuideTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [openCards, setOpenCards] = useState<Record<string, boolean>>(() => {
@@ -145,12 +159,16 @@ export function InfoGuideView() {
 
   const hasAnySection = showVmc || showNea || showAriston || showEdist;
 
+  if (isMobileViewport) {
+    return <InfoGuideMobileView />;
+  }
+
   return (
     <div className="space-y-4 sm:space-y-5 pb-6 sm:pb-2">
       {/* ==================== HEADER ==================== */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div className="space-y-0.5">
-          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-[22px] sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Info Utili — App di Casa
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-400">

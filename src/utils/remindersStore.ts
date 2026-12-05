@@ -437,14 +437,22 @@ export function computeReminderLifecycle(
     if (reminder.completed || isQuickTriggered) {
       timeProgressPct = 100;
     } else if (typeof targetAtMs === 'number') {
-      const originMs =
-        typeof reminder.createdAtMs === 'number' &&
-        Number.isFinite(reminder.createdAtMs) &&
-        reminder.createdAtMs < targetAtMs
-          ? reminder.createdAtMs
-          : Math.min(startDt.getTime(), targetAtMs - 3_600_000);
-      const span = Math.max(60_000, targetAtMs - originMs);
-      timeProgressPct = Math.min(100, Math.max(0, ((nowMs - originMs) / span) * 100));
+      const remainingMs = Math.max(0, targetAtMs - nowMs);
+      const QUICK_PRIMARY_WINDOW_MS = 24 * 60 * 60 * 1000;
+      const QUICK_MAX_HORIZON_MS = 30 * 24 * 60 * 60 * 1000;
+      if (remainingMs <= QUICK_PRIMARY_WINDOW_MS) {
+        timeProgressPct = Math.min(
+          100,
+          Math.max(15, 15 + (1 - remainingMs / QUICK_PRIMARY_WINDOW_MS) * 85)
+        );
+      } else {
+        const extraRatio = Math.min(
+          1,
+          (remainingMs - QUICK_PRIMARY_WINDOW_MS) /
+            (QUICK_MAX_HORIZON_MS - QUICK_PRIMARY_WINDOW_MS)
+        );
+        timeProgressPct = Math.max(0, (1 - extraRatio) * 15);
+      }
     }
 
     const isInWarningWindow = isQuickTriggered && reminder.notifyEnabled;
@@ -594,6 +602,22 @@ export function articleToReminderConfig(
       callmebotApiKey: (parsed.callmebotApiKey || '').trim(),
       autoEmailOnOpen: Boolean(parsed.autoEmailOnOpen),
       lastAutoDigestDate: parsed.lastAutoDigestDate || undefined,
+      lastDailyReminderRunDate:
+        normalizeReminderDateIso(parsed.lastDailyReminderRunDate) || undefined,
+      lastDailyReminderRunAt:
+        typeof parsed.lastDailyReminderRunAt === 'number' &&
+        Number.isFinite(parsed.lastDailyReminderRunAt)
+          ? parsed.lastDailyReminderRunAt
+          : undefined,
+      lastDailyReminderSource:
+        typeof parsed.lastDailyReminderSource === 'string'
+          ? parsed.lastDailyReminderSource.trim().slice(0, 48) || undefined
+          : undefined,
+      lastDailyReminderSentCount:
+        typeof parsed.lastDailyReminderSentCount === 'number' &&
+        Number.isFinite(parsed.lastDailyReminderSentCount)
+          ? Math.max(0, Math.round(parsed.lastDailyReminderSentCount))
+          : undefined,
       whatsappBotStatus,
       whatsappBotStatusMessage:
         typeof parsed.whatsappBotStatusMessage === 'string'

@@ -1333,9 +1333,9 @@ export function EnergyDatabaseView({
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <div>
-            <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
+            <h1 className="text-[22px] sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
               Consumi Annuali {selectedYear}
-            </h2>
+            </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Dati reali e-distribuzione ·{' '}
               <span

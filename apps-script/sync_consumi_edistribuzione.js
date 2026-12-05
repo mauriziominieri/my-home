@@ -3,7 +3,9 @@
  * File: apps-script/sync_consumi_edistribuzione.js
  *
  * COSA FA QUESTO SCRIPT:
- * - Controlla la sola INBOX di Gmail ogni 10 minuti (SYNC_INTERVAL_MINUTES = 10), 24/7 a PC spento.
+ * - Controlla la sola INBOX di Gmail ogni 30 minuti (SYNC_INTERVAL_MINUTES = 30), 24/7 a PC spento.
+ * - Verifica ad ogni esecuzione che entrambi i trigger del progetto (`syncMyHomeGmail24x7` e
+ *   `checkMyHomeRemindersDaily`) siano attivi e coerenti, rigenerandoli automaticamente se mancanti.
  * - Legge ESCLUSIVAMENTE le email dei consumi elettrici giornalieri di e-distribuzione:
  *     • Oggetto: "Dettaglio curve di carico"
  *     • Mittenti: notifichemailped@enel.com, e-distribuzione.it, e-distribuzione.com
@@ -11,37 +13,28 @@
  * - Salva i nuovi consumi giornalieri su Firebase Firestore (collection `energyReadings`).
  * - Sposta nel Cestino SOLO le email "Dettaglio curve di carico" già importate con successo.
  *
- * COSA NON FA QUESTO SCRIPT (gestito dagli altri file):
- * - Bollette Luce / Acqua / TARI (PDF, CSV, XML, ZIP, corpo email) + avvisi Email/WhatsApp
- *   -> gestiti ogni 10 minuti da GitHub Actions: `scripts/sync_gmail_consumi_e_bollette.py`
- *      (workflow: `.github/workflows/sync-gmail-consumi-bollette-tariffe.yml`; le bollette NON vanno mai nel Cestino)
- * - Confronto tariffe luce fornitori esterni vs Octopus 2027
- *   -> gestito da: `scripts/check_octopus_tariff.py`
- * - Promemoria scadenze casa & manutenzione auto (Email/WhatsApp giornaliero)
- *   -> gestiti in questo stesso progetto Apps Script dal file: `notifiche_promemoria_giornaliere.js`
- *
- * CONVIENE LASCIARLI ENTRAMBI ATTIVI? SÌ (consigliato):
- * - Non vanno in conflitto e non creano duplicati: il primo che trova l'email e-distribuzione
- *   in INBOX salva i giorni mancanti e la sposta nel Cestino; l'altro al giro successivo non
- *   la trova più (o ignora le date <= ultima data su Firestore con 0 scritture).
- * - Apps Script è più puntuale ogni 10 minuti e usa Gmail nativamente (senza App Password);
- *   lo script Python su GitHub Actions funge da backup automatico per i kWh ed è comunque
- *   indispensabile perché è l'unico a importare le bollette (Luce, Acqua, TARI) e inviare
- *   i relativi avvisi Email/WhatsApp (su repo GitHub pubblico Actions è gratuito e illimitato).
+ * CONTINUITÀ GARANTITA 24/7 (DOPPIO MOTORE):
+ * - Promemoria scadenze casa & auto: `notifiche_promemoria_giornaliere.js` (~08:30 Europe/Rome) +
+ *   failover automatico su GitHub Actions (`scripts/check_reminders_daily.py`) con lock anti-duplicato.
+ * - Bollette Luce / Acqua / TARI + kWh backup + tariffe: `scripts/sync_gmail_consumi_e_bollette.py`
+ *   e `scripts/check_octopus_tariff.py` su GitHub Actions ogni 30 minuti.
  *
  * Come attivarlo una sola volta su https://script.google.com :
  * 1. Collega il progetto GCP numero 902318210670 (Impostazioni progetto -> Cambia progetto)
- *    oppure imposta la proprietà script `FIREBASE_SERVICE_ACCOUNT`.
- * 2. Verifica che `appsscript.json` includa gli scope Gmail + Datastore.
- * 3. Seleziona `attivaControlloAutomatico` in alto e clicca Esegui (accetta i permessi Google).
+ *    e/o imposta la proprietà script permanente `FIREBASE_SERVICE_ACCOUNT`.
+ * 2. Verifica che `appsscript.json` includa Gmail, Datastore, ScriptApp, ExternalRequest e SendMail.
+ * 3. Seleziona `attivaTuttoAutomatico` (o `attivaControlloAutomatico`) e clicca Esegui.
  */
 
 const FIREBASE_PROJECT_ID = 'gen-lang-client-0721850501';
 const FIRESTORE_DATABASE_ID = 'ai-studio-30a168e3-8158-474f-b9f2-f717d7220314';
 const GCP_PROJECT_NUMBER = '902318210670';
-const SYNC_INTERVAL_MINUTES = 30; // Valori supportati da Apps Script: 5, 10, 15, 30, 60 (30 min riduce il carico mantenendo sync 24/7)
+const SYNC_INTERVAL_MINUTES = 30; // Valori supportati da Apps Script: 5, 10, 15, 30, 60 (30 min protegge la quota giornaliera)
 const DEFAULT_TARIFF_EUR_PER_KWH = 0.1595;
 const HANDLER_FN_NAME = 'syncMyHomeGmail24x7';
+const REMINDER_HANDLER_FN_NAME = 'checkMyHomeRemindersDaily';
+const TRIGGERS_LAYOUT_VERSION = 2;
+const TRIGGERS_HEALTH_PROP_KEY = 'TRIGGERS_HEALTH_STATE_V2';
 const CACHE_OWNER_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_TARIFF_TTL_MS = 6 * 60 * 60 * 1000;
 const CACHE_LATEST_DATE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -54,31 +47,117 @@ const FIRESTORE_DOCS_BASE =
   '/documents';
 
 /**
- * Esegui QUESTA funzione una sola volta per installare il controllo automatico 24/7.
+ * Ripristina e mantiene sempre attivi e non duplicati i trigger del progetto:
+ * - syncMyHomeGmail24x7 (ogni 30 minuti)
+ * - checkMyHomeRemindersDaily (ogni giorno alle ~08:30 Europe/Rome)
+ */
+function ensureAllMyHomeTriggersHealthy_(forceRebuild) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) {
+    return;
+  }
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var triggers = ScriptApp.getProjectTriggers();
+    var gmailTriggers = [];
+    var reminderTriggers = [];
+
+    for (var i = 0; i < triggers.length; i++) {
+      var fnName = triggers[i].getHandlerFunction();
+      if (fnName === HANDLER_FN_NAME) {
+        gmailTriggers.push(triggers[i]);
+      } else if (fnName === REMINDER_HANDLER_FN_NAME) {
+        reminderTriggers.push(triggers[i]);
+      }
+    }
+
+    var savedState = null;
+    try {
+      var rawState = props.getProperty(TRIGGERS_HEALTH_PROP_KEY);
+      if (rawState) savedState = JSON.parse(rawState);
+    } catch (e) {
+      savedState = null;
+    }
+
+    var needsGmailRebuild =
+      Boolean(forceRebuild) ||
+      gmailTriggers.length !== 1 ||
+      !savedState ||
+      savedState.version !== TRIGGERS_LAYOUT_VERSION ||
+      savedState.intervalMin !== SYNC_INTERVAL_MINUTES;
+
+    var needsReminderRebuild =
+      Boolean(forceRebuild) || reminderTriggers.length !== 1;
+
+    if (needsGmailRebuild) {
+      for (var g = 0; g < gmailTriggers.length; g++) {
+        ScriptApp.deleteTrigger(gmailTriggers[g]);
+      }
+      var gmailBuilder = ScriptApp.newTrigger(HANDLER_FN_NAME).timeBased();
+      if (SYNC_INTERVAL_MINUTES === 60) {
+        gmailBuilder.everyHours(1).create();
+      } else {
+        var allowed = [5, 10, 15, 30];
+        var mins = allowed.indexOf(SYNC_INTERVAL_MINUTES) !== -1 ? SYNC_INTERVAL_MINUTES : 30;
+        gmailBuilder.everyMinutes(mins).create();
+      }
+      Logger.log(
+        'Trigger Gmail sync (ri)creato: ' +
+          HANDLER_FN_NAME +
+          ' ogni ' +
+          SYNC_INTERVAL_MINUTES +
+          ' minuti.'
+      );
+    }
+
+    if (needsReminderRebuild) {
+      for (var r = 0; r < reminderTriggers.length; r++) {
+        ScriptApp.deleteTrigger(reminderTriggers[r]);
+      }
+      var remBuilder = ScriptApp.newTrigger(REMINDER_HANDLER_FN_NAME)
+        .timeBased()
+        .everyDays(1)
+        .atHour(8)
+        .nearMinute(30);
+      if (typeof remBuilder.inTimezone === 'function') {
+        remBuilder.inTimezone('Europe/Rome');
+      }
+      remBuilder.create();
+      Logger.log(
+        'Trigger giornaliero promemoria (ri)creato: ' +
+          REMINDER_HANDLER_FN_NAME +
+          ' (~08:30 Europe/Rome).'
+      );
+    }
+
+    if (needsGmailRebuild || needsReminderRebuild || !savedState) {
+      props.setProperty(
+        TRIGGERS_HEALTH_PROP_KEY,
+        JSON.stringify({
+          version: TRIGGERS_LAYOUT_VERSION,
+          intervalMin: SYNC_INTERVAL_MINUTES,
+          lastRepairedAt: Date.now()
+        })
+      );
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Esegui QUESTA funzione una sola volta per installare e verificare il controllo automatico 24/7.
  */
 function attivaControlloAutomatico() {
-  var triggers = ScriptApp.getProjectTriggers();
-  for (var i = 0; i < triggers.length; i++) {
-    if (triggers[i].getHandlerFunction() === HANDLER_FN_NAME) {
-      ScriptApp.deleteTrigger(triggers[i]);
-    }
-  }
-
-  var builder = ScriptApp.newTrigger(HANDLER_FN_NAME).timeBased();
-  if (SYNC_INTERVAL_MINUTES === 60) {
-    builder.everyHours(1).create();
-  } else {
-    var allowed = [5, 10, 15, 30];
-    var mins = allowed.indexOf(SYNC_INTERVAL_MINUTES) !== -1 ? SYNC_INTERVAL_MINUTES : 30;
-    builder.everyMinutes(mins).create();
-  }
-
+  ensureAllMyHomeTriggersHealthy_(true);
   Logger.log(
-    'Trigger 24/7 attivato: ' +
+    'Trigger 24/7 attivati: ' +
       HANDLER_FN_NAME +
-      ' ogni ' +
+      ' (ogni ' +
       SYNC_INTERVAL_MINUTES +
-      ' minuti.'
+      ' min) + ' +
+      REMINDER_HANDLER_FN_NAME +
+      ' (08:30 Europe/Rome).'
   );
   syncMyHomeGmail24x7();
 }
@@ -95,111 +174,127 @@ function disattivaControlloAutomatico() {
       removed++;
     }
   }
-  Logger.log('Rimossi ' + removed + ' trigger automatici.');
+  Logger.log('Rimossi ' + removed + ' trigger automatici Gmail.');
 }
 
 /**
  * Funzione principale eseguita automaticamente ogni 30 minuti da Google.
- * Controlla PRIMA Gmail INBOX: se non ci sono email, esce subito con 0 letture Firestore.
+ * Controlla PRIMA i trigger attivi (auto-riparazione), poi Gmail INBOX.
  */
 function syncMyHomeGmail24x7() {
-  // 1) Scansiona SOLO la INBOX (mai Cestino/Spam) prima di qualunque chiamata Firestore
-  var query =
-    'in:inbox -in:trash -in:spam (from:notifichemailped@enel.com OR from:e-distribuzione.it OR from:e-distribuzione.com OR subject:"Dettaglio curve di carico")';
-  var threads = GmailApp.search(query, 0, 20);
-  if (!threads || threads.length === 0) {
-    Logger.log('INBOX controllata: nessuna nuova email e-distribuzione (0 letture Firestore).');
+  try {
+    ensureAllMyHomeTriggersHealthy_(false);
+  } catch (triggerErr) {
+    Logger.log('Nota verifica salute trigger: ' + triggerErr);
+  }
+
+  var runLock = LockService.getScriptLock();
+  if (!runLock.tryLock(15000)) {
+    Logger.log('Altra esecuzione syncMyHomeGmail24x7 già in corso: salto questo giro.');
     return;
   }
 
-  // 2) Estrai i CSV/ZIP prima di interrogare Firestore
-  var parsedEntries = [];
-  var messagesToTrash = [];
+  try {
+    // 1) Scansiona SOLO la INBOX (mai Cestino/Spam) prima di qualunque chiamata Firestore
+    var query =
+      'in:inbox -in:trash -in:spam (from:notifichemailped@enel.com OR from:e-distribuzione.it OR from:e-distribuzione.com OR subject:"Dettaglio curve di carico")';
+    var threads = GmailApp.search(query, 0, 20);
+    if (!threads || threads.length === 0) {
+      Logger.log('INBOX controllata: nessuna nuova email e-distribuzione (0 letture Firestore).');
+      return;
+    }
 
-  for (var t = 0; t < threads.length; t++) {
-    var msgs = threads[t].getMessages();
-    for (var m = 0; m < msgs.length; m++) {
-      var msg = msgs[m];
-      if (!msg.isInInbox() || msg.isInTrash()) continue;
+    // 2) Estrai i CSV/ZIP prima di interrogare Firestore
+    var parsedEntries = [];
+    var messagesToTrash = [];
 
-      var attachments = msg.getAttachments({ includeInlineImages: false, includeAttachments: true });
-      if (!attachments || attachments.length === 0) continue;
+    for (var t = 0; t < threads.length; t++) {
+      var msgs = threads[t].getMessages();
+      for (var m = 0; m < msgs.length; m++) {
+        var msg = msgs[m];
+        if (!msg.isInInbox() || msg.isInTrash()) continue;
 
-      var msgReadings = [];
-      for (var a = 0; a < attachments.length; a++) {
-        var att = attachments[a];
-        var name = (att.getName() || '').toLowerCase();
-        try {
-          if (name.endsWith('.csv')) {
-            var csvText = att.getDataAsString('UTF-8');
-            msgReadings = msgReadings.concat(parseEDistribuzioneCsv_(csvText));
-          } else if (name.endsWith('.zip')) {
-            var unzipped = Utilities.unzip(att.copyBlob());
-            for (var z = 0; z < unzipped.length; z++) {
-              var entryName = (unzipped[z].getName() || '').toLowerCase();
-              if (entryName.endsWith('.csv')) {
-                msgReadings = msgReadings.concat(
-                  parseEDistribuzioneCsv_(unzipped[z].getDataAsString('UTF-8'))
-                );
+        var attachments = msg.getAttachments({ includeInlineImages: false, includeAttachments: true });
+        if (!attachments || attachments.length === 0) continue;
+
+        var msgReadings = [];
+        for (var a = 0; a < attachments.length; a++) {
+          var att = attachments[a];
+          var name = (att.getName() || '').toLowerCase();
+          try {
+            if (name.endsWith('.csv')) {
+              var csvText = att.getDataAsString('UTF-8');
+              msgReadings = msgReadings.concat(parseEDistribuzioneCsv_(csvText));
+            } else if (name.endsWith('.zip')) {
+              var unzipped = Utilities.unzip(att.copyBlob());
+              for (var z = 0; z < unzipped.length; z++) {
+                var entryName = (unzipped[z].getName() || '').toLowerCase();
+                if (entryName.endsWith('.csv')) {
+                  msgReadings = msgReadings.concat(
+                    parseEDistribuzioneCsv_(unzipped[z].getDataAsString('UTF-8'))
+                  );
+                }
               }
             }
+          } catch (err) {
+            Logger.log('Allegato ignorato (' + name + '): ' + err);
           }
-        } catch (err) {
-          Logger.log('Allegato ignorato (' + name + '): ' + err);
+        }
+
+        if (msgReadings.length > 0) {
+          parsedEntries = parsedEntries.concat(msgReadings);
+          messagesToTrash.push(msg);
         }
       }
+    }
 
-      if (msgReadings.length > 0) {
-        parsedEntries = parsedEntries.concat(msgReadings);
-        messagesToTrash.push(msg);
+    if (parsedEntries.length === 0) {
+      Logger.log('Email trovate ma nessun allegato CSV valido (0 letture Firestore).');
+      return;
+    }
+
+    // 3) Solo ora che ci sono letture valide da importare interroghiamo/scriviamo Firestore (usando cache locale ScriptProperties)
+    var token = getFirestoreAccessToken_();
+    var ownerUid = resolveOwnerUid_(token);
+    var tariff = resolveTariff_(token, ownerUid);
+    var latestDbDate = resolveLatestReadingDate_(token, ownerUid);
+
+    var readingsByDate = {};
+    var skippedExisting = 0;
+    for (var r = 0; r < parsedEntries.length; r++) {
+      var item = parsedEntries[r];
+      if (latestDbDate && item.date <= latestDbDate) {
+        skippedExisting++;
+        continue;
       }
+      readingsByDate[item.date] = item;
     }
-  }
 
-  if (parsedEntries.length === 0) {
-    Logger.log('Email trovate ma nessun allegato CSV valido (0 letture Firestore).');
-    return;
-  }
-
-  // 3) Solo ora che ci sono letture valide da importare interroghiamo/scriviamo Firestore (usando cache locale ScriptProperties)
-  var token = getFirestoreAccessToken_();
-  var ownerUid = resolveOwnerUid_(token);
-  var tariff = resolveTariff_(token, ownerUid);
-  var latestDbDate = resolveLatestReadingDate_(token, ownerUid);
-
-  var readingsByDate = {};
-  var skippedExisting = 0;
-  for (var r = 0; r < parsedEntries.length; r++) {
-    var item = parsedEntries[r];
-    if (latestDbDate && item.date <= latestDbDate) {
-      skippedExisting++;
-      continue;
+    var dates = Object.keys(readingsByDate).sort();
+    if (dates.length > 0) {
+      var docs = [];
+      for (var i = 0; i < dates.length; i++) {
+        docs.push(readingsByDate[dates[i]]);
+      }
+      writeReadingsBatch_(token, ownerUid, tariff, docs);
+      cachePropertyValue_('CACHED_LATEST_READING_DATE_V1', dates[dates.length - 1]);
+      Logger.log('Salvate ' + docs.length + ' nuove giornate su Firestore.');
+    } else if (skippedExisting > 0) {
+      Logger.log(
+        'Nessun nuovo consumo dopo il ' +
+          latestDbDate +
+          ' (ignorate ' +
+          skippedExisting +
+          ' righe già presenti).'
+      );
     }
-    readingsByDate[item.date] = item;
-  }
 
-  var dates = Object.keys(readingsByDate).sort();
-  if (dates.length > 0) {
-    var docs = [];
-    for (var i = 0; i < dates.length; i++) {
-      docs.push(readingsByDate[dates[i]]);
+    // Sposta nel Cestino solo le email CSV/ZIP e-distribuzione già elaborate (le bollette restano sempre in INBOX)
+    for (var k = 0; k < messagesToTrash.length; k++) {
+      messagesToTrash[k].moveToTrash();
     }
-    writeReadingsBatch_(token, ownerUid, tariff, docs);
-    cachePropertyValue_('CACHED_LATEST_READING_DATE_V1', dates[dates.length - 1]);
-    Logger.log('Salvate ' + docs.length + ' nuove giornate su Firestore.');
-  } else if (skippedExisting > 0) {
-    Logger.log(
-      'Nessun nuovo consumo dopo il ' +
-        latestDbDate +
-        ' (ignorate ' +
-        skippedExisting +
-        ' righe già presenti).'
-    );
-  }
-
-  // Sposta nel Cestino solo le email CSV/ZIP e-distribuzione già elaborate (le bollette restano sempre in INBOX)
-  for (var k = 0; k < messagesToTrash.length; k++) {
-    messagesToTrash[k].moveToTrash();
+  } finally {
+    runLock.releaseLock();
   }
 }
 
@@ -207,7 +302,15 @@ function getFirestoreAccessToken_() {
   var props = PropertiesService.getScriptProperties();
   var saRaw = props.getProperty('FIREBASE_SERVICE_ACCOUNT');
   if (saRaw && saRaw.trim()) {
-    return getServiceAccountAccessToken_(JSON.parse(saRaw));
+    try {
+      var cached = CacheService.getScriptCache().get('FS_SA_ACCESS_TOKEN_V1');
+      if (cached) return cached;
+    } catch (e) {}
+    var fresh = getServiceAccountAccessToken_(JSON.parse(saRaw));
+    try {
+      CacheService.getScriptCache().put('FS_SA_ACCESS_TOKEN_V1', fresh, 2700);
+    } catch (e) {}
+    return fresh;
   }
   return ScriptApp.getOAuthToken();
 }
@@ -238,7 +341,7 @@ function getServiceAccountAccessToken_(sa) {
     },
     muteHttpExceptions: true,
   });
-  var json = JSON.parse(res.getContentText());
+  var json = JSON.parse(res.getContentText() || '{}');
   if (!json.access_token) {
     throw new Error('Errore token Service Account: ' + res.getContentText());
   }

@@ -1,10 +1,16 @@
-name: Sync automatico Gmail (consumi kWh, bollette Luce/Acqua/TARI e tariffe)
+name: Sync automatico Gmail (consumi kWh, bollette Luce/Acqua/TARI, promemoria e tariffe)
 
 on:
   schedule:
-    - cron: '*/30 * * * *' # Ogni 30 minuti per consumi kWh e nuove bollette in INBOX
+    - cron: '*/30 * * * *' # Ogni 30 minuti per consumi kWh, bollette e watchdog promemoria giornalieri
     - cron: '0 7,19 * * *' # Controllo tariffe luce 2 volte al giorno (07:00 e 19:00 UTC)
   workflow_dispatch:
+    inputs:
+      force_reminders:
+        description: 'Forza invio promemoria giornalieri adesso (ignora blocco orario e check oggi)'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: 'gmail-sync-and-tariff'
@@ -44,8 +50,19 @@ jobs:
           POD_CODE: "IT001E11251419"
         run: python scripts/sync_gmail_consumi_e_bollette.py
 
+      - name: Watchdog & Failover Promemoria Giornalieri (dopo le 08:45 Europe/Rome se Apps Script non ha già eseguito)
+        if: (github.event_name == 'workflow_dispatch' || github.event.schedule == '*/30 * * * *') && !cancelled()
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
+          CALLMEBOT_API_KEY: ${{ secrets.CALLMEBOT_API_KEY }}
+          FORCE_REMINDERS: ${{ github.event_name == 'workflow_dispatch' && inputs.force_reminders && '1' || '0' }}
+        run: python scripts/check_reminders_daily.py
+
       - name: Controlla tariffe luce (Octopus + principali fornitori)
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 7,19 * * *'
+        if: (github.event_name == 'workflow_dispatch' || github.event.schedule == '0 7,19 * * *') && !cancelled()
         continue-on-error: true
         env:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}

@@ -31,6 +31,7 @@ import {
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
+import { VintedMobileView } from './VintedMobileView';
 
 interface VintedViewProps {
   sales: VintedSaleRecord[];
@@ -446,8 +447,46 @@ export function VintedView({
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5 pb-8 sm:pb-4">
-      {/* Header */}
+    <>
+      <VintedMobileView
+        sales={sales}
+        filteredSales={filteredSales}
+        stats={stats}
+        years={years}
+        statusCounts={statusCounts}
+        search={search}
+        onChangeSearch={setSearch}
+        filterStatus={filterStatus}
+        onChangeFilterStatus={setFilterStatus}
+        filterCat={filterCat}
+        onChangeFilterCat={setFilterCat}
+        filterYear={filterYear}
+        onChangeFilterYear={setFilterYear}
+        sortField={sortField}
+        sortDirection={sortDirection}
+        sortOptions={VINTED_SORT_OPTIONS}
+        onChangeSortKey={(key, defaultDir) => {
+          setSortField(key);
+          setSortDirection(defaultDir);
+        }}
+        onToggleSortDirection={() => setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+        hasActiveFilters={hasActiveFilters}
+        onResetFilters={resetFilters}
+        readOnly={readOnly}
+        onSignIn={onSignIn}
+        importNotice={importNotice}
+        onDismissImportNotice={() => setImportNotice(null)}
+        advancingId={advancingId}
+        onAdvanceStatus={handleAdvanceStatus}
+        onOpenNewForm={openNewForm}
+        onOpenEditForm={openEditForm}
+        onRequestDelete={setPendingDelete}
+        onOpenCsvImport={openCsvImportModal}
+        canCsvImport={Boolean(onBatchAddSales)}
+      />
+
+      <div className="hidden md:block space-y-5 pb-4">
+        {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 tracking-tight">
@@ -906,16 +945,18 @@ export function VintedView({
         )}
       </div>
       </section>
+      </div>
 
       {/* Bottom Sheet / Modal: Aggiungi o Modifica Vendita */}
       {showForm && !readOnly && (
         <SwipeableSheet
           asForm
+          portal
           mobileBreakpoint="sm"
           disabled={saving}
           onSubmit={handleSubmit}
           onDismiss={closeForm}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={editingId ? 'Modifica vendita Vinted' : 'Registra articolo venduto'}
         >
@@ -1151,10 +1192,11 @@ export function VintedView({
       {/* Modal / Bottom Sheet Elimina */}
       {pendingDelete && (
         <SwipeableSheet
+          portal
           mobileBreakpoint="sm"
           disabled={deleting}
           onDismiss={() => setPendingDelete(null)}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${pendingDelete.title}`}
         >
@@ -1196,10 +1238,11 @@ export function VintedView({
       {/* Modal / Bottom Sheet Importa CSV */}
       {showCsvImport && !readOnly && onBatchAddSales && (
         <SwipeableSheet
+          portal
           mobileBreakpoint="sm"
           disabled={csvImporting}
           onDismiss={closeCsvImportModal}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel="Importa vendite Vinted da CSV"
         >
@@ -1320,6 +1363,6 @@ export function VintedView({
           </div>
         </SwipeableSheet>
       )}
-    </div>
+    </>
   );
 }

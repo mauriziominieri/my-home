@@ -53,6 +53,7 @@ import {
   SimulatedOpsQueueList,
   SimulatedQueueContext,
 } from './SimulatedOpsQueueList';
+import { SettingsMobileView } from './SettingsMobileView';
 import { BillRecord, HomeArticleRecord, HomeSystemConfig } from '../types/home';
 import {
   AppAccentPalette,
@@ -313,6 +314,19 @@ export function SettingsView({
   countsSummary,
 }: SettingsViewProps) {
   const { settings, updateSettings, resetSettings } = useAppSettings();
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
   const [activeTab, setActiveTab] = useState<SettingsTabId>(getInitialSettingsTab);
 
   const [writeStats, setWriteStats] = useState<FirestoreWriteStats>({
@@ -772,6 +786,68 @@ export function SettingsView({
     });
   }
 
+  async function handleTestAndSaveBackendUrl() {
+    const cleaned = sanitizeBackendApiUrl(backendUrlInput);
+    if (backendUrlInput.trim() && !cleaned) {
+      setFeedback({
+        tone: 'warn',
+        text: 'Inserisci un URL HTTPS/HTTP valido (es. https://mio-server.onrender.com).',
+      });
+      return;
+    }
+    if (!cleaned) {
+      updateSettings({ backendApiUrl: '' });
+      resetBackendAvailabilityCache();
+      setFeedback({
+        tone: 'info',
+        text: 'URL server backend rimosso: resta attiva la ricerca diretta browser.',
+      });
+      return;
+    }
+    setTestingBackend(true);
+    try {
+      const resp = await fetch(`${cleaned}/api/health`, {
+        method: 'GET',
+        mode: 'cors',
+        signal: AbortSignal.timeout(7_000),
+      });
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!resp.ok || !ct.includes('application/json')) {
+        throw new Error(`Risposta non valida (HTTP ${resp.status})`);
+      }
+      const data = (await resp.json()) as { ok?: boolean };
+      if (!data.ok) throw new Error('Healthcheck negativo');
+      updateSettings({ backendApiUrl: cleaned });
+      resetBackendAvailabilityCache();
+      setBackendUrlInput(cleaned);
+      setFeedback({
+        tone: 'ok',
+        text: `Backend connesso e salvato (${cleaned}).`,
+      });
+    } catch (err) {
+      updateSettings({ backendApiUrl: cleaned });
+      resetBackendAvailabilityCache();
+      setFeedback({
+        tone: 'warn',
+        text: `URL salvato (${cleaned}), ma il test di connessione non ha risposto (${
+          err instanceof Error ? err.message : 'errore rete/CORS'
+        }).`,
+      });
+    } finally {
+      setTestingBackend(false);
+    }
+  }
+
+  function handleClearBackendUrl() {
+    setBackendUrlInput('');
+    updateSettings({ backendApiUrl: '' });
+    resetBackendAvailabilityCache();
+    setFeedback({
+      tone: 'info',
+      text: 'URL backend remoto scollegato.',
+    });
+  }
+
   const cardCls =
     'bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 transition-colors';
   const subSurfaceCls =
@@ -834,12 +910,99 @@ export function SettingsView({
     { id: 'tutte', label: 'Tutte' },
   ];
 
+  if (isMobileViewport) {
+    return (
+      <SettingsMobileView
+        settings={settings}
+        updateSettings={updateSettings}
+        onResetAllSettings={handleResetAllSettings}
+        onExportBackup={onExportBackup}
+        readOnly={readOnly}
+        userEmail={userEmail}
+        feedback={feedback}
+        onDismissFeedback={() => setFeedback(null)}
+        onSetFeedback={setFeedback}
+        simulatedOps={simulatedOps}
+        flushState={flushState}
+        writeStats={writeStats}
+        onRequestEnableFirestoreWrites={onRequestEnableFirestoreWrites}
+        onRequestFlushFirestoreOps={onRequestFlushFirestoreOps}
+        queueContext={queueContext}
+        quotaExceeded={quotaExceeded}
+        todayPtDate={todayPtDate}
+        todayUsage={todayUsage}
+        todayWriteOps={todayWriteOps}
+        telemetryPeriodMode={telemetryPeriodMode}
+        setTelemetryPeriodMode={setTelemetryPeriodMode}
+        selectedTelemetryDay={selectedTelemetryDay}
+        setSelectedTelemetryDay={setSelectedTelemetryDay}
+        selectedTelemetryMonth={selectedTelemetryMonth}
+        setSelectedTelemetryMonth={setSelectedTelemetryMonth}
+        selectedTelemetryYear={selectedTelemetryYear}
+        setSelectedTelemetryYear={setSelectedTelemetryYear}
+        availableTelemetryYears={availableTelemetryYears}
+        selectedPeriodValue={selectedPeriodValue}
+        selectedPeriodLabel={selectedPeriodLabel}
+        isDailyTelemetryMode={isDailyTelemetryMode}
+        isSelectedTodayPt={isSelectedTodayPt}
+        filteredBrowserRows={filteredBrowserRows}
+        selectedBrowserSummary={selectedBrowserSummary}
+        browserWriteOps={browserWriteOps}
+        browserAvgReadUnits={browserAvgReadUnits}
+        browserAvgWriteUnits={browserAvgWriteUnits}
+        readPct={readPct}
+        readRemaining={readRemaining}
+        writePct={writePct}
+        writeRemaining={writeRemaining}
+        cloudQuota={cloudQuota}
+        loadingCloudQuota={loadingCloudQuota}
+        cloudQuotaError={cloudQuotaError}
+        onRefreshCloudQuota={() =>
+          void fetchCloudMonitoringQuota(true, telemetryPeriodMode, selectedPeriodValue)
+        }
+        mergedFreeBrowsers={mergedFreeBrowsers}
+        currentBrowserId={currentDevice.browserId}
+        firebaseConsoleUsageUrl={firebaseConsoleUsageUrl}
+        gcpMonitoringApiUrl={gcpMonitoringApiUrl}
+        gcpIamUrl={gcpIamUrl}
+        homeConfig={homeConfig}
+        autoPlantMeta={autoPlantMeta}
+        isGmailConnected={isGmailConnected}
+        gmailSyncing={gmailSyncing}
+        onConnectOrSyncGmail={onConnectOrSyncGmail}
+        appsScriptProjectUrl={APPS_SCRIPT_PROJECT_URL}
+        isStaticHost={isStaticHost}
+        backendUrlInput={backendUrlInput}
+        setBackendUrlInput={setBackendUrlInput}
+        testingBackend={testingBackend}
+        onTestAndSaveBackendUrl={() => void handleTestAndSaveBackendUrl()}
+        onClearBackendUrl={handleClearBackendUrl}
+        storageFormatted={storageFormatted}
+        storageStats={storageStats}
+        totalRecords={totalRecords}
+        countsSummary={countsSummary}
+        onClearResearchCaches={handleClearResearchCaches}
+        cleanupAudit={cleanupAudit}
+        selectedCleanupKeys={selectedCleanupKeys}
+        setSelectedCleanupKeys={setSelectedCleanupKeys}
+        cleanAppSettingsField={cleanAppSettingsField}
+        setCleanAppSettingsField={setCleanAppSettingsField}
+        auditingDb={auditingDb}
+        cleaningDb={cleaningDb}
+        onRunDbCleanupAudit={() => void handleRunDbCleanupAudit()}
+        onExecuteDbCleanup={() => void handleExecuteDbCleanup()}
+        accentOptions={ACCENT_PALETTE_OPTIONS}
+        startSectionOptions={START_SECTION_OPTIONS}
+      />
+    );
+  }
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* ==================== HEADER & PRIMARY TOUCH ACTIONS ==================== */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div className="space-y-0.5">
-          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
+          <h1 className="text-[22px] sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <SlidersHorizontal className="w-5 h-5 text-brand-600 dark:text-brand-400 shrink-0" />
             <span>Impostazioni Sistema &amp; Aspetto</span>
           </h1>

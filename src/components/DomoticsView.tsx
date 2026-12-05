@@ -54,6 +54,10 @@ import {
   toggleSort,
 } from './SortableHeader';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
+import {
+  DomoticsMobileSortKey,
+  DomoticsMobileView,
+} from './DomoticsMobileView';
 
 interface DomoticsViewProps {
   config: HomeSystemConfig;
@@ -236,6 +240,19 @@ export function DomoticsView({
   onUpdateClimateLog,
   onDeleteClimateLog,
 }: DomoticsViewProps) {
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
   const [activeTab, setActiveTab] = useState<DomoticsTabId>(getInitialDomoticsTab);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -483,14 +500,55 @@ export function DomoticsView({
   const latestLogReading = climateLogs[0] ? readingsByDate.get(climateLogs[0].date) : undefined;
   const aristonAndNeaAdjacent = showAristonSection && showNeaSmartSection;
 
+  const mobileSortKey: DomoticsMobileSortKey =
+    domoticsSort.key === 'totalKwh' || domoticsSort.key === 'targetTemp'
+      ? domoticsSort.key
+      : 'date';
+
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      {isMobileViewport ? (
+        <DomoticsMobileView
+          config={config}
+          climateLogs={climateLogs}
+          todaySessions={todaySessions}
+          todayVmcMax={todayVmcMax}
+          vmcDaysMap={vmcDaysMap}
+          readingsByDate={readingsByDate}
+          climateAutopilot={climateAutopilot}
+          readOnly={readOnly}
+          saving={saving}
+          savedNotice={savedNotice}
+          sessionFilter={sessionFilter}
+          setSessionFilter={setSessionFilter}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          sortKey={mobileSortKey}
+          sortDir={domoticsSort.dir}
+          onChangeSort={(key, dir) => setDomoticsSort({ key, dir })}
+          onToggleSortDir={() =>
+            setDomoticsSort((prev) => ({
+              ...prev,
+              dir: prev.dir === 'asc' ? 'desc' : 'asc',
+            }))
+          }
+          filteredAndSortedLogs={filteredAndSortedLogs}
+          onSignIn={onSignIn}
+          onUpdateConfig={applyChange}
+          onActivateAutopilot={onActivateAutopilot}
+          onTurnOffAutopilot={onTurnOffAutopilot}
+          onOpenNewSession={openNewSessionModal}
+          onOpenEditSession={openEditSessionModal}
+          onRequestDeleteSession={(log) => setPendingDeleteLog(log)}
+        />
+      ) : (
+        <>
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
+          <h1 className="text-[22px] sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Clima &amp; Domotica
-          </h2>
+          </h1>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
             NeaSmart 6 stanze, Pompa di Calore Ariston e consumi e-distribuzione.
           </p>
@@ -1283,16 +1341,19 @@ export function DomoticsView({
           </section>
         )}
       </div>
+        </>
+      )}
 
       {/* Bottom Sheet / Modal for Create or Edit Climate Session */}
       {sessionModalOpen && !readOnly && (
         <SwipeableSheet
           asForm
+          portal
           mobileBreakpoint="sm"
           disabled={submittingLog}
           onSubmit={handleSubmitSession}
           onDismiss={() => setSessionModalOpen(false)}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-2xl max-h-[min(92vh,100%)] flex flex-col bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
           ariaLabel={editingId ? 'Modifica accensione NeaSmart' : 'Nuova accensione NeaSmart'}
         >
@@ -1623,10 +1684,11 @@ export function DomoticsView({
       {/* Responsive Delete Confirmation Sheet */}
       {pendingDeleteLog && (
         <SwipeableSheet
+          portal
           mobileBreakpoint="sm"
           disabled={deletingLog}
           onDismiss={() => setPendingDeleteLog(null)}
-          backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
           sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel="Conferma eliminazione accensione"
         >

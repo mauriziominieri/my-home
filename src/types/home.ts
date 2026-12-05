@@ -589,6 +589,10 @@ export interface ReminderNotificationConfig {
   callmebotApiKey?: string;
   autoEmailOnOpen: boolean;
   lastAutoDigestDate?: string; // YYYY-MM-DD
+  lastDailyReminderRunDate?: string; // YYYY-MM-DD (lock anti-duplicato Apps Script + GitHub Actions)
+  lastDailyReminderRunAt?: number;
+  lastDailyReminderSource?: string;
+  lastDailyReminderSentCount?: number;
   whatsappBotStatus?: 'ok' | 'paused' | 'error';
   whatsappBotStatusMessage?: string;
   whatsappBotResumeUrl?: string;
