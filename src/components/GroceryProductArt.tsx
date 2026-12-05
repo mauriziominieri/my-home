@@ -345,7 +345,9 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   },
 ];
 
-export function resolveGroceryArtKey(
+const GROCERY_ART_KEY_CACHE = new Map<string, GroceryArtKey>();
+
+function computeGroceryArtKey(
   name: string,
   category?: string,
   notes?: string
@@ -400,6 +402,22 @@ export function resolveGroceryArtKey(
     default:
       return 'pantry';
   }
+}
+
+export function resolveGroceryArtKey(
+  name: string,
+  category?: string,
+  notes?: string
+): GroceryArtKey {
+  const cacheKey = `${name}\u0000${category || ''}\u0000${notes || ''}`;
+  const cached = GROCERY_ART_KEY_CACHE.get(cacheKey);
+  if (cached) return cached;
+  const computed = computeGroceryArtKey(name, category, notes);
+  if (GROCERY_ART_KEY_CACHE.size >= 800) {
+    GROCERY_ART_KEY_CACHE.clear();
+  }
+  GROCERY_ART_KEY_CACHE.set(cacheKey, computed);
+  return computed;
 }
 
 function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.ReactNode {
@@ -1622,7 +1640,7 @@ function renderArtVector(artKey: GroceryArtKey, isWholeGrain = false): React.Rea
   }
 }
 
-export function GroceryProductArt({
+export const GroceryProductArt = React.memo(function GroceryProductArt({
   name,
   category,
   notes,
@@ -1665,4 +1683,4 @@ export function GroceryProductArt({
       </g>
     </svg>
   );
-}
+});

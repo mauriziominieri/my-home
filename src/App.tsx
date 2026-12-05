@@ -567,6 +567,7 @@ import {
   getOrCreateSpesaDeviceId,
   getSavedSpesaActorName,
   inspectSpesaPushEnvironment,
+  mergeSpesaCloudEvents,
   parseSpesaPushSubscriptionsDoc,
   requestNotificationPermissionCompat,
   saveSpesaActorName,
@@ -894,6 +895,84 @@ const AVAILABLE_YEARS = Array.from(
 );
 const PUBLIC_GROCERY_CACHE_KEY = 'myhome_spesa_cache_public';
 const PUBLIC_GROCERY_LIST_CACHE_KEY = 'myhome_spesa_list_cache_public';
+const PUBLIC_OWNER_UID_CACHE_KEY = 'myhome_public_owner_uid_cache_v1';
+const SPESA_EDITOR_SESSION_HINT_KEY = 'myhome_spesa_editor_session_hint_v1';
+const MAX_FAST_GROCERY_CACHE_CHARS = 350_000;
+
+function readCachedPublicOwnerUid(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PUBLIC_OWNER_UID_CACHE_KEY)?.trim();
+    return raw ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function readCachedSpesaEditorHint(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SPESA_EDITOR_SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function readCachedSpesaArticles(): HomeArticleRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PUBLIC_GROCERY_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as HomeArticleRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedSpesaArticles(list: HomeArticleRecord[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const full = JSON.stringify(list);
+    if (full.length <= MAX_FAST_GROCERY_CACHE_CHARS) {
+      window.localStorage.setItem(PUBLIC_GROCERY_CACHE_KEY, full);
+      return;
+    }
+    const slim = list.map((item) =>
+      item.manualExtractText?.startsWith('data:')
+        ? { ...item, manualExtractText: undefined }
+        : item
+    );
+    window.localStorage.setItem(PUBLIC_GROCERY_CACHE_KEY, JSON.stringify(slim));
+  } catch {
+    try {
+      const slim = list.map((item) =>
+        item.manualExtractText?.startsWith('data:')
+          ? { ...item, manualExtractText: undefined }
+          : item
+      );
+      window.localStorage.setItem(PUBLIC_GROCERY_CACHE_KEY, JSON.stringify(slim));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+}
+
+function readCachedCloudShoppingListState(): GroceryShoppingListCloudState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PUBLIC_GROCERY_LIST_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GroceryShoppingListCloudState;
+    if (!parsed || !Array.isArray(parsed.ids) || !Array.isArray(parsed.quickItems)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 const DEFAULT_SPESA_PARTNER_EMAILS = new Set([
   'mauminieri@gmail.com',
   'dellangeloroberta@gmail.com'
@@ -1273,8 +1352,13 @@ export default function App() {
   const [climateLogs, setClimateLogs] = useState<ClimateSession[]>([]);
   const [vmcDays, setVmcDays] = useState<VmcDayRecord[]>([]);
   const [productResearches, setProductResearches] = useState<ProductResearchRecord[]>([]);
-  const [publicOwnerUid, setPublicOwnerUid] = useState<string | null>(null);
+  const [publicOwnerUid, setPublicOwnerUid] = useState<string | null>(() =>
+    readCachedPublicOwnerUid()
+  );
   const [ownerMetaLoaded, setOwnerMetaLoaded] = useState(false);
+  const [cachedSpesaEditorHint, setCachedSpesaEditorHint] = useState<boolean>(() =>
+    readCachedSpesaEditorHint()
+  );
   const [publicClimateAutopilot, setPublicClimateAutopilot] =
     useState<ClimateAutopilotConfig | null>(null);
   const [electricityBills, setElectricityBills] = useState<BillRecord[]>([]);
@@ -1284,10 +1368,14 @@ export default function App() {
   const [homeArticles, setHomeArticles] = useState<HomeArticleRecord[]>([]);
   const latestHomeArticlesRef = useRef<HomeArticleRecord[]>([]);
   latestHomeArticlesRef.current = homeArticles;
-  const [spesaArticles, setSpesaArticles] = useState<HomeArticleRecord[]>([]);
-  const [spesaArticlesLoaded, setSpesaArticlesLoaded] = useState(false);
+  const [spesaArticles, setSpesaArticles] = useState<HomeArticleRecord[]>(() =>
+    readCachedSpesaArticles()
+  );
+  const [spesaArticlesLoaded, setSpesaArticlesLoaded] = useState<boolean>(
+    () => readCachedSpesaArticles().length > 0
+  );
   const [cloudShoppingListState, setCloudShoppingListState] =
-    useState<GroceryShoppingListCloudState | null>(null);
+    useState<GroceryShoppingListCloudState | null>(() => readCachedCloudShoppingListState());
   const [spesaPartnerEmails, setSpesaPartnerEmails] = useState<string[]>([]);
   const [spesaPushSubscriptions, setSpesaPushSubscriptions] = useState<
     SpesaPushSubscriptionRecord[]
@@ -1298,6 +1386,14 @@ export default function App() {
   const [spesaPushSyncTick, setSpesaPushSyncTick] = useState(0);
   const lastBackendWarmupAtRef = useRef(0);
   const spesaDeviceId = useMemo(() => getOrCreateSpesaDeviceId(), []);
+  const pendingSpesaPushRef = useRef<{
+    events: SpesaCloudEvent[];
+    includeSelf: boolean;
+    startedAt: number;
+  } | null>(null);
+  const pendingSpesaPushTimerRef = useRef<number | null>(null);
+  const lastSpesaPushTagRef = useRef<{ tag: string; sentAt: number } | null>(null);
+  const flushPendingSpesaPushRef = useRef<() => Promise<void>>(async () => {});
   const [spesaActorName, setSpesaActorName] = useState<string>(() =>
     getSavedSpesaActorName(null)
   );
@@ -1477,7 +1573,7 @@ export default function App() {
     if (!user) return null;
     if (isPrimaryOwner) return user.uid;
     if (isHouseholdEmail) {
-      return ownerMetaLoaded ? publicOwnerUid || user.uid : null;
+      return ownerMetaLoaded || publicOwnerUid ? publicOwnerUid || user.uid : null;
     }
     if (publicOwnerUid && user.uid === publicOwnerUid) return user.uid;
     return null;
@@ -1497,6 +1593,21 @@ export default function App() {
         DEFAULT_SPESA_PARTNER_EMAILS.has(userEmailLower) ||
         spesaPartnerEmails.includes(userEmailLower))
   );
+
+  useEffect(() => {
+    if (!authReady) return;
+    const nextHint = Boolean(user && canEditSpesa);
+    setCachedSpesaEditorHint(nextHint);
+    try {
+      if (nextHint) {
+        window.localStorage.setItem(SPESA_EDITOR_SESSION_HINT_KEY, '1');
+      } else {
+        window.localStorage.removeItem(SPESA_EDITOR_SESSION_HINT_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [authReady, user, canEditSpesa]);
 
   // Automatically flush queued quota-fallback ops once Firestore quota resets (00:00 PT / 09:00 IT)
   useEffect(() => {
@@ -1881,7 +1992,14 @@ export default function App() {
       (snap) => {
         const ownerUid = snap.exists() ? snap.data().ownerUid : null;
         if (typeof ownerUid !== 'string' || ownerUid.length === 0) {
-          setPublicOwnerUid(null);
+          if (!snap.metadata.fromCache) {
+            setPublicOwnerUid(null);
+            try {
+              localStorage.removeItem(PUBLIC_OWNER_UID_CACHE_KEY);
+            } catch {
+              // ignore
+            }
+          }
           setOwnerMetaLoaded(true);
           if (!activeUid) {
             setFirestoreReadings([]);
@@ -1891,6 +2009,11 @@ export default function App() {
           return;
         }
         setPublicOwnerUid(ownerUid);
+        try {
+          localStorage.setItem(PUBLIC_OWNER_UID_CACHE_KEY, ownerUid);
+        } catch {
+          // ignore
+        }
         setOwnerMetaLoaded(true);
       },
       (error) => {
@@ -2525,7 +2648,7 @@ export default function App() {
           } catch {
             // ignore
           }
-        } else {
+        } else if (!snap.metadata.fromCache) {
           setCloudShoppingListState(null);
         }
 
@@ -2553,14 +2676,10 @@ export default function App() {
                 : undefined,
             };
           });
-        setSpesaArticles(list);
         if (!snap.empty || !snap.metadata.fromCache) {
+          setSpesaArticles(list);
           setSpesaArticlesLoaded(true);
-        }
-        try {
-          localStorage.setItem(PUBLIC_GROCERY_CACHE_KEY, JSON.stringify(list));
-        } catch {
-          // ignore
+          writeCachedSpesaArticles(list);
         }
       },
       (error) => {
@@ -5972,8 +6091,17 @@ export default function App() {
     await saveSpesaPushSubscriptionsToCloud(merged);
   }
 
-  async function notifySpesaPeers(event: SpesaCloudEvent, includeSelf = false) {
+  async function flushPendingSpesaPush() {
+    if (pendingSpesaPushTimerRef.current !== null) {
+      window.clearTimeout(pendingSpesaPushTimerRef.current);
+      pendingSpesaPushTimerRef.current = null;
+    }
+    const batch = pendingSpesaPushRef.current;
+    pendingSpesaPushRef.current = null;
+    if (!batch || batch.events.length === 0) return;
     if (!user || !canEditSpesa || !spesaOwnerUid) return;
+    const consolidated = mergeSpesaCloudEvents(batch.events);
+    if (!consolidated) return;
     try {
       let subs = spesaPushSubscriptionsRef.current;
       if (subs.length === 0) {
@@ -5981,15 +6109,21 @@ export default function App() {
       }
       if (subs.length === 0) return;
       const idToken = await user.getIdToken();
-      const summary = formatSpesaEventSummary(event);
+      const summary = formatSpesaEventSummary(consolidated);
+      const now = Date.now();
+      const tag =
+        lastSpesaPushTagRef.current && now - lastSpesaPushTagRef.current.sentAt < 120_000
+          ? lastSpesaPushTagRef.current.tag
+          : `myhome-spesa-${consolidated.id}`;
+      lastSpesaPushTagRef.current = { tag, sentAt: now };
       const { expiredEndpoints } = await dispatchSpesaPushToPeers({
         idToken,
         subscriptions: subs,
         senderDeviceId: spesaDeviceId,
-        includeSelf,
+        includeSelf: batch.includeSelf,
         title: 'Lista della Spesa',
         body: summary,
-        tag: `myhome-spesa-${event.id}`,
+        tag,
       });
       if (expiredEndpoints.length > 0 && spesaOwnerUid) {
         const latest = await readLatestSpesaPushSubscriptionsFromCloud();
@@ -6000,6 +6134,64 @@ export default function App() {
     } catch {
       // non-blocking push dispatch
     }
+  }
+
+  flushPendingSpesaPushRef.current = flushPendingSpesaPush;
+
+  function schedulePendingSpesaPushFlush() {
+    if (pendingSpesaPushTimerRef.current !== null) {
+      window.clearTimeout(pendingSpesaPushTimerRef.current);
+      pendingSpesaPushTimerRef.current = null;
+    }
+    const batch = pendingSpesaPushRef.current;
+    if (!batch) return;
+    const elapsed = Date.now() - batch.startedAt;
+    const delayMs = Math.max(0, Math.min(5500, 30_000 - elapsed));
+    pendingSpesaPushTimerRef.current = window.setTimeout(() => {
+      pendingSpesaPushTimerRef.current = null;
+      void flushPendingSpesaPushRef.current();
+    }, delayMs);
+  }
+
+  function handleSpesaLocalActivity() {
+    if (!pendingSpesaPushRef.current) return;
+    schedulePendingSpesaPushFlush();
+  }
+
+  useEffect(() => {
+    const flushNow = () => {
+      if (pendingSpesaPushRef.current) {
+        void flushPendingSpesaPushRef.current();
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushNow();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', flushNow);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', flushNow);
+      flushNow();
+    };
+  }, []);
+
+  async function notifySpesaPeers(event: SpesaCloudEvent, includeSelf = false) {
+    if (!user || !canEditSpesa || !spesaOwnerUid) return;
+    const now = Date.now();
+    const prev = pendingSpesaPushRef.current;
+    pendingSpesaPushRef.current = {
+      events: [...(prev?.events ?? []), event],
+      includeSelf: Boolean(prev?.includeSelf || includeSelf),
+      startedAt: prev?.startedAt ?? now,
+    };
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      void flushPendingSpesaPushRef.current();
+      return;
+    }
+    schedulePendingSpesaPushFlush();
   }
 
   function handleChangeSpesaActorName(nextName: string) {
@@ -9171,7 +9363,10 @@ export default function App() {
     triggerBlobDownload(blob, `my-home-backup-${getLocalTodayIso()}.json`);
   }
 
-  if (!authReady) {
+  const canRenderInstantSpesaShell =
+    !authReady && activeNav === 'spesa' && spesaArticles.length > 0;
+
+  if (!authReady && !canRenderInstantSpesaShell) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
         <div className="text-xs text-slate-600 dark:text-slate-400">
@@ -10199,7 +10394,7 @@ export default function App() {
               products={groceryProducts}
               catalogLoaded={spesaArticlesLoaded}
               cloudShoppingListState={cloudShoppingListState}
-              readOnly={!canEditSpesa}
+              readOnly={!authReady ? !cachedSpesaEditorHint : !canEditSpesa}
               isHouseOwner={isPrimaryOwner}
               userEmail={user?.email || null}
               spesaDeviceId={spesaDeviceId}
@@ -10214,7 +10409,10 @@ export default function App() {
               onAddProduct={handleAddGroceryProduct}
               onUpdateProduct={handleUpdateGroceryProduct}
               onDeleteProduct={handleDeleteArticle}
-              onSyncShoppingList={handleSyncGroceryShoppingList}
+              onSyncShoppingList={
+                authReady && canEditSpesa ? handleSyncGroceryShoppingList : undefined
+              }
+              onShoppingListActivity={handleSpesaLocalActivity}
             />
           )}
 

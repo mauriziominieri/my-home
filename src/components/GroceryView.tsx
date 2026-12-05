@@ -55,6 +55,7 @@ import {
   formatSpesaEventSummary,
   getOrCreateSpesaDeviceId,
   inspectSpesaPushEnvironment,
+  mergeSpesaCloudEvents,
   readLastSeenSpesaEventId,
   requestNotificationPermissionCompat,
   showLocalSpesaNotification,
@@ -124,6 +125,7 @@ interface GroceryViewProps {
   onUpdateProduct: (id: string, product: Omit<GroceryProduct, 'id'>) => Promise<void>;
   onDeleteProduct: (id: string) => Promise<void>;
   onSyncShoppingList?: (state: GroceryShoppingListCloudState) => Promise<void>;
+  onShoppingListActivity?: () => void;
 }
 
 const GROCERY_LOCAL_LIST_STORAGE_KEY = 'myhome_grocery_list_v1';
@@ -563,6 +565,7 @@ export function GroceryView({
   onUpdateProduct,
   onDeleteProduct,
   onSyncShoppingList,
+  onShoppingListActivity,
 }: GroceryViewProps) {
   const fallbackDeviceId = useMemo(() => getOrCreateSpesaDeviceId(), []);
   const effectiveDeviceId = spesaDeviceId || fallbackDeviceId;
@@ -768,6 +771,8 @@ export function GroceryView({
   cloudShoppingListStateRef.current = cloudShoppingListState;
   const onSyncShoppingListRef = useRef(onSyncShoppingList);
   onSyncShoppingListRef.current = onSyncShoppingList;
+  const onShoppingListActivityRef = useRef(onShoppingListActivity);
+  onShoppingListActivityRef.current = onShoppingListActivity;
   const syncingCloudRef = useRef(false);
   const existingProductIdSetRef = useRef<Set<string>>(new Set());
   const sessionAddedIdsRef = useRef<Set<string>>(new Set());
@@ -782,6 +787,8 @@ export function GroceryView({
   const lastProcessedRemoteEventIdRef = useRef<string | null>(readLastSeenSpesaEventId());
   const undoTimerRef = useRef<number | null>(null);
   const remoteAlertTimerRef = useRef<number | null>(null);
+  const pendingLocalNotifyEventsRef = useRef<SpesaCloudEvent[]>([]);
+  const pendingLocalNotifyTimerRef = useRef<number | null>(null);
 
   const [formDragOffsetY, setFormDragOffsetY] = useState(0);
   const [formIsDragging, setFormIsDragging] = useState(false);
@@ -996,8 +1003,8 @@ export function GroceryView({
       pendingBatchStartedAtRef.current = now;
     }
     const elapsedSinceFirstEdit = now - pendingBatchStartedAtRef.current;
-    // Batch rapid taps into a single Firestore write: wait 2.5s idle after last tap, capped at 10s max wait
-    const delayMs = Math.max(0, Math.min(2500, 10_000 - elapsedSinceFirstEdit));
+    // Batch rapid taps into a single Firestore write: wait 3.5s idle after last tap, capped at 20s max wait
+    const delayMs = Math.max(0, Math.min(3500, 20_000 - elapsedSinceFirstEdit));
     pendingAutoSyncTimerRef.current = window.setTimeout(() => {
       pendingAutoSyncTimerRef.current = null;
       void flushAutoCloudSync();
@@ -1044,9 +1051,23 @@ export function GroceryView({
   }
 
   useEffect(() => {
+    const clearHiddenLocalNotifyOnVisible = () => {
+      if (document.visibilityState === 'visible') {
+        if (pendingLocalNotifyTimerRef.current !== null) {
+          window.clearTimeout(pendingLocalNotifyTimerRef.current);
+          pendingLocalNotifyTimerRef.current = null;
+        }
+        pendingLocalNotifyEventsRef.current = [];
+      }
+    };
+    document.addEventListener('visibilitychange', clearHiddenLocalNotifyOnVisible);
     return () => {
+      document.removeEventListener('visibilitychange', clearHiddenLocalNotifyOnVisible);
       if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
       if (remoteAlertTimerRef.current !== null) window.clearTimeout(remoteAlertTimerRef.current);
+      if (pendingLocalNotifyTimerRef.current !== null) {
+        window.clearTimeout(pendingLocalNotifyTimerRef.current);
+      }
     };
   }, []);
 
@@ -1069,6 +1090,13 @@ export function GroceryView({
       window.removeEventListener('pagehide', handleFlushOnLeave);
       handleFlushOnLeave();
     };
+  }, [readOnly, onSyncShoppingList]);
+
+  useEffect(() => {
+    if (readOnly || !onSyncShoppingList) return;
+    if (pendingBatchEventRef.current !== null || lastUserEditAtRef.current > 0) {
+      scheduleAutoCloudSync();
+    }
   }, [readOnly, onSyncShoppingList]);
 
   function updateLocalList(
@@ -1095,6 +1123,7 @@ export function GroceryView({
     writeLocalShoppingList(saved);
     setLocalList(saved);
     scheduleAutoCloudSync();
+    onShoppingListActivityRef.current?.();
   }
 
   // Adopt newer cross-device cloud shopping list immediately & surface remote notifications
@@ -1133,11 +1162,25 @@ export function GroceryView({
         remoteAlertTimerRef.current = null;
       }, 8500);
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        void showLocalSpesaNotification(
-          'Lista della Spesa',
-          summary,
-          `myhome-spesa-${incomingEvent.id}`
-        );
+        pendingLocalNotifyEventsRef.current = [
+          ...pendingLocalNotifyEventsRef.current,
+          incomingEvent,
+        ].slice(-25);
+        if (pendingLocalNotifyTimerRef.current !== null) {
+          window.clearTimeout(pendingLocalNotifyTimerRef.current);
+        }
+        pendingLocalNotifyTimerRef.current = window.setTimeout(() => {
+          pendingLocalNotifyTimerRef.current = null;
+          const queued = pendingLocalNotifyEventsRef.current;
+          pendingLocalNotifyEventsRef.current = [];
+          if (queued.length === 0 || document.visibilityState !== 'hidden') return;
+          const consolidated = mergeSpesaCloudEvents(queued) || queued[queued.length - 1];
+          void showLocalSpesaNotification(
+            'Lista della Spesa',
+            formatSpesaEventSummary(consolidated),
+            'myhome-spesa-sync'
+          );
+        }, 4500);
       }
     }
 
@@ -1912,7 +1955,7 @@ export function GroceryView({
 
       let eventToSend: SpesaCloudEvent | undefined;
       if (batchSnapshot) {
-        if (batchSnapshot.cleared) {
+        if (batchSnapshot.cleared && batchSnapshot.added.length === 0) {
           eventToSend = {
             id: `evt_${nextUpdatedAt}_${Math.random().toString(36).slice(2, 6)}`,
             deviceId: effectiveDeviceId,
@@ -1929,6 +1972,18 @@ export function GroceryView({
             action: 'added',
             items: batchSnapshot.added.slice(0, 12),
             at: nextUpdatedAt,
+            ...(batchSnapshot.added.length > 12
+              ? { totalCount: batchSnapshot.added.length }
+              : {}),
+            ...(batchSnapshot.removed.length > 0
+              ? {
+                  secondaryAction: 'removed' as const,
+                  secondaryItems: batchSnapshot.removed.slice(0, 12),
+                  ...(batchSnapshot.removed.length > 12
+                    ? { secondaryTotalCount: batchSnapshot.removed.length }
+                    : {}),
+                }
+              : {}),
           };
         } else if (batchSnapshot.removed.length > 0) {
           eventToSend = {
@@ -1938,6 +1993,18 @@ export function GroceryView({
             action: 'removed',
             items: batchSnapshot.removed.slice(0, 12),
             at: nextUpdatedAt,
+            ...(batchSnapshot.removed.length > 12
+              ? { totalCount: batchSnapshot.removed.length }
+              : {}),
+            ...(batchSnapshot.added.length > 0
+              ? {
+                  secondaryAction: 'added' as const,
+                  secondaryItems: batchSnapshot.added.slice(0, 12),
+                  ...(batchSnapshot.added.length > 12
+                    ? { secondaryTotalCount: batchSnapshot.added.length }
+                    : {}),
+                }
+              : {}),
           };
         }
       }

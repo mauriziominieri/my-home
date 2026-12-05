@@ -157,39 +157,192 @@ export function buildSpesaPushSubscriptionsPayload(
   };
 }
 
-export function formatSpesaEventSummary(event: SpesaCloudEvent): string {
-  const actor = event.actorName || 'Dispositivo';
-  const itemsText =
-    event.items.length > 0
-      ? event.items.length <= 2
-        ? event.items.join(', ')
-        : `${event.items.slice(0, 2).join(', ')} (+${event.items.length - 2})`
-      : '';
+function formatSpesaItemsPreview(items: string[], totalCount?: number): string {
+  if (items.length === 0) return '';
+  const effectiveTotal = Math.max(items.length, totalCount ?? 0);
+  if (effectiveTotal <= 2) {
+    return items.join(', ');
+  }
+  return `${items.slice(0, 2).join(', ')} (+${effectiveTotal - 2})`;
+}
 
-  switch (event.action) {
+function formatSpesaClause(
+  action: Exclude<SpesaCloudEvent['action'], 'cleared'>,
+  items: string[],
+  totalCount?: number
+): string {
+  const itemsText = formatSpesaItemsPreview(items, totalCount);
+  switch (action) {
     case 'added':
       return itemsText
-        ? `${actor} ha aggiunto ${itemsText} alla spesa`
-        : `${actor} ha aggiunto articoli alla spesa`;
+        ? `ha aggiunto ${itemsText} alla spesa`
+        : 'ha aggiunto articoli alla spesa';
     case 'removed':
       return itemsText
-        ? `${actor} ha tolto ${itemsText} dalla spesa`
-        : `${actor} ha tolto articoli dalla spesa`;
+        ? `ha tolto ${itemsText} dalla spesa`
+        : 'ha tolto articoli dalla spesa';
     case 'created':
       return itemsText
-        ? `${actor} ha creato "${itemsText}" nel catalogo`
-        : `${actor} ha aggiunto un nuovo prodotto`;
+        ? `ha creato "${itemsText}" nel catalogo`
+        : 'ha aggiunto un nuovo prodotto';
     case 'edited':
       return itemsText
-        ? `${actor} ha modificato ${itemsText}`
-        : `${actor} ha modificato un prodotto`;
+        ? `ha modificato ${itemsText}`
+        : 'ha modificato un prodotto';
     case 'deleted':
       return itemsText
-        ? `${actor} ha eliminato ${itemsText} dal catalogo`
-        : `${actor} ha eliminato un prodotto`;
-    case 'cleared':
-      return `${actor} ha svuotato la lista da comprare`;
+        ? `ha eliminato ${itemsText} dal catalogo`
+        : 'ha eliminato un prodotto';
   }
+}
+
+export function formatSpesaEventSummary(event: SpesaCloudEvent): string {
+  const actor = event.actorName || 'Dispositivo';
+  if (event.action === 'cleared') {
+    return `${actor} ha svuotato la lista da comprare`;
+  }
+  const primary = formatSpesaClause(event.action, event.items, event.totalCount);
+  if (
+    event.secondaryAction &&
+    event.secondaryItems &&
+    event.secondaryItems.length > 0
+  ) {
+    const secondary = formatSpesaClause(
+      event.secondaryAction,
+      event.secondaryItems,
+      event.secondaryTotalCount
+    ).replace(/^ha /, '');
+    return `${actor} ${primary} e ${secondary}`;
+  }
+  return `${actor} ${primary}`;
+}
+
+export function mergeSpesaCloudEvents(events: SpesaCloudEvent[]): SpesaCloudEvent | null {
+  if (events.length === 0) return null;
+  const latest = events[events.length - 1];
+  const added = new Set<string>();
+  const removed = new Set<string>();
+  const created = new Set<string>();
+  const edited = new Set<string>();
+  const deleted = new Set<string>();
+  let extraAdded = 0;
+  let extraRemoved = 0;
+  let cleared = false;
+
+  const applyClause = (
+    action: SpesaCloudEvent['action'],
+    items: string[],
+    totalCount?: number
+  ) => {
+    const clean = items.map((s) => s.trim().slice(0, 40)).filter(Boolean);
+    const extra = Math.max(0, (totalCount ?? clean.length) - clean.length);
+    switch (action) {
+      case 'cleared':
+        cleared = true;
+        added.clear();
+        removed.clear();
+        extraAdded = 0;
+        extraRemoved = 0;
+        break;
+      case 'added':
+        for (const name of clean) {
+          if (removed.has(name)) {
+            removed.delete(name);
+          } else {
+            added.add(name);
+          }
+        }
+        extraAdded += extra;
+        break;
+      case 'removed':
+        for (const name of clean) {
+          if (added.has(name)) {
+            added.delete(name);
+          } else {
+            removed.add(name);
+          }
+        }
+        extraRemoved += extra;
+        break;
+      case 'created':
+        for (const name of clean) {
+          deleted.delete(name);
+          created.add(name);
+        }
+        break;
+      case 'edited':
+        for (const name of clean) {
+          edited.add(name);
+        }
+        break;
+      case 'deleted':
+        for (const name of clean) {
+          created.delete(name);
+          edited.delete(name);
+          added.delete(name);
+          removed.delete(name);
+          deleted.add(name);
+        }
+        break;
+    }
+  };
+
+  for (const evt of events) {
+    applyClause(evt.action, evt.items, evt.totalCount);
+    if (evt.secondaryAction && evt.secondaryItems && evt.secondaryItems.length > 0) {
+      applyClause(evt.secondaryAction, evt.secondaryItems, evt.secondaryTotalCount);
+    }
+  }
+
+  type SecondarySpesaAction = Exclude<SpesaCloudEvent['action'], 'cleared'>;
+  const buckets: Array<{
+    action: SecondarySpesaAction;
+    items: string[];
+    totalCount: number;
+  }> = [
+    { action: 'removed' as SecondarySpesaAction, items: Array.from(removed), totalCount: removed.size + extraRemoved },
+    { action: 'added' as SecondarySpesaAction, items: Array.from(added), totalCount: added.size + extraAdded },
+    { action: 'created' as SecondarySpesaAction, items: Array.from(created), totalCount: created.size },
+    { action: 'edited' as SecondarySpesaAction, items: Array.from(edited), totalCount: edited.size },
+    { action: 'deleted' as SecondarySpesaAction, items: Array.from(deleted), totalCount: deleted.size },
+  ]
+    .filter((b) => b.items.length > 0)
+    .sort((a, b) => b.totalCount - a.totalCount);
+
+  if (buckets.length === 0) {
+    if (cleared) {
+      return {
+        id: latest.id,
+        deviceId: latest.deviceId,
+        actorName: latest.actorName,
+        action: 'cleared',
+        items: [],
+        at: latest.at,
+      };
+    }
+    return null;
+  }
+
+  const primary = buckets[0];
+  const secondary = buckets[1];
+  return {
+    id: latest.id,
+    deviceId: latest.deviceId,
+    actorName: latest.actorName,
+    action: primary.action,
+    items: primary.items.slice(0, 12),
+    at: latest.at,
+    ...(primary.totalCount > 12 ? { totalCount: primary.totalCount } : {}),
+    ...(secondary
+      ? {
+          secondaryAction: secondary.action,
+          secondaryItems: secondary.items.slice(0, 12),
+          ...(secondary.totalCount > 12
+            ? { secondaryTotalCount: secondary.totalCount }
+            : {}),
+        }
+      : {}),
+  };
 }
 
 export async function showLocalSpesaNotification(title: string, body: string, tag = 'myhome-spesa-sync'): Promise<void> {

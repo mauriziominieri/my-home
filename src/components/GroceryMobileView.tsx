@@ -839,7 +839,7 @@ export function GroceryMobileView({
       }
       recentBgTimerRef.current = window.setTimeout(() => {
         setRecentBgAddedKey(null);
-      }, 1800);
+      }, 4500);
 
       const scrollParent = sectionEl.closest('main');
       if (!scrollParent) return;
@@ -920,18 +920,28 @@ export function GroceryMobileView({
     };
   }, [mobileQuery, products, quickItems, filteredProducts, notInListProducts, inferCategory, quickPickSnapshotIds]);
 
-  function getCardStoreVisualClass(item: GroceryProduct, isInList: boolean): string {
+  function getCardStoreVisualClass(
+    item: GroceryProduct,
+    isInList: boolean,
+    isRecentAdded = false
+  ): string {
     if (!isInList) {
       return 'border border-slate-200/90 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900/35 hover:border-sky-400/75 dark:hover:border-sky-500/50';
     }
     if (bestStoreFilter === 'all') {
-      return 'border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20';
+      return isRecentAdded
+        ? 'border-2 border-emerald-600 dark:border-emerald-300 bg-emerald-100/90 dark:bg-emerald-900/50 shadow-md shadow-emerald-500/25'
+        : 'border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20';
     }
     const isBestHere = getBestSupermarkets(item).bestIds.includes(bestStoreFilter);
     if (isBestHere) {
-      return `border ${storeMeta[bestStoreFilter].cardBorderActiveClass} ${storeMeta[bestStoreFilter].cardTintActiveClass}`;
+      return `${isRecentAdded ? 'border-2 shadow-md shadow-emerald-500/25' : 'border'} ${
+        storeMeta[bestStoreFilter].cardBorderActiveClass
+      } ${storeMeta[bestStoreFilter].cardTintActiveClass}`;
     }
-    return 'border border-slate-300/80 dark:border-slate-700/80 bg-white/75 dark:bg-slate-900/55 opacity-60';
+    return isRecentAdded
+      ? 'border-2 border-emerald-500 dark:border-emerald-400 bg-emerald-50/90 dark:bg-emerald-950/45 shadow-md shadow-emerald-500/20'
+      : 'border border-slate-300/80 dark:border-slate-700/80 bg-white/75 dark:bg-slate-900/55 opacity-60';
   }
 
   function getStoreToneClass(
@@ -1455,6 +1465,8 @@ export function GroceryMobileView({
                             <img
                               src={product.photoDataUrl}
                               alt=""
+                              loading="lazy"
+                              decoding="async"
                               draggable={false}
                               className="w-full h-full object-cover"
                             />
@@ -2142,11 +2154,11 @@ export function GroceryMobileView({
           }
         }}
         className={`relative overflow-hidden ${
-          isHighlighted ? 'min-h-[114px]' : 'min-h-[112px]'
-        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted)} px-2 pt-5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
-          isRecentBgAdded
-            ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
-            : ''
+          isHighlighted
+            ? 'min-h-[114px]'
+            : 'min-h-[112px] [content-visibility:auto] [contain-intrinsic-size:1px_112px]'
+        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted, isRecentBgAdded)} px-2 pt-5 pb-2 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
+          isRecentBgAdded ? 'animate-haptic-pop' : ''
         } ${getHapticCardClass(cardKey)}`}
       >
         {renderHoldProgressBar(cardKey)}
@@ -2167,6 +2179,8 @@ export function GroceryMobileView({
               <img
                 src={item.photoDataUrl}
                 alt=""
+                loading="lazy"
+                decoding="async"
                 draggable={false}
                 className="w-full h-full object-cover"
               />
@@ -2245,11 +2259,11 @@ export function GroceryMobileView({
         data-tobuy-key={isHighlighted ? toBuyKey : undefined}
         data-tobuy-name={isHighlighted ? toBuyNameKey : undefined}
         className={`relative overflow-hidden ${
-          isHighlighted ? 'min-h-[56px]' : 'min-h-[54px]'
-        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted)} px-3 py-2 flex items-center gap-2 transition-all ${
-          isRecentBgAdded
-            ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
-            : ''
+          isHighlighted
+            ? 'min-h-[56px]'
+            : 'min-h-[54px] [content-visibility:auto] [contain-intrinsic-size:1px_56px]'
+        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted, isRecentBgAdded)} px-3 py-2 flex items-center gap-2 transition-all duration-300 ${
+          isRecentBgAdded ? 'animate-haptic-pop' : ''
         } ${getHapticCardClass(rowKey)}`}
       >
         {renderHoldProgressBar(rowKey)}
@@ -2265,6 +2279,8 @@ export function GroceryMobileView({
             <img
               src={item.photoDataUrl}
               alt=""
+              loading="lazy"
+              decoding="async"
               draggable={false}
               className="w-full h-full object-cover"
             />
@@ -2660,12 +2676,12 @@ export function GroceryMobileView({
                                       }
                                     }
                                   }}
-                                  className={`relative overflow-hidden min-h-[114px] rounded-2xl border-[1.5px] border-dashed border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-2 pt-5 pb-2 flex flex-col items-center justify-between text-center transition-transform select-none [-webkit-touch-callout:none] ${
+                                  className={`relative overflow-hidden min-h-[114px] rounded-2xl border-dashed px-2 pt-5 pb-2 flex flex-col items-center justify-between text-center transition-all duration-300 select-none [-webkit-touch-callout:none] ${
                                     readOnly ? 'cursor-default' : 'active:scale-[0.96] cursor-pointer'
                                   } ${
                                     isRecentBgAdded
-                                      ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
-                                      : ''
+                                      ? 'border-2 border-emerald-600 dark:border-emerald-300 bg-emerald-100/95 dark:bg-emerald-900/55 shadow-md shadow-emerald-500/25 animate-haptic-pop'
+                                      : 'border-[1.5px] border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30'
                                   } ${getHapticCardClass(cardKey)}`}
                                 >
                                   {renderHoldProgressBar(cardKey)}
@@ -2758,12 +2774,12 @@ export function GroceryMobileView({
                                 }
                               }
                             }}
-                            className={`relative overflow-hidden min-h-[114px] rounded-2xl border-[1.5px] border-dashed border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-2 pt-5 pb-2 flex flex-col items-center justify-between text-center transition-transform select-none [-webkit-touch-callout:none] ${
+                            className={`relative overflow-hidden min-h-[114px] rounded-2xl border-dashed px-2 pt-5 pb-2 flex flex-col items-center justify-between text-center transition-all duration-300 select-none [-webkit-touch-callout:none] ${
                               readOnly ? 'cursor-default' : 'active:scale-[0.96] cursor-pointer'
                             } ${
                               isRecentBgAdded
-                                ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
-                                : ''
+                                ? 'border-2 border-emerald-600 dark:border-emerald-300 bg-emerald-100/95 dark:bg-emerald-900/55 shadow-md shadow-emerald-500/25 animate-haptic-pop'
+                                : 'border-[1.5px] border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30'
                             } ${getHapticCardClass(cardKey)}`}
                           >
                             {renderHoldProgressBar(cardKey)}
@@ -2832,10 +2848,10 @@ export function GroceryMobileView({
                                 key={qItem.id}
                                 data-tobuy-key={toBuyNameKey}
                                 data-tobuy-name={toBuyNameKey}
-                                className={`relative overflow-hidden min-h-[56px] rounded-2xl border-[1.5px] border-dashed border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2 flex items-center gap-2 transition-transform ${
+                                className={`relative overflow-hidden min-h-[56px] rounded-2xl border-dashed px-3 py-2 flex items-center gap-2 transition-all duration-300 ${
                                   isRecentBgAdded
-                                    ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
-                                    : ''
+                                    ? 'border-2 border-emerald-600 dark:border-emerald-300 bg-emerald-100/95 dark:bg-emerald-900/55 shadow-md shadow-emerald-500/25 animate-haptic-pop'
+                                    : 'border-[1.5px] border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30'
                                 } ${getHapticCardClass(rowKey)}`}
                               >
                                 {renderHoldProgressBar(rowKey)}
@@ -2911,10 +2927,10 @@ export function GroceryMobileView({
                           key={qItem.id}
                           data-tobuy-key={toBuyNameKey}
                           data-tobuy-name={toBuyNameKey}
-                          className={`relative overflow-hidden min-h-[56px] rounded-2xl border-[1.5px] border-dashed border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2 flex items-center gap-2 transition-transform ${
+                          className={`relative overflow-hidden min-h-[56px] rounded-2xl border-dashed px-3 py-2 flex items-center gap-2 transition-all duration-300 ${
                             isRecentBgAdded
-                              ? 'ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/25 animate-haptic-pop'
-                              : ''
+                              ? 'border-2 border-emerald-600 dark:border-emerald-300 bg-emerald-100/95 dark:bg-emerald-900/55 shadow-md shadow-emerald-500/25 animate-haptic-pop'
+                              : 'border-[1.5px] border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30'
                           } ${getHapticCardClass(rowKey)}`}
                         >
                           {renderHoldProgressBar(rowKey)}

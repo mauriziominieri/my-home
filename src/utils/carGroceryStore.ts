@@ -659,6 +659,10 @@ export interface SpesaCloudEvent {
   action: 'added' | 'removed' | 'edited' | 'created' | 'deleted' | 'cleared';
   items: string[];
   at: number;
+  totalCount?: number;
+  secondaryAction?: 'added' | 'removed' | 'edited' | 'created' | 'deleted';
+  secondaryItems?: string[];
+  secondaryTotalCount?: number;
 }
 
 export interface GroceryShoppingListCloudState {
@@ -775,11 +779,56 @@ export function sanitizeSpesaCloudEvent(raw: unknown): SpesaCloudEvent | undefin
         .map((s) => s.trim().slice(0, 40))
         .slice(0, 12)
     : [];
+  const totalCount =
+    typeof obj.totalCount === 'number' &&
+    Number.isFinite(obj.totalCount) &&
+    obj.totalCount > items.length
+      ? Math.min(999, Math.round(obj.totalCount))
+      : undefined;
+  const rawSecondaryAction: string =
+    typeof obj.secondaryAction === 'string' ? obj.secondaryAction : '';
+  const secondaryAction =
+    rawSecondaryAction &&
+    rawSecondaryAction !== 'cleared' &&
+    rawSecondaryAction !== action &&
+    VALID_SPESA_ACTIONS.has(rawSecondaryAction as SpesaCloudEvent['action'])
+      ? (rawSecondaryAction as SpesaCloudEvent['secondaryAction'])
+      : undefined;
+  const secondaryItems =
+    secondaryAction && Array.isArray(obj.secondaryItems)
+      ? obj.secondaryItems
+          .filter((s): s is string => typeof s === 'string' && Boolean(s.trim()))
+          .map((s) => s.trim().slice(0, 40))
+          .slice(0, 12)
+      : undefined;
+  const secondaryTotalCount =
+    secondaryItems &&
+    secondaryItems.length > 0 &&
+    typeof obj.secondaryTotalCount === 'number' &&
+    Number.isFinite(obj.secondaryTotalCount) &&
+    obj.secondaryTotalCount > secondaryItems.length
+      ? Math.min(999, Math.round(obj.secondaryTotalCount))
+      : undefined;
   const at =
     typeof obj.at === 'number' && Number.isFinite(obj.at) && obj.at > 0
       ? Math.round(obj.at)
       : Date.now();
-  return { id, deviceId, actorName, action, items, at };
+  return {
+    id,
+    deviceId,
+    actorName,
+    action,
+    items,
+    at,
+    ...(totalCount ? { totalCount } : {}),
+    ...(secondaryAction && secondaryItems && secondaryItems.length > 0
+      ? {
+          secondaryAction,
+          secondaryItems,
+          ...(secondaryTotalCount ? { secondaryTotalCount } : {}),
+        }
+      : {}),
+  };
 }
 
 export function parseGroceryShoppingListDoc(
