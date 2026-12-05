@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { GroceryProduct, SupermarketId } from '../types/home';
 import {
+  getGroceryPlacePrices,
   GroceryShoppingListCloudState,
   QuickGroceryItem,
 } from '../utils/carGroceryStore';
@@ -33,11 +34,13 @@ import {
 } from '../utils/grocerySmartSearch';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
-import type {
+import {
+  BestSupermarketInfo,
   GroceryPriceFilterMode,
   GroceryRemoteAlert,
   GroceryUndoBanner,
   RecentRemovedGroceryEntry,
+  UndoCountdownSeconds,
 } from './GroceryView';
 import { GroceryProductArt } from './GroceryProductArt';
 import { compareSortValues, SortState } from './SortableHeader';
@@ -58,23 +61,6 @@ interface StoreMetaInfo {
   cardBorderActiveClass: string;
   cardTintActiveClass: string;
   bannerAccentClass: string;
-}
-
-interface BestSupermarketInfo {
-  bestIds: SupermarketId[];
-  minPrice: number | null;
-  maxPrice: number | null;
-  pricedCount: number;
-  savingEur: number;
-  savingVsNextEur: number;
-  savingVsNextPct: number;
-  nextBestStoreId: SupermarketId | null;
-  nextBestPrice: number | null;
-  isStrictWin: boolean;
-  isTieWithAdvantage: boolean;
-  isAllEqual: boolean;
-  isSinglePrice: boolean;
-  dealTier: number;
 }
 
 interface GroceryMobileViewProps {
@@ -965,6 +951,11 @@ export function GroceryMobileView({
     }
 
     const singleStore = storeIds.length === 1 ? storeIds[0] : null;
+    if (storeIds.length === 0) {
+      return isHighlighted
+        ? 'bg-indigo-500/15 dark:bg-indigo-400/20 text-indigo-800 dark:text-indigo-200 border-indigo-400/35 dark:border-indigo-400/30'
+        : 'bg-indigo-50/75 dark:bg-slate-800/75 text-indigo-700/90 dark:text-indigo-200/85 border-indigo-200/80 dark:border-slate-700/80';
+    }
     if (isHighlighted) {
       if (singleStore === 'ins') {
         return 'bg-gradient-to-br from-amber-500/22 to-amber-400/10 dark:from-amber-400/28 dark:to-amber-500/12 text-amber-800 dark:text-amber-200 border-amber-400/35 dark:border-amber-400/30';
@@ -992,14 +983,19 @@ export function GroceryMobileView({
 
   const renderGridStoreCornerTag = (item: GroceryProduct, isHighlighted: boolean) => {
     const best = getBestSupermarkets(item);
-    if (best.bestIds.length === 0 || best.minPrice === null) return null;
+    const cornerLabel =
+      best.bestIds.length > 0
+        ? bestStoreFilter !== 'all' && best.bestIds.includes(bestStoreFilter)
+          ? storeMeta[bestStoreFilter].label
+          : best.bestOverallLabel || best.bestIds.map((id) => storeMeta[id].label).join('·')
+        : best.winningPlaceLabels.length > 0
+          ? best.bestOverallLabel || best.winningPlaceLabels.join('/')
+          : null;
+    if (!cornerLabel || best.minPrice === null) return null;
 
     const isStoreMode = isHighlighted && bestStoreFilter !== 'all';
     const isBestHere = isStoreMode && best.bestIds.includes(bestStoreFilter);
-    const storeLabel = isBestHere
-      ? storeMeta[bestStoreFilter].label
-      : best.bestIds.map((id) => storeMeta[id].label).join('·');
-    const isCompactTie = !isBestHere && best.bestIds.length >= 2;
+    const isCompactTie = !isBestHere && (best.bestIds.length >= 2 || best.placeTiesBest);
 
     return (
       <span
@@ -1014,7 +1010,7 @@ export function GroceryMobileView({
           isStoreMode
         )}`}
       >
-        {storeLabel}
+        {cornerLabel}
       </span>
     );
   };
@@ -1077,11 +1073,14 @@ export function GroceryMobileView({
 
     const isStoreMode = isHighlighted && bestStoreFilter !== 'all';
     const isBestHere = isStoreMode && best.bestIds.includes(bestStoreFilter);
-
-    if (best.bestIds.length > 0 && best.minPrice !== null) {
-      const storeLabel = isBestHere
+    const resolvedStoreLabel =
+      isBestHere
         ? storeMeta[bestStoreFilter].label
-        : best.bestIds.map((id) => storeMeta[id].label).join('·');
+        : best.bestOverallLabel ||
+          (best.bestIds.length > 0 ? best.bestIds.map((id) => storeMeta[id].label).join('·') : null);
+
+    if (resolvedStoreLabel && best.minPrice !== null) {
+      const storeLabel = resolvedStoreLabel;
 
       const priceColorClass = isBestHere
         ? storeMeta[bestStoreFilter].colorClass
@@ -1258,35 +1257,47 @@ export function GroceryMobileView({
       style={!searchOpen ? { transform: 'translate3d(0, 0, 0)' } : undefined}
     >
       {!searchOpen && undoBanner && onUndoLastRemoval && (
-        <div className="pointer-events-auto max-w-lg mx-auto w-[calc(100%-1.5rem)] mb-2 rounded-2xl bg-slate-900/95 dark:bg-slate-800/95 text-white border border-slate-700/80 shadow-xl px-3 py-2 flex items-center justify-between gap-2 animate-undo-toast-in">
-          <div className="flex items-center gap-2 min-w-0">
-            <History className="w-4 h-4 text-amber-400 shrink-0" />
-            <span className="text-xs font-medium truncate">
-              {undoBanner.label} tolto dalla lista
-            </span>
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('success');
-                onUndoLastRemoval();
-              }}
-              className="min-h-[34px] px-2.5 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1 active:scale-95"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Annulla</span>
-            </button>
-            {onDismissUndoBanner && (
+        <div className="pointer-events-auto max-w-lg mx-auto w-[calc(100%-1.5rem)] mb-2 rounded-2xl bg-slate-900/95 dark:bg-slate-800/95 text-white border border-slate-700/80 shadow-xl overflow-hidden animate-undo-toast-in">
+          <div className="px-3 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <History className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="text-xs font-medium truncate">
+                {undoBanner.label}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={onDismissUndoBanner}
-                aria-label="Chiudi avviso annulla"
-                className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white"
+                onClick={() => {
+                  triggerHaptic('success');
+                  onUndoLastRemoval();
+                }}
+                className="min-h-[34px] px-2.5 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1 active:scale-95"
               >
-                <X className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Annulla</span>
+                <UndoCountdownSeconds
+                  expiresAt={undoBanner.expiresAt}
+                  className="ml-0.5 px-1.5 py-0.5 rounded-md bg-slate-950/15 font-mono tabular-nums text-[11px] leading-none"
+                />
               </button>
-            )}
+              {onDismissUndoBanner && (
+                <button
+                  type="button"
+                  onClick={onDismissUndoBanner}
+                  aria-label="Chiudi avviso annulla"
+                  className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="h-0.5 w-full bg-amber-400/20">
+            <div
+              key={undoBanner.actionId}
+              className="h-full w-full bg-amber-400 animate-undo-countdown-bar"
+            />
           </div>
         </div>
       )}
@@ -1378,9 +1389,17 @@ export function GroceryMobileView({
                 {smartSearch.catalogMatches.map(({ product, meta }) => {
                   const best = getBestSupermarkets(product);
                   const searchKey = `search-cat-${product.id}`;
+                  const winningPlaceKeys = new Set(
+                    best.winningPlaceLabels.map((label) => label.toLowerCase())
+                  );
+                  const extraPlaceHints = best.placePrices
+                    .filter((pp) => !winningPlaceKeys.has(pp.place.toLowerCase()))
+                    .map((pp) => `${pp.place} ${formatPriceEur(pp.price)}`);
+                  const placePriceExtra =
+                    extraPlaceHints.length > 0 ? ` · ${extraPlaceHints.join(' · ')}` : '';
                   const bestText =
-                    best.bestIds.length > 0 && best.minPrice !== null
-                      ? `${best.bestIds.map((id) => storeMeta[id].label).join('/')} ${formatPriceEur(best.minPrice)}`
+                    best.bestOverallLabel && best.minPrice !== null
+                      ? `${best.bestOverallLabel} ${formatPriceEur(best.minPrice)}${placePriceExtra}`
                       : product.nonFood
                         ? product.buyPlace || 'Dove capita'
                         : null;
@@ -1645,8 +1664,8 @@ export function GroceryMobileView({
                       const searchPickKey = `search-pick-${item.id}`;
                       const isAddedNow = item.inShoppingList;
                       const bestText =
-                        best.bestIds.length > 0 && best.minPrice !== null
-                          ? `${best.bestIds.map((id) => storeMeta[id].label).join('/')} ${formatPriceEur(best.minPrice)}`
+                        best.bestOverallLabel && best.minPrice !== null
+                          ? `${best.bestOverallLabel} ${formatPriceEur(best.minPrice)}`
                           : item.nonFood
                             ? item.buyPlace || 'Dove capita'
                             : item.category;
@@ -1927,7 +1946,7 @@ export function GroceryMobileView({
                   },
                   {
                     id: 'non_food' as const,
-                    label: 'Non alimentari / Dove capita',
+                    label: 'Altri negozi',
                     count: nonFoodCount,
                   },
                 ]
@@ -2119,7 +2138,8 @@ export function GroceryMobileView({
       recentBgAddedKey !== null &&
       (recentBgAddedKey === toBuyKey || recentBgAddedKey === toBuyNameKey);
     const best = getBestSupermarkets(item);
-    const hasCornerTag = best.bestIds.length > 0 && best.minPrice !== null;
+    const hasCornerTag =
+      best.minPrice !== null && (best.bestIds.length > 0 || best.winningPlaceLabels.length > 0);
     const isMissingPriceFilter = priceFilter === 'no_prices' || priceFilter === 'missing_any';
     const directPriceEdit = isMissingPriceFilter && !readOnly;
     return (
@@ -2226,6 +2246,28 @@ export function GroceryMobileView({
           >
             {item.name}
           </div>
+          {item.nonFood && (() => {
+            const winningPlaceKeys = new Set(
+              best.winningPlaceLabels.map((label) => label.toLowerCase())
+            );
+            const otherPlacePrices = getGroceryPlacePrices(item).filter(
+              (pp) => !winningPlaceKeys.has(pp.place.toLowerCase())
+            );
+            if (otherPlacePrices.length === 0) return null;
+            return (
+              <div
+                className={`text-[10px] font-medium leading-tight truncate px-0.5 ${
+                  isHighlighted
+                    ? 'text-indigo-700/90 dark:text-indigo-200/90'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {otherPlacePrices
+                  .map((pp) => `${pp.place} ${formatPriceEur(pp.price)}`)
+                  .join(' · ')}
+              </div>
+            );
+          })()}
           {item.notes && (
             <div
               className={`text-[10px] leading-tight truncate px-0.5 ${
@@ -2330,7 +2372,22 @@ export function GroceryMobileView({
                   : 'text-slate-400 dark:text-slate-500'
               }`}
             >
-              {[formatCustomUnit(item.unit), item.category, item.notes]
+              {[
+                formatCustomUnit(item.unit),
+                item.nonFood
+                  ? (() => {
+                      const places = getGroceryPlacePrices(item);
+                      if (places.length > 0) {
+                        return places
+                          .map((pp) => `${pp.place} ${formatPriceEur(pp.price)}`)
+                          .join(' · ');
+                      }
+                      return item.buyPlace || 'Dove capita';
+                    })()
+                  : null,
+                item.category,
+                item.notes,
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </div>

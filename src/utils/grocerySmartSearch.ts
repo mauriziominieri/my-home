@@ -869,10 +869,17 @@ export function runSmartGrocerySearch(
     } else if (!exactCatalogMatch && areGroceryNamesEquivalent(product.name, rawQuery)) {
       exactCatalogMatch = product;
     }
+    const placeSearchTokens = [
+      product.notes,
+      product.buyPlace,
+      ...(product.placePrices?.map((p) => p.place) ?? []),
+    ]
+      .filter(Boolean)
+      .join(' ');
     const meta = scoreGrocerySearchCandidate(
       product.name,
       product.category,
-      product.notes,
+      placeSearchTokens || undefined,
       rawQuery,
       semanticMembers
     );

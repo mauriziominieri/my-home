@@ -250,6 +250,21 @@
   will-change: transform, opacity;
 }
 
+@keyframes undo-countdown-bar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.animate-undo-countdown-bar {
+  transform-origin: left center;
+  animation: undo-countdown-bar 7000ms linear forwards;
+  will-change: transform;
+}
+
 /* Keep fixed modals and bottom sheets clear of iOS Notch / Dynamic Island */
 .safe-sheet-backdrop {
   padding-top: max(0.75rem, calc(env(safe-area-inset-top) + 0.5rem));

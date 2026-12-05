@@ -594,15 +594,83 @@ export function normalizeGroceryCategory(raw?: string | null): string {
 
 function sanitizeBuyPlaceToken(raw?: string): string | undefined {
   if (!raw) return undefined;
-  const cleaned = raw.replace(/[|:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const cleaned = raw.replace(/[|:;=]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
   return cleaned || undefined;
+}
+
+export function sanitizeGroceryPlacePrices(
+  raw?: Array<{ place?: string; price?: number | null }> | null,
+  fallbackPlace?: string,
+  fallbackPrice?: number | null
+): Array<{ place: string; price: number }> {
+  const byKey = new Map<string, { place: string; price: number }>();
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const cleanPlace = sanitizeBuyPlaceToken(entry.place);
+      const p =
+        typeof entry.price === 'number' && Number.isFinite(entry.price) && entry.price >= 0
+          ? Math.round(entry.price * 100) / 100
+          : null;
+      if (!cleanPlace || p === null) continue;
+      byKey.set(cleanPlace.toLowerCase(), { place: cleanPlace, price: p });
+    }
+  }
+  if (byKey.size === 0) {
+    const cleanFallbackPlace = sanitizeBuyPlaceToken(fallbackPlace);
+    const p =
+      typeof fallbackPrice === 'number' && Number.isFinite(fallbackPrice) && fallbackPrice >= 0
+        ? Math.round(fallbackPrice * 100) / 100
+        : null;
+    if (cleanFallbackPlace && p !== null) {
+      byKey.set(cleanFallbackPlace.toLowerCase(), { place: cleanFallbackPlace, price: p });
+    }
+  }
+  return Array.from(byKey.values()).sort((a, b) =>
+    a.price !== b.price
+      ? a.price - b.price
+      : a.place.localeCompare(b.place, 'it', { sensitivity: 'base' })
+  );
+}
+
+export function getGroceryPlacePrices(
+  item: Pick<GroceryProduct, 'nonFood' | 'buyPlace' | 'pricePlace' | 'placePrices'>
+): Array<{ place: string; price: number }> {
+  if (!item.nonFood && (!item.placePrices || item.placePrices.length === 0)) return [];
+  return sanitizeGroceryPlacePrices(item.placePrices, item.buyPlace, item.pricePlace);
+}
+
+function parsePlacesSpecToken(raw?: string): Array<{ place: string; price: number }> {
+  if (!raw) return [];
+  const parsed: Array<{ place: string; price: number }> = [];
+  for (const chunk of raw.split(';')) {
+    const eqIdx = chunk.lastIndexOf('=');
+    if (eqIdx <= 0) continue;
+    const place = chunk.slice(0, eqIdx);
+    const price = parsePriceVal(chunk.slice(eqIdx + 1));
+    if (place && price !== null) {
+      parsed.push({ place, price });
+    }
+  }
+  return parsed;
 }
 
 export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProduct {
   const kv = parseKvString(article.specs);
   const photoDataUrl = sanitizeGroceryPhotoDataUrl(article.manualExtractText);
-  const buyPlace = sanitizeBuyPlaceToken(kv.PLACE);
+  const rawBuyPlace = sanitizeBuyPlaceToken(kv.PLACE);
   const nonFood = kv.NF === '1' || undefined;
+  const rawPricePlace = parsePriceVal(kv.PLP);
+  const parsedPlaces = parsePlacesSpecToken(kv.PLACES);
+  const cleanPlacePrices = sanitizeGroceryPlacePrices(
+    parsedPlaces,
+    rawBuyPlace,
+    rawPricePlace
+  );
+  const buyPlace = rawBuyPlace || cleanPlacePrices[0]?.place;
+  const pricePlace =
+    rawPricePlace !== null ? rawPricePlace : (cleanPlacePrices[0]?.price ?? undefined);
+
   return {
     id: article.id,
     name: article.name,
@@ -614,6 +682,8 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
     inShoppingList: Boolean(article.familyWarranty),
     ...(nonFood ? { nonFood: true } : {}),
     ...(buyPlace ? { buyPlace } : {}),
+    ...(pricePlace !== undefined && pricePlace !== null ? { pricePlace } : {}),
+    ...(cleanPlacePrices.length > 0 ? { placePrices: cleanPlacePrices } : {}),
     notes: article.notes || undefined,
     photoDataUrl,
   };
@@ -626,10 +696,44 @@ export function groceryProductToArticlePayload(
   const md = item.priceMd !== null ? item.priceMd.toFixed(2) : '-';
   const conad = item.priceConad !== null ? item.priceConad.toFixed(2) : '-';
   const photoDataUrl = sanitizeGroceryPhotoDataUrl(item.photoDataUrl);
-  const placeToken = sanitizeBuyPlaceToken(item.buyPlace);
+  const fallbackPlaceToken = sanitizeBuyPlaceToken(item.buyPlace);
+  const cleanPlacePrices = item.nonFood
+    ? sanitizeGroceryPlacePrices(item.placePrices, fallbackPlaceToken, item.pricePlace)
+    : [];
+  const placeToken = cleanPlacePrices[0]?.place || fallbackPlaceToken;
+  const primaryPrice =
+    cleanPlacePrices[0]?.price ??
+    (item.nonFood &&
+    item.pricePlace !== null &&
+    item.pricePlace !== undefined &&
+    Number.isFinite(item.pricePlace) &&
+    item.pricePlace >= 0
+      ? Math.round(item.pricePlace * 100) / 100
+      : null);
+
   const specParts = [`INS:${ins}`, `MD:${md}`, `CONAD:${conad}`];
   if (item.nonFood) specParts.push('NF:1');
   if (placeToken) specParts.push(`PLACE:${placeToken}`);
+  if (primaryPrice !== null) {
+    specParts.push(`PLP:${primaryPrice.toFixed(2)}`);
+  }
+
+  let specsStr = specParts.join('|');
+  if (cleanPlacePrices.length >= 2) {
+    const encodedEntries: string[] = [];
+    for (const entry of cleanPlacePrices) {
+      const token = `${entry.place}=${entry.price.toFixed(2)}`;
+      const candidateList = [...encodedEntries, token].join(';');
+      const candidateSpecs = `${specsStr}|PLACES:${candidateList}`;
+      if (candidateSpecs.length <= 240) {
+        encodedEntries.push(token);
+      }
+    }
+    if (encodedEntries.length >= 2) {
+      specsStr = `${specsStr}|PLACES:${encodedEntries.join(';')}`;
+    }
+  }
+
   return {
     name: item.name.trim().slice(0, 80),
     brand: normalizeGroceryCategory(item.category).slice(0, 60),
@@ -637,7 +741,7 @@ export function groceryProductToArticlePayload(
     category: 'altro',
     room: SYSTEM_ROOM_GROCERY,
     familyWarranty: Boolean(item.inShoppingList),
-    specs: specParts.join('|').slice(0, 240),
+    specs: specsStr.slice(0, 240),
     notes: item.notes ? item.notes.trim().slice(0, 240) : undefined,
     manualExtractText: photoDataUrl,
   };

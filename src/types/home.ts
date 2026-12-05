@@ -415,6 +415,11 @@ export interface CarLogEntry {
 
 export type SupermarketId = 'ins' | 'md' | 'conad';
 
+export interface GroceryPlacePrice {
+  place: string;
+  price: number;
+}
+
 export interface GroceryProduct {
   id: string;
   name: string;
@@ -426,6 +431,8 @@ export interface GroceryProduct {
   inShoppingList: boolean;
   nonFood?: boolean;
   buyPlace?: string;
+  pricePlace?: number | null;
+  placePrices?: GroceryPlacePrice[];
   notes?: string;
   photoDataUrl?: string;
 }

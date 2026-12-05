@@ -1168,7 +1168,13 @@ function resolveServerPort(): number {
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
   if (!isProd) {
-    const devPort = Number(process.env.DEV_PORT || process.env.PORT || 3000);
+    const nginxPort = Number(process.env.NGINX_PORT || 0);
+    const envPortNum = Number(process.env.PORT || 0);
+    const fallbackPort =
+      envPortNum > 0 && envPortNum !== nginxPort ? envPortNum : 3000;
+    const devPort = Number(
+      process.env.DEV_PORT || process.env.DEFAULT_APP_PORT || fallbackPort
+    );
     return Number.isFinite(devPort) && devPort > 0 ? devPort : 3000;
   }
   const envPort = Number(process.env.PORT || 3000);

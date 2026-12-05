@@ -29,13 +29,15 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { GroceryProduct, SupermarketId } from '../types/home';
+import { GroceryPlacePrice, GroceryProduct, SupermarketId } from '../types/home';
 import {
+  getGroceryPlacePrices,
   GROCERY_CATEGORIES,
   GroceryShoppingListCloudState,
   mergeGroceryStatMaps,
   normalizeGroceryCategory,
   QuickGroceryItem,
+  sanitizeGroceryPlacePrices,
   sanitizeGroceryStatMap,
   sanitizeQuickGroceryItems,
   sanitizeShoppingListIds,
@@ -95,7 +97,28 @@ export interface GroceryUndoBanner {
   actionId: string;
   label: string;
   entries: RecentRemovedGroceryEntry[];
+  expiresAt: number;
 }
+
+export const UndoCountdownSeconds: React.FC<{
+  expiresAt: number;
+  className?: string;
+}> = ({ expiresAt, className = '' }) => {
+  const getSeconds = () =>
+    Math.max(1, Math.ceil(Math.max(0, expiresAt - Date.now()) / 1000));
+  const [secondsLeft, setSecondsLeft] = useState<number>(getSeconds);
+
+  useEffect(() => {
+    setSecondsLeft(getSeconds());
+    const timer = window.setInterval(() => {
+      setSecondsLeft(getSeconds());
+    }, 150);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expiresAt]);
+
+  return <span className={className}>{secondsLeft}s</span>;
+};
 
 export interface GroceryRemoteAlert {
   id: string;
@@ -131,6 +154,8 @@ interface GroceryViewProps {
 const GROCERY_LOCAL_LIST_STORAGE_KEY = 'myhome_grocery_list_v1';
 const GROCERY_RECENT_REMOVED_KEY = 'myhome_grocery_recent_removed_v1';
 const MAX_RECENT_REMOVED = 15;
+const UNDO_BANNER_DURATION_MS = 7000;
+const BASE_NON_FOOD_PLACES = ['Mela Rossa', 'Action', 'Ikea'] as const;
 
 interface LocalShoppingListStorage extends GroceryShoppingListCloudState {
   seededFromLegacy?: boolean;
@@ -405,7 +430,7 @@ function inferGroceryCategory(rawName: string): string | null {
   return null;
 }
 
-interface BestSupermarketInfo {
+export interface BestSupermarketInfo {
   bestIds: SupermarketId[];
   minPrice: number | null;
   maxPrice: number | null;
@@ -414,12 +439,20 @@ interface BestSupermarketInfo {
   savingVsNextEur: number;
   savingVsNextPct: number;
   nextBestStoreId: SupermarketId | null;
+  nextBestLabel: string | null;
   nextBestPrice: number | null;
   isStrictWin: boolean;
   isTieWithAdvantage: boolean;
   isAllEqual: boolean;
   isSinglePrice: boolean;
   dealTier: number;
+  bestOverallLabel: string | null;
+  placeLabel: string | null;
+  placePrice: number | null;
+  placePrices: GroceryPlacePrice[];
+  winningPlaceLabels: string[];
+  placeWinsStrictly: boolean;
+  placeTiesBest: boolean;
 }
 
 function getStorePrice(item: GroceryProduct, storeId: SupermarketId): number | null {
@@ -433,11 +466,36 @@ function getStorePrice(item: GroceryProduct, storeId: SupermarketId): number | n
   }
 }
 
+function arePlacePriceListsEqual(
+  a?: GroceryPlacePrice[] | null,
+  b?: GroceryPlacePrice[] | null
+): boolean {
+  const listA = a ?? [];
+  const listB = b ?? [];
+  if (listA.length !== listB.length) return false;
+  return listA.every(
+    (entry, idx) => entry.place === listB[idx].place && entry.price === listB[idx].price
+  );
+}
+
 function getBestSupermarkets(item: GroceryProduct): BestSupermarketInfo {
-  const entries: { id: SupermarketId; price: number }[] = [];
-  if (item.priceIns !== null) entries.push({ id: 'ins', price: item.priceIns });
-  if (item.priceMd !== null) entries.push({ id: 'md', price: item.priceMd });
-  if (item.priceConad !== null) entries.push({ id: 'conad', price: item.priceConad });
+  type PriceCandidate =
+    | { kind: 'super'; id: SupermarketId; label: string; price: number }
+    | { kind: 'place'; label: string; price: number };
+
+  const entries: PriceCandidate[] = [];
+  if (item.priceIns !== null) entries.push({ kind: 'super', id: 'ins', label: "IN'S", price: item.priceIns });
+  if (item.priceMd !== null) entries.push({ kind: 'super', id: 'md', label: 'MD', price: item.priceMd });
+  if (item.priceConad !== null) entries.push({ kind: 'super', id: 'conad', label: 'CONAD', price: item.priceConad });
+
+  const placePrices = item.nonFood ? getGroceryPlacePrices(item) : [];
+  for (const pp of placePrices) {
+    entries.push({ kind: 'place', label: pp.place, price: pp.price });
+  }
+  const fallbackPlaceLabel = item.nonFood
+    ? placePrices[0]?.place || item.buyPlace?.trim() || 'Dove capita'
+    : null;
+  const fallbackPlacePrice = placePrices[0]?.price ?? null;
 
   const pricedCount = entries.length;
   if (pricedCount === 0) {
@@ -450,20 +508,39 @@ function getBestSupermarkets(item: GroceryProduct): BestSupermarketInfo {
       savingVsNextEur: 0,
       savingVsNextPct: 0,
       nextBestStoreId: null,
+      nextBestLabel: null,
       nextBestPrice: null,
       isStrictWin: false,
       isTieWithAdvantage: false,
       isAllEqual: false,
       isSinglePrice: false,
       dealTier: 0,
+      bestOverallLabel: null,
+      placeLabel: fallbackPlaceLabel,
+      placePrice: fallbackPlacePrice,
+      placePrices,
+      winningPlaceLabels: [],
+      placeWinsStrictly: false,
+      placeTiesBest: false,
     };
   }
 
   const minPrice = Math.min(...entries.map((e) => e.price));
   const maxPrice = Math.max(...entries.map((e) => e.price));
-  const bestIds = entries.filter((e) => e.price === minPrice).map((e) => e.id);
+  const winners = entries.filter((e) => e.price === minPrice);
+  const bestIds = winners
+    .filter((e): e is Extract<PriceCandidate, { kind: 'super' }> => e.kind === 'super')
+    .map((e) => e.id);
+  const winningPlaceLabels = winners
+    .filter((e): e is Extract<PriceCandidate, { kind: 'place' }> => e.kind === 'place')
+    .map((e) => e.label);
+  const placeIsWinner = winningPlaceLabels.length > 0;
+  const placeWinsStrictly = placeIsWinner && winners.length === 1;
+  const placeTiesBest = placeIsWinner && winners.length > 1;
+  const bestOverallLabel = winners.map((w) => w.label).join('/');
+
   const competitors = entries
-    .filter((e) => !bestIds.includes(e.id))
+    .filter((e) => e.price > minPrice)
     .sort((a, b) => a.price - b.price);
   const nextBest = competitors[0] ?? null;
 
@@ -478,9 +555,9 @@ function getBestSupermarkets(item: GroceryProduct): BestSupermarketInfo {
       : 0;
 
   const isSinglePrice = pricedCount === 1;
-  const isStrictWin = pricedCount >= 2 && bestIds.length === 1 && savingVsNextEur > 0;
+  const isStrictWin = pricedCount >= 2 && winners.length === 1 && savingVsNextEur > 0;
   const isTieWithAdvantage =
-    pricedCount >= 2 && bestIds.length > 1 && competitors.length > 0 && savingVsNextEur > 0;
+    pricedCount >= 2 && winners.length > 1 && competitors.length > 0 && savingVsNextEur > 0;
   const isAllEqual = pricedCount >= 2 && competitors.length === 0;
 
   // Tier used for in-store ranking: verified sole cheapest > tie beating 3rd store > equal price > uncompared single price
@@ -494,13 +571,21 @@ function getBestSupermarkets(item: GroceryProduct): BestSupermarketInfo {
     savingEur,
     savingVsNextEur,
     savingVsNextPct,
-    nextBestStoreId: nextBest?.id ?? null,
-    nextBestPrice: nextBest?.price ?? null,
+    nextBestStoreId: nextBest?.kind === 'super' ? nextBest.id : null,
+    nextBestLabel: nextBest ? nextBest.label : null,
+    nextBestPrice: nextBest ? nextBest.price : null,
     isStrictWin,
     isTieWithAdvantage,
     isAllEqual,
     isSinglePrice,
     dealTier,
+    bestOverallLabel,
+    placeLabel: winningPlaceLabels[0] ?? fallbackPlaceLabel,
+    placePrice: fallbackPlacePrice,
+    placePrices,
+    winningPlaceLabels,
+    placeWinsStrictly,
+    placeTiesBest,
   };
 }
 
@@ -648,7 +733,7 @@ export function GroceryView({
   const [onlyShoppingList, setOnlyShoppingList] = useState(false);
   const [bestStoreFilter, setBestStoreFilter] = useState<'all' | SupermarketId>('all');
   const [priceFilter, setPriceFilter] = useState<GroceryPriceFilterMode>('all');
-  const [formFocusTarget, setFormFocusTarget] = useState<'notes' | 'price'>('notes');
+  const [formFocusTarget, setFormFocusTarget] = useState<'notes' | 'price' | 'place'>('notes');
 
   type SortKey = 'name' | 'category' | 'ins' | 'md' | 'conad' | 'saving';
   const [sort, setSort] = useState<SortState<SortKey>>(() => {
@@ -742,6 +827,9 @@ export function GroceryView({
   const [nonFood, setNonFood] = useState(false);
   const [nonFoodManuallyPicked, setNonFoodManuallyPicked] = useState(false);
   const [buyPlace, setBuyPlace] = useState('');
+  const [pricePlace, setPricePlace] = useState('');
+  const [placePricesList, setPlacePricesList] = useState<GroceryPlacePrice[]>([]);
+  const [customArticlePlaces, setCustomArticlePlaces] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
   const [photoLoading, setPhotoLoading] = useState(false);
@@ -756,6 +844,8 @@ export function GroceryView({
   const quickAddInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const notesInputRef = useRef<HTMLInputElement | null>(null);
+  const buyPlaceInputRef = useRef<HTMLInputElement | null>(null);
+  const pricePlaceInputRef = useRef<HTMLInputElement | null>(null);
   const priceInsInputRef = useRef<HTMLInputElement | null>(null);
   const priceMdInputRef = useRef<HTMLInputElement | null>(null);
   const priceConadInputRef = useRef<HTMLInputElement | null>(null);
@@ -870,10 +960,12 @@ export function GroceryView({
       return next;
     });
 
+    const expiresAt = Date.now() + UNDO_BANNER_DURATION_MS;
     setUndoBanner({
       actionId: `undo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       label,
       entries,
+      expiresAt,
     });
     if (undoTimerRef.current !== null) {
       window.clearTimeout(undoTimerRef.current);
@@ -881,7 +973,7 @@ export function GroceryView({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
       undoTimerRef.current = null;
-    }, 6500);
+    }, UNDO_BANNER_DURATION_MS);
   }
 
   function removeFromRecentRemoved(filterFn: (entry: RecentRemovedGroceryEntry) => boolean) {
@@ -1287,6 +1379,9 @@ export function GroceryView({
     setNonFood(false);
     setNonFoodManuallyPicked(false);
     setBuyPlace('');
+    setPricePlace('');
+    setPlacePricesList([]);
+    setCustomArticlePlaces([]);
     setNotes('');
     setPhotoDataUrl(undefined);
     setPhotoLoading(false);
@@ -1307,8 +1402,22 @@ export function GroceryView({
   }
 
   useEffect(() => {
-    if (!showForm || !editingId || readOnly) return;
+    if (!showForm || readOnly) return;
+    if (!editingId && formFocusTarget !== 'place' && formFocusTarget !== 'price') return;
     const focusTargetField = () => {
+      if (formFocusTarget === 'place' && buyPlaceInputRef.current) {
+        const el = buyPlaceInputRef.current;
+        try {
+          el.focus({ preventScroll: true });
+          const len = el.value.length;
+          el.setSelectionRange(len, len);
+          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
       if (formFocusTarget === 'price') {
         const candidates: Array<{ store: SupermarketId; empty: boolean; ref: React.RefObject<HTMLInputElement | null> }> = [
           { store: 'ins', empty: !priceIns.trim(), ref: priceInsInputRef },
@@ -1321,7 +1430,9 @@ export function GroceryView({
             : undefined;
         const targetRef =
           preferred?.ref.current ||
+          (nonFood && !pricePlace.trim() ? pricePlaceInputRef.current : null) ||
           candidates.find((c) => c.empty)?.ref.current ||
+          (nonFood ? pricePlaceInputRef.current : null) ||
           priceInsInputRef.current;
         if (targetRef) {
           try {
@@ -1375,8 +1486,8 @@ export function GroceryView({
     if (!item.photoDataUrl) return;
     const best = getBestSupermarkets(item);
     const bestLabel =
-      best.bestIds.length > 0 && best.minPrice !== null
-        ? `${best.bestIds.map((id) => SUPERMARKET_META[id].label).join('/')} ${formatPriceEur(best.minPrice)}`
+      best.bestOverallLabel && best.minPrice !== null
+        ? `${best.bestOverallLabel} ${formatPriceEur(best.minPrice)}`
         : null;
     setPhotoPreviewTarget({
       name: item.name,
@@ -1438,8 +1549,8 @@ export function GroceryView({
 
   function handleNameChange(nextName: string) {
     setName(nextName);
+    const guessed = !editingId ? inferGroceryCategory(nextName) : undefined;
     if (!editingId && !categoryManuallyPicked) {
-      const guessed = inferGroceryCategory(nextName);
       if (guessed) {
         setCategory(guessed);
         setCategoryAutoDetected(true);
@@ -1450,9 +1561,11 @@ export function GroceryView({
     }
     if (!editingId && !nonFoodManuallyPicked) {
       const nf = inferNonFoodDefaults(nextName);
-      if (nf.nonFood) {
+      if (nf.nonFood || guessed === 'Casa & Altro') {
         setNonFood(true);
-        setBuyPlace((prev) => prev || nf.defaultPlace);
+        if (nf.defaultPlace && nf.defaultPlace !== 'Dove capita') {
+          setBuyPlace((prev) => prev || nf.defaultPlace);
+        }
         setUnit((prev) => (prev === '1 kg' ? 'al pezzo' : prev));
       } else {
         setNonFood(false);
@@ -1470,29 +1583,39 @@ export function GroceryView({
 
   function openNewFormWithPrefill(prefillName: string, quickId?: string) {
     resetForm();
-    setFormFocusTarget('price');
     const quickSource = quickId
       ? localListRef.current.quickItems.find((q) => q.id === quickId)
       : undefined;
     if (quickId) setPromotingQuickId(quickId);
     const cleaned = formatGroceryProductName(prefillName);
+    const guessedCat = cleaned ? inferGroceryCategory(cleaned) : null;
+    const inferredNf = cleaned ? inferNonFoodDefaults(cleaned) : { nonFood: false, defaultPlace: 'Dove capita' };
+    const isNonFoodTarget =
+      Boolean(quickSource?.nonFood) || inferredNf.nonFood || guessedCat === 'Casa & Altro';
     if (cleaned) {
       handleNameChange(cleaned);
     }
     if (quickSource?.nonFood) {
       setNonFood(true);
-      setBuyPlace(quickSource.buyPlace || 'Dove capita');
+      setBuyPlace(quickSource.buyPlace === 'Dove capita' ? '' : quickSource.buyPlace || '');
       setUnit('al pezzo');
     }
+    setFormFocusTarget(isNonFoodTarget ? 'place' : 'price');
     setFormPlayEnterAnim(true);
     setShowForm(true);
   }
 
   function openEditForm(item: GroceryProduct, options?: { focusMissingPrice?: boolean }) {
+    const normalizedCat = normalizeGroceryCategory(item.category);
+    const hasSupermarketPrices =
+      item.priceIns !== null || item.priceMd !== null || item.priceConad !== null;
+    const defaultNonFood =
+      Boolean(item.nonFood) || (normalizedCat === 'Casa & Altro' && !hasSupermarketPrices);
+
     setEditingId(item.id);
     setPromotingQuickId(null);
     setName(item.name);
-    setCategory(normalizeGroceryCategory(item.category));
+    setCategory(normalizedCat);
     setCategoryManuallyPicked(true);
     setCategoryAutoDetected(false);
     setUnit(
@@ -1506,9 +1629,38 @@ export function GroceryView({
     setPriceMd(item.priceMd !== null ? item.priceMd.toFixed(2).replace('.', ',') : '');
     setPriceConad(item.priceConad !== null ? item.priceConad.toFixed(2).replace('.', ',') : '');
     setInShoppingList(item.inShoppingList);
-    setNonFood(Boolean(item.nonFood));
-    setNonFoodManuallyPicked(true);
-    setBuyPlace(item.buyPlace || '');
+    setNonFood(defaultNonFood);
+    setNonFoodManuallyPicked(Boolean(item.nonFood));
+    const existingPlacePrices = getGroceryPlacePrices(item);
+    setPlacePricesList(existingPlacePrices);
+    const basePlaceSet = new Set(BASE_NON_FOOD_PLACES.map((p) => p.toLowerCase()));
+    const extraPlacesSeen = new Set<string>();
+    const initialCustomPlaces: string[] = [];
+    for (const candidate of [
+      ...existingPlacePrices.map((pp) => pp.place),
+      ...(item.buyPlace ? [item.buyPlace] : []),
+    ]) {
+      const clean = candidate.trim();
+      const key = clean.toLowerCase();
+      if (!clean || key === 'dove capita' || basePlaceSet.has(key) || extraPlacesSeen.has(key)) {
+        continue;
+      }
+      extraPlacesSeen.add(key);
+      initialCustomPlaces.push(clean);
+    }
+    setCustomArticlePlaces(initialCustomPlaces);
+    const hasNamedSinglePlace = Boolean(item.buyPlace && item.buyPlace !== 'Dove capita');
+    if (existingPlacePrices.length > 0) {
+      setBuyPlace('');
+      setPricePlace('');
+    } else {
+      setBuyPlace(item.buyPlace === 'Dove capita' ? '' : item.buyPlace || '');
+      setPricePlace(
+        item.pricePlace !== null && item.pricePlace !== undefined
+          ? item.pricePlace.toFixed(2).replace('.', ',')
+          : ''
+      );
+    }
     setNotes(item.notes || '');
     setPhotoDataUrl(item.photoDataUrl);
     setPhotoLoading(false);
@@ -1516,7 +1668,13 @@ export function GroceryView({
     if (photoInputRef.current) {
       photoInputRef.current.value = '';
     }
-    setFormFocusTarget(options?.focusMissingPrice ? 'price' : 'notes');
+    if (defaultNonFood) {
+      const focusPriceDirectly =
+        Boolean(options?.focusMissingPrice) && existingPlacePrices.length === 0 && hasNamedSinglePlace;
+      setFormFocusTarget(focusPriceDirectly ? 'price' : 'place');
+    } else {
+      setFormFocusTarget(options?.focusMissingPrice ? 'price' : 'notes');
+    }
     setFormPlayEnterAnim(true);
     setShowForm(true);
   }
@@ -1537,6 +1695,59 @@ export function GroceryView({
     }
   }
 
+  function sanitizePlaceName(raw: string): string {
+    return raw.replace(/[|:;=]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  }
+
+  function registerCustomPlaceForArticle(rawPlace: string): string {
+    const cleaned = sanitizePlaceName(rawPlace);
+    if (!cleaned || cleaned.toLowerCase() === 'dove capita') return cleaned;
+    const isBase = BASE_NON_FOOD_PLACES.some(
+      (p) => p.toLowerCase() === cleaned.toLowerCase()
+    );
+    if (!isBase) {
+      setCustomArticlePlaces((prev) =>
+        prev.some((p) => p.toLowerCase() === cleaned.toLowerCase()) ? prev : [...prev, cleaned]
+      );
+    }
+    return cleaned;
+  }
+
+  function upsertActivePlacePrice() {
+    const parsed = parseOptionalPrice(pricePlace);
+    if (parsed === null) {
+      pricePlaceInputRef.current?.focus();
+      return;
+    }
+    const cleaned = registerCustomPlaceForArticle(buyPlace) || 'Dove capita';
+    setPlacePricesList((prev) =>
+      sanitizeGroceryPlacePrices([...prev, { place: cleaned, price: parsed }])
+    );
+    setBuyPlace('');
+    setPricePlace('');
+    triggerHaptic('light');
+  }
+
+  function editSavedPlacePrice(entry: GroceryPlacePrice) {
+    registerCustomPlaceForArticle(entry.place);
+    setBuyPlace(entry.place);
+    setPricePlace(entry.price.toFixed(2).replace('.', ','));
+    window.requestAnimationFrame(() => {
+      pricePlaceInputRef.current?.focus();
+      pricePlaceInputRef.current?.select();
+    });
+  }
+
+  function removeSavedPlacePrice(placeToRemove: string) {
+    setPlacePricesList((prev) =>
+      prev.filter((p) => p.place.toLowerCase() !== placeToRemove.toLowerCase())
+    );
+    if (buyPlace.trim().toLowerCase() === placeToRemove.toLowerCase()) {
+      setBuyPlace('');
+      setPricePlace('');
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || photoLoading) return;
@@ -1546,7 +1757,20 @@ export function GroceryView({
       const finalCategory = categoryManuallyPicked
         ? category.trim() || inferred || 'Dispensa'
         : inferred || category.trim() || 'Dispensa';
-      const cleanedPlace = buyPlace.replace(/[|:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+      const cleanedPlace = sanitizePlaceName(buyPlace);
+      const parsedActivePricePlace = nonFood ? parseOptionalPrice(pricePlace) : null;
+      const nextPlacePrices = nonFood
+        ? sanitizeGroceryPlacePrices([
+            ...placePricesList,
+            ...(parsedActivePricePlace !== null
+              ? [{ place: cleanedPlace || 'Dove capita', price: parsedActivePricePlace }]
+              : []),
+          ])
+        : [];
+      const nextPrimaryPlace = nonFood
+        ? nextPlacePrices[0]?.place || cleanedPlace || 'Dove capita'
+        : cleanedPlace || undefined;
+      const nextPrimaryPricePlace = nonFood ? (nextPlacePrices[0]?.price ?? null) : null;
       const nextCatalogPayload: Omit<GroceryProduct, 'id'> = {
         name: formatGroceryProductName(name),
         category: finalCategory,
@@ -1559,7 +1783,9 @@ export function GroceryView({
           ? (products.find((p) => p.id === editingId)?.inShoppingList ?? false)
           : false,
         nonFood: nonFood || undefined,
-        buyPlace: nonFood ? cleanedPlace || 'Dove capita' : cleanedPlace || undefined,
+        buyPlace: nextPrimaryPlace,
+        pricePlace: nextPrimaryPricePlace,
+        placePrices: nextPlacePrices.length > 0 ? nextPlacePrices : undefined,
         notes: notes.trim().slice(0, 240) || undefined,
         photoDataUrl: photoDataUrl || undefined,
       };
@@ -1576,6 +1802,8 @@ export function GroceryView({
           prevRaw.priceConad !== nextCatalogPayload.priceConad ||
           Boolean(prevRaw.nonFood) !== Boolean(nextCatalogPayload.nonFood) ||
           (prevRaw.buyPlace || '') !== (nextCatalogPayload.buyPlace || '') ||
+          (prevRaw.pricePlace ?? null) !== (nextCatalogPayload.pricePlace ?? null) ||
+          !arePlacePriceListsEqual(prevRaw.placePrices, nextCatalogPayload.placePrices) ||
           (prevRaw.notes || '') !== (nextCatalogPayload.notes || '') ||
           (prevRaw.photoDataUrl || '') !== (nextCatalogPayload.photoDataUrl || '');
 
@@ -1590,7 +1818,7 @@ export function GroceryView({
             removeFromRecentRemoved((r) => r.productId !== editingId);
           } else {
             recordLocalEvent('removed', [nextCatalogPayload.name]);
-            pushRemovedEntries(`${nextCatalogPayload.name} tolto`, [
+            pushRemovedEntries(`${nextCatalogPayload.name} tolto dalla lista`, [
               {
                 entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                 kind: 'catalog',
@@ -1655,7 +1883,7 @@ export function GroceryView({
         wasSessionAdded = true;
       }
       recordLocalEvent('removed', [item.name]);
-      pushRemovedEntries(`${item.name} tolto`, [
+      pushRemovedEntries(`${item.name} tolto dalla lista`, [
         {
           entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           kind: 'catalog',
@@ -1791,7 +2019,7 @@ export function GroceryView({
     const target = localListRef.current.quickItems.find((q) => q.id === quickId);
     if (target) {
       recordLocalEvent('removed', [target.name]);
-      pushRemovedEntries(`${target.name} tolto`, [
+      pushRemovedEntries(`${target.name} tolto dalla lista`, [
         {
           entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           kind: 'quick',
@@ -1891,7 +2119,7 @@ export function GroceryView({
     if (removedBatch.length > 0) {
       pushRemovedEntries(
         removedBatch.length === 1
-          ? `${removedBatch[0].name} tolto`
+          ? `${removedBatch[0].name} tolto dalla lista`
           : `Lista svuotata (${removedBatch.length})`,
         removedBatch
       );
@@ -2070,8 +2298,8 @@ export function GroceryView({
       const customUnit = formatCustomUnit(item.unit);
       const unitSuffix = customUnit ? ` (${customUnit})` : '';
       const bestText =
-        best.bestIds.length > 0 && best.minPrice !== null
-          ? ` — ${best.bestIds.map((id) => SUPERMARKET_META[id].label).join('/')} ${best.minPrice.toFixed(2).replace('.', ',')} €`
+        best.bestOverallLabel && best.minPrice !== null
+          ? ` — ${best.bestOverallLabel} ${best.minPrice.toFixed(2).replace('.', ',')} €`
           : '';
       return `- ${item.name}${unitSuffix}${bestText}`;
     });
@@ -2233,7 +2461,7 @@ export function GroceryView({
             listStrictWinCount++;
             listSavingVsNextTotal += best.savingVsNextEur;
           }
-        } else if (best.bestIds.length > 0) {
+        } else if (best.minPrice !== null) {
           listCheaperElsewhereCount++;
         }
       }
@@ -2684,7 +2912,7 @@ export function GroceryView({
       )}
 
       {!readOnly && (undoBanner || recentRemoved.length > 0) && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           {undoBanner ? (
             <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
               <RotateCcw className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -2692,9 +2920,13 @@ export function GroceryView({
               <button
                 type="button"
                 onClick={undoLastRemoval}
-                className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold transition-colors"
+                className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold transition-colors inline-flex items-center gap-1.5"
               >
-                Annulla
+                <span>Annulla</span>
+                <UndoCountdownSeconds
+                  expiresAt={undoBanner.expiresAt}
+                  className="px-1.5 py-0.5 rounded bg-slate-950/15 font-mono tabular-nums text-[11px] leading-none"
+                />
               </button>
             </div>
           ) : (
@@ -2724,6 +2956,14 @@ export function GroceryView({
               >
                 Pulisci
               </button>
+            </div>
+          )}
+          {undoBanner && (
+            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber-400/20 pointer-events-none">
+              <div
+                key={undoBanner.actionId}
+                className="h-full w-full bg-amber-500 animate-undo-countdown-bar"
+              />
             </div>
           )}
         </div>
@@ -2922,10 +3162,18 @@ export function GroceryView({
               {quickMatches.matches.map((match) => {
                 const best = getBestSupermarkets(match);
                 const customUnit = formatCustomUnit(match.unit);
+                const winningPlaceKeys = new Set(
+                  best.winningPlaceLabels.map((label) => label.toLowerCase())
+                );
+                const extraPlaceHints = best.placePrices
+                  .filter((pp) => !winningPlaceKeys.has(pp.place.toLowerCase()))
+                  .map((pp) => `${pp.place} ${formatPriceEur(pp.price)}`);
                 const bestLabel =
-                  best.bestIds.length > 0 && best.minPrice !== null
-                    ? `${best.bestIds.map((id) => SUPERMARKET_META[id].label).join('/')} · ${formatPriceEur(best.minPrice)}`
-                    : null;
+                  best.bestOverallLabel && best.minPrice !== null
+                    ? `${best.bestOverallLabel} · ${formatPriceEur(best.minPrice)}${extraPlaceHints.length > 0 ? ` (${extraPlaceHints.join(', ')})` : ''}`
+                    : match.nonFood
+                      ? match.buyPlace || 'Dove capita'
+                      : null;
                 return (
                   <button
                     key={match.id}
@@ -3083,9 +3331,11 @@ export function GroceryView({
                   {offListCatalogItems.map((item) => {
                     const best = getBestSupermarkets(item);
                     const bestText =
-                      best.bestIds.length > 0 && best.minPrice !== null
-                        ? `${best.bestIds.map((id) => SUPERMARKET_META[id].label).join('/')} ${formatPriceEur(best.minPrice)}`
-                        : item.category;
+                      best.bestOverallLabel && best.minPrice !== null
+                        ? `${best.bestOverallLabel} ${formatPriceEur(best.minPrice)}`
+                        : item.nonFood
+                          ? item.buyPlace || 'Dove capita'
+                          : item.category;
                     return (
                       <button
                         key={item.id}
@@ -3346,7 +3596,7 @@ export function GroceryView({
                   ? `Senza prezzo ${SUPERMARKET_META[bestStoreFilter].label} (${missingAnyPricesCount})`
                   : `Prezzi incompleti (${missingAnyPricesCount})`}
               </option>
-              <option value="non_food">Non alimentari / Dove capita ({nonFoodCount})</option>
+              <option value="non_food">Altri negozi ({nonFoodCount})</option>
             </select>
 
             <select
@@ -3738,11 +3988,34 @@ export function GroceryView({
                                     ({formatCustomUnit(item.unit)})
                                   </span>
                                 )}
-                                {item.nonFood && (
-                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                                    {item.buyPlace || 'Dove capita'}
-                                  </span>
-                                )}
+                                {item.nonFood &&
+                                  (best.placePrices.length > 0 ? (
+                                    best.placePrices.map((pp) => {
+                                      const isCheapestPlace =
+                                        best.minPrice !== null && pp.price === best.minPrice;
+                                      return (
+                                        <span
+                                          key={pp.place}
+                                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                            isCheapestPlace
+                                              ? 'bg-emerald-50/90 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/40'
+                                              : 'bg-indigo-50/85 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-200 border-indigo-200/80 dark:border-indigo-500/35'
+                                          }`}
+                                        >
+                                          {pp.place} · {formatPriceEur(pp.price)}
+                                          {isPieceUnit(item.unit)
+                                            ? '/pz'
+                                            : isDefaultKgUnit(item.unit)
+                                              ? '/kg'
+                                              : `/${item.unit}`}
+                                        </span>
+                                      );
+                                    })
+                                  ) : (
+                                    <span className="px-1.5 py-0.5 rounded bg-indigo-50/85 dark:bg-indigo-500/15 text-[10px] font-semibold text-indigo-700 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-500/35">
+                                      {item.buyPlace || 'Dove capita'}
+                                    </span>
+                                  ))}
                               </div>
                               {item.notes && (
                                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -3759,34 +4032,48 @@ export function GroceryView({
                         {renderPriceCell('md', item.priceMd)}
                         {renderPriceCell('conad', item.priceConad)}
                         <td className="px-3 py-2.5 whitespace-nowrap">
-                          {best.bestIds.length > 0 ? (
+                          {best.minPrice !== null && (best.bestIds.length > 0 || best.bestOverallLabel) ? (
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {bestStoreFilter === 'all' &&
-                                best.bestIds.map((id) => (
-                                  <span
-                                    key={id}
-                                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${SUPERMARKET_META[id].badgeClass}`}
-                                  >
-                                    {SUPERMARKET_META[id].label}
-                                  </span>
-                                ))}
-                              {best.isStrictWin && best.nextBestStoreId ? (
+                              {(bestStoreFilter === 'all' || !best.bestIds.includes(bestStoreFilter)) && (
+                                <>
+                                  {best.bestIds.map((id) => (
+                                    <span
+                                      key={id}
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${SUPERMARKET_META[id].badgeClass}`}
+                                    >
+                                      {SUPERMARKET_META[id].label}
+                                    </span>
+                                  ))}
+                                  {best.winningPlaceLabels.map((pLabel) => (
+                                    <span
+                                      key={pLabel}
+                                      className="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-200 border-indigo-200 dark:border-indigo-500/35"
+                                    >
+                                      {pLabel}
+                                    </span>
+                                  ))}
+                                </>
+                              )}
+                              {best.isStrictWin && best.nextBestLabel ? (
                                 <span className="text-[11px] font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
-                                  -{formatPriceEur(best.savingVsNextEur)} (-{best.savingVsNextPct}%) vs{' '}
-                                  {SUPERMARKET_META[best.nextBestStoreId].label}
+                                  {best.placeWinsStrictly ? `${formatPriceEur(best.minPrice)} · ` : ''}-
+                                  {formatPriceEur(best.savingVsNextEur)} (-{best.savingVsNextPct}%) vs{' '}
+                                  {best.nextBestLabel}
                                 </span>
-                              ) : best.isTieWithAdvantage && best.nextBestStoreId ? (
+                              ) : best.isTieWithAdvantage && best.nextBestLabel ? (
                                 <span className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
                                   Pari · -{formatPriceEur(best.savingVsNextEur)} vs{' '}
-                                  {SUPERMARKET_META[best.nextBestStoreId].label}
+                                  {best.nextBestLabel}
                                 </span>
                               ) : best.isAllEqual ? (
                                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                  Prezzo identico
+                                  Prezzo identico ({formatPriceEur(best.minPrice)})
                                 </span>
                               ) : (
-                                <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                                  Solo 1 prezzo
+                                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                                  {best.placeWinsStrictly
+                                    ? formatPriceEur(best.minPrice)
+                                    : 'Solo 1 prezzo'}
                                 </span>
                               )}
                             </div>
@@ -3966,9 +4253,23 @@ export function GroceryView({
                   <select
                     value={category}
                     onChange={(e) => {
-                      setCategory(e.target.value);
+                      const nextCat = e.target.value;
+                      setCategory(nextCat);
                       setCategoryManuallyPicked(true);
                       setCategoryAutoDetected(false);
+                      if (
+                        nextCat === 'Casa & Altro' &&
+                        !nonFood &&
+                        !priceIns.trim() &&
+                        !priceMd.trim() &&
+                        !priceConad.trim()
+                      ) {
+                        setNonFood(true);
+                        setUnit((prev) => (prev === '1 kg' ? 'al pezzo' : prev));
+                        window.requestAnimationFrame(() => {
+                          buyPlaceInputRef.current?.focus();
+                        });
+                      }
                     }}
                     className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
                   >
@@ -4044,8 +4345,10 @@ export function GroceryView({
                     onClick={() => {
                       setNonFood(true);
                       setNonFoodManuallyPicked(true);
-                      setBuyPlace((prev) => prev || 'Dove capita');
                       setUnit((prev) => (prev === '1 kg' ? 'al pezzo' : prev));
+                      window.requestAnimationFrame(() => {
+                        buyPlaceInputRef.current?.focus();
+                      });
                     }}
                     aria-pressed={nonFood}
                     className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition-colors ${
@@ -4054,48 +4357,176 @@ export function GroceryView({
                         : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800'
                     }`}
                   >
-                    Non alim. / Dove capita
+                    Altro negozio
                   </button>
                 </div>
 
                 {nonFood && (
-                  <div className="space-y-2 pt-1">
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          'Dove capita',
-                          'Ferramenta / Brico',
-                          'Amazon',
-                          'Tigotà',
-                          'Action',
-                          'Farmacia',
-                        ] as const
-                      ).map((place) => {
-                        const active = (buyPlace || 'Dove capita') === place;
-                        return (
-                          <button
-                            key={place}
-                            type="button"
-                            onClick={() => setBuyPlace(place)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                              active
-                                ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
-                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
-                            }`}
-                          >
-                            {place}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <input
-                      type="text"
-                      maxLength={40}
-                      value={buyPlace}
-                      onChange={(e) => setBuyPlace(e.target.value)}
-                      placeholder="Oppure scrivi negozio (es. IKEA, Decathlon, MD)..."
-                      className="w-full min-h-[40px] sm:min-h-0 px-3 py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-                    />
+                  <div className="space-y-2.5 pt-1">
+                    {placePricesList.length > 0 && (
+                      <div className="space-y-1.5 rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-950/30 p-2.5">
+                        <div className="text-[11px] font-semibold text-indigo-800 dark:text-indigo-200">
+                          Prezzi salvati per negozio (clicca per modificare)
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {placePricesList.map((entry, idx) => {
+                            const isActiveEditing =
+                              buyPlace.trim().toLowerCase() === entry.place.toLowerCase();
+                            const isBestSaved = idx === 0 && placePricesList.length >= 2;
+                            return (
+                              <div
+                                key={entry.place}
+                                className={`inline-flex items-center rounded-lg border text-[11px] font-semibold overflow-hidden transition-colors ${
+                                  isActiveEditing
+                                    ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-400'
+                                    : isBestSaved
+                                      ? 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40'
+                                      : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-indigo-200 dark:border-indigo-500/40'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => editSavedPlacePrice(entry)}
+                                  className="px-2.5 py-1 inline-flex items-center gap-1.5"
+                                >
+                                  <span>{entry.place}</span>
+                                  <span className="font-mono tabular-nums">
+                                    {formatPriceEur(entry.price)}/
+                                    {isPieceUnit(unit) ? 'pz' : isDefaultKgUnit(unit) ? 'kg' : unit}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeSavedPlacePrice(entry.place)}
+                                  aria-label={`Rimuovi prezzo da ${entry.place}`}
+                                  className="px-1.5 py-1 border-l border-current/15 opacity-75 hover:opacity-100"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    {(() => {
+                      const seenPlaceKeys = new Set<string>(
+                        BASE_NON_FOOD_PLACES.map((p) => p.toLowerCase())
+                      );
+                      const articleExtraPlaces: string[] = [];
+                      for (const candidate of [
+                        ...customArticlePlaces,
+                        ...placePricesList.map((pp) => pp.place),
+                      ]) {
+                        const clean = candidate.trim();
+                        const key = clean.toLowerCase();
+                        if (!clean || key === 'dove capita' || seenPlaceKeys.has(key)) continue;
+                        seenPlaceKeys.add(key);
+                        articleExtraPlaces.push(clean);
+                      }
+                      const articlePlaceOptions = [...BASE_NON_FOOD_PLACES, ...articleExtraPlaces];
+                      const trimmedPlace = buyPlace.trim();
+                      const activePlaceLabel = trimmedPlace || 'Dove capita';
+                      const activeHasSavedPrice = placePricesList.some(
+                        (p) => p.place.toLowerCase() === activePlaceLabel.toLowerCase()
+                      );
+
+                      return (
+                        <>
+                          <div className="flex flex-wrap gap-1.5">
+                            {articlePlaceOptions.map((place) => {
+                              const active = trimmedPlace.toLowerCase() === place.toLowerCase();
+                              return (
+                                <button
+                                  key={place}
+                                  type="button"
+                                  onClick={() => {
+                                    const prevWasSaved = placePricesList.some(
+                                      (p) => p.place.toLowerCase() === trimmedPlace.toLowerCase()
+                                    );
+                                    const existingMatch = placePricesList.find(
+                                      (p) => p.place.toLowerCase() === place.toLowerCase()
+                                    );
+                                    setBuyPlace(place);
+                                    if (existingMatch) {
+                                      setPricePlace(existingMatch.price.toFixed(2).replace('.', ','));
+                                    } else if (prevWasSaved) {
+                                      setPricePlace('');
+                                    }
+                                  }}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                    active
+                                      ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                                  }`}
+                                >
+                                  {place}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <input
+                            ref={buyPlaceInputRef}
+                            type="text"
+                            maxLength={40}
+                            value={buyPlace}
+                            onChange={(e) => setBuyPlace(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const cleaned = registerCustomPlaceForArticle(buyPlace);
+                                if (cleaned) {
+                                  setBuyPlace(cleaned);
+                                }
+                                pricePlaceInputRef.current?.focus();
+                              }
+                            }}
+                            placeholder="Oppure scrivi negozio (es. Farmacia)..."
+                            className="w-full min-h-[40px] sm:min-h-0 px-3 py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                          />
+
+                          <div className="space-y-1">
+                            <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                              {trimmedPlace
+                                ? placePricesList.length > 0
+                                  ? `Aggiungi o aggiorna prezzo da ${trimmedPlace} (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit})`
+                                  : `Prezzo da ${trimmedPlace} (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — opzionale`
+                                : `Prezzo (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — opzionale`}
+                            </span>
+                            <div className="flex items-stretch gap-1.5">
+                              <div className="relative flex-1 min-w-0">
+                                <input
+                                  ref={pricePlaceInputRef}
+                                  type="text"
+                                  inputMode="decimal"
+                                  placeholder="Es. 3,50"
+                                  value={pricePlace}
+                                  onChange={(e) => setPricePlace(e.target.value)}
+                                  className="w-full min-h-[42px] sm:min-h-0 px-3 py-1.5 pr-12 text-base sm:text-xs bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-500/40 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                                />
+                                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-400 dark:text-slate-500">
+                                  €/{isPieceUnit(unit) ? 'pz' : isDefaultKgUnit(unit) ? 'kg' : unit}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={upsertActivePlacePrice}
+                                disabled={parseOptionalPrice(pricePlace) === null}
+                                className="shrink-0 min-h-[42px] sm:min-h-0 px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold inline-flex items-center gap-1 bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-45 disabled:pointer-events-none dark:bg-indigo-500 dark:hover:bg-indigo-400 transition-colors"
+                              >
+                                <Plus className="w-3.5 h-3.5 shrink-0" />
+                                <span>{activeHasSavedPrice ? 'Aggiorna' : 'Aggiungi'}</span>
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Puoi salvare più negozi sullo stesso prodotto (es. Mela Rossa 3,50 € e Action 2,80 €).
+                            </p>
+                          </div>
+                        </>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
@@ -4104,7 +4535,7 @@ export function GroceryView({
               <div className="space-y-1.5">
                 <div className="text-slate-600 dark:text-slate-400 font-medium">
                   {nonFood
-                    ? `Prezzi supermercato opzionali (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — es. se li trovi da MD`
+                    ? `Confronto opzionale supermercati (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — es. se lo trovi anche da IN'S/MD/CONAD`
                     : `Prezzi (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — lascia vuoto se assente`}
                 </div>
                 <div className="grid grid-cols-3 gap-2">
