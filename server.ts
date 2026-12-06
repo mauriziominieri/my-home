@@ -8188,6 +8188,241 @@ async function startServer() {
     });
   });
 
+  type ServerSpesaAction = 'added' | 'removed' | 'created' | 'edited' | 'deleted' | 'cleared';
+  interface ServerSpesaEvent {
+    actorName: string;
+    action: ServerSpesaAction;
+    items: string[];
+    totalCount?: number;
+    secondaryAction?: Exclude<ServerSpesaAction, 'cleared'>;
+    secondaryItems?: string[];
+    secondaryTotalCount?: number;
+  }
+
+  interface SpesaEndpointPushBucket {
+    sub: { endpoint: string; keys: { p256dh: string; auth: string } };
+    lastSentAt: number;
+    pendingTitle: string;
+    pendingTag: string;
+    pendingEvents: ServerSpesaEvent[];
+    pendingBodies: string[];
+    timer: NodeJS.Timeout | null;
+  }
+
+  const SPESA_PUSH_SERVER_COOLDOWN_MS = 60_000;
+  const spesaPushBuckets = new Map<string, SpesaEndpointPushBucket>();
+
+  function sanitizeServerSpesaEvent(raw: unknown): ServerSpesaEvent | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const obj = raw as Record<string, unknown>;
+    const validActions = new Set<ServerSpesaAction>([
+      'added',
+      'removed',
+      'created',
+      'edited',
+      'deleted',
+      'cleared',
+    ]);
+    const action = typeof obj.action === 'string' ? (obj.action as ServerSpesaAction) : null;
+    if (!action || !validActions.has(action)) return null;
+    const actorName =
+      typeof obj.actorName === 'string' && obj.actorName.trim()
+        ? obj.actorName.trim().slice(0, 40)
+        : 'Dispositivo';
+    const items = Array.isArray(obj.items)
+      ? obj.items
+          .filter((x): x is string => typeof x === 'string')
+          .map((x) => x.trim().slice(0, 40))
+          .filter(Boolean)
+          .slice(0, 15)
+      : [];
+    const totalCount =
+      typeof obj.totalCount === 'number' && Number.isFinite(obj.totalCount) && obj.totalCount > 0
+        ? Math.round(obj.totalCount)
+        : undefined;
+    const secActionRaw =
+      typeof obj.secondaryAction === 'string' ? (obj.secondaryAction as ServerSpesaAction) : null;
+    const secondaryAction =
+      secActionRaw && secActionRaw !== 'cleared' && validActions.has(secActionRaw)
+        ? secActionRaw
+        : undefined;
+    const secondaryItems = Array.isArray(obj.secondaryItems)
+      ? obj.secondaryItems
+          .filter((x): x is string => typeof x === 'string')
+          .map((x) => x.trim().slice(0, 40))
+          .filter(Boolean)
+          .slice(0, 15)
+      : undefined;
+    const secondaryTotalCount =
+      typeof obj.secondaryTotalCount === 'number' &&
+      Number.isFinite(obj.secondaryTotalCount) &&
+      obj.secondaryTotalCount > 0
+        ? Math.round(obj.secondaryTotalCount)
+        : undefined;
+    return {
+      actorName,
+      action,
+      items,
+      ...(totalCount !== undefined ? { totalCount } : {}),
+      ...(secondaryAction ? { secondaryAction } : {}),
+      ...(secondaryItems && secondaryItems.length > 0 ? { secondaryItems } : {}),
+      ...(secondaryTotalCount !== undefined ? { secondaryTotalCount } : {}),
+    };
+  }
+
+  function formatServerSpesaItems(items: string[], totalCount?: number): string {
+    if (items.length === 0) return '';
+    const effectiveTotal = Math.max(items.length, totalCount ?? 0);
+    if (effectiveTotal <= 2) return items.join(', ');
+    return `${items.slice(0, 2).join(', ')} (+${effectiveTotal - 2})`;
+  }
+
+  function formatServerSpesaClause(
+    action: Exclude<ServerSpesaAction, 'cleared'>,
+    items: string[],
+    totalCount?: number
+  ): string {
+    const itemsText = formatServerSpesaItems(items, totalCount);
+    switch (action) {
+      case 'added':
+        return itemsText
+          ? `ha aggiunto ${itemsText} alla spesa`
+          : 'ha aggiunto articoli alla spesa';
+      case 'removed':
+        return itemsText
+          ? `ha tolto ${itemsText} dalla spesa`
+          : 'ha tolto articoli dalla spesa';
+      case 'created':
+        return itemsText
+          ? `ha creato "${itemsText}" nel catalogo`
+          : 'ha aggiunto un nuovo prodotto';
+      case 'edited':
+        return itemsText
+          ? `ha modificato ${itemsText}`
+          : 'ha modificato un prodotto';
+      case 'deleted':
+        return itemsText
+          ? `ha eliminato ${itemsText} dal catalogo`
+          : 'ha eliminato un prodotto';
+    }
+  }
+
+  function mergeAndFormatServerSpesaEvents(
+    events: ServerSpesaEvent[],
+    fallbackBodies: string[]
+  ): string {
+    if (events.length === 0) {
+      const uniqueBodies = Array.from(new Set(fallbackBodies.map((b) => b.trim()).filter(Boolean)));
+      if (uniqueBodies.length === 0) return 'La lista della spesa condivisa è stata aggiornata.';
+      if (uniqueBodies.length === 1) return uniqueBodies[0].slice(0, 240);
+      return `${uniqueBodies[uniqueBodies.length - 1].slice(0, 200)} (+${uniqueBodies.length - 1} aggiornamenti)`.slice(0, 240);
+    }
+
+    const actors = Array.from(new Set(events.map((e) => e.actorName).filter(Boolean)));
+    const actor = actors.length > 1 ? actors.slice(0, 2).join(' e ') : actors[0] || 'Dispositivo';
+
+    const added = new Set<string>();
+    const removed = new Set<string>();
+    const created = new Set<string>();
+    const edited = new Set<string>();
+    const deleted = new Set<string>();
+    let extraAdded = 0;
+    let extraRemoved = 0;
+    let cleared = false;
+
+    const applyClause = (action: ServerSpesaAction, items: string[], totalCount?: number) => {
+      const clean = items.map((s) => s.trim().slice(0, 40)).filter(Boolean);
+      const extra = Math.max(0, (totalCount ?? clean.length) - clean.length);
+      switch (action) {
+        case 'cleared':
+          cleared = true;
+          added.clear();
+          removed.clear();
+          extraAdded = 0;
+          extraRemoved = 0;
+          break;
+        case 'added':
+          for (const name of clean) {
+            if (removed.has(name)) removed.delete(name);
+            else added.add(name);
+          }
+          extraAdded += extra;
+          break;
+        case 'removed':
+          for (const name of clean) {
+            if (added.has(name)) added.delete(name);
+            else removed.add(name);
+          }
+          extraRemoved += extra;
+          break;
+        case 'created':
+          for (const name of clean) {
+            deleted.delete(name);
+            created.add(name);
+          }
+          break;
+        case 'edited':
+          for (const name of clean) edited.add(name);
+          break;
+        case 'deleted':
+          for (const name of clean) {
+            created.delete(name);
+            edited.delete(name);
+            added.delete(name);
+            removed.delete(name);
+            deleted.add(name);
+          }
+          break;
+      }
+    };
+
+    for (const evt of events) {
+      applyClause(evt.action, evt.items, evt.totalCount);
+      if (evt.secondaryAction && evt.secondaryItems && evt.secondaryItems.length > 0) {
+        applyClause(evt.secondaryAction, evt.secondaryItems, evt.secondaryTotalCount);
+      }
+    }
+
+    type SecAction = Exclude<ServerSpesaAction, 'cleared'>;
+    const buckets: Array<{ action: SecAction; items: string[]; totalCount: number }> = [
+      { action: 'removed' as SecAction, items: Array.from(removed), totalCount: removed.size + extraRemoved },
+      { action: 'added' as SecAction, items: Array.from(added), totalCount: added.size + extraAdded },
+      { action: 'created' as SecAction, items: Array.from(created), totalCount: created.size },
+      { action: 'edited' as SecAction, items: Array.from(edited), totalCount: edited.size },
+      { action: 'deleted' as SecAction, items: Array.from(deleted), totalCount: deleted.size },
+    ]
+      .filter((b) => b.items.length > 0)
+      .sort((a, b) => b.totalCount - a.totalCount);
+
+    if (buckets.length === 0) {
+      return cleared
+        ? `${actor} ha svuotato la lista da comprare`.slice(0, 240)
+        : (fallbackBodies[fallbackBodies.length - 1] || 'Lista della spesa aggiornata').slice(0, 240);
+    }
+
+    const primary = buckets[0];
+    const secondary = buckets[1];
+    const primaryClause = formatServerSpesaClause(primary.action, primary.items.slice(0, 12), primary.totalCount);
+    if (secondary) {
+      const secondaryClause = formatServerSpesaClause(
+        secondary.action,
+        secondary.items.slice(0, 12),
+        secondary.totalCount
+      ).replace(/^ha /, '');
+      return `${actor} ${primaryClause} e ${secondaryClause}`.slice(0, 240);
+    }
+    return `${actor} ${primaryClause}`.slice(0, 240);
+  }
+
+  function pruneStaleSpesaPushBuckets(now: number) {
+    if (spesaPushBuckets.size < 40) return;
+    for (const [ep, b] of spesaPushBuckets.entries()) {
+      if (!b.timer && b.pendingEvents.length === 0 && b.pendingBodies.length === 0 && now - b.lastSentAt > 15 * 60_000) {
+        spesaPushBuckets.delete(ep);
+      }
+    }
+  }
+
   app.post('/api/spesa/push/notify', async (req, res) => {
     const { projectId, databaseId } = readAppletFirebaseConfig();
     try {
@@ -8214,9 +8449,11 @@ async function startServer() {
       typeof body.tag === 'string' && body.tag.trim()
         ? body.tag.trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 80)
         : 'myhome-spesa-sync';
+    const immediate = Boolean(body.immediate);
+    const structuredEvent = sanitizeServerSpesaEvent(body.event);
     const rawSubs = Array.isArray(body.subscriptions) ? body.subscriptions : [];
     if (rawSubs.length === 0) {
-      res.json({ ok: true, sentCount: 0, failedCount: 0, expiredEndpoints: [] });
+      res.json({ ok: true, sentCount: 0, queuedCount: 0, failedCount: 0, expiredEndpoints: [] });
       return;
     }
 
@@ -8248,48 +8485,134 @@ async function startServer() {
 
     await getOrInitVapidConfig();
     const webpush = await getWebPush();
-    const payloadStr = JSON.stringify({
-      title,
-      body: messageBody,
-      tag,
-      url: '#spesa',
-    });
+    const now = Date.now();
+    pruneStaleSpesaPushBuckets(now);
+
+    const immediateTargets: Array<{ endpoint: string; keys: { p256dh: string; auth: string } }> = [];
+    let queuedCount = 0;
+
+    if (immediate) {
+      immediateTargets.push(...targets);
+    } else {
+      for (const sub of targets) {
+        const bucket = spesaPushBuckets.get(sub.endpoint);
+        const insideCooldown =
+          bucket &&
+          (bucket.timer !== null || now - bucket.lastSentAt < SPESA_PUSH_SERVER_COOLDOWN_MS);
+
+        if (!insideCooldown) {
+          spesaPushBuckets.set(sub.endpoint, {
+            sub,
+            lastSentAt: now,
+            pendingTitle: title,
+            pendingTag: tag,
+            pendingEvents: [],
+            pendingBodies: [],
+            timer: null,
+          });
+          immediateTargets.push(sub);
+        } else {
+          bucket.sub = sub;
+          bucket.pendingTitle = title;
+          bucket.pendingTag = tag;
+          if (structuredEvent) {
+            bucket.pendingEvents.push(structuredEvent);
+            if (bucket.pendingEvents.length > 60) {
+              bucket.pendingEvents = bucket.pendingEvents.slice(-60);
+            }
+          }
+          bucket.pendingBodies.push(messageBody);
+          if (bucket.pendingBodies.length > 60) {
+            bucket.pendingBodies = bucket.pendingBodies.slice(-60);
+          }
+
+          if (!bucket.timer) {
+            const delayMs = Math.max(
+              250,
+              SPESA_PUSH_SERVER_COOLDOWN_MS - (now - bucket.lastSentAt)
+            );
+            const endpointKey = sub.endpoint;
+            bucket.timer = setTimeout(() => {
+              void (async () => {
+                const currentBucket = spesaPushBuckets.get(endpointKey);
+                if (!currentBucket) return;
+                currentBucket.timer = null;
+                const eventsToSend = currentBucket.pendingEvents.splice(0);
+                const bodiesToSend = currentBucket.pendingBodies.splice(0);
+                if (eventsToSend.length === 0 && bodiesToSend.length === 0) return;
+
+                currentBucket.lastSentAt = Date.now();
+                const mergedBody = mergeAndFormatServerSpesaEvents(eventsToSend, bodiesToSend);
+                const flushPayloadStr = JSON.stringify({
+                  title: currentBucket.pendingTitle,
+                  body: mergedBody,
+                  tag: currentBucket.pendingTag || 'myhome-spesa-sync',
+                  url: '#spesa',
+                });
+                try {
+                  await webpush.sendNotification(currentBucket.sub, flushPayloadStr, {
+                    TTL: 86_400,
+                    urgency: 'high',
+                  });
+                } catch (err) {
+                  const statusCode = Number((err as { statusCode?: number })?.statusCode || 0);
+                  if (statusCode === 404 || statusCode === 410) {
+                    spesaPushBuckets.delete(endpointKey);
+                  }
+                }
+              })();
+            }, delayMs);
+          }
+          queuedCount++;
+        }
+      }
+    }
 
     let sentCount = 0;
     let failedCount = 0;
     const expiredEndpoints: string[] = [];
 
-    const results = await Promise.allSettled(
-      targets.map(async (sub) => {
-        try {
-          await webpush.sendNotification(sub, payloadStr, {
-            TTL: 86_400,
-            urgency: 'high',
-          });
-          return { ok: true as const, endpoint: sub.endpoint };
-        } catch (err) {
-          const statusCode = Number((err as { statusCode?: number })?.statusCode || 0);
-          return { ok: false as const, endpoint: sub.endpoint, statusCode };
-        }
-      })
-    );
+    if (immediateTargets.length > 0) {
+      const payloadStr = JSON.stringify({
+        title,
+        body: messageBody,
+        tag,
+        url: '#spesa',
+      });
 
-    for (const r of results) {
-      if (r.status === 'fulfilled') {
-        if (r.value.ok) {
-          sentCount++;
+      const results = await Promise.allSettled(
+        immediateTargets.map(async (sub) => {
+          try {
+            await webpush.sendNotification(sub, payloadStr, {
+              TTL: 86_400,
+              urgency: 'high',
+            });
+            return { ok: true as const, endpoint: sub.endpoint };
+          } catch (err) {
+            const statusCode = Number((err as { statusCode?: number })?.statusCode || 0);
+            return { ok: false as const, endpoint: sub.endpoint, statusCode };
+          }
+        })
+      );
+
+      for (const r of results) {
+        if (r.status === 'fulfilled') {
+          if (r.value.ok) {
+            sentCount++;
+          } else {
+            failedCount++;
+            if (r.value.statusCode === 404 || r.value.statusCode === 410) {
+              expiredEndpoints.push(r.value.endpoint);
+              spesaPushBuckets.delete(r.value.endpoint);
+            }
+          }
         } else {
           failedCount++;
-          if (r.value.statusCode === 404 || r.value.statusCode === 410) {
-            expiredEndpoints.push(r.value.endpoint);
-          }
         }
-      } else {
-        failedCount++;
       }
     }
 
-    res.json({ ok: true, sentCount, failedCount, expiredEndpoints });
+    res.json({ ok: true, sentCount, queuedCount, failedCount, expiredEndpoints });
   });
 
   const httpServer = http.createServer(app);

@@ -569,12 +569,14 @@ import {
   inspectSpesaPushEnvironment,
   mergeSpesaCloudEvents,
   parseSpesaPushSubscriptionsDoc,
+  readLastSpesaPushSentAt,
   requestNotificationPermissionCompat,
   saveSpesaActorName,
   showLocalSpesaNotification,
   SpesaPushSubscriptionRecord,
   syncGrantedSpesaPushSubscription,
   warmPushBackendHealth,
+  writeLastSpesaPushSentAt,
 } from './utils/spesaPush';
 import {
   articleToHomeDocument,
@@ -6091,6 +6093,10 @@ export default function App() {
     await saveSpesaPushSubscriptionsToCloud(merged);
   }
 
+  const SPESA_PUSH_IDLE_DEBOUNCE_MS = 10_000;
+  const SPESA_PUSH_MAX_BATCH_MS = 55_000;
+  const SPESA_PUSH_COOLDOWN_MS = 60_000;
+
   async function flushPendingSpesaPush() {
     if (pendingSpesaPushTimerRef.current !== null) {
       window.clearTimeout(pendingSpesaPushTimerRef.current);
@@ -6110,13 +6116,8 @@ export default function App() {
       if (subs.length === 0) return;
       const idToken = await user.getIdToken();
       const summary = formatSpesaEventSummary(consolidated);
-      const now = Date.now();
-      const tag =
-        lastSpesaPushTagRef.current && now - lastSpesaPushTagRef.current.sentAt < 120_000
-          ? lastSpesaPushTagRef.current.tag
-          : `myhome-spesa-${consolidated.id}`;
-      lastSpesaPushTagRef.current = { tag, sentAt: now };
-      const { expiredEndpoints } = await dispatchSpesaPushToPeers({
+      const tag = 'myhome-spesa-sync';
+      const { expiredEndpoints, sentCount } = await dispatchSpesaPushToPeers({
         idToken,
         subscriptions: subs,
         senderDeviceId: spesaDeviceId,
@@ -6124,7 +6125,13 @@ export default function App() {
         title: 'Lista della Spesa',
         body: summary,
         tag,
+        event: consolidated,
       });
+      if (sentCount > 0) {
+        const sentAt = Date.now();
+        lastSpesaPushTagRef.current = { tag, sentAt };
+        writeLastSpesaPushSentAt(sentAt);
+      }
       if (expiredEndpoints.length > 0 && spesaOwnerUid) {
         const latest = await readLatestSpesaPushSubscriptionsFromCloud();
         const expiredSet = new Set(expiredEndpoints);
@@ -6145,8 +6152,19 @@ export default function App() {
     }
     const batch = pendingSpesaPushRef.current;
     if (!batch) return;
-    const elapsed = Date.now() - batch.startedAt;
-    const delayMs = Math.max(0, Math.min(5500, 30_000 - elapsed));
+    const now = Date.now();
+    const elapsed = now - batch.startedAt;
+    const idleDelay = Math.max(
+      0,
+      Math.min(SPESA_PUSH_IDLE_DEBOUNCE_MS, SPESA_PUSH_MAX_BATCH_MS - elapsed)
+    );
+    const lastSentAt = Math.max(
+      lastSpesaPushTagRef.current?.sentAt ?? 0,
+      readLastSpesaPushSentAt()
+    );
+    const cooldownRemaining =
+      lastSentAt > 0 ? Math.max(0, SPESA_PUSH_COOLDOWN_MS - (now - lastSentAt)) : 0;
+    const delayMs = Math.max(idleDelay, cooldownRemaining);
     pendingSpesaPushTimerRef.current = window.setTimeout(() => {
       pendingSpesaPushTimerRef.current = null;
       void flushPendingSpesaPushRef.current();
@@ -6297,6 +6315,7 @@ export default function App() {
       title: 'Lista della Spesa',
       body: testBody,
       tag: 'myhome-spesa-test',
+      immediate: true,
     });
     void testEvent;
     return {

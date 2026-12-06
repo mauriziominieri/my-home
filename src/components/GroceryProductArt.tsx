@@ -163,6 +163,7 @@ export type GroceryArtKey =
   | 'shrimp'
   | 'mussels'
   | 'octopus'
+  | 'swordfish'
   | 'salmon_fillet'
   | 'fish_fillet'
   | 'anchovy'
@@ -196,6 +197,37 @@ export type GroceryArtKey =
   | 'paper'
   | 'tape'
   | 'glue'
+  | 'pen'
+  | 'notebook'
+  | 'metronome'
+  | 'music'
+  | 'watch'
+  | 'cookware'
+  | 'ladle'
+  | 'wooden_spoon'
+  | 'fork'
+  | 'spoon'
+  | 'kitchen_knife'
+  | 'cutlery'
+  | 'pot'
+  | 'moka'
+  | 'plate'
+  | 'glass_cup'
+  | 'mug'
+  | 'bottle_flask'
+  | 'cutting_board'
+  | 'grater'
+  | 'colander'
+  | 'whisk'
+  | 'rolling_pin'
+  | 'container'
+  | 'appliance'
+  | 'linen'
+  | 'candle'
+  | 'plant'
+  | 'bag'
+  | 'car_part'
+  | 'book'
   | 'battery'
   | 'bulb'
   | 'tools'
@@ -233,19 +265,43 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'cream',
   },
   {
-    pattern: /\b(croccant\w*|cibo\s+(?:per\s+)?(?:can[ei]|gatt[io])|lettiera|umido\s+(?:can[ei]|gatt[io])|snack\s+(?:can[ei]|gatt[io]))\b/,
+    pattern: /\b(croccantin\w*|cibo\s+(?:per\s+)?(?:can[ei]|gatt[io])|lettiera|umido\s+(?:can[ei]|gatt[io])|snack\s+(?:can[ei]|gatt[io]))\b/,
     key: 'pet_food',
   },
   {
-    pattern: /\b(cerott\w*|tachipirina|ibuprofene|aspirina|paracetamolo|vitamin\w*|integrator\w*\s+(?:alimentar|salin)|termometro|benda|garza|disinfettante\s+ferite)\b/,
+    pattern: /\b(cerott\w*|tachipirina|ibuprofene|aspirina|paracetamolo|vitamin\w*|integrator\w*\s+(?:alimentar|salin)|termometro|benda|garza|disinfettante\s+ferite|saturimetro|sfigmomanometro)\b/,
     key: 'medicine',
   },
   {
-    pattern: /\b(calzin[io]?|calz[ae]|collant|fantasmin[io]|intimo|mutand\w*|boxer|canottier\w*|magliett\w*|t-?shirt)\b/,
+    pattern: /\b(metronom\w*)\b/,
+    key: 'metronome',
+  },
+  {
+    pattern: /\b(accordator\w*|leggio|chitarr\w*|pianofort\w*|piano\s+elettrico|tastiera\s+musicale|violin\w*|violoncell\w*|flaut\w*\s+(?:dolce|traverso)|armonica|ukulele|spartit\w*|plettro|plettri|corde\s+(?:chitarra|violino|basso)|bacchette\s+batteria|batteria\s+musicale|piatti\s+batteria|diapason|microfono|cassa\s+(?:bluetooth|audio)|speaker)\b/,
+    key: 'music',
+  },
+  {
+    pattern: /\b(orologi\w*|svegli[ae]|cronometro|timer(?:\s+cucina)?|smartwatch)\b/,
+    key: 'watch',
+  },
+  {
+    pattern: /\b(calzin[io]?|calz[ae]|collant|fantasmin[io]|intimo|mutand\w*|boxer|canottier\w*|magliett\w*|t-?shirt|ciabatte(?:\s+(?:mare|casa|piscina))?|scarpe)\b/,
     key: 'socks',
   },
   {
-    pattern: /\b(spray|bombolett[ae]?|wd\s*-?40|svitol|lubrificant\w*|sbloccant\w*|insetticida)\b/,
+    pattern: /\b(dentifricio|spazzolin\w*|collutorio|filo\s+interdentale)\b/,
+    key: 'toothpaste',
+  },
+  {
+    pattern: /\b(deodorante(?!(?:\s+ambiente|\s+auto))|rasoi[io]?|lamett\w*)\b/,
+    key: 'deodorant',
+  },
+  {
+    pattern: /\b(tergicristall\w*|spazzole\s+auto|liquido\s+(?:tergicristalli|radiatore|freni)|antigelo|adblue|tappetini\s+auto|profumatore\s+auto|deodorante\s+auto|catene\s+da\s+neve|coprivolante|parasole\s+auto|cavi\s+batteria\s+auto|casco|camera\s+d\s*aria|catena\s+bici)\b/,
+    key: 'car_part',
+  },
+  {
+    pattern: /\b(spray|bombolett[ae]?|wd\s*-?40|svitol|lubrificant\w*|sbloccant\w*|insetticida|olio\s+(?:motore|lubrificante|freni|catena))\b/,
     key: 'spray',
   },
   {
@@ -253,15 +309,31 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'tape',
   },
   {
-    pattern: /\b(colla(?:\s+(?:stick|vinilica|a\s+caldo|rapida))?|supercolla|attack|vinavil|silicone|stucco)\b/,
+    pattern: /\b(colla(?!\s+di\s+pesce)(?:\s+(?:stick|vinilica|a\s+caldo|rapida))?|supercolla|attack|vinavil|silicone|stucco)\b/,
     key: 'glue',
+  },
+  {
+    pattern: /\b(cavo\s+usb|cav[oi]|penna\s+usb|chiavetta\s+usb|usb|caricabatter\w*|multipres\w*|ciabatta\s+elettrica|adattator\w*|prolung\w*|cuffi[ae]|auricolar\w*|mouse|tastiera|power\s*bank|hard\s+disk|sd\s*card)\b/,
+    key: 'cable',
+  },
+  {
+    pattern: /\b(penn[ae]\s+(?:biro|bic|a\s+sfera|gel|stilograf\w*|cancellabil\w*|colorat\w*|touch|da\s+scrivere|nere?|blu|ross[ae]|verd[ei]|ufficio|scuola)|penn[ae]\s+d[ai]\s+scrivere|penna(?!\s+(?:rigate|all\s*arrabbiata|pesto|sugo))|biro|pennarell\w*|evidenziator\w*|matit[ae]|pastell\w*|gessett\w*|bianchett\w*|correttor\w*|temperamatit\w*|gomm[ae]\s+(?:da|per)\s+cancellare|cancelleria)\b/,
+    key: 'pen',
+  },
+  {
+    pattern: /\b(quadern[io]|bloc\s*notes|block\s*notes|agenda|diario|post\s*-?\s*it|fogli(?:\s+a[345])?|carta\s+(?:per\s+)?stampant\w*|carta\s+a[345]|risma|righell[io]|buste\s+(?:trasparenti|forate|portadocumenti)|cartellin[ae]|raccoglitor\w*)\b/,
+    key: 'notebook',
+  },
+  {
+    pattern: /\b(libr[io]|romanz[io]|fumett[io]|manga|rivist[ae]|settimana\s+enigmistica|cruciverba|puzzle|gioco\s+da\s+tavolo|carte\s+da\s+gioco|mazzo\s+di\s+carte)\b/,
+    key: 'book',
   },
   {
     pattern: /\b(pil[ae]|batteri[ae](?:\s+(?:aa|aaa|stilo|ministilo|bottone|9v))?|stilo|ministilo)\b/,
     key: 'battery',
   },
   {
-    pattern: /\b(lampadin\w*|farett[io]|tubo\s+led)\b/,
+    pattern: /\b(lampadin\w*|farett[io]|tubo\s+led|torci[ae]|pila\s+torcia)\b/,
     key: 'bulb',
   },
   {
@@ -269,23 +341,23 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'scissors',
   },
   {
-    pattern: /\b(cavo\s+usb|caricabatter\w*|multipres\w*|adattator\w*|prolung\w*)\b/,
-    key: 'cable',
-  },
-  {
     pattern: /\b(ombrell\w*)\b/,
     key: 'umbrella',
   },
   {
-    pattern: /\b(accendin\w*)\b/,
+    pattern: /\b(accendin\w*|fiammifer\w*)\b/,
     key: 'lighter',
   },
   {
-    pattern: /\b(vit[ei]|chiod[io]|tassell[io]|cacciavit\w*|martell\w*|fascett[ae]|lucchett\w*)\b/,
+    pattern: /\b(pinz[ae]\s+(?:da\s+)?(?:cucina|griglia|ghiaccio)|apriscatol\w*|apribottigli\w*|levatapp[io]|schiaccianoc\w*|frust[ae]\s+(?:da\s+)?cucina|frustin[io]|sbattitore\s+manuale)\b/,
+    key: 'whisk',
+  },
+  {
+    pattern: /\b(vit[ei]|chiod[io]|tassell[io]|cacciavit\w*|martell\w*|pinz[ae]|chiave\s+inglese|trapano|livella|coltellin[io](?:\s+svizzer\w*)?|metro(?:\s+(?:a\s+nastro|pieghevole))?|fascett[ae]|lucchett\w*|pasta\s+(?:abrasiva|termica|sigillante))\b/,
     key: 'tools',
   },
   {
-    pattern: /\b(carta\s+(?:igienica|da\s+forno|forno|assorbente|casa)|scottex|rotolon[ie]?|tovagliol[io]?|fazzolett[io]?|pellicol[ae]?|alluminio|stagnola)\b/,
+    pattern: /\b(carta\s+(?:igienica|da\s+forno|forno|assorbente|casa)|scottex|rotolon[ie]?|tovagliol[io]?|fazzolett[io]?|pellicol[ae]?|alluminio|stagnola|piatti\s+di\s+carta|bicchieri\s+di\s+carta|tovagliett\w*)\b/,
     key: 'paper',
   },
   {
@@ -293,7 +365,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'trash_bag',
   },
   {
-    pattern: /\b(spugn[ae]?|pagliett[ae]?|panno\s+microfibra)\b/,
+    pattern: /^(?!.*\b(?:asciugaman\w*|telo|accappatoio)\b).*\b(spugn[ae]?|pagliett[ae]?|panno\s+microfibra)\b/,
     key: 'sponge',
   },
   {
@@ -301,19 +373,111 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'detergent_pod',
   },
   {
-    pattern: /\b(detersiv\w*|candeggina|varechina|amuchina|ammorbidente|sgrassatore|lavastoviglie|lavapiatti|anticalcare|disinfettante|lysoform|viakal|svelto|pril|dixan|dash)\b/,
+    pattern: /\b(detersiv\w*|candeggina|varechina|amuchina|ammorbidente|sgrassatore|lavastoviglie|lavapiatti|anticalcare|disinfettante|lysoform|viakal|svelto|pril|dixan|dash|pasta\s+lavamani|acqua\s+(?:distillata|demineralizzata))\b/,
     key: 'cleaning',
   },
   {
-    pattern: /\b(dentifricio|spazzolin\w*|collutorio|filo\s+interdentale)\b/,
-    key: 'toothpaste',
+    pattern: /\b(macchina\s+(?:del|da|per)\s+caffe|tostapane|frullatore|minipimer|mixer|friggitrice(?:\s+ad\s+aria)?|bollitore|ferro\s+da\s+stiro|aspirapolvere|phon|asciugacapelli|piastra\s+capelli|bilancia(?:\s+(?:cucina|pesapersone))?|ventilatore|stufetta|umidificatore|microonde|spremiagrumi|impastatrice)\b/,
+    key: 'appliance',
   },
   {
-    pattern: /\b(deodorante|rasoi[io]?|lamett\w*)\b/,
-    key: 'deodorant',
+    pattern: /\b(caffe(?:\s+\w+)*\s+moka|moka\s+caffe|caffe\s+(?:macinato|in\s+grani|solubile)|lavazza|illy)\b/,
+    key: 'espresso_pack',
   },
   {
-    pattern: /\b(sapon\w*|shampoo|balsamo|bagnoschiuma|bagnodoccia|docciaschiuma|assorbent\w*|salviette|dischetti|cotone|crema\s+(?:corpo|viso|mani|solare)|latte\s+detergente|acqua\s+(?:micellare|ossigenata|di\s+rose))\b/,
+    pattern: /\b(caffettier\w*|moka)\b/,
+    key: 'moka',
+  },
+  {
+    pattern: /\b(mestol\w*|schiumarol\w*)\b/,
+    key: 'ladle',
+  },
+  {
+    pattern: /\b(cucchiarell\w*|cucchiaio\s+di\s+legno|mescol\w*|spatol\w*\s+(?:cucina|legno|silicone|dolci)|palett\w*\s+(?:cucina|fritto|dolci|lasagne))\b/,
+    key: 'wooden_spoon',
+  },
+  {
+    pattern: /\b(posat\w*|servizio\s+posate)\b/,
+    key: 'cutlery',
+  },
+  {
+    pattern: /\b(forchett\w*)\b/,
+    key: 'fork',
+  },
+  {
+    pattern: /\b(cucchia[io]+|cucchiain\w*)\b/,
+    key: 'spoon',
+  },
+  {
+    pattern: /\b(coltell[io]|mannai[ae]|trinciante)\b/,
+    key: 'kitchen_knife',
+  },
+  {
+    pattern: /\b(pentol\w*|casseruol\w*|coperch[io]+|bollilatte)\b/,
+    key: 'pot',
+  },
+  {
+    pattern: /\b(taglier[ei])\b/,
+    key: 'cutting_board',
+  },
+  {
+    pattern: /\b(grattugi[ae]|pelapatate)\b/,
+    key: 'grater',
+  },
+  {
+    pattern: /\b(colapasta|scolapasta|colin[io]|setacci[io]?|imbut[io])\b/,
+    key: 'colander',
+  },
+  {
+    pattern: /\b(mattarell\w*|spianatoi[ae])\b/,
+    key: 'rolling_pin',
+  },
+  {
+    pattern: /\b(schiscett\w*|portapranzo|tupperware|contenitor[ei](?:\s+\w+)*|barattol[io]\s+(?:vetro|ermetic\w*|vuot\w*|cucina))\b/,
+    key: 'container',
+  },
+  {
+    pattern: /\b(borracci[ae]|thermos)\b/,
+    key: 'bottle_flask',
+  },
+  {
+    pattern: /\b(tazz[ae]|tazzin[ae]|mug)\b/,
+    key: 'mug',
+  },
+  {
+    pattern: /\b(bicchier[ei]|calic[ei]|caraff[ae]|brocc[ae])\b/,
+    key: 'glass_cup',
+  },
+  {
+    pattern: /\b(piatt[io]|piattin[io]|insalatier[ae]|zuppier[ae]|vasso[io]+)\b/,
+    key: 'plate',
+  },
+  {
+    pattern: /^(?!.*\b(?:in\s+padella|in\s+teglia)\b).*\b(padell\w*|tegli\w*|tortier\w*|stampo\s+(?:torte|dolci|muffin|plumcake)|wok|bistecchiera|crepier\w*|batticarne|spremiaglio)\b/,
+    key: 'cookware',
+  },
+  {
+    pattern: /\b(candel\w*|lumin[io]|incenso|diffusore(?:\s+(?:ambiente|oli|bastoncini))?|profumatore(?:\s+(?:ambiente|casa|armadi))?|deodorante\s+ambiente|assorbiodori)\b/,
+    key: 'candle',
+  },
+  {
+    pattern: /\b(asciugaman\w*|telo\s+(?:mare|bagno|doccia)|accappatoio|lenzuol[ao]|federa|federe|copert[ae]|plaid|piumino|cuscin[io]|tovagli[ae]|strofinacc\w*|canovacc\w*|tappet[io]|tend[ae](?:\s+(?:casa|doccia|sole))?|presine|guant[io]\s+(?:forno|cucina|lattice|nitrile|pulizie))\b/,
+    key: 'linen',
+  },
+  {
+    pattern: /\b(fiori\s+di\s+zucca)\b/,
+    key: 'pumpkin',
+  },
+  {
+    pattern: /\b(piant[ae]|vas[oi]\s+(?:per\s+)?(?:piante|fiori|terracotta|ceramica)|fiorier\w*|portavaso|sottovaso|fior[ei](?!\s+di\s+(?:zucca|latte))|orchide\w*|geran\w*|cactus|bonsai|terriccio|concime(?:\s+(?:per\s+)?piante)?|innaffiatoio|annaffiatoio)\b/,
+    key: 'plant',
+  },
+  {
+    pattern: /\b(zain[io]|zainett[io]|bors[ae](?:\s+(?:frigo|spesa|mare|pelle|sport))?|borson[ei]|valigi[ae]|trolley|marsupio|portafogli[io]?|astucci[io])\b/,
+    key: 'bag',
+  },
+  {
+    pattern: /\b(sapon\w*|shampoo|balsamo|bagnoschiuma|bagnodoccia|docciaschiuma|assorbent\w*|salviette|dischetti|cotone|cotton\s+fioc|spazzola\s+(?:per\s+)?capelli|pettin[ei]|crema\s+(?:corpo|viso|mani|solare|idratante)|olio\s+(?:corpo|viso|capelli|solare|abbronzante|massaggio)|latte\s+(?:detergente|corpo|solare)|acqua\s+(?:micellare|ossigenata|di\s+rose))\b/,
     key: 'hygiene',
   },
 
@@ -335,7 +499,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'honey',
   },
   {
-    pattern: /\b(cornetto(?:\s+(?:algida|gelato))?|gelat[io]?|ghiacciol[io]?|coppett[ae]|magnum|cucciolone|sorbett[io])\b/,
+    pattern: /\b(cornetto\s+(?:algida|gelato|confezionat\w*|frigo|cuore\s+di\s+panna)|gelat[io]?|ghiacciol[io]?|coppett[ae]|magnum|cucciolone|sorbett[io])\b/,
     key: 'ice_cream',
   },
   {
@@ -360,7 +524,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(wafer\w*|loacker|kinder\s+bueno|bueno|duplo)\b/, key: 'wafer' },
   { pattern: /\b(savoiard[io]|pavesin[io])\b/, key: 'savoiardi' },
   { pattern: /\b(plumcake|pan\s+brioche)\b/, key: 'plumcake' },
-  { pattern: /\b(crostatin\w*|crostat[ae]|tort[ae])\b/, key: 'tartlet' },
+  { pattern: /\b(crostatin\w*|crostat[ae]|tort[ae]|pan\s+di\s+spagna)\b/, key: 'tartlet' },
   {
     pattern: /\b(kinder\s+(?:fetta\s+al\s+latte|fetta|pingu[iì]|paradiso|delice))\b/,
     key: 'kinder_milk',
@@ -369,8 +533,8 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     pattern: /\b(merendin\w*|flaut[io]|saccottin\w*|buond[iì]|fiesta|kinder\s+(?:brioss|colazione)|pangoccioli|pan\s+goccioli)\b/,
     key: 'merendina',
   },
-  { pattern: /\b(barrett\w*(?:\s+(?:proteic\w*|cereali))?)\b/, key: 'candy_bar' },
-  { pattern: /\b(caramell\w*|chewing\s*gum|gomme|liquirizi[ae]|mentin[ae])\b/, key: 'candy' },
+  { pattern: /\b(barrett\w*(?:\s+(?:proteic\w*|cereali))?|croccante(?:\s+all?e\s+\w+)?)\b/, key: 'candy_bar' },
+  { pattern: /\b(caramell\w*|chewing\s*gum|gomm[ae]\s+da\s+masticare|gomme|liquirizi[ae]|mentin[ae])\b/, key: 'candy' },
   { pattern: /\b(baiocch[io]|ringo|grisb[iì]|oreo)\b/, key: 'cookie_sandwich' },
   {
     pattern: /\b(oro\s+saiwa|oro\s+ciok|petit|novellin[io]|digestive|campagnol[ae]|tarallucc[io]|gallett[io]|molinett[io]|misura|spicchi\s+di\s+sole|nascondin[io])\b/,
@@ -382,7 +546,15 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   },
   { pattern: /\b(cioccolat\w*|cacao|giandui\w*|ovett\w*|pocket\s+coffee|kinder)\b/, key: 'chocolate' },
 
-  // Condiments & Sauces
+  // Condiments & Sauces (check canned fish in oil & vegetable soup before generic oil/passata)
+  {
+    pattern: /\b(tonno\s+(?:in\s+scatola|sott\s*olio|all\s*olio|al\s+naturale)|sgombro\s+(?:in\s+scatola|sott\s*olio|all\s*olio)|simmenthal|carne\s+in\s+scatola|insalatissime)\b/,
+    key: 'canned',
+  },
+  {
+    pattern: /\b(passat[ao]\s+di\s+verdur\w*)\b/,
+    key: 'soup',
+  },
   {
     pattern: /\b(salsa\s+di\s+soia|tamari|shoyu|worcestershire|teriyaki)\b/,
     key: 'soy_sauce',
@@ -482,12 +654,13 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(fic[ohi]+(?:\s+d\s*india)?|datter[io]|cach[io]|kaki|nespol[ae]|litchi)\b/, key: 'fig' },
   { pattern: /\b(susin[ae]|prugn[ae])\b/, key: 'plum' },
   { pattern: /\b(albicocc\w*)\b/, key: 'apricot' },
-  { pattern: /\b(pesc[ae]|pesche|nettarin[ae])\b/, key: 'peach' },
+  { pattern: /\b(pesca|pesche|nettarin[ae])\b/, key: 'peach' },
   { pattern: /\b(anguri[ae]|cocomer[io])\b/, key: 'watermelon' },
   { pattern: /\b(melon[ei]|cantalupo)\b/, key: 'melon' },
   { pattern: /\b(kiwi)\b/, key: 'kiwi' },
   { pattern: /\b(ananas)\b/, key: 'pineapple' },
   { pattern: /\b(avocado)\b/, key: 'avocado' },
+  { pattern: /\b(frutta\s+secca)\b/, key: 'nuts' },
   { pattern: /\b(per[ae]|frutta)\b/, key: 'pear' },
 
   // Specific vegetables, herbs, roots & legumes
@@ -508,6 +681,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(sedano(?:\s+rapa)?)\b/, key: 'celery' },
   { pattern: /\b(ravanell\w*|barbabietol\w*|rap[ae])\b/, key: 'radish' },
   { pattern: /\b(zenzero|topinambur)\b/, key: 'ginger' },
+  { pattern: /\b(gallett[ae]\s+(?:di\s+)?(?:riso|mais|farro|avena)|gallette)\b/, key: 'rice_cake' },
   { pattern: /\b(mais|pannocchi\w*)\b/, key: 'corn' },
   { pattern: /\b(zucca|fiori\s+di\s+zucca)\b/, key: 'pumpkin' },
   { pattern: /\b(patat[ae])\b/, key: 'potato' },
@@ -542,7 +716,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'spaghetti',
   },
   {
-    pattern: /\b(penn[ae]\b(?!\s+(?:biro|bic|a\s+sfera|colorat\w*|gel))|pennett\w*|mezze\s+penne)\b/,
+    pattern: /\b(penne|pennett\w*|mezze\s+penne)\b/,
     key: 'penne',
   },
   {
@@ -567,7 +741,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'tagliatelle',
   },
   {
-    pattern: /\b(pasta(?:\s+(?:mista|corta|lunga|integrale|fresca|all\s*uovo|ripiena|senza\s+glutine|di\s+lenticchie|di\s+ceci))?|pastin[ae]|stellin\w*|rison[ei]|tempestin\w*|quadrucc\w*|corallin\w*|sfoglia|brise\w*)\b/,
+    pattern: /\b(pasta(?:\s+(?:mista|corta|lunga|integrale|fresca|all\s*uovo|ripiena|senza\s+glutine|di\s+lenticchie|di\s+ceci))?|pastin[ae]|stellin\w*|rison[ei]|tempestin\w*|quadrucc\w*|corallin\w*|sfoglia|frolla|brise\w*)\b/,
     key: 'pasta',
   },
   { pattern: /\b(riso|risott\w*|carnaroli|arborio|basmati|jasmin|venere|farro|orzo|quinoa|bulgur|miglio|grano\s+saraceno|cous\s*cous|couscous)\b/, key: 'rice' },
@@ -575,7 +749,6 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(pizz[ae]|margherita|pinsa|calzon[ei])\b/, key: 'pizza' },
   { pattern: /\b(grissin[io])\b/, key: 'grissini' },
   { pattern: /\b(tarall[io]|frisell[ae])\b/, key: 'taralli' },
-  { pattern: /\b(gallett[ae]\s+(?:di\s+)?(?:riso|mais|farro|avena)|gallette)\b/, key: 'rice_cake' },
   { pattern: /\b(panettone|pandoro|colomba)\b/, key: 'panettone' },
   { pattern: /\b(muffin|cupcake)\b/, key: 'muffin' },
   { pattern: /\b(krapfen|bombolon\w*|ciambell\w*)\b/, key: 'donut' },
@@ -615,7 +788,8 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(cozz[ae]|vongol[ae]|ostric\w*|tellin\w*|frutti\s+di\s+mare|misto\s+scoglio)\b/, key: 'mussels' },
   { pattern: /\b(polpo|calamar\w*|seppi[ae]|totan[io])\b/, key: 'octopus' },
   { pattern: /\b(gamber\w*|scampi|mazzancoll\w*)\b/, key: 'shrimp' },
-  { pattern: /\b(salmon\w*|pesce\s+spada)\b/, key: 'salmon_fillet' },
+  { pattern: /\b(pesce\s+spada|pescespada)\b/, key: 'swordfish' },
+  { pattern: /\b(salmon\w*)\b/, key: 'salmon_fillet' },
   { pattern: /\b(acciug\w*|alici|sardin\w*|sgombro)\b/, key: 'anchovy' },
   { pattern: /\b(merluzz\w*|platess\w*|sogliol\w*|bastoncini|filetti\s+di\s+pesce|baccala)\b/, key: 'fish_fillet' },
   { pattern: /\b(pesce|tonno|orat[ae]|branzin\w*|spigol[ae]|trot[ae]|surimi)\b/, key: 'fish' },
@@ -662,6 +836,9 @@ function computeGroceryArtKey(
   notes?: string
 ): GroceryArtKey {
   const normName = normalizeGroceryText(name);
+  if (normName === 'penne' && category === 'Casa & Altro') {
+    return 'pen';
+  }
   for (const rule of KEYWORD_TO_ART) {
     if (rule.pattern.test(normName)) {
       // If name alone only matched generic "whole_grain" (e.g. saved just as "Integrale"),
@@ -2176,6 +2353,37 @@ function renderArtVector(
         </>
       );
 
+    case 'pen':
+      return (
+        <>
+          {/* Ballpoint writing pen with metallic clip, nib & smooth ink stroke */}
+          <path d="M9.5 33 Q14.5 30 19.5 32.8 T31 32" stroke="#38bdf8" strokeWidth="1.9" strokeLinecap="round" fill="none" />
+          <g transform="rotate(42 20 19)">
+            <rect x="17" y="7.5" width="6" height="19" rx="2.2" fill="#2563eb" />
+            <rect x="17" y="7.5" width="6" height="4.5" rx="2" fill="#94a3b8" />
+            <path d="M23 10.5 L25 10.5 L25 17.5" stroke="#64748b" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            <path d="M17.4 26.2 L22.6 26.2 L20 32.8 Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.9" strokeLinejoin="round" />
+            <path d="M19.2 30.8 L20.8 30.8 L20 33.2 Z" fill="#1e293b" />
+            <path d="M18.6 13.5 L18.6 24" stroke="#93c5fd" strokeWidth="1.2" strokeLinecap="round" />
+          </g>
+        </>
+      );
+
+    case 'notebook':
+      return (
+        <>
+          {/* Spiral notebook & sticky note tab */}
+          <rect x="10.5" y="7.5" width="20.5" height="25" rx="2.5" fill="#3b82f6" />
+          <rect x="13" y="9.5" width="16" height="21" rx="1.5" fill="#f8fafc" />
+          <path d="M15.5 14 L26.5 14 M15.5 18 L26.5 18 M15.5 22 L24 22 M15.5 26 L22 26" stroke="#cbd5e1" strokeWidth="1.4" strokeLinecap="round" />
+          <rect x="8" y="11" width="4.5" height="2.2" rx="1.1" fill="#64748b" />
+          <rect x="8" y="16" width="4.5" height="2.2" rx="1.1" fill="#64748b" />
+          <rect x="8" y="21" width="4.5" height="2.2" rx="1.1" fill="#64748b" />
+          <rect x="8" y="26" width="4.5" height="2.2" rx="1.1" fill="#64748b" />
+          <rect x="22.5" y="21.5" width="9" height="9" rx="1.4" fill="#facc15" stroke="#eab308" strokeWidth="0.9" />
+        </>
+      );
+
     case 'battery':
       return (
         <>
@@ -2635,6 +2843,21 @@ function renderArtVector(
           <circle cx="23" cy="16" r="1.4" fill="#ffffff" />
           <circle cx="17" cy="16" r="0.7" fill="#0f172a" />
           <circle cx="23" cy="16" r="0.7" fill="#0f172a" />
+        </>
+      );
+
+    case 'swordfish':
+      return (
+        <>
+          {/* Streamlined swordfish with long pointed bill, tall dorsal fin & forked tail */}
+          <path d="M13.5 18.2 L2.5 19.6 L13.5 21 Z" fill="#475569" />
+          <path d="M16.5 14.5 C17.4 8.2 20.6 7.2 22.2 9.6 C21.2 12 20.8 13.6 21.4 15.2 Z" fill="#0369a1" />
+          <path d="M30 19.5 L37.2 13 L34.4 19.5 L37.2 26 Z" fill="#0369a1" />
+          <path d="M11.5 19.5 C15 13.8 23.8 13.5 31 19.2 C27 24.8 17 25.4 11.5 19.5 Z" fill="#0284c7" />
+          <path d="M12.2 19.8 C17.5 19.5 24.8 19.4 30.6 19.2 C26.6 24.4 17 25 12.2 19.8 Z" fill="#e0f2fe" />
+          <circle cx="15.2" cy="18.2" r="1.4" fill="#0f172a" />
+          <circle cx="14.8" cy="17.8" r="0.5" fill="#ffffff" />
+          <path d="M19.5 21.5 L23.5 24 L21.2 20.8 Z" fill="#38bdf8" />
         </>
       );
 
@@ -3200,6 +3423,535 @@ function renderArtVector(
           <path d="M20 6.5 C22.5 9.5 22.5 12.5 20 13.5 C17.5 12.5 17.5 9.5 20 6.5 Z" fill="#f97316" />
           <rect x="14.5" y="14.5" width="11" height="4" rx="1" fill="#94a3b8" />
           <rect x="14" y="18.5" width="12" height="15.5" rx="2" fill="#ef4444" />
+        </>
+      );
+
+    case 'metronome':
+      return (
+        <>
+          {/* Wooden pyramidal body */}
+          <path
+            d="M14.2 8.2 C14.5 7 15.4 6.5 20 6.5 C24.6 6.5 25.5 7 25.8 8.2 L30.2 32.8 C30.4 34 29.6 34.8 28.4 34.8 L11.6 34.8 C10.4 34.8 9.6 34 9.8 32.8 Z"
+            fill="#9a3412"
+            stroke="#7c2d12"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          {/* Base trim */}
+          <rect x="9.5" y="31.2" width="21" height="3.8" rx="1.4" fill="#7c2d12" />
+          <circle cx="13" cy="35.3" r="1.2" fill="#451a03" />
+          <circle cx="27" cy="35.3" r="1.2" fill="#451a03" />
+          {/* Recessed metallic dial plate */}
+          <path
+            d="M16.2 10 L23.8 10 L26.2 29.5 L13.8 29.5 Z"
+            fill="#fef3c7"
+            stroke="#b45309"
+            strokeWidth="1"
+            strokeLinejoin="round"
+          />
+          {/* Tempo scale ticks */}
+          <line x1="20" y1="11.8" x2="20" y2="28" stroke="#cbd5e1" strokeWidth="1" strokeDasharray="1.8 1.8" />
+          <line x1="17.2" y1="14.5" x2="22.8" y2="14.5" stroke="#d97706" strokeWidth="1" strokeLinecap="round" />
+          <line x1="16.8" y1="19" x2="23.2" y2="19" stroke="#d97706" strokeWidth="1" strokeLinecap="round" />
+          <line x1="16.4" y1="23.5" x2="23.6" y2="23.5" stroke="#d97706" strokeWidth="1" strokeLinecap="round" />
+          {/* Swinging pendulum rod + sliding brass weight */}
+          <line x1="20" y1="28.5" x2="27.2" y2="10.2" stroke="#334155" strokeWidth="2.1" strokeLinecap="round" />
+          <path d="M22.2 15.2 L26.2 16.8 L24.6 20.8 L20.6 19.2 Z" fill="#f59e0b" stroke="#92400e" strokeWidth="1" strokeLinejoin="round" />
+          <circle cx="20" cy="28.6" r="1.8" fill="#64748b" />
+        </>
+      );
+
+    case 'music':
+      return (
+        <>
+          <rect x="8.5" y="8" width="23" height="24" rx="5.5" fill="#ede9fe" stroke="#8b5cf6" strokeWidth="1.2" />
+          <path d="M17.5 26 V13.5 L26.5 11.5 V23.5" fill="none" stroke="#6d28d9" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M17.5 16.5 L26.5 14.5" stroke="#7c3aed" strokeWidth="2" strokeLinecap="round" />
+          <ellipse cx="15.2" cy="26.5" rx="3.2" ry="2.4" fill="#6d28d9" />
+          <ellipse cx="24.2" cy="24" rx="3.2" ry="2.4" fill="#6d28d9" />
+        </>
+      );
+
+    case 'watch':
+      return (
+        <>
+          <circle cx="13" cy="10.5" r="3" fill="#f59e0b" stroke="#b45309" strokeWidth="1.1" />
+          <circle cx="27" cy="10.5" r="3" fill="#f59e0b" stroke="#b45309" strokeWidth="1.1" />
+          <path d="M13 31.5 L11 34.5 M27 31.5 L29 34.5" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="20" cy="21" r="11" fill="#0f172a" stroke="#64748b" strokeWidth="1.8" />
+          <circle cx="20" cy="21" r="8.6" fill="#f8fafc" />
+          <line x1="20" y1="21" x2="20" y2="15.5" stroke="#0f172a" strokeWidth="2" strokeLinecap="round" />
+          <line x1="20" y1="21" x2="24.5" y2="23" stroke="#ef4444" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="20" cy="21" r="1.4" fill="#0f172a" />
+        </>
+      );
+
+    case 'cookware':
+      return (
+        <>
+          <circle cx="17.5" cy="20" r="10.2" fill="#334155" stroke="#64748b" strokeWidth="1.4" />
+          <circle cx="17.5" cy="20" r="7.5" fill="#475569" />
+          <circle cx="17.5" cy="20" r="2.2" fill="#94a3b8" opacity="0.45" />
+          <path d="M26.8 20 L35 20" stroke="#1e293b" strokeWidth="3.6" strokeLinecap="round" />
+          <circle cx="34" cy="20" r="0.9" fill="#cbd5e1" />
+        </>
+      );
+
+    case 'ladle':
+      return (
+        <>
+          {/* Long vertical ladle handle with hook */}
+          <path
+            d="M21.5 23.5 L24 8.8 C24.3 6.8 27 6.8 27.3 8.5"
+            fill="none"
+            stroke="#64748b"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+          />
+          <path
+            d="M21.5 23.5 L24 8.8"
+            fill="none"
+            stroke="#cbd5e1"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+          />
+          {/* Deep steel soup bowl */}
+          <path
+            d="M10.5 23.5 H26.5 C26.5 30.2 23 34 18.5 34 C14 34 10.5 30.2 10.5 23.5 Z"
+            fill="#94a3b8"
+            stroke="#475569"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <ellipse cx="18.5" cy="23.5" rx="8" ry="2.4" fill="#e2e8f0" stroke="#475569" strokeWidth="1.2" />
+          <path d="M13.5 27.2 C14.2 30 16.2 31.5 18.5 31.5" fill="none" stroke="#e2e8f0" strokeWidth="1.3" strokeLinecap="round" opacity="0.8" />
+        </>
+      );
+
+    case 'wooden_spoon':
+      return (
+        <>
+          {/* Long wooden handle */}
+          <path
+            d="M17.8 18.2 L32 32.4"
+            stroke="#92400e"
+            strokeWidth="4.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M17.8 18.2 L31.6 32"
+            stroke="#d97706"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+          {/* Wooden spoon bowl */}
+          <ellipse
+            cx="14.2"
+            cy="14.2"
+            rx="5.4"
+            ry="7.4"
+            transform="rotate(-45 14.2 14.2)"
+            fill="#d97706"
+            stroke="#92400e"
+            strokeWidth="1.3"
+          />
+          <ellipse
+            cx="13.8"
+            cy="13.8"
+            rx="3.2"
+            ry="4.8"
+            transform="rotate(-45 13.8 13.8)"
+            fill="#f59e0b"
+            opacity="0.85"
+          />
+        </>
+      );
+
+    case 'fork':
+      return (
+        <>
+          {/* Four metallic prongs */}
+          <line x1="15.2" y1="6.8" x2="15.2" y2="15.2" stroke="#475569" strokeWidth="1.8" strokeLinecap="round" />
+          <line x1="18.4" y1="6.5" x2="18.4" y2="15.2" stroke="#475569" strokeWidth="1.8" strokeLinecap="round" />
+          <line x1="21.6" y1="6.5" x2="21.6" y2="15.2" stroke="#475569" strokeWidth="1.8" strokeLinecap="round" />
+          <line x1="24.8" y1="6.8" x2="24.8" y2="15.2" stroke="#475569" strokeWidth="1.8" strokeLinecap="round" />
+          {/* Fork head bridge & tapered handle */}
+          <path
+            d="M14.5 14.8 H25.5 C25.5 18.2 22.8 19.8 21.4 20.4 L22 33.2 C22 34.6 18 34.6 18 33.2 L18.6 20.4 C17.2 19.8 14.5 18.2 14.5 14.8 Z"
+            fill="#cbd5e1"
+            stroke="#475569"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <line x1="20" y1="21.5" x2="20" y2="32.2" stroke="#f8fafc" strokeWidth="1.1" strokeLinecap="round" />
+        </>
+      );
+
+    case 'spoon':
+      return (
+        <>
+          <path
+            d="M18.6 19.2 L21.4 19.2 L22 33.2 C22 34.6 18 34.6 18 33.2 Z"
+            fill="#cbd5e1"
+            stroke="#475569"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <ellipse cx="20" cy="13" rx="5.5" ry="7" fill="#cbd5e1" stroke="#475569" strokeWidth="1.3" />
+          <ellipse cx="19.4" cy="12.4" rx="3.2" ry="4.5" fill="#f1f5f9" />
+        </>
+      );
+
+    case 'kitchen_knife':
+      return (
+        <>
+          {/* Steel blade */}
+          <path
+            d="M27.5 7.5 C21 10.5 16.5 15.5 15 20.5 L20.5 23.5 L30.5 10.5 C31.2 9.5 29.8 6.8 27.5 7.5 Z"
+            fill="#e2e8f0"
+            stroke="#475569"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          {/* Dark handle */}
+          <path
+            d="M15.2 20.4 L19.8 23 L13 33.5 C12.2 34.6 10.4 34 9.8 33 C9.2 32 9.4 30.8 10.2 29.5 Z"
+            fill="#1e293b"
+            stroke="#0f172a"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="15.8" cy="24.2" r="0.9" fill="#cbd5e1" />
+          <circle cx="13.2" cy="28.4" r="0.9" fill="#cbd5e1" />
+        </>
+      );
+
+    case 'cutlery':
+      return (
+        <>
+          {/* Fork on left */}
+          <line x1="11.2" y1="7.5" x2="11.2" y2="14.5" stroke="#475569" strokeWidth="1.6" strokeLinecap="round" />
+          <line x1="14" y1="7.5" x2="14" y2="14.5" stroke="#475569" strokeWidth="1.6" strokeLinecap="round" />
+          <line x1="16.8" y1="7.5" x2="16.8" y2="14.5" stroke="#475569" strokeWidth="1.6" strokeLinecap="round" />
+          <path
+            d="M10.8 14 H17.2 C17.2 17 15.4 18.2 15.2 18.6 L15.6 33 C15.6 34.2 12.4 34.2 12.4 33 L12.8 18.6 C12.6 18.2 10.8 17 10.8 14 Z"
+            fill="#cbd5e1"
+            stroke="#475569"
+            strokeWidth="1.2"
+          />
+          {/* Knife on right */}
+          <path
+            d="M27.2 7.5 C23.5 9 23.2 16 23.2 20.5 H27.2 Z"
+            fill="#e2e8f0"
+            stroke="#475569"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          <rect x="23.6" y="20.5" width="3.8" height="13.2" rx="1.6" fill="#334155" stroke="#0f172a" strokeWidth="1.1" />
+        </>
+      );
+
+    case 'pot':
+      return (
+        <>
+          {/* Side loop handles */}
+          <path d="M9.5 18.5 C6.5 18.5 6.5 22.5 9.5 22.5" fill="none" stroke="#475569" strokeWidth="2.1" strokeLinecap="round" />
+          <path d="M30.5 18.5 C33.5 18.5 33.5 22.5 30.5 22.5" fill="none" stroke="#475569" strokeWidth="2.1" strokeLinecap="round" />
+          {/* Pot body */}
+          <path
+            d="M9.5 16 H30.5 V30.5 C30.5 32.5 28.8 33.8 26.8 33.8 H13.2 C11.2 33.8 9.5 32.5 9.5 30.5 Z"
+            fill="#94a3b8"
+            stroke="#475569"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <rect x="12.5" y="19" width="4" height="11.5" rx="1.5" fill="#cbd5e1" opacity="0.65" />
+          {/* Lid + knob */}
+          <path d="M17.2 10.2 C17.2 8.2 22.8 8.2 22.8 10.2" fill="none" stroke="#475569" strokeWidth="2" strokeLinecap="round" />
+          <path
+            d="M8.5 16 C10 11.5 14.5 10.5 20 10.5 C25.5 10.5 30 11.5 31.5 16 Z"
+            fill="#cbd5e1"
+            stroke="#475569"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+
+    case 'moka':
+      return (
+        <>
+          {/* Handle */}
+          <path d="M27.5 14.5 H32.2 C33.5 14.5 34 15.8 33.6 17.5 L31.2 24.5" fill="none" stroke="#1e293b" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          {/* Lid knob */}
+          <rect x="18" y="6.2" width="4" height="2.8" rx="1" fill="#1e293b" />
+          {/* Top chamber + lid */}
+          <path
+            d="M12.5 12 L20 9 L27.5 12 L25.5 22 H14.5 Z"
+            fill="#cbd5e1"
+            stroke="#475569"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <line x1="20" y1="9" x2="20" y2="22" stroke="#94a3b8" strokeWidth="1" />
+          {/* Waist */}
+          <rect x="14" y="21.5" width="12" height="2.2" rx="1" fill="#475569" />
+          {/* Bottom boiler */}
+          <path
+            d="M14.5 23.7 H25.5 L28 33.8 H12 Z"
+            fill="#94a3b8"
+            stroke="#475569"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <line x1="20" y1="23.7" x2="20" y2="33.8" stroke="#cbd5e1" strokeWidth="1.1" />
+        </>
+      );
+
+    case 'plate':
+      return (
+        <>
+          <circle cx="20" cy="20" r="13.5" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.5" />
+          <circle cx="20" cy="20" r="8.6" fill="#e2e8f0" stroke="#cbd5e1" strokeWidth="1.1" />
+          <circle cx="20" cy="20" r="7.2" fill="#ffffff" />
+          <path d="M13.5 13.5 A9 9 0 0 1 23 11.5" fill="none" stroke="#cbd5e1" strokeWidth="1.3" strokeLinecap="round" />
+        </>
+      );
+
+    case 'glass_cup':
+      return (
+        <>
+          <path
+            d="M12.5 10 H27.5 L25.2 32.5 C25 33.8 24 34.5 22.8 34.5 H17.2 C16 34.5 15 33.8 14.8 32.5 Z"
+            fill="#e0f2fe"
+            stroke="#38bdf8"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          <path d="M13.5 17.5 H26.5 L25.3 30 H14.7 Z" fill="#7dd3fc" opacity="0.6" />
+          <ellipse cx="20" cy="10" rx="7.5" ry="2" fill="#f0f9ff" stroke="#38bdf8" strokeWidth="1.2" />
+          <line x1="16" y1="14" x2="17" y2="28" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" />
+        </>
+      );
+
+    case 'mug':
+      return (
+        <>
+          {/* Steam */}
+          <path d="M16 10.5 C15 8.5 17 7.5 16 6" fill="none" stroke="#94a3b8" strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M21 10.5 C20 8.5 22 7.5 21 6" fill="none" stroke="#94a3b8" strokeWidth="1.4" strokeLinecap="round" />
+          {/* Handle */}
+          <path d="M26.5 16.5 H29.8 C32 16.5 33 18.2 33 21 C33 23.8 32 25.5 29.8 25.5 H26.5" fill="none" stroke="#ea580c" strokeWidth="2.5" strokeLinecap="round" />
+          {/* Mug body */}
+          <rect x="9.5" y="13.5" width="17.5" height="19.5" rx="3.5" fill="#fb923c" stroke="#c2410c" strokeWidth="1.3" />
+          <ellipse cx="18.2" cy="14" rx="8.2" ry="2.2" fill="#fed7aa" stroke="#c2410c" strokeWidth="1.1" />
+          <ellipse cx="18.2" cy="14.2" rx="5.8" ry="1.3" fill="#78350f" />
+        </>
+      );
+
+    case 'bottle_flask':
+      return (
+        <>
+          <circle cx="20" cy="7.5" r="2.2" fill="none" stroke="#475569" strokeWidth="1.6" />
+          <rect x="16.8" y="8.5" width="6.4" height="3.8" rx="1" fill="#64748b" />
+          <path
+            d="M16.5 12.3 H23.5 L25.5 16.2 V32.2 C25.5 33.8 24.3 34.8 22.8 34.8 H17.2 C15.7 34.8 14.5 33.8 14.5 32.2 V16.2 Z"
+            fill="#0d9488"
+            stroke="#115e59"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <line x1="17.2" y1="18" x2="17.2" y2="30" stroke="#5eead4" strokeWidth="1.6" strokeLinecap="round" opacity="0.7" />
+        </>
+      );
+
+    case 'cutting_board':
+      return (
+        <>
+          <rect
+            x="9"
+            y="8.5"
+            width="22"
+            height="23.5"
+            rx="4"
+            fill="#d97706"
+            stroke="#92400e"
+            strokeWidth="1.3"
+          />
+          <rect x="11" y="10.5" width="18" height="19.5" rx="2.6" fill="#f59e0b" opacity="0.55" />
+          <circle cx="20" cy="12.5" r="2" fill="#f8fafc" stroke="#92400e" strokeWidth="1.1" />
+          <line x1="13" y1="20" x2="27" y2="20" stroke="#b45309" strokeWidth="1.1" strokeLinecap="round" opacity="0.5" />
+          <line x1="14" y1="25" x2="25" y2="25" stroke="#b45309" strokeWidth="1.1" strokeLinecap="round" opacity="0.5" />
+        </>
+      );
+
+    case 'grater':
+      return (
+        <>
+          <path d="M16 9.5 C16 6.8 24 6.8 24 9.5" fill="none" stroke="#475569" strokeWidth="2.4" strokeLinecap="round" />
+          <path
+            d="M13 10.5 H27 L29.8 32.5 H10.2 Z"
+            fill="#cbd5e1"
+            stroke="#475569"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <rect x="9.5" y="31.8" width="21" height="2.6" rx="1" fill="#64748b" />
+          <circle cx="16.5" cy="15.5" r="1.1" fill="#334155" />
+          <circle cx="20" cy="15.5" r="1.1" fill="#334155" />
+          <circle cx="23.5" cy="15.5" r="1.1" fill="#334155" />
+          <circle cx="15.5" cy="20.5" r="1.1" fill="#334155" />
+          <circle cx="20" cy="20.5" r="1.1" fill="#334155" />
+          <circle cx="24.5" cy="20.5" r="1.1" fill="#334155" />
+          <circle cx="15" cy="25.5" r="1.1" fill="#334155" />
+          <circle cx="20" cy="25.5" r="1.1" fill="#334155" />
+          <circle cx="25" cy="25.5" r="1.1" fill="#334155" />
+        </>
+      );
+
+    case 'colander':
+      return (
+        <>
+          <path d="M9 17.5 C6.2 17.5 6.2 21 9 21" fill="none" stroke="#0284c7" strokeWidth="2" strokeLinecap="round" />
+          <path d="M31 17.5 C33.8 17.5 33.8 21 31 21" fill="none" stroke="#0284c7" strokeWidth="2" strokeLinecap="round" />
+          <path
+            d="M9 17 H31 C30.5 26 26.2 31 20 31 C13.8 31 9.5 26 9 17 Z"
+            fill="#38bdf8"
+            stroke="#0369a1"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <rect x="14.5" y="31" width="11" height="2.6" rx="1.2" fill="#0284c7" />
+          <circle cx="15" cy="21" r="1.1" fill="#e0f2fe" />
+          <circle cx="20" cy="21" r="1.1" fill="#e0f2fe" />
+          <circle cx="25" cy="21" r="1.1" fill="#e0f2fe" />
+          <circle cx="17.5" cy="25.5" r="1.1" fill="#e0f2fe" />
+          <circle cx="22.5" cy="25.5" r="1.1" fill="#e0f2fe" />
+        </>
+      );
+
+    case 'whisk':
+      return (
+        <>
+          {/* Wire balloon loops */}
+          <ellipse cx="20" cy="14.5" rx="6.8" ry="8.2" fill="none" stroke="#64748b" strokeWidth="1.4" />
+          <ellipse cx="20" cy="14.5" rx="3.4" ry="8.2" fill="none" stroke="#475569" strokeWidth="1.3" />
+          <line x1="20" y1="6.5" x2="20" y2="22.5" stroke="#94a3b8" strokeWidth="1.3" />
+          {/* Whisk handle */}
+          <rect x="18" y="22.2" width="4" height="12.2" rx="2" fill="#334155" stroke="#0f172a" strokeWidth="1.1" />
+        </>
+      );
+
+    case 'rolling_pin':
+      return (
+        <>
+          {/* Left & right turned handles */}
+          <path d="M8.5 31.5 L12.5 27.5 M27.5 12.5 L31.5 8.5" stroke="#92400e" strokeWidth="3.2" strokeLinecap="round" />
+          {/* Wooden barrel */}
+          <rect
+            x="10.5"
+            y="16.2"
+            width="19"
+            height="7.6"
+            rx="2.2"
+            transform="rotate(-45 20 20)"
+            fill="#d97706"
+            stroke="#92400e"
+            strokeWidth="1.3"
+          />
+          <line x1="14.5" y1="23.5" x2="24" y2="14" stroke="#fde68a" strokeWidth="1.3" strokeLinecap="round" opacity="0.7" />
+        </>
+      );
+
+    case 'container':
+      return (
+        <>
+          {/* Clear container box */}
+          <path
+            d="M10 15.5 H30 L28.2 31.2 C28 32.5 27 33.2 25.8 33.2 H14.2 C13 33.2 12 32.5 11.8 31.2 Z"
+            fill="#e0f2fe"
+            stroke="#64748b"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          {/* Snap-lock lid */}
+          <rect x="8.5" y="11.5" width="23" height="4.2" rx="1.6" fill="#0284c7" stroke="#0369a1" strokeWidth="1.2" />
+          <rect x="14.5" y="19.5" width="11" height="5" rx="1.5" fill="#bae6fd" opacity="0.7" />
+        </>
+      );
+
+    case 'appliance':
+      return (
+        <>
+          <rect x="9.5" y="10" width="21" height="22" rx="4" fill="#e2e8f0" stroke="#64748b" strokeWidth="1.3" />
+          <rect x="13" y="13.5" width="14" height="10" rx="2" fill="#0f172a" />
+          <path d="M15.5 19.5 Q20 15.5 24.5 19.5" stroke="#38bdf8" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+          <circle cx="25" cy="27.5" r="2" fill="#22c55e" />
+          <rect x="13" y="26.5" width="7" height="2" rx="1" fill="#94a3b8" />
+        </>
+      );
+
+    case 'linen':
+      return (
+        <>
+          <rect x="9" y="11" width="22" height="7" rx="3" fill="#0ea5e9" stroke="#0284c7" strokeWidth="1.1" />
+          <rect x="9" y="17" width="22" height="7" rx="3" fill="#38bdf8" stroke="#0284c7" strokeWidth="1.1" />
+          <rect x="9" y="23" width="22" height="7" rx="3" fill="#7dd3fc" stroke="#0284c7" strokeWidth="1.1" />
+          <path d="M12 14.5 H28 M12 20.5 H28 M12 26.5 H28" stroke="#e0f2fe" strokeWidth="1.2" strokeLinecap="round" />
+        </>
+      );
+
+    case 'candle':
+      return (
+        <>
+          <path d="M20 6 C22.4 9 22.4 12.2 20 13.4 C17.6 12.2 17.6 9 20 6 Z" fill="#f97316" />
+          <path d="M20 8.5 C21.1 10 21.1 11.6 20 12.4 C18.9 11.6 18.9 10 20 8.5 Z" fill="#fde047" />
+          <line x1="20" y1="13.4" x2="20" y2="15.8" stroke="#334155" strokeWidth="1.5" strokeLinecap="round" />
+          <rect x="13.5" y="15.8" width="13" height="17" rx="2.8" fill="#fef3c7" stroke="#d97706" strokeWidth="1.2" />
+          <path d="M14.5 18 C16.5 21 18.5 18.5 20.5 20.5 C22.2 22 24 19 25.5 19.5" fill="none" stroke="#fde68a" strokeWidth="2" strokeLinecap="round" />
+        </>
+      );
+
+    case 'plant':
+      return (
+        <>
+          <path d="M20 22 C15 21.5 11.5 17 13 12.5 C16.5 13 19.5 16.5 20 22 Z" fill="#22c55e" stroke="#15803d" strokeWidth="1" />
+          <path d="M20 22 C25 21.5 28.5 17 27 12.5 C23.5 13 20.5 16.5 20 22 Z" fill="#16a34a" stroke="#15803d" strokeWidth="1" />
+          <path d="M20 22 C18 16 18.5 10 20 7.5 C21.5 10 22 16 20 22 Z" fill="#4ade80" stroke="#15803d" strokeWidth="1" />
+          <rect x="12" y="21.5" width="16" height="3.2" rx="1.2" fill="#ea580c" stroke="#9a3412" strokeWidth="1" />
+          <path d="M13.5 24.7 H26.5 L24.5 34 H15.5 Z" fill="#c2410c" stroke="#9a3412" strokeWidth="1.1" strokeLinejoin="round" />
+        </>
+      );
+
+    case 'bag':
+      return (
+        <>
+          <path d="M15.5 12 C15.5 8.5 24.5 8.5 24.5 12" fill="none" stroke="#334155" strokeWidth="2.4" strokeLinecap="round" />
+          <rect x="10.5" y="12" width="19" height="21" rx="4.5" fill="#2563eb" stroke="#1d4ed8" strokeWidth="1.2" />
+          <rect x="13" y="21" width="14" height="8.5" rx="2.5" fill="#60a5fa" />
+          <line x1="15.5" y1="24" x2="24.5" y2="24" stroke="#1e3a8a" strokeWidth="1.4" strokeLinecap="round" />
+        </>
+      );
+
+    case 'car_part':
+      return (
+        <>
+          <rect x="9" y="15.5" width="22" height="12.5" rx="3.2" fill="#0ea5e9" stroke="#0369a1" strokeWidth="1.2" />
+          <path d="M12.5 15.5 L15 10.5 H25 L27.5 15.5 Z" fill="#38bdf8" stroke="#0369a1" strokeWidth="1.1" strokeLinejoin="round" />
+          <circle cx="14.5" cy="28.5" r="3.4" fill="#1e293b" stroke="#94a3b8" strokeWidth="1.2" />
+          <circle cx="25.5" cy="28.5" r="3.4" fill="#1e293b" stroke="#94a3b8" strokeWidth="1.2" />
+          <rect x="16.5" y="18.5" width="7" height="3" rx="1" fill="#e0f2fe" />
+        </>
+      );
+
+    case 'book':
+      return (
+        <>
+          <rect x="10.5" y="8" width="19" height="24" rx="2.8" fill="#4f46e5" stroke="#3730a3" strokeWidth="1.2" />
+          <rect x="10.5" y="8" width="4" height="24" rx="1.5" fill="#312e81" />
+          <rect x="16.5" y="12.5" width="10" height="4.5" rx="1" fill="#e0e7ff" />
+          <line x1="16.5" y1="21" x2="26.5" y2="21" stroke="#c7d2fe" strokeWidth="1.6" strokeLinecap="round" />
+          <line x1="16.5" y1="25" x2="23.5" y2="25" stroke="#c7d2fe" strokeWidth="1.6" strokeLinecap="round" />
         </>
       );
 

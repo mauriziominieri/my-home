@@ -7,6 +7,7 @@ import {
 const SPESA_DEVICE_ID_KEY = 'myhome_spesa_device_id_v1';
 const SPESA_ACTOR_NAME_KEY = 'myhome_spesa_actor_name_v1';
 const SPESA_SEEN_EVENT_ID_KEY = 'myhome_spesa_seen_event_id_v1';
+const SPESA_PUSH_LAST_SENT_AT_KEY = 'myhome_spesa_push_last_sent_v1';
 
 export interface SpesaPushSubscriptionRecord {
   deviceId: string;
@@ -83,6 +84,25 @@ export function writeLastSeenSpesaEventId(eventId: string): void {
   if (typeof window === 'undefined' || !eventId) return;
   try {
     window.localStorage.setItem(SPESA_SEEN_EVENT_ID_KEY, eventId);
+  } catch {
+    // ignore
+  }
+}
+
+export function readLastSpesaPushSentAt(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = Number(window.localStorage.getItem(SPESA_PUSH_LAST_SENT_AT_KEY) || '0');
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function writeLastSpesaPushSentAt(sentAt: number): void {
+  if (typeof window === 'undefined' || !Number.isFinite(sentAt) || sentAt <= 0) return;
+  try {
+    window.localStorage.setItem(SPESA_PUSH_LAST_SENT_AT_KEY, String(Math.round(sentAt)));
   } catch {
     // ignore
   }
@@ -828,6 +848,8 @@ export async function dispatchSpesaPushToPeers(params: {
   title: string;
   body: string;
   tag?: string;
+  event?: SpesaCloudEvent | null;
+  immediate?: boolean;
 }): Promise<{ expiredEndpoints: string[]; sentCount: number }> {
   const notifyUrl = resolveApiUrl('/api/spesa/push/notify');
   if (!notifyUrl || !params.idToken) {
@@ -851,7 +873,9 @@ export async function dispatchSpesaPushToPeers(params: {
       body: JSON.stringify({
         title: params.title,
         body: params.body,
-        tag: params.tag || `myhome-spesa-${Date.now()}`,
+        tag: params.tag || 'myhome-spesa-sync',
+        ...(params.event ? { event: params.event } : {}),
+        ...(params.immediate ? { immediate: true } : {}),
         subscriptions: targets,
       }),
     });

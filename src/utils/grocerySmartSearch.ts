@@ -309,25 +309,28 @@ function getItalianWordEquivalenceForms(word: string): string[] {
 
   if (word.length < 4) return [word];
 
-  // Feminine -ca/-che, -ga/-ghe
+  // Feminine -ca/-che (prefix fk:), -ga/-ghe (prefix fg:), -cia/-ce (prefix fc:), -gia/-gie (prefix fgi:)
+  // Separate prefixes prevent masculine -ce/-ci (e.g. pesce/pesci) from matching feminine -ca/-che (pesca/pesche).
   if (word.endsWith('che') && word.length >= 5) {
-    forms.add(`fem:${word.slice(0, -3)}c`);
+    forms.add(`fk:${word.slice(0, -3)}c`);
   } else if (word.endsWith('ca') && word.length >= 4) {
-    forms.add(`fem:${word.slice(0, -2)}c`);
+    forms.add(`fk:${word.slice(0, -2)}c`);
   } else if (word.endsWith('ghe') && word.length >= 5) {
-    forms.add(`fem:${word.slice(0, -3)}g`);
+    forms.add(`fg:${word.slice(0, -3)}g`);
   } else if (word.endsWith('ga') && word.length >= 4) {
-    forms.add(`fem:${word.slice(0, -2)}g`);
+    forms.add(`fg:${word.slice(0, -2)}g`);
   } else if (word.endsWith('cia') && word.length >= 5) {
-    forms.add(`fem:${word.slice(0, -3)}c`);
-    forms.add(`fem:${word.slice(0, -1)}`);
+    forms.add(`fc:${word.slice(0, -3)}c`);
+  } else if (word.endsWith('cie') && word.length >= 5) {
+    forms.add(`fc:${word.slice(0, -3)}c`);
   } else if (word.endsWith('gia') && word.length >= 5) {
-    forms.add(`fem:${word.slice(0, -3)}g`);
-    forms.add(`fem:${word.slice(0, -1)}`);
+    forms.add(`fgi:${word.slice(0, -3)}g`);
+  } else if (word.endsWith('gie') && word.length >= 5) {
+    forms.add(`fgi:${word.slice(0, -3)}g`);
   } else if (word.endsWith('ce') && word.length >= 5) {
-    forms.add(`fem:${word.slice(0, -2)}c`);
+    forms.add(`fc:${word.slice(0, -2)}c`);
   } else if (word.endsWith('ge') && word.length >= 5) {
-    forms.add(`fem:${word.slice(0, -2)}g`);
+    forms.add(`fgi:${word.slice(0, -2)}g`);
   }
 
   // Feminine -a / -e (e.g. mela/mele, pera/pere, patata/patate, pila/pile, lampadina/lampadine)
@@ -357,27 +360,66 @@ function getItalianWordEquivalenceForms(word: string): string[] {
   return Array.from(forms);
 }
 
-const NON_EQUIVALENT_ITALIAN_PAIRS = new Set<string>([
-  'sedani|sedano',
-  'penna|penne',
-  'latta|latte',
-  'pasta|pasti',
-  'sala|sale',
-  'colla|colle',
-  'peste|pesto',
-  'mela|melo',
-  'mele|melo',
-  'pera|pero',
-  'pere|pero',
-  'torta|torto',
-  'torte|torti',
-]);
+const NON_EQUIVALENT_ITALIAN_PAIRS = new Set<string>(
+  [
+    'sedani|sedano',
+    'penna|penne',
+    'latta|latte',
+    'pasta|pasti',
+    'pasta|pasto',
+    'paste|pasti',
+    'sala|sale',
+    'colla|colle',
+    'colla|cola',
+    'peste|pesto',
+    'mela|melo',
+    'mele|melo',
+    'pera|pero',
+    'pere|pero',
+    'torta|torto',
+    'torte|torti',
+    'pesca|pesce',
+    'pesce|pesche',
+    'pesca|pesci',
+    'pesche|pesci',
+    'pesca|pescheria',
+    'pesche|pescheria',
+    'panna|pane',
+    'panna|pani',
+    'pane|panne',
+    'canna|cane',
+    'cane|canne',
+    'cane|carne',
+    'cani|carni',
+    'rosa|roso',
+    'rose|rosi',
+    'fava|favo',
+    'ceca|ceci',
+    'ceca|cece',
+    'noce|noca',
+    'fica|fichi',
+    'fica|fico',
+    'porta|porto',
+    'calamari|calamarata',
+    'calamaro|calamarata',
+    'macine|macinato',
+    'macina|macinato',
+  ].map((entry) => {
+    const [x, y] = entry.split('|');
+    return x < y ? `${x}|${y}` : `${y}|${x}`;
+  })
+);
+
+function areNonEquivalentItalianPair(a: string, b: string): boolean {
+  if (!a || !b || a === b) return false;
+  const pairKey = a < b ? `${a}|${b}` : `${b}|${a}`;
+  return NON_EQUIVALENT_ITALIAN_PAIRS.has(pairKey);
+}
 
 export function areItalianWordsEquivalent(a: string, b: string): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
-  const pairKey = a < b ? `${a}|${b}` : `${b}|${a}`;
-  if (NON_EQUIVALENT_ITALIAN_PAIRS.has(pairKey)) return false;
+  if (areNonEquivalentItalianPair(a, b)) return false;
   const formsA = getItalianWordEquivalenceForms(a);
   const formsB = getItalianWordEquivalenceForms(b);
   return formsA.some((fa) => formsB.includes(fa));
@@ -624,7 +666,7 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
     ],
   },
   {
-    triggers: ['pesce', 'pesci', 'pesc', 'pescheria'],
+    triggers: ['pesce', 'pesci', 'pescheria'],
     members: [
       'tonno',
       'salmone',
@@ -690,11 +732,55 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
       'rotoloni',
       'tovaglioli',
       'fazzoletti',
-      'carta forno',
+      'carta da forno',
+      'carta per stampante',
+      'fogli a4',
       'pellicola',
       'alluminio',
       'sacchetti',
     ],
+  },
+  {
+    triggers: [
+      'cancelleria',
+      'scrivere',
+      'penna',
+      'penne',
+      'biro',
+      'scuola',
+      'ufficio',
+      'matit',
+      'evidenziator',
+      'quadern',
+      'pennarell',
+    ],
+    members: [
+      'penne biro',
+      'penne a sfera',
+      'penne gel',
+      'penne cancellabili',
+      'pennarelli',
+      'evidenziatori',
+      'matite',
+      'quaderni',
+      'fogli a4',
+      'carta per stampante',
+      'post it',
+      'gomma da cancellare',
+      'temperamatite',
+      'correttore',
+      'righello',
+      'raccoglitori',
+      'buste trasparenti',
+      'penna usb',
+      'colla stick',
+      'scotch trasparente',
+      'forbici',
+    ],
+  },
+  {
+    triggers: ['gomm', 'gomma', 'gomme', 'chewing'],
+    members: ['gomma da cancellare', 'gomme da masticare'],
   },
   {
     triggers: ['bibit', 'bevand', 'bere'],
@@ -837,7 +923,135 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
     triggers: ['pet', 'cane', 'gatto', 'animal'],
     members: ['croccantini gatto', 'croccantini cane', 'lettiera gatto'],
   },
+  {
+    triggers: ['music', 'suon', 'strument', 'metr', 'tempo'],
+    members: ['metronomo', 'accordatore', 'leggio', 'spartiti', 'metro a nastro'],
+  },
+  {
+    triggers: ['cucin', 'pentol', 'padell', 'piatt', 'stovigli', 'tavol', 'utensil', 'posat'],
+    members: [
+      'padella',
+      'pentola',
+      'moka',
+      'tostapane',
+      'bollitore',
+      'mestolo',
+      'cucchiarella',
+      'forchetta',
+      'coltello da cucina',
+      'cucchiaio',
+      'posate',
+      'tagliere',
+      'grattugia',
+      'colapasta',
+      'piatti',
+      'bicchieri',
+      'tazze',
+      'tovaglia',
+    ],
+  },
 ];
+
+const FOOD_EXCEPTION_RE =
+  /\b(panna\s+spray|colla\s+di\s+pesce|pane\s+ciabatta|ciabatta\s+(?:di\s+pane|artigianale|rustica|integrale)|gomm[ae]\s+da\s+masticare|fiori\s+di\s+zucca|fior\s+di\s+latte|fiordilatte|pasta\s+(?:sfoglia|frolla|brise\w*)|in\s+padella|in\s+teglia|caffe(?:\s+\w+)*\s+moka|moka\s+caffe)\b/;
+
+const SUPERMARKET_HOUSEHOLD_RE =
+  /\b(detersiv\w*|candeggina|varechina|amuchina|ammorbidente|sgrassatore|lavastoviglie|lavapiatti|pastigli\w*\s+(?:lavastoviglie|lavatrice)|capsul\w*\s+(?:lavatrice|lavastoviglie)|brillantante|anticalcare|viakal|lysoform|svelto|pril|dixan|dash|finish|fairy|sapon\w*|shampoo|balsamo|bagnoschiuma|bagnodoccia|docciaschiuma|dentifricio|spazzolin\w*|collutorio|filo\s+interdentale|deodorante(?!(?:\s+ambiente|\s+auto))|rasoi[io]?|lamett\w*|assorbent\w*|salviette|dischetti|cotone|cotton\s+fioc|crema\s+(?:corpo|viso|mani|solare|idratante|depilatoria)|olio\s+(?:corpo|viso|capelli|solare|abbronzante|massaggio)|latte\s+(?:detergente|corpo|solare)|acqua\s+(?:micellare|di\s+rose)|carta\s+(?:igienica|da\s+forno|forno|assorbente|casa)|scottex|rotolon[ie]?|tovagliol[io]?|fazzolett[io]?|tovagliett\w*|pellicol[ae]?|alluminio|stagnola|piatti\s+di\s+carta|bicchieri\s+di\s+carta|spugn[ae]?|pagliett[ae]?|panno\s+microfibra|sacch[io]|sacchett[io]|spazzatur[ae]|immondizi[ae]|pattum\w*)\b/;
+
+const EXPLICIT_NON_FOOD_RE =
+  /\b(metronom\w*|accordator\w*|leggio|chitarr\w*|pianofort\w*|piano\s+elettrico|tastiera\s+musicale|violin\w*|violoncell\w*|flaut\w*\s+(?:dolce|traverso)|armonica|ukulele|spartit\w*|plettro|plettri|corde\s+(?:chitarra|violino|basso)|bacchette\s+batteria|batteria\s+musicale|piatti\s+batteria|diapason|microfono|cassa\s+(?:bluetooth|audio)|speaker|orologi\w*|svegli[ae]|cronometro|timer(?:\s+cucina)?|smartwatch|macchina\s+(?:del|da|per)\s+caffe|tostapane|frullatore|minipimer|mixer|friggitrice(?:\s+ad\s+aria)?|bollitore|ferro\s+da\s+stiro|aspirapolvere|phon|asciugacapelli|piastra\s+capelli|bilancia(?:\s+(?:cucina|pesapersone))?|ventilatore|stufetta|umidificatore|microonde|spremiagrumi|impastatrice|padell\w*|pentol\w*|casseruol\w*|coperch[io]+|bollilatte|tegli\w*|tortier\w*|stampo\s+(?:torte|dolci|muffin|plumcake)|wok|bistecchiera|crepier\w*|colapasta|scolapasta|colin[io]|setacci[io]?|imbut[io]|grattugi[ae]|pelapatate|taglier[ei]|mestol\w*|schiumarol\w*|cucchiarell\w*|cucchiaio\s+di\s+legno|mescol\w*|spatol\w*\s+(?:cucina|legno|silicone|dolci)|palett\w*\s+(?:cucina|fritto|dolci|lasagne)|mattarell\w*|spianatoi[ae]|frust[ae]\s+(?:da\s+)?cucina|frustin[io]|sbattitore\s+manuale|pinz[ae]\s+(?:da\s+)?(?:cucina|griglia|ghiaccio)|apriscatol\w*|apribottigli\w*|levatapp[io]|schiaccianoc\w*|batticarne|spremiaglio|piatt[io](?!\s+di\s+carta)|piattin[io]|bicchier[ei](?!\s+di\s+carta)|calic[ei]|tazz[ae]|tazzin[ae]|mug|posat\w*|servizio\s+posate|forchett\w*|cucchia[io]+|cucchiain\w*|coltell[io]|mannai[ae]|trinciante|insalatier[ae]|zuppier[ae]|vasso[io]+|caraff[ae]|brocc[ae]|borracci[ae]|thermos|schiscett\w*|portapranzo|tupperware|contenitor[ei]\s+(?:aliment\w*|vetro|plastica|cucina)|barattol[io]\s+(?:vetro|ermetic\w*|vuot\w*|cucina)|caffettier\w*|candel\w*|lumin[io]|incenso|diffusore(?:\s+(?:ambiente|oli|bastoncini))?|profumatore(?:\s+(?:ambiente|casa|armadi))?|deodorante\s+ambiente|assorbiodori|asciugaman\w*|telo\s+(?:mare|bagno|doccia)|accappatoio|lenzuol[ao]|federa|federe|copert[ae]|plaid|piumino|cuscin[io]|tovagli[ae]|strofinacc\w*|canovacc\w*|tappet[io]|tend[ae](?:\s+(?:casa|doccia|sole))?|presine|guant[io]\s+(?:forno|cucina|lattice|nitrile|pulizie)|piant[ae]|vas[oi]\s+(?:per\s+)?(?:piante|fiori|terracotta|ceramica)|fiorier\w*|portavaso|sottovaso|fior[ei](?!\s+di\s+(?:zucca|latte))|orchide\w*|geran\w*|cactus|bonsai|terriccio|concime(?:\s+(?:per\s+)?piante)?|innaffiatoio|annaffiatoio|zain[io]|zainett[io]|bors[ae](?:\s+(?:frigo|spesa|mare|pelle|sport))?|borson[ei]|valigi[ae]|trolley|marsupio|portafogli[io]?|astucci[io]|libr[io]|romanz[io]|fumett[io]|manga|rivist[ae]|settimana\s+enigmistica|cruciverba|puzzle|gioco\s+da\s+tavolo|carte\s+da\s+gioco|mazzo\s+di\s+carte|scotch(?:\s+\w+)*|nastro(?:\s+(?:adesivo|carta|isolante|americano|pacchi|biadesivo))?|biadesivo|mascheratura|carta\s+gommata|carta\s+(?:per\s+)?stampant\w*|carta\s+a[345]|fogli(?:\s+a[345])?|risma|colla(?!\s+di\s+pesce)(?:\s+(?:stick|vinilica|rapida))?|supercolla|attack|vinavil|silicone|stucco|penn[ae]\s+(?:biro|bic|a\s+sfera|gel|stilograf\w*|cancellabil\w*|colorat\w*|touch|da\s+scrivere|nere?|blu|ross[ae]|verd[ei]|ufficio|scuola)|penn[ae]\s+d[ai]\s+scrivere|penna(?!\s+(?:rigate|all\s*arrabbiata|pesto|sugo))|biro|pennarell\w*|evidenziator\w*|matit[ae]|pastell\w*|gessett\w*|bianchett\w*|correttor\w*|temperamatit\w*|gomm[ae]\s+(?:da|per)\s+cancellare|quadern[io]|bloc\s*notes|block\s*notes|agenda|diario|post\s*it|righell[io]|buste\s+(?:trasparenti|forate|portadocumenti)|cartellin[ae]|raccoglitor\w*|cancelleria|calzin[io]?|calz[ae]|collant|fantasmin[io]|intimo|mutand\w*|boxer|canottier\w*|magliett\w*|t\s*shirt|scarpe|ciabatte(?:\s+(?:mare|casa|piscina))?|ciabatta\s+elettrica|spray|bombolett\w*|wd\s*40|svitol|lubrificant\w*|sbloccant\w*|insetticida|olio\s+(?:motore|lubrificante|freni|catena)|pasta\s+(?:lavamani|abrasiva|termica|sigillante)|acqua\s+(?:distillata|demineralizzata|ossigenata)|cerott\w*|tachipirina|ibuprofene|aspirina|paracetamolo|termometro|benda|garza|saturimetro|sfigmomanometro|croccantin\w*|lettiera|cibo\s+(?:per\s+)?(?:can[ei]|gatt[io])|pil[ae]|batteri[ae]|lampadin\w*|farett[io]|tubo\s+led|torci[ae]|vit[ei]|chiod[io]|tassell[io]|cacciavit\w*|martell\w*|pinz[ae]|chiave\s+inglese|trapano|livella|metro(?:\s+(?:a\s+nastro|pieghevole))?|forbic[ei]|taglierin\w*|fascett[ae]|accendin\w*|fiammifer\w*|ombrell\w*|cav[oi]\s+usb|chiavetta\s+usb|caricabatter\w*|adattator\w*|prolung\w*|multipres\w*|cuffi[ae]|auricolar\w*|mouse|tastiera|power\s*bank|hard\s+disk|sd\s*card|lucchett\w*|tergicristall\w*|spazzole\s+auto|antigelo|adblue|casco|camera\s+d\s*aria|catena\s+bici)\b/;
+
+export function inferGroceryCategory(rawName: string): string | null {
+  const t = normalizeGroceryText(rawName);
+  if (t.length < 2) return null;
+
+  // Non-food & stationery homonyms, houseware, instruments & personal/hardware overrides win first
+  if (
+    (!FOOD_EXCEPTION_RE.test(t) && EXPLICIT_NON_FOOD_RE.test(t)) ||
+    (t === 'moka') ||
+    (/\bmoka\b/.test(t) && !/\bcaffe\b/.test(t)) ||
+    /\b(spazzola\s+(?:per\s+)?capelli|pettin[ei])\b/.test(t)
+  ) {
+    return 'Casa & Altro';
+  }
+
+  if (
+    /\b(farina\s+di\s+cocco|burro\s+d[i\s]+arachid[ie]|gocce\s+di\s+cioccolato|pan\s+di\s+spagna|gomm[ae]\s+da\s+masticare|chewing\s*gum|caffe(?:\s+\w+)*\s+moka|moka\s+caffe)\b/.test(
+      t
+    )
+  ) {
+    return 'Colazione & Dolci';
+  }
+  if (/\b(pasta\s+(?:sfoglia|frolla|brise\w*))\b/.test(t)) {
+    return 'Frigo & Surgelati';
+  }
+  if (
+    /\b(pan\s*grattato|pangrattato|pane\s+grattugiato|orzo\s+perlato|(?:tonno|sgombro|salmone|acciughe|sardine)\s+(?:in\s+scatola|sott\s*olio|all\s*olio|al\s+naturale|rio\s+mare|nostromo))\b/.test(
+      t
+    )
+  ) {
+    return 'Dispensa';
+  }
+  if (
+    /\b(latte\s+(?:di\s+soia|d\s*avena|di\s+avena|di\s+mandorla|di\s+riso|di\s+cocco|vegetale)|bevanda\s+vegetale|succo|succhi|spremut\w*|frullat\w*|centrifugat\w*|estratt\w*|nettare|the\s+freddo|te\s+freddo|acqua|birr\w*|vin[io]|prosecco|spumante|franciacorta|lambrusco|barolo|chianti|champagne|cola|coca|aranciata|gassosa|tonica|limonata|chinotto|cedrata|ginger|bibit\w*|aperitiv\w*|spritz|analcolico|energy\s*drink|kombucha|sidro|sake|limoncello|grappa|amaro|liquor\w*|cognac|brandy|vermouth|gin|rum|vodka|whisky|integrator\w*)\b/.test(
+      t
+    )
+  ) {
+    return 'Bevande';
+  }
+  if (/\b(fagiolin\w*|edamame|fiori\s+di\s+zucca)\b/.test(t) && !/\bsurgelat/.test(t)) {
+    return 'Frutta & Verdura';
+  }
+  if (
+    /\b(surgelat\w*|ghiacciol\w*|bastoncini|sofficin\w*|minestrone|patatine\s+surgelate|ghiaccio)\b/.test(
+      t
+    )
+  ) {
+    return 'Frigo & Surgelati';
+  }
+  if (
+    /(biscott|gocciole|abbracci|oro\s+saiwa|oro\s+ciok|petit|digestive|togo|mikado|pavesin|savoiard|baiocch|ringo|oreo|grisb|ritornell|tarallucc|gallett[io]|molinett|campagnol|misura|macine|pan\s+di\s+stelle|fette\s+biscottate|brioche|cornett|croissant|merendin|flaut|saccottin|buondi|fiesta|duplo|bueno|pocket\s+coffee|crostatin|cereali|muesli|granola|porridge|pancake|waffle|fiocchi\s+d\s*avena|cioccolat|pralin|cacao|nutella|crema\s+spalmabile|crema\s+di\s+pistacchio|marmellat|confettur|miele|sciroppo|zucchero|vanillina|vaniglia|lievito|agar|colla\s+di\s+pesce|caffe|orzo\s+solubile|camomilla|tisana|matcha|te\s+verde|granella|mandorle|nocciole|noci|pinoli|pistacchi|anacardi|goji|torta|torte|dolce|dolci|plumcake|muffin|krapfen|bombolon|panettone|pandoro|colomba|torron|panfort|chiacchier|sfogliatell|cannol|baba|strudel|tiramisu|panna\s+cotta|budin|mousse|wafer|loacker|caramell|barrett|gelato|gelati)/.test(
+      t
+    )
+  ) {
+    return 'Colazione & Dolci';
+  }
+  if (
+    /(latte|uov|tuorl|yogurt|kefir|burro|ghee|margarina|strutto|formagg|parmigian|grana|pecorin|mozzarell|fiordilatte|fior\s+di\s+latte|burrata|stracciatell|ricotta|mascarpone|philadelphia|spalmabile|crescenza|stracchino|robiola|squacquerone|taleggio|caciotta|caciocavallo|toma|montasio|primo\s+sale|brie|camembert|scamorza|provola|provolone|sottilett|cheddar|panna|besciamella|gorgonzola|roquefort|feta|asiago|emmental|fontina|tofu|tempeh|seitan|hummus)/.test(
+      t
+    )
+  ) {
+    return 'Frigo & Surgelati';
+  }
+  if (
+    /(carne|pollo|petto|coscia|fesa|tacchino|manzo|vitello|maiale|suino|agnello|abbacchio|coniglio|anatra|oca\b|quaglia|faraona|cervo|cinghiale|ossobuco|arista|lonza|braciol|costat|costin|filetto|spezzatino|trippa|fegato|bistecca|macinato|hamburger|burger|svizzera|salsicc|wurstel|arrosticin|spiedin|polpett|cotolett|prosciutto|salame|soppressata|speck|bresaola|pancetta|mortadella|bacon|guanciale|coppa|culatello|nduja|porchetta|lardo|cotechino|zampone|pesce|tonno|salmone|pesce\s+spada|pescespada|merluzzo|nasello|platessa|sogliola|rombo|cernia|dentice|triglia|triglie|orata|branzino|spigola|gamber|scampi|mazzancoll|calamar|seppi|polpo|cozz|vongol|ostric|capesant|aragost|astic|granch|scoglio|acciug|alici|sgombro|surimi|trota|baccala|bottarga|caviale|panzerott|suppli|arancin|tramezzin|toast\b)/.test(
+      t
+    )
+  ) {
+    return 'Frigo & Surgelati';
+  }
+  if (
+    /(\bmela\b|\bmele\b|mela\s+cotogna|banan|aranc|mandarin|limon|\blime\b|pompelm|bergamott|kumquat|\bpera\b|\bpere\b|pesca|pesche|nettarin|albicocc|cilieg|fragol|lampon|mirtill|more|ribes|uva|kiwi|ananas|anguria|melone|avocado|mango|papaya|maracuja|passion\s+fruit|litchi|cocco|melagran|fich|cachi|nespol|marroni\b|castagn|frutta|verdur|insalat|misticanza|lattuga|rucola|valeriana|radicchio|indivia|scarola|cicoria|catalogna|borragine|crescione|cardi\b|spinac|biet|cime\s+di\s+rapa|friarielli|agretti|zucchin|melanzan|peperon|pomodor|carot|patat|cipoll|aglio|scalogn|porr|cavol|broccol|verza|pak\s+choi|finocchi|\bsedano\b|zucca|asparag|fungh|porcin|finferl|cardoncell|tartuf|carciof|basilico|salvia|rosmarino|prezzemolo|menta|timo|coriandolo|cetriol|ravanell|daikon|barbabietol|zenzero|topinambur|fave\b)/.test(
+      t
+    )
+  ) {
+    return 'Frutta & Verdura';
+  }
+  if (
+    /(pasta|pastina|spaghett|penne|pennett|fusill|rigaton|farfall|maccheron|tortell|raviol|gnocch|lasagn|cannellon|tagliatell|tagliolin|fettuccin|pappardell|tonnarell|bucatini|linguin|trofie|orecchiett|mezze\s+maniche|mezzemaniche|sedani|sedanin|paccher|calamarat|casarecc|strozzapret|cavatell|malloreddus|ditalin|conchigl|pipe\s+rigate|pipett|gomit|eliche|tortiglion|cavatapp|tubett|lumach|lumacon|chiocciol|stellin|risoni|tempestin|quadrucc|corallin|chiffer|capellin|vermicell|ziti|gramign|maltagliat|pizzoccher|bigoli|\bpici\b|bavett|trenett|mafaldin|scialatiell|riso|risotto|carnaroli|arborio|basmati|jasmin|venere|farro|quinoa|bulgur|miglio|grano\s+saraceno|polenta|cous\s*cous|tapioca|semolino|pane|panin|baguette|ciabatta|bauletto|pancarr|focaccia|schiacciat|pizza|pinsa|piadina|grissini|cracker|ritz|tuc|crostini|taralli|friselle|saltimbocca|fette|gallette|patatine|chips|popcorn|doritos|salatini|olio|aceto|glassa|sale|pepe|spezie|paprika|curry|curcuma|cannella|noce\s+moscata|zafferano|anice|cardamomo|ginepro|origano|farina|amido|frumina|fecola|maizena|bicarbonato|cremor\s+tartaro|passata|pelati|polpa|sugo|pesto|ragu|ceci|cicerchie|lupini|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|sesamo|maionese|ketchup|senape|salsa|tahina|dado|brodo|insalatissime|olive|capperi|sottaceti|tonno\s+in\s+scatola|sgombro|acciughe|senza\s+glutine)/.test(
+      t
+    )
+  ) {
+    return 'Dispensa';
+  }
+  if (SUPERMARKET_HOUSEHOLD_RE.test(t)) {
+    return 'Casa & Altro';
+  }
+
+  // Unrecognized items (3+ chars) that do not match any food, beverage, produce, or pantry term
+  // are almost always non-food/household items -> 'Casa & Altro' instead of food 'Dispensa'.
+  return t.length >= 3 ? 'Casa & Altro' : null;
+}
 
 export function inferNonFoodDefaults(rawName: string): {
   nonFood: boolean;
@@ -845,16 +1059,35 @@ export function inferNonFoodDefaults(rawName: string): {
 } {
   const t = normalizeGroceryText(rawName);
   if (!t || t.length < 2) return { nonFood: false, defaultPlace: 'Dove capita' };
-  // Panna spray is food
-  if (/\bpanna\s+spray\b/.test(t)) return { nonFood: false, defaultPlace: 'Dove capita' };
 
-  const matchesNonFood =
-    /\b(scotch(?:\s+\w+)*|nastro(?:\s+(?:adesivo|carta|isolante|americano|pacchi|biadesivo))?|biadesivo|mascheratura|carta\s+gommata|colla(?:\s+(?:stick|vinilica|rapida))?|supercolla|attack|vinavil|silicone|calzin[io]?|calz[ae]|collant|fantasmin[io]|intimo|mutand\w*|boxer|canottier\w*|magliett\w*|t\s*shirt|scarpe|ciabatt\w*|spray|bombolett\w*|wd\s*40|svitol|lubrificant\w*|sbloccant\w*|insetticida|pil[ae]|batteri[ae]|lampadin\w*|vit[ei]|chiod[io]|tassell[io]|forbic[ei]|taglierin\w*|fascett[ae]|accendin\w*|ombrell\w*|cav[oi]\s+usb|caricabatter\w*|adattator\w*|prolung\w*|multipres\w*|lucchett\w*|tergicristall\w*)\b/.test(
-      t
-    );
+  if (FOOD_EXCEPTION_RE.test(t)) {
+    return { nonFood: false, defaultPlace: 'Dove capita' };
+  }
+
+  // Everyday supermarket cleaning, paper & personal-care products stay in supermarket price comparison
+  if (SUPERMARKET_HOUSEHOLD_RE.test(t) && !/\b(asciugaman\w*|telo|accappatoio)\b/.test(t)) {
+    return { nonFood: false, defaultPlace: 'Dove capita' };
+  }
+
+  const matchesExplicitNonFood =
+    EXPLICIT_NON_FOOD_RE.test(t) ||
+    t === 'moka' ||
+    (/\bmoka\b/.test(t) && !/\bcaffe\b/.test(t));
+
+  if (matchesExplicitNonFood) {
+    return {
+      nonFood: true,
+      defaultPlace: 'Dove capita',
+    };
+  }
+
+  // Unrecognized non-food/household object falling into 'Casa & Altro' defaults to non-food
+  const guessedCat = t.length >= 3 ? inferGroceryCategory(t) : null;
+  const isUnrecognizedCasaObject =
+    guessedCat === 'Casa & Altro' && !SUPERMARKET_HOUSEHOLD_RE.test(t);
 
   return {
-    nonFood: matchesNonFood,
+    nonFood: isUnrecognizedCasaObject,
     defaultPlace: 'Dove capita',
   };
 }
@@ -868,6 +1101,27 @@ interface GrocerySuggestionSeed {
 }
 
 const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
+  // Cancelleria, Scuola, Ufficio & Elettronica (Casa & Altro)
+  { name: 'Penne biro', category: 'Casa & Altro', keywords: 'penna bic scrivere blu nera rossa cancelleria ufficio scuola', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Penne a sfera', category: 'Casa & Altro', keywords: 'penna biro bic scrivere cancelleria ufficio scuola', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Penne gel', category: 'Casa & Altro', keywords: 'penna scrivere colorate cancelleria scuola ufficio', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Penne cancellabili', category: 'Casa & Altro', keywords: 'penna frixion scrivere cancellabile cancelleria scuola', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Pennarelli', category: 'Casa & Altro', keywords: 'colori giotto stabilo cancelleria scuola', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Evidenziatori', category: 'Casa & Altro', keywords: 'stabilo giallo fluo scuola ufficio cancelleria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Matite', category: 'Casa & Altro', keywords: 'matita grafite hb colorate scuola cancelleria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Quaderni', category: 'Casa & Altro', keywords: 'quaderno righe quadretti a4 scuola ufficio cancelleria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Fogli A4', category: 'Casa & Altro', keywords: 'carta stampante risma ufficio scuola cancelleria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Carta per stampante', category: 'Casa & Altro', keywords: 'fogli a4 risma ufficio cancelleria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Post-it', category: 'Casa & Altro', keywords: 'foglietti adesivi note ufficio cancelleria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Gomma da cancellare', category: 'Casa & Altro', keywords: 'gomme matita cancelleria scuola ufficio', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Temperamatite', category: 'Casa & Altro', keywords: 'temperino matita scuola cancelleria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Correttore', category: 'Casa & Altro', keywords: 'bianchetto nastro scuola ufficio cancelleria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Righello', category: 'Casa & Altro', keywords: 'geometria scuola ufficio cancelleria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Raccoglitori', category: 'Casa & Altro', keywords: 'anelli cartellina ufficio scuola cancelleria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Buste trasparenti', category: 'Casa & Altro', keywords: 'forate documenti ufficio scuola cancelleria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Penna USB', category: 'Casa & Altro', keywords: 'chiavetta memoria informatica computer', nonFood: true, buyPlace: 'Amazon' },
+  { name: 'Chiavetta USB', category: 'Casa & Altro', keywords: 'penna memoria informatica computer', nonFood: true, buyPlace: 'Amazon' },
+
   // Scotch, Nastri & Bricolage (Casa & Altro)
   { name: 'Scotch carta', category: 'Casa & Altro', keywords: 'nastro mascheratura imbianchino carta gommata adesivo' },
   { name: 'Scotch trasparente', category: 'Casa & Altro', keywords: 'nastro adesivo ufficio trasparente' },
@@ -882,18 +1136,65 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Batterie AA', category: 'Casa & Altro', keywords: 'pile stilo duracell telecomando' },
   { name: 'Batterie AAA', category: 'Casa & Altro', keywords: 'pile ministilo duracell telecomando' },
   { name: 'Lampadine LED', category: 'Casa & Altro', keywords: 'luce lampadina e27 e14' },
-  { name: 'Forbici', category: 'Casa & Altro', keywords: 'cucina casa taglio', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Forbici', category: 'Casa & Altro', keywords: 'cucina casa taglio cancelleria', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Viti e tasselli', category: 'Casa & Altro', keywords: 'ferramenta muro fissaggio', nonFood: true, buyPlace: 'Ferramenta' },
   { name: 'Fascette', category: 'Casa & Altro', keywords: 'stringicavo plastica elettricista', nonFood: true, buyPlace: 'Ferramenta' },
   { name: 'Accendino', category: 'Casa & Altro', keywords: 'fiamma cucina gas', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Calzini', category: 'Casa & Altro', keywords: 'calze piedi abbigliamento md intimo', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Calzini sportivi', category: 'Casa & Altro', keywords: 'calze sport palestra', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Ciabatte', category: 'Casa & Altro', keywords: 'casa mare piscina pantofole', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Spray sbloccante WD-40', category: 'Casa & Altro', keywords: 'svitol lubrificante ferramenta spray', nonFood: true, buyPlace: 'Ferramenta' },
   { name: 'Spray igienizzante', category: 'Casa & Altro', keywords: 'disinfettante superfici casa spray', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Spray multiuso', category: 'Casa & Altro', keywords: 'pulizia bomboletta spray', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Ombrello', category: 'Casa & Altro', keywords: 'pioggia pieghevole', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Cavo USB', category: 'Casa & Altro', keywords: 'caricabatterie telefono usb-c', nonFood: true, buyPlace: 'Amazon' },
   { name: 'Multipresa', category: 'Casa & Altro', keywords: 'ciabatta elettrica spine corrente', nonFood: true, buyPlace: 'Dove capita' },
+
+  // Casa, Musica, Cucina, Giardino & Oggetti (Casa & Altro, non-food)
+  { name: 'Metronomo', category: 'Casa & Altro', keywords: 'musica ritmo tempo strumento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Accordatore', category: 'Casa & Altro', keywords: 'musica chitarra strumento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Leggio', category: 'Casa & Altro', keywords: 'musica spartiti supporto', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Metro a nastro', category: 'Casa & Altro', keywords: 'misurare bricolage ferramenta', nonFood: true, buyPlace: 'Ferramenta' },
+  { name: 'Padella', category: 'Casa & Altro', keywords: 'antiaderente cucina pentola', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Pentola', category: 'Casa & Altro', keywords: 'cucina acciaio coperchio', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Coperchio', category: 'Casa & Altro', keywords: 'pentola padella cucina vetro', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Moka', category: 'Casa & Altro', keywords: 'caffettiera bialetti cucina', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Mestolo', category: 'Casa & Altro', keywords: 'cucina zuppa brodo utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Schiumarola', category: 'Casa & Altro', keywords: 'mestolo forato cucina utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Cucchiarella', category: 'Casa & Altro', keywords: 'cucchiaio di legno cucina utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Forchetta', category: 'Casa & Altro', keywords: 'posate cucina tavola', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Cucchiaio', category: 'Casa & Altro', keywords: 'posate cucina tavola', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Cucchiaini', category: 'Casa & Altro', keywords: 'posate caffe dolce cucina', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Coltello da cucina', category: 'Casa & Altro', keywords: 'lama cucina utensili posate', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Posate', category: 'Casa & Altro', keywords: 'forchette coltelli cucchiai cucina tavola', nonFood: true, buyPlace: 'Ikea' },
+  { name: 'Tagliere', category: 'Casa & Altro', keywords: 'legno cucina taglio utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Grattugia', category: 'Casa & Altro', keywords: 'formaggio parmigiano cucina utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Pelapatate', category: 'Casa & Altro', keywords: 'sbucciapatate cucina utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Colapasta', category: 'Casa & Altro', keywords: 'scolapasta cucina utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Imbuto', category: 'Casa & Altro', keywords: 'cucina travaso utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Mattarello', category: 'Casa & Altro', keywords: 'legno impasto pizza dolci cucina', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Frusta da cucina', category: 'Casa & Altro', keywords: 'sbattitore dolci uova utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Pinza da cucina', category: 'Casa & Altro', keywords: 'griglia acciaio utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Apriscatole', category: 'Casa & Altro', keywords: 'apribottiglie cucina utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Levatappi', category: 'Casa & Altro', keywords: 'apribottiglie vino cucina utensili', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Piatti', category: 'Casa & Altro', keywords: 'ceramica tavola cucina servizio', nonFood: true, buyPlace: 'Ikea' },
+  { name: 'Bicchieri', category: 'Casa & Altro', keywords: 'vetro acqua tavola cucina', nonFood: true, buyPlace: 'Ikea' },
+  { name: 'Tazze', category: 'Casa & Altro', keywords: 'mug colazione cucina ceramica', nonFood: true, buyPlace: 'Ikea' },
+  { name: 'Tazzine', category: 'Casa & Altro', keywords: 'caffe colazione cucina', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Borraccia', category: 'Casa & Altro', keywords: 'thermos acqua sport scuola', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Schiscetta', category: 'Casa & Altro', keywords: 'portapranzo contenitore tupperware cucina', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Tostapane', category: 'Casa & Altro', keywords: 'elettrodomestico cucina colazione', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Bollitore', category: 'Casa & Altro', keywords: 'elettrico acqua te cucina', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Macchina del caffè', category: 'Casa & Altro', keywords: 'espresso elettrodomestico cucina', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Sveglia', category: 'Casa & Altro', keywords: 'orologio comodino camera', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Candela', category: 'Casa & Altro', keywords: 'profumata casa atmosfera', nonFood: true, buyPlace: 'Ikea' },
+  { name: 'Asciugamani', category: 'Casa & Altro', keywords: 'bagno cotone telo spugna', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Lenzuola', category: 'Casa & Altro', keywords: 'letto matrimoniale federe casa', nonFood: true, buyPlace: 'Ikea' },
+  { name: 'Pianta', category: 'Casa & Altro', keywords: 'vaso fiori casa balcone', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Terriccio', category: 'Casa & Altro', keywords: 'piante giardino vasi fiori', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Zaino', category: 'Casa & Altro', keywords: 'borsa scuola viaggio', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Libro', category: 'Casa & Altro', keywords: 'romanzo lettura', nonFood: true, buyPlace: 'Amazon' },
+  { name: 'Tergicristalli', category: 'Casa & Altro', keywords: 'auto spazzole macchina', nonFood: true, buyPlace: 'Dove capita' },
 
   // Casa, Cura Persona, Pet & Non-Food
   { name: 'Scottex', category: 'Casa & Altro', keywords: 'carta cucina rotoloni assorbente' },
@@ -925,6 +1226,15 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Rasoi', category: 'Casa & Altro', keywords: 'lamette barba bagno' },
   { name: 'Assorbenti', category: 'Casa & Altro', keywords: 'igiene persona' },
   { name: 'Dischetti struccanti', category: 'Casa & Altro', keywords: 'cotone viso' },
+  { name: 'Cotton fioc', category: 'Casa & Altro', keywords: 'bastoncini cotone igiene bagno' },
+  { name: 'Crema viso', category: 'Casa & Altro', keywords: 'creme idratante pelle cosmetici' },
+  { name: 'Crema mani', category: 'Casa & Altro', keywords: 'creme idratante pelle' },
+  { name: 'Crema solare', category: 'Casa & Altro', keywords: 'protezione mare estate' },
+  { name: 'Acqua micellare', category: 'Casa & Altro', keywords: 'struccante viso bagno' },
+  { name: 'Acqua ossigenata', category: 'Casa & Altro', keywords: 'disinfettante farmacia ferite', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Latte detergente', category: 'Casa & Altro', keywords: 'struccante viso bagno' },
+  { name: 'Piatti di carta', category: 'Casa & Altro', keywords: 'feste monouso cucina' },
+  { name: 'Bicchieri di carta', category: 'Casa & Altro', keywords: 'feste monouso cucina' },
   { name: 'Cerotti', category: 'Casa & Altro', keywords: 'farmacia medicazione ferite', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Croccantini gatto', category: 'Casa & Altro', keywords: 'cibo gatti animali pet', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Croccantini cane', category: 'Casa & Altro', keywords: 'cibo cani animali pet', nonFood: true, buyPlace: 'Dove capita' },
@@ -958,7 +1268,7 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Maccheroni', category: 'Dispensa', keywords: 'pasta corta' },
   { name: 'Farfalle', category: 'Dispensa', keywords: 'pasta corta' },
   { name: 'Paccheri', category: 'Dispensa', keywords: 'pasta campana grande' },
-  { name: 'Calamarata', category: 'Dispensa', keywords: 'pasta anelli pesce' },
+  { name: 'Calamarata', category: 'Dispensa', keywords: 'pasta anelli sugo di mare' },
   { name: 'Orecchiette', category: 'Dispensa', keywords: 'pasta pugliese' },
   { name: 'Trofie', category: 'Dispensa', keywords: 'pasta ligure pesto' },
   { name: 'Cavatelli', category: 'Dispensa', keywords: 'pasta fresca regionale' },
@@ -1176,6 +1486,9 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Zucchero', category: 'Colazione & Dolci', keywords: 'bianco canna velo' },
   { name: 'Zucchero di canna', category: 'Colazione & Dolci', keywords: 'colazione dolci' },
   { name: 'Lievito per dolci', category: 'Colazione & Dolci', keywords: 'paneangeli torte' },
+  { name: 'Colla di pesce', category: 'Colazione & Dolci', keywords: 'gelatina fogli dolci panna cotta torte' },
+  { name: 'Pan di Spagna', category: 'Colazione & Dolci', keywords: 'torta base dolci' },
+  { name: 'Gomme da masticare', category: 'Colazione & Dolci', keywords: 'chewing gum vigorsol brooklyn menta caramelle' },
   { name: 'Caramelle', category: 'Colazione & Dolci', keywords: 'gommose mentine liquirizia' },
   { name: 'Barrette ai cereali', category: 'Colazione & Dolci', keywords: 'snack proteiche colazione' },
   { name: 'Mandorle', category: 'Colazione & Dolci', keywords: 'frutta secca' },
@@ -1197,7 +1510,8 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Mandarini', category: 'Frutta & Verdura', keywords: 'frutta clementine agrumi' },
   { name: 'Limoni', category: 'Frutta & Verdura', keywords: 'frutta agrumi lime' },
   { name: 'Pompelmi', category: 'Frutta & Verdura', keywords: 'frutta agrumi rosa' },
-  { name: 'Pesche', category: 'Frutta & Verdura', keywords: 'frutta nettarine' },
+  { name: 'Pesche', category: 'Frutta & Verdura', keywords: 'frutta pesca nettarine' },
+  { name: 'Pesche noci', category: 'Frutta & Verdura', keywords: 'frutta nettarine pesca' },
   { name: 'Albicocche', category: 'Frutta & Verdura', keywords: 'frutta estiva' },
   { name: 'Prugne', category: 'Frutta & Verdura', keywords: 'susine frutta' },
   { name: 'Ciliegie', category: 'Frutta & Verdura', keywords: 'frutta amarene' },
@@ -1275,6 +1589,7 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Latte di riso', category: 'Bevande', keywords: 'bevanda vegetale' },
   { name: 'Latte di cocco', category: 'Bevande', keywords: 'bevanda vegetale' },
   { name: 'Succo di frutta', category: 'Bevande', keywords: 'arancia pera pesca ace' },
+  { name: 'Succo alla pesca', category: 'Bevande', keywords: 'succo frutta pesca' },
   { name: 'Succo di mela', category: 'Bevande', keywords: 'succo frutta mele' },
   { name: 'Succo d\'arancia', category: 'Bevande', keywords: 'spremuta colazione' },
   { name: 'Coca-Cola', category: 'Bevande', keywords: 'bibita cola' },
@@ -1315,7 +1630,9 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Fegato', category: 'Frigo & Surgelati', keywords: 'carne' },
   { name: 'Sogliola', category: 'Frigo & Surgelati', keywords: 'filetti pesce fresco' },
   { name: 'Platessa', category: 'Frigo & Surgelati', keywords: 'filetti pesce surgelato' },
-  { name: 'Pesce spada', category: 'Frigo & Surgelati', keywords: 'trancio pesce' },
+  { name: 'Pesce spada', category: 'Frigo & Surgelati', keywords: 'trancio tranci pesce fresco surgelato' },
+  { name: 'Trota', category: 'Frigo & Surgelati', keywords: 'salmonata filetti pesce fresco' },
+  { name: 'Baccalà', category: 'Frigo & Surgelati', keywords: 'stoccafisso merluzzo pesce' },
   { name: 'Polpo', category: 'Frigo & Surgelati', keywords: 'insalata pesce molluschi' },
   { name: 'Vongole', category: 'Frigo & Surgelati', keywords: 'spaghetti molluschi frutti di mare' },
   { name: 'Cicerchie', category: 'Dispensa', keywords: 'legumi zuppa' },
@@ -1327,6 +1644,7 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Maracuja', category: 'Frutta & Verdura', keywords: 'frutto della passione esotica' },
   { name: 'Litchi', category: 'Frutta & Verdura', keywords: 'frutta esotica' },
   { name: 'Funghi cardoncelli', category: 'Frutta & Verdura', keywords: 'funghi pugliesi' },
+  { name: 'Fiori di zucca', category: 'Frutta & Verdura', keywords: 'fiori zucchine verdura' },
   { name: 'Cardi', category: 'Frutta & Verdura', keywords: 'verdura invernale' },
   { name: 'Borragine', category: 'Frutta & Verdura', keywords: 'erbette ripieno verdura' },
   { name: 'Crescione', category: 'Frutta & Verdura', keywords: 'insalata verdura' },
@@ -1363,17 +1681,62 @@ function damerauLevenshtein(a: string, b: string): number {
   return dp[m][n];
 }
 
+const ITALIAN_SEARCH_CONNECTOR_WORDS = new Set<string>([
+  'di',
+  'd',
+  'del',
+  'della',
+  'dello',
+  'dei',
+  'degli',
+  'delle',
+  'al',
+  'alla',
+  'allo',
+  'ai',
+  'agli',
+  'alle',
+  'con',
+  'per',
+  'in',
+  'da',
+  'su',
+  'e',
+  'ed',
+  'il',
+  'lo',
+  'la',
+  'i',
+  'gli',
+  'le',
+  'un',
+  'una',
+  'uno',
+]);
+
+function getMeaningfulQueryTokens(tokens: string[]): string[] {
+  const meaningful = tokens.filter((t) => !ITALIAN_SEARCH_CONNECTOR_WORDS.has(t));
+  return meaningful.length > 0 ? meaningful : tokens;
+}
+
 function getSemanticExpansions(normQuery: string, queryTokens: string[]): string[] {
   const expanded = new Set<string>();
+  const meaningfulTokens = getMeaningfulQueryTokens(queryTokens);
   for (const cluster of SEMANTIC_CLUSTERS) {
     const matchesTrigger = cluster.triggers.some((t) => {
+      if (areNonEquivalentItalianPair(normQuery, t)) return false;
       if (normQuery.length >= 3 && t.startsWith(normQuery)) return true;
-      return queryTokens.some(
-        (qt) =>
-          (qt.length >= 3 && t.startsWith(qt)) ||
-          (t.length >= 4 && qt.startsWith(t)) ||
-          (qt.length >= 5 && t.length >= 4 && damerauLevenshtein(qt, t) <= 1)
-      );
+      return meaningfulTokens.some((qt) => {
+        if (areNonEquivalentItalianPair(qt, t)) return false;
+        if (qt.length >= 3 && t.startsWith(qt)) return true;
+        if (t.length >= 4 && qt.startsWith(t)) return true;
+        return (
+          qt.length >= 5 &&
+          t.length >= 5 &&
+          qt[0] === t[0] &&
+          damerauLevenshtein(qt, t) <= 1
+        );
+      });
     });
     if (matchesTrigger) {
       for (const m of cluster.members) expanded.add(m);
@@ -1385,6 +1748,47 @@ function getSemanticExpansions(normQuery: string, queryTokens: string[]): string
 export interface SmartSearchMatchMeta {
   score: number;
   matchKind: 'exact' | 'prefix' | 'contains' | 'smart';
+}
+
+function isSafeFuzzyTokenMatch(
+  qt: string,
+  candidateToken: string,
+  isMultiTokenQuery: boolean
+): boolean {
+  if (!qt || !candidateToken || areNonEquivalentItalianPair(qt, candidateToken)) {
+    return false;
+  }
+  const minLen = isMultiTokenQuery ? 4 : 5;
+  if (qt.length < minLen || candidateToken.length < 4) return false;
+
+  const maxDist = qt.length >= 8 ? 2 : 1;
+  if (Math.abs(qt.length - candidateToken.length) <= maxDist) {
+    // Avoid noisy 5<->4 or first-letter-mismatch collisions on single-word queries (e.g. carne->cane, panna->canna)
+    const enforceSameInitialAndMinLen = !isMultiTokenQuery && qt.length === 5;
+    if (
+      enforceSameInitialAndMinLen &&
+      (qt[0] !== candidateToken[0] || candidateToken.length < 5)
+    ) {
+      return false;
+    }
+    if (qt.length === 4 && (qt[0] !== candidateToken[0] || Math.abs(qt.length - candidateToken.length) > 1)) {
+      return false;
+    }
+    if (damerauLevenshtein(qt, candidateToken) <= maxDist) {
+      return true;
+    }
+  }
+
+  // Long partial prefix typo (only 7+ chars so 5-6 char words never falsely match unrelated prefixes)
+  if (
+    qt.length >= 7 &&
+    candidateToken.length > qt.length + 1 &&
+    qt[0] === candidateToken[0]
+  ) {
+    return damerauLevenshtein(qt, candidateToken.slice(0, qt.length)) <= 1;
+  }
+
+  return false;
 }
 
 export function scoreGrocerySearchCandidate(
@@ -1400,7 +1804,6 @@ export function scoreGrocerySearchCandidate(
   const normName = normalizeGroceryText(name);
   const normCategory = normalizeGroceryText(category);
   const normNotes = normalizeGroceryText(notes || '');
-  const haystack = `${normName} ${normCategory} ${normNotes}`.trim();
 
   if (normName === normQuery) {
     return { score: 1000, matchKind: 'exact' };
@@ -1408,14 +1811,30 @@ export function scoreGrocerySearchCandidate(
   if (areGroceryNamesEquivalent(normName, normQuery)) {
     return { score: 960, matchKind: 'exact' };
   }
+
+  const compactQuery = normQuery.replace(/\s+/g, '');
+  const compactName = normName.replace(/\s+/g, '');
+  if (compactQuery.length >= 4) {
+    if (compactName === compactQuery) {
+      return { score: 950, matchKind: 'exact' };
+    }
+    if (compactName.startsWith(compactQuery)) {
+      const closeness = Math.max(0, 25 - Math.max(0, compactName.length - compactQuery.length));
+      return { score: 890 + closeness, matchKind: 'prefix' };
+    }
+  }
+
   if (normName.startsWith(normQuery)) {
     const closeness = Math.max(0, 30 - Math.max(0, normName.length - normQuery.length));
     return { score: 900 + closeness, matchKind: 'prefix' };
   }
 
+  const compactNotes = normNotes.replace(/\s+/g, '');
   const nameTokens = tokenize(normName);
   const queryTokens = tokenize(normQuery);
-  const haystackTokens = tokenize(haystack);
+  const meaningfulQueryTokens = getMeaningfulQueryTokens(queryTokens);
+  const notesTokens = tokenize(normNotes);
+  const nameAndNotesTokens = [...nameTokens, ...notesTokens];
 
   // Word prefix in name (e.g. "biscott" matches "fette biscottate", "cipo" matches "erba cipollina")
   if (nameTokens.some((wt) => wt.startsWith(normQuery))) {
@@ -1430,81 +1849,103 @@ export function scoreGrocerySearchCandidate(
   if (normQuery.length >= 5 && normName.includes(normQuery)) {
     return { score: 780, matchKind: 'contains' };
   }
+  if ((compactQuery.length >= 6 || (compactQuery.length >= 4 && /[0-9]/.test(compactQuery))) && compactName.includes(compactQuery)) {
+    return { score: 770, matchKind: 'contains' };
+  }
 
-  // Stemmed & multi-token match (token-prefix and safe typo tolerance on 5+ char tokens)
-  if (queryTokens.length > 0) {
-    const allTokensHit = queryTokens.every((qt) => {
+  // Stemmed, multi-token, and controlled typo match (keep category separated so "Frutta & Verdura" never pollutes)
+  if (meaningfulQueryTokens.length > 0) {
+    const tokenHitsDirect = (qt: string, targetTokens: string[]): boolean => {
       const qStem = stemItalianGroceryWord(qt);
-      if (
-        haystackTokens.some(
-          (ht) =>
-            ht.startsWith(qt) ||
-            areItalianWordsEquivalent(qt, ht) ||
-            (qStem.length >= 4 && ht.startsWith(qStem))
-        )
-      ) {
-        return true;
-      }
-      // Fuzzy typo tolerance only on 5+ char words to avoid false positives like "mela" -> "gela(to)" / "pela(ti)"
-      if (qt.length >= 5) {
-        const maxDist = qt.length >= 8 ? 2 : 1;
-        return nameTokens.some((wt) => {
-          if (Math.abs(qt.length - wt.length) <= maxDist && damerauLevenshtein(qt, wt) <= maxDist) {
-            return true;
-          }
-          if (wt.length > qt.length + 1 && qt[0] === wt[0]) {
-            return damerauLevenshtein(qt, wt.slice(0, qt.length)) <= 1;
-          }
-          return false;
-        });
-      }
-      return false;
-    });
-
-    if (allTokensHit) {
-      const allInName = queryTokens.every((qt) => {
-        const qStem = stemItalianGroceryWord(qt);
-        return (
-          nameTokens.some(
-            (wt) =>
-              wt.startsWith(qt) ||
-              areItalianWordsEquivalent(qt, wt) ||
-              (qStem.length >= 4 && wt.startsWith(qStem))
-          ) ||
-          (qt.length >= 5 &&
-            nameTokens.some(
-              (wt) =>
-                (Math.abs(qt.length - wt.length) <= 1 && damerauLevenshtein(qt, wt) <= 1) ||
-                (wt.length > qt.length + 1 &&
-                  qt[0] === wt[0] &&
-                  damerauLevenshtein(qt, wt.slice(0, qt.length)) <= 1)
-            ))
-        );
+      return targetTokens.some((ht) => {
+        if (areNonEquivalentItalianPair(qt, ht)) return false;
+        if (ht.startsWith(qt) || areItalianWordsEquivalent(qt, ht)) return true;
+        return qStem.length >= 4 && stemItalianGroceryWord(ht) === qStem;
       });
-      return {
-        score: allInName ? 680 : 520,
-        matchKind: 'smart',
-      };
+    };
+
+    const tokenHitsFuzzy = (qt: string, targetTokens: string[]): boolean =>
+      targetTokens.some((wt) => isSafeFuzzyTokenMatch(qt, wt, meaningfulQueryTokens.length >= 2));
+
+    const allInNameDirect = meaningfulQueryTokens.every((qt) => tokenHitsDirect(qt, nameTokens));
+    if (allInNameDirect) {
+      return { score: 690, matchKind: 'smart' };
+    }
+
+    const allInNameWithFuzzy = meaningfulQueryTokens.every(
+      (qt) => tokenHitsDirect(qt, nameTokens) || tokenHitsFuzzy(qt, nameTokens)
+    );
+    if (allInNameWithFuzzy) {
+      const directCount = meaningfulQueryTokens.filter((qt) => tokenHitsDirect(qt, nameTokens)).length;
+      if (meaningfulQueryTokens.length >= 2 && directCount >= 1) {
+        return { score: 580, matchKind: 'smart' };
+      }
+      // Single-token fuzzy typo ranks below real keyword & semantic cluster matches
+      return { score: 310, matchKind: 'smart' };
+    }
+
+    const allInNameOrNotes = meaningfulQueryTokens.every((qt) =>
+      tokenHitsDirect(qt, nameAndNotesTokens)
+    );
+    if (allInNameOrNotes) {
+      return { score: 540, matchKind: 'smart' };
+    }
+
+    // Multi-word partial overlap in product name (e.g. "trancio pesce spada fresco" -> "Pesce spada")
+    if (meaningfulQueryTokens.length >= 2) {
+      const matchedDirectNameCount = meaningfulQueryTokens.filter((qt) =>
+        tokenHitsDirect(qt, nameTokens)
+      ).length;
+      const matchedNameCount =
+        matchedDirectNameCount >= 1
+          ? meaningfulQueryTokens.filter(
+              (qt) => tokenHitsDirect(qt, nameTokens) || tokenHitsFuzzy(qt, nameTokens)
+            ).length
+          : 0;
+      if (
+        matchedNameCount >= 2 ||
+        (matchedDirectNameCount >= 1 && matchedNameCount / meaningfulQueryTokens.length >= 0.5)
+      ) {
+        const matchedCombinedCount = meaningfulQueryTokens.filter(
+          (qt) =>
+            tokenHitsDirect(qt, nameAndNotesTokens) || tokenHitsFuzzy(qt, nameAndNotesTokens)
+        ).length;
+        return {
+          score: 455 + matchedNameCount * 45 + Math.max(0, matchedCombinedCount - matchedNameCount) * 15,
+          matchKind: 'smart',
+        };
+      }
     }
   }
 
-  // Category/Notes token match (or 5+ char substring)
-  const metaTokens = tokenize(`${normCategory} ${normNotes}`);
+  // Notes/Keywords token match (or 5+ char substring / compact keyword like "fiordilatte")
   if (
-    metaTokens.some((mt) => mt.startsWith(normQuery) || areItalianWordsEquivalent(normQuery, mt)) ||
-    (normQuery.length >= 5 && (normCategory.includes(normQuery) || normNotes.includes(normQuery)))
+    notesTokens.some((mt) => mt.startsWith(normQuery) || areItalianWordsEquivalent(normQuery, mt)) ||
+    (normQuery.length >= 5 && normNotes.includes(normQuery)) ||
+    (compactQuery.length >= 6 && compactNotes.includes(compactQuery))
   ) {
-    return { score: 450, matchKind: 'smart' };
+    return { score: 490, matchKind: 'smart' };
   }
 
-  // Semantic culinary cluster expansion (e.g. "biscott" -> "Gocciole", "Pan di Stelle", "Wafer", "Fette biscottate")
+  // Semantic culinary cluster expansion (e.g. "biscott" -> "Gocciole", "carne" -> "Petto di pollo", "pesce" -> "Orata")
   if (semanticMembers.length > 0) {
     const matchesSemantic = semanticMembers.some(
       (member) => normName === member || nameTokens.includes(member) || normName.startsWith(`${member} `)
     );
     if (matchesSemantic) {
-      return { score: 380, matchKind: 'smart' };
+      return { score: 430, matchKind: 'smart' };
     }
+  }
+
+  // Category-only fallback ranks below real keywords and semantic clusters
+  const categoryTokens = tokenize(normCategory);
+  if (
+    categoryTokens.some(
+      (ct) => ct.startsWith(normQuery) || areItalianWordsEquivalent(normQuery, ct)
+    ) ||
+    (normQuery.length >= 5 && normCategory.includes(normQuery))
+  ) {
+    return { score: 240, matchKind: 'smart' };
   }
 
   return null;
@@ -1647,7 +2088,7 @@ export function runSmartGrocerySearch(
   return {
     catalogMatches,
     quickMatches,
-    suggestions: suggestions.slice(0, 12),
+    suggestions: suggestions.slice(0, 18),
     exactCatalogMatch,
     exactQuickMatch,
   };

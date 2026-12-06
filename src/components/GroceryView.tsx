@@ -48,6 +48,7 @@ import { compressGroceryPhotoToDataUrl } from '../utils/groceryPhoto';
 import {
   areGroceryNamesEquivalent,
   formatGroceryProductName,
+  inferGroceryCategory,
   inferNonFoodDefaults,
   runSmartGrocerySearch,
   SmartSuggestionItem,
@@ -358,83 +359,6 @@ function parseOptionalPrice(raw: string): number | null {
   return Number.isFinite(val) && val >= 0 ? Math.round(val * 100) / 100 : null;
 }
 
-function inferGroceryCategory(rawName: string): string | null {
-  const t = rawName
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim();
-  if (t.length < 2) return null;
-
-  if (/(farina di cocco|burro di arachidi|burro d'arachidi|gocce di cioccolato)/.test(t)) {
-    return 'Colazione & Dolci';
-  }
-  if (/(pasta sfoglia|pasta brise|pasta brisee)/.test(t)) {
-    return 'Frigo & Surgelati';
-  }
-  if (/(pan grattato|pangrattato|pane grattugiato|orzo perlato)/.test(t)) {
-    return 'Dispensa';
-  }
-  if (
-    /(latte\s+(?:di\s+soia|d'avena|di\s+avena|di\s+mandorla|di\s+riso|di\s+cocco|vegetale)|bevanda vegetale|succo|spremuta|the freddo|te freddo|acqua|birra|vino|prosecco|spumante|cola|aranciata|gassosa|tonica|limonata|chinotto|cedrata|ginger|bibita|aperitivo|spritz|analcolico|energy drink|limoncello|grappa|amaro|liquor|gin|rum|vodka|whisky|integratore)/.test(
-      t
-    )
-  ) {
-    return 'Bevande';
-  }
-  if (/(fagiolini|edamame)/.test(t) && !/surgelat/.test(t)) {
-    return 'Frutta & Verdura';
-  }
-  if (/(surgelat|ghiacciol|bastoncini|sofficini|minestrone|patatine surgelate|ghiaccio)/.test(t)) {
-    return 'Frigo & Surgelati';
-  }
-  if (
-    /(biscott|gocciole|abbracci|oro saiwa|oro ciok|petit|digestive|togo|mikado|pavesin|savoiard|baiocch|ringo|oreo|grisbi|ritornell|tarallucc|gallett[io]|molinett|campagnol|misura|macine|pan di stelle|fette biscottate|brioche|cornett|croissant|merendin|flaut|saccottin|buondi|fiesta|duplo|bueno|pocket coffee|crostatin|cereali|muesli|fiocchi d'avena|cioccolat|cacao|nutella|crema spalmabile|crema di pistacchio|marmellat|confettur|miele|sciroppo|zucchero|vanillina|vaniglia|lievito|colla di pesce|caffe|orzo solubile|camomilla|tisana|matcha|te verde|granella|mandorle|nocciole|noci|pinoli|pistacchi|anacardi|goji|torta|torte|dolce|dolci|plumcake|muffin|krapfen|bombolon|panettone|pandoro|colomba|wafer|loacker|caramell|barrett|gelato|gelati)/.test(
-      t
-    )
-  ) {
-    return 'Colazione & Dolci';
-  }
-  if (
-    /(latte|uov|yogurt|kefir|burro|margarina|formagg|parmigian|grana|pecorin|mozzarell|burrata|stracciatell|ricotta|mascarpone|philadelphia|spalmabile|crescenza|stracchino|robiola|squacquerone|taleggio|caciotta|caciocavallo|toma|montasio|primo sale|brie|camembert|scamorza|provola|provolone|sottilett|panna|besciamella|gorgonzola|roquefort|feta|asiago|emmental|fontina|tofu|tempeh|seitan|hummus)/.test(
-      t
-    )
-  ) {
-    return 'Frigo & Surgelati';
-  }
-  if (
-    /(carne|pollo|petto|coscia|fesa|tacchino|manzo|vitello|maiale|suino|agnello|coniglio|arista|lonza|braciol|costat|costin|filetto|spezzatino|trippa|fegato|bistecca|macinato|hamburger|burger|svizzera|salsicc|wurstel|arrosticin|spiedin|polpett|cotolett|prosciutto|salame|soppressata|speck|bresaola|pancetta|mortadella|bacon|guanciale|coppa|culatello|nduja|porchetta|lardo|cotechino|zampone|pesce|tonno|salmone|pesce spada|merluzzo|platessa|sogliola|orata|branzino|gamber|scampi|mazzancoll|calamar|seppi|polpo|cozz|vongol|ostric|scoglio|acciug|alici|sgombro|surimi|trota|baccala)/.test(
-      t
-    )
-  ) {
-    return 'Frigo & Surgelati';
-  }
-  if (
-    /(\bmela\b|\bmele\b|mela cotogna|banan|aranc|mandarin|limon|\blime\b|pompelm|bergamott|\bpera\b|\bpere\b|pesca|pesche|albicocc|cilieg|fragol|lampon|mirtill|more|ribes|uva|kiwi|ananas|anguria|melone|avocado|mango|papaya|maracuja|litchi|cocco|melagran|fich|cachi|nespol|frutta|verdur|insalat|lattuga|rucola|valeriana|radicchio|indivia|scarola|cicoria|catalogna|borragine|crescione|cardi\b|spinac|biet|cime di rapa|zucchin|melanzan|peperon|pomodor|carot|patat|cipoll|aglio|scalogn|porr|cavol|broccol|verza|finocchi|\bsedano\b|zucca|asparag|fungh|porcin|finferl|cardoncell|tartuf|carciof|basilico|salvia|rosmarino|prezzemolo|menta|timo|coriandolo|cetriol|ravanell|barbabietol|zenzero|topinambur|fave\b)/.test(
-      t
-    )
-  ) {
-    return 'Frutta & Verdura';
-  }
-  if (
-    /(pasta|pastina|spaghett|penne|pennett|fusill|rigaton|farfall|maccheron|tortell|raviol|gnocch|lasagn|cannellon|tagliatell|tagliolin|fettuccin|pappardell|tonnarell|bucatini|linguin|trofie|orecchiett|mezze\s+maniche|mezzemaniche|sedani|sedanin|paccher|calamarat|casarecc|strozzapret|cavatell|malloreddus|ditalin|conchigl|pipe\s+rigate|pipett|gomit|eliche|tortiglion|cavatapp|tubett|lumach|lumacon|chiocciol|stellin|risoni|tempestin|quadrucc|corallin|chiffer|capellin|vermicell|ziti|gramign|maltagliat|pizzoccher|bigoli|\bpici\b|bavett|trenett|mafaldin|scialatiell|riso|risotto|carnaroli|arborio|basmati|jasmin|venere|farro|quinoa|bulgur|miglio|grano saraceno|polenta|cous cous|pane|panin|baguette|bauletto|pancarr|focaccia|pizza|pinsa|piadina|grissini|cracker|ritz|tuc|crostini|taralli|friselle|saltimbocca|fette|gallette|patatine|chips|popcorn|doritos|salatini|olio|aceto|glassa|sale|pepe|spezie|paprika|curry|curcuma|cannella|noce moscata|zafferano|anice|cardamomo|ginepro|origano|farina|amido|frumina|fecola|maizena|bicarbonato|passata|pelati|polpa|sugo|pesto|ragu|ceci|cicerchie|lupini|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|sesamo|maionese|ketchup|senape|salsa|tahina|dado|brodo|insalatissime|olive|capperi|sottaceti|tonno in scatola|sgombro|acciughe|senza glutine)/.test(
-      t
-    )
-  ) {
-    return 'Dispensa';
-  }
-  if (
-    /(detersiv|sapone|shampoo|balsamo|bagnoschiuma|dentifricio|spazzolin|collutorio|anticalcare|brillantante|rasoi|assorbenti|dischetti|cerotti|croccantini|lettiera|carta igienica|scottex|rotoloni|tovaglioli|fazzoletti|spugn|sacch|spazzatura|candeggina|ammorbidente|lavastoviglie|pellicola|alluminio|carta forno|deodorante|scotch|nastro|biadesivo|mascheratura|carta gommata|colla|attack|vinavil|silicone|lampadin\w*|forbic[ei]|taglierin\w*|fascett[ae]|accendin\w*|calzin[io]?|calz[ae]|collant|fantasmin[io]|intimo|mutand\w*|boxer|canottier\w*|magliett\w*|t-?shirt|spray|bombolett\w*|wd\s*-?40|svitol|lubrificant\w*|sbloccant\w*|insetticida|ombrell\w*|cav[oi]\s+usb|caricabatter\w*|adattator\w*|prolung\w*|multipres\w*)/.test(
-      t
-    ) ||
-    /\b(pil[ae]|batteri[ae]|vit[ei]|chiod[io]|tassell[io])\b/.test(t)
-  ) {
-    return 'Casa & Altro';
-  }
-
-  return null;
-}
-
 export interface BestSupermarketInfo {
   bestIds: SupermarketId[];
   minPrice: number | null;
@@ -660,6 +584,9 @@ export function GroceryView({
   const fallbackDeviceId = useMemo(() => getOrCreateSpesaDeviceId(), []);
   const effectiveDeviceId = spesaDeviceId || fallbackDeviceId;
   const effectiveActorName = spesaActorName || 'Dispositivo';
+  const pushSubscribedHere = pushSubscriptions.some((s) => s.deviceId === effectiveDeviceId);
+  const pushSubscribedHereRef = useRef(pushSubscribedHere);
+  pushSubscribedHereRef.current = pushSubscribedHere;
 
   const [localList, setLocalList] = useState<LocalShoppingListStorage>(() =>
     readLocalShoppingList()
@@ -885,6 +812,7 @@ export function GroceryView({
   const remoteAlertTimerRef = useRef<number | null>(null);
   const pendingLocalNotifyEventsRef = useRef<SpesaCloudEvent[]>([]);
   const pendingLocalNotifyTimerRef = useRef<number | null>(null);
+  const pendingLocalNotifyLastSentAtRef = useRef<number>(0);
 
   const [formDragOffsetY, setFormDragOffsetY] = useState(0);
   const [formIsDragging, setFormIsDragging] = useState(false);
@@ -1282,26 +1210,37 @@ export function GroceryView({
         setRemoteAlert(null);
         remoteAlertTimerRef.current = null;
       }, 8500);
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden' &&
+        !pushSubscribedHereRef.current
+      ) {
         pendingLocalNotifyEventsRef.current = [
           ...pendingLocalNotifyEventsRef.current,
           incomingEvent,
-        ].slice(-25);
+        ].slice(-60);
         if (pendingLocalNotifyTimerRef.current !== null) {
           window.clearTimeout(pendingLocalNotifyTimerRef.current);
         }
+        const now = Date.now();
+        const cooldownRemaining =
+          pendingLocalNotifyLastSentAtRef.current > 0
+            ? Math.max(0, 60_000 - (now - pendingLocalNotifyLastSentAtRef.current))
+            : 0;
+        const delayMs = Math.max(10_000, cooldownRemaining);
         pendingLocalNotifyTimerRef.current = window.setTimeout(() => {
           pendingLocalNotifyTimerRef.current = null;
           const queued = pendingLocalNotifyEventsRef.current;
           pendingLocalNotifyEventsRef.current = [];
           if (queued.length === 0 || document.visibilityState !== 'hidden') return;
           const consolidated = mergeSpesaCloudEvents(queued) || queued[queued.length - 1];
+          pendingLocalNotifyLastSentAtRef.current = Date.now();
           void showLocalSpesaNotification(
             'Lista della Spesa',
             formatSpesaEventSummary(consolidated),
             'myhome-spesa-sync'
           );
-        }, 4500);
+        }, delayMs);
       }
     }
 
@@ -1788,8 +1727,8 @@ export function GroceryView({
     try {
       const inferred = inferGroceryCategory(name);
       const finalCategory = categoryManuallyPicked
-        ? category.trim() || inferred || 'Dispensa'
-        : inferred || category.trim() || 'Dispensa';
+        ? category.trim() || inferred || 'Casa & Altro'
+        : inferred || 'Casa & Altro';
       const cleanedPlace = sanitizePlaceName(buyPlace);
       const parsedActivePricePlace = nonFood ? parseOptionalPrice(pricePlace) : null;
       const nextPlacePrices = nonFood
@@ -2055,11 +1994,11 @@ export function GroceryView({
     }
     const res = runSmartGrocerySearch(effectiveProducts, localList.quickItems, raw);
     return {
-      matches: res.catalogMatches.slice(0, 6).map((entry) => entry.product),
-      suggestions: res.suggestions.slice(0, 6),
+      matches: res.catalogMatches.slice(0, 8).map((entry) => entry.product),
+      suggestions: res.suggestions.slice(0, 10),
       exactMatch: res.exactCatalogMatch,
       exactQuickMatch: res.exactQuickMatch,
-      guessedCategory: inferGroceryCategory(raw) || 'Dispensa',
+      guessedCategory: inferGroceryCategory(raw) || 'Casa & Altro',
     };
   }, [effectiveProducts, localList.quickItems, quickAddText]);
 
@@ -2131,7 +2070,7 @@ export function GroceryView({
     const newQuick: QuickGroceryItem = {
       id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: formatted,
-      category: inferGroceryCategory(formatted) || 'Dispensa',
+      category: inferGroceryCategory(formatted) || 'Casa & Altro',
       ...(nf.nonFood ? { nonFood: true, buyPlace: nf.defaultPlace, unit: 'al pezzo' } : {}),
     };
     recordLocalEvent('added', [formatted]);
@@ -2552,12 +2491,27 @@ export function GroceryView({
     };
   }, [effectiveProducts, bestStoreFilter, excludeNonFoodInList]);
 
-  const smartCatalogMatchIds = useMemo(() => {
+  const desktopSmartSearch = useMemo(() => {
     const q = searchQuery.trim();
     if (!q) return null;
-    const res = runSmartGrocerySearch(effectiveProducts, [], q);
-    return new Set(res.catalogMatches.map((entry) => entry.product.id));
-  }, [effectiveProducts, searchQuery]);
+    const res = runSmartGrocerySearch(effectiveProducts, localList.quickItems, q);
+    const matchScoreById = new Map<string, number>();
+    for (const entry of res.catalogMatches) {
+      matchScoreById.set(entry.product.id, entry.meta.score);
+    }
+    const filteredSuggestions =
+      selectedCategory === 'all'
+        ? res.suggestions
+        : res.suggestions.filter((s) => s.category === selectedCategory);
+    return {
+      matchScoreById,
+      quickMatches: res.quickMatches.slice(0, 4),
+      suggestions: filteredSuggestions.slice(0, 10),
+      exactMatch: res.exactCatalogMatch,
+      exactQuickMatch: res.exactQuickMatch,
+      guessedCategory: inferGroceryCategory(q) || 'Casa & Altro',
+    };
+  }, [effectiveProducts, localList.quickItems, searchQuery, selectedCategory]);
 
   const filteredProducts = useMemo(() => {
     return effectiveProducts
@@ -2577,7 +2531,7 @@ export function GroceryView({
         } else if (priceFilter === 'non_food') {
           if (!p.nonFood) return false;
         }
-        if (smartCatalogMatchIds && !smartCatalogMatchIds.has(p.id)) return false;
+        if (desktopSmartSearch && !desktopSmartSearch.matchScoreById.has(p.id)) return false;
         return true;
       })
       .sort((a, b) => {
@@ -2595,9 +2549,16 @@ export function GroceryView({
           }
         }
 
+        if (desktopSmartSearch) {
+          const scoreDiff =
+            (desktopSmartSearch.matchScoreById.get(b.id) ?? 0) -
+            (desktopSmartSearch.matchScoreById.get(a.id) ?? 0);
+          if (scoreDiff !== 0) return scoreDiff;
+        }
+
         return compareByGrocerySort(a, b);
       });
-  }, [effectiveProducts, onlyShoppingList, excludeNonFoodInList, selectedCategory, priceFilter, bestStoreFilter, smartCatalogMatchIds, sort]);
+  }, [effectiveProducts, onlyShoppingList, excludeNonFoodInList, selectedCategory, priceFilter, bestStoreFilter, desktopSmartSearch, sort]);
 
   const groupedInStoreProducts = useMemo(() => {
     if (bestStoreFilter === 'all' || onlyShoppingList) {
@@ -2689,10 +2650,6 @@ export function GroceryView({
         break;
     }
   }
-
-  const pushSubscribedHere = pushSubscriptions.some(
-    (s) => s.deviceId === effectiveDeviceId
-  );
 
   useEffect(() => {
     const prev = prevPushPermissionRef.current;
@@ -3933,8 +3890,12 @@ export function GroceryView({
                     colSpan={readOnly ? 7 : 8}
                     className="px-4 py-8 text-center text-slate-500 dark:text-slate-400 space-y-2"
                   >
-                    <p>Nessun prodotto alimentare ancora inserito o trovato.</p>
-                    {!readOnly && products.length === 0 && (
+                    <p>
+                      {searchQuery.trim()
+                        ? `Nessun prodotto salvato nel catalogo corrisponde a "${searchQuery.trim()}".`
+                        : 'Nessun prodotto alimentare ancora inserito o trovato.'}
+                    </p>
+                    {!readOnly && products.length === 0 && !searchQuery.trim() && (
                       <p className="text-[11px] text-slate-500">
                         Clicca{' '}
                         <strong className="text-sky-700 dark:text-sky-300">
@@ -4220,6 +4181,133 @@ export function GroceryView({
             </tbody>
           </table>
         </div>
+
+        {desktopSmartSearch &&
+          searchQuery.trim().length >= 2 &&
+          !onlyShoppingList &&
+          priceFilter === 'all' &&
+          (desktopSmartSearch.quickMatches.length > 0 ||
+            desktopSmartSearch.suggestions.length > 0 ||
+            (!readOnly &&
+              !desktopSmartSearch.exactMatch &&
+              !desktopSmartSearch.exactQuickMatch)) && (
+            <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 px-4 py-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  <span>
+                    Suggerimenti intelligenti dal dizionario
+                    {desktopSmartSearch.suggestions.length > 0
+                      ? ` (${desktopSmartSearch.suggestions.length})`
+                      : ''}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                {desktopSmartSearch.quickMatches.map(({ item }) => (
+                  <div
+                    key={`desktop-q-${item.id}`}
+                    className="px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 bg-emerald-50/85 dark:bg-emerald-950/35 border border-dashed border-emerald-400/70 dark:border-emerald-500/45"
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      <GroceryProductArt
+                        name={item.name}
+                        category={item.category}
+                        className="w-6 h-6"
+                        tempDashed
+                      />
+                      <div className="min-w-0 truncate">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {item.name}
+                        </span>
+                        <span className="text-[11px] text-emerald-700 dark:text-emerald-300 ml-2">
+                          {item.category} · già in lista temporanea
+                        </span>
+                      </div>
+                    </div>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => openNewFormWithPrefill(item.name, item.id)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-white/80 hover:bg-white dark:bg-slate-900 dark:hover:bg-slate-800 border border-sky-200 dark:border-sky-500/35 whitespace-nowrap shrink-0"
+                      >
+                        Salva in catalogo
+                      </button>
+                    )}
+                  </div>
+                ))}
+
+                {desktopSmartSearch.suggestions.map((sug) => (
+                  <div
+                    key={`desktop-sug-${sug.name}`}
+                    className="px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      <GroceryProductArt
+                        name={sug.name}
+                        category={sug.category}
+                        className="w-6 h-6"
+                      />
+                      <div className="min-w-0 truncate">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {sug.name}
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-2">
+                          {sug.category}
+                        </span>
+                      </div>
+                    </div>
+                    {!readOnly && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => addQuickItemByName(sug.name)}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-500/30 whitespace-nowrap"
+                        >
+                          + Lista
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openNewFormWithPrefill(sug.name)}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap"
+                        >
+                          + Catalogo
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {!readOnly &&
+                !desktopSmartSearch.exactMatch &&
+                !desktopSmartSearch.exactQuickMatch &&
+                !desktopSmartSearch.suggestions.some((s) =>
+                  areGroceryNamesEquivalent(s.name, formatGroceryProductName(searchQuery))
+                ) && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => addQuickItemByName(searchQuery)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-500/30 inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>
+                        Aggiungi &quot;{formatGroceryProductName(searchQuery)}&quot; nella lista temporanea
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openNewFormWithPrefill(formatGroceryProductName(searchQuery))}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"
+                    >
+                      + Aggiungi nel catalogo
+                    </button>
+                  </div>
+                )}
+            </div>
+          )}
       </div>
       </section>
       </div>

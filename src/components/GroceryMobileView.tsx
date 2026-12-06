@@ -1027,7 +1027,7 @@ export function GroceryMobileView({
       relatedCatalogMatches,
       unifiedGridEntries,
       customNewName,
-      guessedCategory: inferCategory(trimmed) || 'Dispensa',
+      guessedCategory: inferCategory(trimmed) || 'Casa & Altro',
       guessedNonFood: inferNonFoodDefaults(trimmed),
     };
   }, [mobileQuery, products, quickItems, inferCategory, readOnly]);
