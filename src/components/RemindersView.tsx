@@ -15,6 +15,7 @@ import {
   Euro,
   ExternalLink,
   Eye,
+  FastForward,
   FileText,
   Gauge,
   Landmark,
@@ -65,7 +66,9 @@ import {
 import {
   addDaysToIso,
   addDurationToDate,
+  addMonthsToIso,
   computeLocalTargetMs,
+  computePostponedReminderUpdate,
   computeReminderLifecycle,
   formatIsoToItDate,
   formatReminderLinkDisplay,
@@ -79,6 +82,7 @@ import {
   normalizeReminderDateIso,
   normalizeReminderLinkUrl,
   normalizeTimeHHMM,
+  previewPostponedReminderDateIso,
   REMINDER_CATEGORY_META,
   REMINDER_PRESET_GROUPS,
   REMINDER_PRESETS,
@@ -166,6 +170,13 @@ type PendingConfirmAction =
   | {
       kind: 'snooze_1h';
       item: HomeReminderRecord;
+      onAfterConfirm?: () => void;
+    }
+  | {
+      kind: 'postpone_months';
+      item: HomeReminderRecord;
+      months: number;
+      saveDefaultPostponeMonths?: boolean;
       onAfterConfirm?: () => void;
     }
   | {
@@ -646,6 +657,12 @@ export function RemindersView({
   const [quickLinkError, setQuickLinkError] = useState<string | null>(null);
   const [savingQuickLink, setSavingQuickLink] = useState(false);
   const [mobileActionTarget, setMobileActionTarget] = useState<EnrichedReminderEntry | null>(null);
+  const [pendingPostponeTarget, setPendingPostponeTarget] = useState<HomeReminderRecord | null>(
+    null
+  );
+  const [postponeModalMonths, setPostponeModalMonths] = useState('3');
+  const [postponeModalSaveDefault, setPostponeModalSaveDefault] = useState(true);
+  const [postponingMonths, setPostponingMonths] = useState(false);
 
   const [renewInsuranceTarget, setRenewInsuranceTarget] = useState<HomeReminderRecord | null>(null);
   const [renewDateIso, setRenewDateIso] = useState(todayIso);
@@ -696,12 +713,14 @@ export function RemindersView({
   const [qTitle, setQTitle] = useState('');
   const [qNotes, setQNotes] = useState('');
   const [qPresetKey, setQPresetKey] = useState<
-    '1h' | '3h' | '6h' | '12h' | 'tomorrow' | 'custom'
+    '1h' | '3h' | '6h' | '12h' | 'tomorrow' | 'months' | 'custom'
   >('tomorrow');
   const [qAlertStartDate, setQAlertStartDate] = useState(() => addDaysToIso(todayIso, 1));
   const [qDueTime, setQDueTime] = useState('09:00');
   const [qTargetAtMsOverride, setQTargetAtMsOverride] = useState<number | null>(null);
   const [qRepeatDaily, setQRepeatDaily] = useState(false);
+  const [qPostponeEnabled, setQPostponeEnabled] = useState(false);
+  const [qPostponeMonths, setQPostponeMonths] = useState('3');
   const [qNotifyEmail, setQNotifyEmail] = useState(false);
   const [qNotifyWhatsapp, setQNotifyWhatsapp] = useState(true);
   const [qSaving, setQSaving] = useState(false);
@@ -726,6 +745,8 @@ export function RemindersView({
   const [fDueTime, setFDueTime] = useState('');
   const [fAlertStartDate, setFAlertStartDate] = useState(() => addDaysToIso(todayIso, 1));
   const [fRepeatDaily, setFRepeatDaily] = useState(false);
+  const [fPostponeEnabled, setFPostponeEnabled] = useState(false);
+  const [fPostponeMonths, setFPostponeMonths] = useState('3');
   const [fTrackKm, setFTrackKm] = useState(false);
   const [fStartKm, setFStartKm] = useState(
     carProfile.currentKm !== undefined ? String(carProfile.currentKm) : '150000'
@@ -1028,6 +1049,10 @@ export function RemindersView({
     setFDueTime(built.dueTime || '');
     setFAlertStartDate(built.alertStartDate || built.startDate || todayIso);
     setFRepeatDaily(Boolean(built.repeatDaily));
+    setFPostponeEnabled(Boolean(built.postponeMonths && built.postponeMonths > 0));
+    setFPostponeMonths(
+      String(built.postponeMonths && built.postponeMonths > 0 ? built.postponeMonths : 3)
+    );
     setFTrackKm(Boolean(built.trackKm));
     setFStartKm(built.startKm !== undefined ? String(built.startKm) : '150000');
     setFIntervalKm(built.intervalKm !== undefined ? String(built.intervalKm) : '15000');
@@ -1066,6 +1091,8 @@ export function RemindersView({
       setFDueTime('');
       setFAlertStartDate(addDaysToIso(todayIso, 1));
       setFRepeatDaily(false);
+      setFPostponeEnabled(false);
+      setFPostponeMonths('3');
       setFTrackKm(false);
       setFStartKm(carProfile.currentKm !== undefined ? String(carProfile.currentKm) : '150000');
       setFIntervalKm('15000');
@@ -1108,6 +1135,10 @@ export function RemindersView({
     setFDueTime(item.dueTime || '');
     setFAlertStartDate(item.alertStartDate || item.customEndDate || item.startDate);
     setFRepeatDaily(Boolean(item.repeatDaily));
+    setFPostponeEnabled(Boolean(item.postponeMonths && item.postponeMonths > 0));
+    setFPostponeMonths(
+      String(item.postponeMonths && item.postponeMonths > 0 ? item.postponeMonths : 3)
+    );
     setFTrackKm(Boolean(item.trackKm));
     setFStartKm(item.startKm !== undefined ? String(item.startKm) : '');
     setFIntervalKm(item.intervalKm !== undefined ? String(item.intervalKm) : '15000');
@@ -1197,6 +1228,20 @@ export function RemindersView({
     restoreDesktopKeyboardIfNeeded();
   }
 
+  function applyQuickMonthsPreset(months: number) {
+    const cleanMonths = Math.max(1, Math.min(60, Math.round(months || 3)));
+    const nextIso = addMonthsToIso(todayIso, cleanMonths);
+    setQPresetKey('months');
+    setQAlertStartDate(nextIso);
+    setQDueTime((prev) =>
+      prev && (qPresetKey === 'tomorrow' || qPresetKey === 'months') ? prev : '09:00'
+    );
+    setQTargetAtMsOverride(null);
+    setQPostponeMonths(String(cleanMonths));
+    setQPostponeEnabled(true);
+    restoreDesktopKeyboardIfNeeded();
+  }
+
   async function handleAddQuickReminderDirect(payload: Omit<HomeReminderRecord, 'id'>) {
     if (readOnly) return;
     setNotice(null);
@@ -1209,7 +1254,7 @@ export function RemindersView({
         startIso === todayIso ? 'parte oggi' : `parte dal ${formatIsoToItDate(startIso)}`
       }${payload.dueTime ? ` alle ${payload.dueTime}` : ''}${
         payload.repeatDaily ? ' · ripete ogni giorno' : ''
-      }).`,
+      }${payload.postponeMonths ? ` · posticipabile +${payload.postponeMonths}m` : ''}).`,
     });
   }
 
@@ -1235,6 +1280,10 @@ export function RemindersView({
         ? qTargetAtMsOverride
         : computeLocalTargetMs(alertStartIso, normTime || '09:00');
 
+    const parsedPostponeMonths = qPostponeEnabled
+      ? Math.max(1, Math.min(60, Math.round(Number(qPostponeMonths) || 3)))
+      : undefined;
+
     const payload: Omit<HomeReminderRecord, 'id'> = {
       title: qTitle.trim().slice(0, 80),
       category: inferSmartCarCategoryForQuickReminder(qTitle, qNotes, carProfile.plate),
@@ -1249,6 +1298,7 @@ export function RemindersView({
       createdAtMs: now,
       alertStartDate: alertStartIso,
       repeatDaily: qRepeatDaily,
+      ...(parsedPostponeMonths ? { postponeMonths: parsedPostponeMonths } : {}),
       notifyEnabled: true,
       leadMonths: 0,
       leadDays: 0,
@@ -1273,12 +1323,18 @@ export function RemindersView({
       } else if (qPresetKey === 'tomorrow') {
         setQAlertStartDate(addDaysToIso(todayIso, 1));
         setQTargetAtMsOverride(null);
+      } else if (qPresetKey === 'months') {
+        const m = Math.max(1, Math.min(60, Math.round(Number(qPostponeMonths) || 3)));
+        setQAlertStartDate(addMonthsToIso(todayIso, m));
+        setQTargetAtMsOverride(null);
       }
       setNotice({
         tone: 'ok',
         text: `Promemoria rapido "${payload.title}" salvato (${
           alertStartIso === todayIso ? 'parte oggi' : `parte dal ${formatIsoToItDate(alertStartIso)}`
-        }${normTime ? ` alle ${normTime}` : ''}${qRepeatDaily ? ' · ripete ogni giorno' : ''}).`,
+        }${normTime ? ` alle ${normTime}` : ''}${qRepeatDaily ? ' · ripete ogni giorno' : ''}${
+          parsedPostponeMonths ? ` · posticipabile +${parsedPostponeMonths}m` : ''
+        }).`,
       });
     } finally {
       setQSaving(false);
@@ -1357,6 +1413,55 @@ export function RemindersView({
     setPendingConfirmAction({
       kind: 'snooze_1h',
       item,
+      onAfterConfirm,
+    });
+  }
+
+  function openPostponeModal(item: HomeReminderRecord) {
+    if (readOnly) return;
+    setPendingPostponeTarget(item);
+    setPostponeModalMonths(
+      String(item.postponeMonths && item.postponeMonths > 0 ? item.postponeMonths : 3)
+    );
+    setPostponeModalSaveDefault(true);
+  }
+
+  async function handlePostponeReminderMonths(
+    item: HomeReminderRecord,
+    months: number,
+    options?: {
+      saveDefaultPostponeMonths?: boolean;
+      onAfterConfirm?: () => void;
+    }
+  ) {
+    if (readOnly) return;
+    const cleanMonths = Math.max(1, Math.min(60, Math.round(months || 1)));
+    const nextPayload = computePostponedReminderUpdate(item, cleanMonths, todayIso, {
+      saveDefaultPostponeMonths: options?.saveDefaultPostponeMonths,
+    });
+    const nextDueIso = previewPostponedReminderDateIso(item, cleanMonths, todayIso);
+    await onUpdateReminder(item.id, nextPayload);
+    notifiedQuickSessionRef.current.delete(item.id);
+    setNowMs(Date.now());
+    options?.onAfterConfirm?.();
+    setNotice({
+      tone: 'ok',
+      text: `"${item.title}" posticipato di ${cleanMonths} ${
+        cleanMonths === 1 ? 'mese' : 'mesi'
+      } (prossimo avviso: ${formatIsoToItDate(nextDueIso)}).`,
+    });
+  }
+
+  function requestPostponeReminderMonths(
+    item: HomeReminderRecord,
+    months: number,
+    onAfterConfirm?: () => void
+  ) {
+    if (readOnly) return;
+    setPendingConfirmAction({
+      kind: 'postpone_months',
+      item,
+      months: Math.max(1, Math.min(60, Math.round(months || 1))),
       onAfterConfirm,
     });
   }
@@ -1891,6 +1996,10 @@ export function RemindersView({
       nextDurationMonths === (existing?.durationMonths ?? 0) &&
       nextDurationDays === (existing?.durationDays ?? 0);
 
+    const cleanPostponeMonths = fPostponeEnabled
+      ? Math.max(1, Math.min(60, Math.round(Number(fPostponeMonths) || 3)))
+      : undefined;
+
     const payload: Omit<HomeReminderRecord, 'id'> = fIsQuick
       ? {
           title: fTitle.trim(),
@@ -1906,6 +2015,7 @@ export function RemindersView({
           createdAtMs: existing?.createdAtMs ?? Date.now(),
           alertStartDate: normAlertStart,
           repeatDaily: fRepeatDaily,
+          postponeMonths: cleanPostponeMonths,
           notifyEnabled: fNotifyEnabled,
           leadMonths: 0,
           leadDays: 0,
@@ -1935,6 +2045,7 @@ export function RemindersView({
           durationMonths: nextDurationMonths,
           durationDays: nextDurationDays,
           customEndDate: preserveExistingCustomEnd ? existing?.customEndDate : undefined,
+          postponeMonths: cleanPostponeMonths,
           trackKm: effectiveTrackKm,
           startKm: effectiveTrackKm && fStartKm.trim() ? Number(fStartKm) : undefined,
           intervalKm: effectiveTrackKm && fIntervalKm.trim() ? Number(fIntervalKm) : undefined,
@@ -2411,6 +2522,11 @@ export function RemindersView({
         await handleCompleteQuickToday(action.item, action.onAfterConfirm);
       } else if (action.kind === 'snooze_1h') {
         await handleSnoozeQuickOneHour(action.item, action.onAfterConfirm);
+      } else if (action.kind === 'postpone_months') {
+        await handlePostponeReminderMonths(action.item, action.months, {
+          saveDefaultPostponeMonths: action.saveDefaultPostponeMonths,
+          onAfterConfirm: action.onAfterConfirm,
+        });
       } else if (action.kind === 'unlink_quietanza') {
         await handleUnlinkQuietanza(action.item);
       } else if (action.kind === 'unlink_doc') {
@@ -2735,6 +2851,10 @@ export function RemindersView({
         onSnoozeQuickOneHour={async (item, onAfterConfirm) =>
           requestSnoozeQuickOneHour(item, onAfterConfirm)
         }
+        onPostponeMonths={async (item, months, onAfterConfirm) =>
+          requestPostponeReminderMonths(item, months, onAfterConfirm)
+        }
+        onOpenPostponeModal={openPostponeModal}
         onRenewCycle={async (item, onAfterConfirm) => openRenewOrCycle(item, onAfterConfirm)}
         onRequestRenewCarInsurance={openRenewInsuranceDialog}
         onAttachQuietanza={handleAttachQuietanza}
@@ -2961,6 +3081,18 @@ export function RemindersView({
                         <span>Completa</span>
                       </button>
                     )}
+                    {reminder.postponeMonths && reminder.postponeMonths > 0 && !reminder.completed && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestPostponeReminderMonths(reminder, reminder.postponeMonths!)
+                        }
+                        className="min-h-[40px] md:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 hover:bg-sky-100 dark:hover:bg-sky-500/25 rounded-xl transition-colors"
+                      >
+                        <FastForward className="w-3.5 h-3.5" />
+                        <span>+{reminder.postponeMonths}m</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => requestSnoozeQuickOneHour(reminder)}
@@ -2998,6 +3130,9 @@ export function RemindersView({
                     : `Dal ${formatIsoToItDate(qAlertStartDate)}`}
                   {qDueTime ? ` · ${qDueTime}` : ''}
                   {qRepeatDaily ? ' · ogni giorno' : ' · singolo'}
+                  {qPostponeEnabled
+                    ? ` · posticipabile +${Math.max(1, Math.min(60, Math.round(Number(qPostponeMonths) || 3)))}m`
+                    : ''}
                 </span>
               </div>
             </div>
@@ -3026,7 +3161,7 @@ export function RemindersView({
             />
           </div>
 
-          {/* Tasti rapidi: 1, 3, 6, 12, Domani, Data */}
+          {/* Tasti rapidi: 1, 3, 6, 12, Domani, Tra tot mesi, Data */}
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
@@ -3069,6 +3204,23 @@ export function RemindersView({
 
             <button
               type="button"
+              {...keepDesktopKeyboardProps}
+              onClick={() => applyQuickMonthsPreset(Number(qPostponeMonths) || 3)}
+              className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl border inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                qPresetKey === 'months'
+                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
+                  : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <FastForward className="w-3.5 h-3.5" />
+              <span>
+                Tra {Math.max(1, Math.min(60, Math.round(Number(qPostponeMonths) || 3)))}{' '}
+                {Math.round(Number(qPostponeMonths) || 3) === 1 ? 'mese' : 'mesi'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 setQPresetKey('custom');
                 setQTargetAtMsOverride(null);
@@ -3088,6 +3240,68 @@ export function RemindersView({
               <Calendar className="w-3.5 h-3.5" />
               <span>Data</span>
             </button>
+
+            <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+              <button
+                type="button"
+                aria-pressed={qPostponeEnabled}
+                {...keepDesktopKeyboardProps}
+                onClick={() => {
+                  setQPostponeEnabled((prev) => !prev);
+                  restoreDesktopKeyboardIfNeeded();
+                }}
+                className={`min-h-[34px] px-2.5 py-1 text-xs font-semibold rounded-xl border inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  qPostponeEnabled
+                    ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-500/40'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <FastForward className="w-3.5 h-3.5" />
+                <span>
+                  {qPostponeEnabled ? 'Posticipabile: SÌ' : 'Posticipabile ogni tot mesi'}
+                </span>
+              </button>
+              {(qPostponeEnabled || qPresetKey === 'months') && (
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 6, 12].map((m) => (
+                    <button
+                      key={`desk-qm-${m}`}
+                      type="button"
+                      {...keepDesktopKeyboardProps}
+                      onClick={() => applyQuickMonthsPreset(m)}
+                      className={`h-8 px-2 text-[11px] font-semibold rounded-lg border transition-colors ${
+                        Math.round(Number(qPostponeMonths) || 0) === m
+                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                          : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      +{m}m
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    aria-label="Mesi da posticipare"
+                    value={qPostponeMonths}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setQPostponeMonths(raw);
+                      const num = Math.round(Number(raw));
+                      if (Number.isFinite(num) && num >= 1 && num <= 60) {
+                        setQPostponeEnabled(true);
+                        if (qPresetKey === 'months') {
+                          setQAlertStartDate(addMonthsToIso(todayIso, num));
+                          setQTargetAtMsOverride(null);
+                        }
+                      }
+                    }}
+                    className="w-14 h-8 px-1.5 text-xs text-center font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+                  />
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">mesi</span>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Data di partenza avviso, Ora, Ripeti ogni giorno, Canali e Salva */}
@@ -3839,6 +4053,26 @@ export function RemindersView({
                                   <span>{renewMeta.desktopListLabel}</span>
                                 </button>
                               )}
+                              {reminder.postponeMonths &&
+                                reminder.postponeMonths > 0 &&
+                                !reminder.completed && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      requestPostponeReminderMonths(
+                                        reminder,
+                                        reminder.postponeMonths!
+                                      )
+                                    }
+                                    title={`Posticipa di ${reminder.postponeMonths} ${
+                                      reminder.postponeMonths === 1 ? 'mese' : 'mesi'
+                                    }`}
+                                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 hover:bg-sky-100 dark:hover:bg-sky-500/25 rounded-xl transition-colors whitespace-nowrap shrink-0"
+                                  >
+                                    <FastForward className="w-3.5 h-3.5" />
+                                    <span>+{reminder.postponeMonths}m</span>
+                                  </button>
+                                )}
                               {(!reminder.renewable || reminder.completed) && (
                                 <button
                                   type="button"
@@ -3862,6 +4096,17 @@ export function RemindersView({
                                       <span>{reminder.isQuick && reminder.repeatDaily ? 'Stop' : 'Completa'}</span>
                                     </>
                                   )}
+                                </button>
+                              )}
+                              {!reminder.completed && (
+                                <button
+                                  type="button"
+                                  onClick={() => openPostponeModal(reminder)}
+                                  className="w-9 h-9 flex items-center justify-center text-slate-500 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                                  aria-label="Posticipa di tot mesi"
+                                  title="Posticipa di tot mesi..."
+                                >
+                                  <FastForward className="w-3.5 h-3.5" />
                                 </button>
                               )}
                               <button
@@ -4688,6 +4933,33 @@ export function RemindersView({
                                 <span>{renewMeta.gridLabel}</span>
                               </button>
                             )}
+                            {reminder.postponeMonths &&
+                              reminder.postponeMonths > 0 &&
+                              !reminder.completed && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    requestPostponeReminderMonths(
+                                      reminder,
+                                      reminder.postponeMonths!
+                                    )
+                                  }
+                                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 hover:bg-sky-100 dark:hover:bg-sky-500/25 rounded-xl transition-colors whitespace-nowrap"
+                                >
+                                  <FastForward className="w-3.5 h-3.5" />
+                                  <span>Posticipa +{reminder.postponeMonths}m</span>
+                                </button>
+                              )}
+                            {!reminder.completed && !reminder.postponeMonths && (
+                              <button
+                                type="button"
+                                onClick={() => openPostponeModal(reminder)}
+                                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap"
+                              >
+                                <FastForward className="w-3.5 h-3.5" />
+                                <span>Posticipa...</span>
+                              </button>
+                            )}
                             {(!reminder.renewable || reminder.completed) && (
                               <button
                                 type="button"
@@ -4736,6 +5008,7 @@ export function RemindersView({
         (showAmazonReturnModal && !readOnly) ||
         pendingDelete ||
         (pendingConfirmAction && !readOnly) ||
+        (pendingPostponeTarget && !readOnly) ||
         (quickLinkTarget && !readOnly) ||
         (renewInsuranceTarget && !readOnly) ||
         (pendingDeleteQuietanza && !readOnly) ||
@@ -4845,6 +5118,43 @@ export function RemindersView({
                     <span>Rimanda di 1 ora</span>
                   </button>
                 )}
+
+              {!readOnly &&
+                mobileActionTarget.reminder.postponeMonths &&
+                mobileActionTarget.reminder.postponeMonths > 0 &&
+                !mobileActionTarget.reminder.completed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = mobileActionTarget.reminder;
+                      const m = target.postponeMonths!;
+                      setMobileActionTarget(null);
+                      requestPostponeReminderMonths(target, m);
+                    }}
+                    className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 text-sky-800 dark:text-sky-200 text-sm font-semibold"
+                  >
+                    <FastForward className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span>
+                      Posticipa di {mobileActionTarget.reminder.postponeMonths}{' '}
+                      {mobileActionTarget.reminder.postponeMonths === 1 ? 'mese' : 'mesi'}
+                    </span>
+                  </button>
+                )}
+
+              {!readOnly && !mobileActionTarget.reminder.completed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = mobileActionTarget.reminder;
+                    setMobileActionTarget(null);
+                    openPostponeModal(target);
+                  }}
+                  className="w-full min-h-[48px] flex items-center gap-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-sm font-medium"
+                >
+                  <FastForward className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span>Posticipa di tot mesi...</span>
+                </button>
+              )}
 
               {!readOnly && mobileActionTarget.reminder.renewable && (
                 <button
@@ -5387,6 +5697,46 @@ export function RemindersView({
                       />
                     </div>
                   </div>
+
+                  <div className="sm:col-span-2 pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                    <StyledSwitchRow
+                      checked={fPostponeEnabled}
+                      onChange={setFPostponeEnabled}
+                      label="Posticipabile ogni tot mesi"
+                      subtitle="Mostra tasto rapido +N mesi per spostare alla prossima scadenza"
+                      icon={<FastForward className="w-4 h-4" />}
+                      accent="sky"
+                    />
+                    {fPostponeEnabled && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[1, 2, 3, 6, 12].map((m) => (
+                          <button
+                            key={`modal-qpm-${m}`}
+                            type="button"
+                            onClick={() => setFPostponeMonths(String(m))}
+                            className={`h-8 px-2.5 text-xs font-semibold rounded-lg border transition-colors ${
+                              Math.round(Number(fPostponeMonths) || 0) === m
+                                ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            +{m}m
+                          </button>
+                        ))}
+                        <label className="flex items-center gap-1.5 ml-auto">
+                          <input
+                            type="number"
+                            min="1"
+                            max="60"
+                            value={fPostponeMonths}
+                            onChange={(e) => setFPostponeMonths(e.target.value)}
+                            className="w-16 h-8 px-2 text-xs text-center font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                          />
+                          <span className="text-slate-500 dark:text-slate-400">mesi</span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <>
@@ -5409,7 +5759,7 @@ export function RemindersView({
                         <input
                           type="number"
                           min="0"
-                          max="11"
+                          max="120"
                           value={fDurationMonths}
                           onChange={(e) => setFDurationMonths(e.target.value)}
                           className="w-full h-11 md:h-9 px-3 text-base md:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl font-mono text-slate-900 dark:text-slate-100"
@@ -5609,6 +5959,66 @@ export function RemindersView({
                       </div>
                     );
                   })()}
+
+                  <div className="space-y-2.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
+                    <StyledSwitchRow
+                      checked={fPostponeEnabled}
+                      onChange={setFPostponeEnabled}
+                      label="Posticipabile ogni tot mesi"
+                      subtitle="Mostra tasto rapido +N mesi per spostare la scadenza senza completarlo"
+                      icon={<FastForward className="w-4 h-4" />}
+                      accent="sky"
+                    />
+                    {fPostponeEnabled && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {[1, 2, 3, 6, 12].map((m) => (
+                          <button
+                            key={`modal-spm-${m}`}
+                            type="button"
+                            onClick={() => setFPostponeMonths(String(m))}
+                            className={`h-8 px-2.5 text-xs font-semibold rounded-lg border transition-colors ${
+                              Math.round(Number(fPostponeMonths) || 0) === m
+                                ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            +{m}m
+                          </button>
+                        ))}
+                        <label className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min="1"
+                            max="60"
+                            value={fPostponeMonths}
+                            onChange={(e) => setFPostponeMonths(e.target.value)}
+                            className="w-16 h-8 px-2 text-xs text-center font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                          />
+                          <span className="text-slate-500 dark:text-slate-400">mesi</span>
+                        </label>
+                        {!editingId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const cleanM = Math.max(
+                                1,
+                                Math.min(60, Math.round(Number(fPostponeMonths) || 3))
+                              );
+                              setFStartDate(todayIso);
+                              setFDurationYears('0');
+                              setFDurationMonths(String(cleanM));
+                              setFDurationDays('0');
+                            }}
+                            className="ml-auto h-8 px-2.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/30 rounded-lg hover:bg-sky-100 dark:hover:bg-sky-500/25 transition-colors"
+                          >
+                            Usa come durata (+
+                            {Math.max(1, Math.min(60, Math.round(Number(fPostponeMonths) || 3)))}
+                            m)
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
 
@@ -6540,6 +6950,13 @@ export function RemindersView({
           message = `"${item.title}" ti avviserà di nuovo tra 60 minuti.`;
           confirmLabel = 'Sì, rimanda +1h';
           tone = 'amber';
+        } else if (pendingConfirmAction.kind === 'postpone_months') {
+          const cleanM = Math.max(1, Math.min(60, Math.round(pendingConfirmAction.months || 1)));
+          const nextIso = previewPostponedReminderDateIso(item, cleanM, todayIso);
+          title = `Posticipare di ${cleanM} ${cleanM === 1 ? 'mese' : 'mesi'}?`;
+          message = `"${item.title}" verrà spostato al ${formatIsoToItDate(nextIso)}.`;
+          confirmLabel = `Sì, posticipa +${cleanM}m`;
+          tone = 'sky';
         } else if (pendingConfirmAction.kind === 'unlink_quietanza') {
           title = 'Scollegare la quietanza?';
           message = `La quietanza verrà scollegata da "${item.title}", ma il file resterà comunque salvato in Documenti.`;
@@ -6611,6 +7028,143 @@ export function RemindersView({
               >
                 {confirmingAction && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
                 <span>{confirmingAction ? 'Attendere...' : confirmLabel}</span>
+              </button>
+            </div>
+          </SwipeableSheet>
+        );
+      })()}
+
+      {/* ==================== MODAL / BOTTOM SHEET: POSTICIPA DI TOT MESI ==================== */}
+      {pendingPostponeTarget && !readOnly && (() => {
+        const cleanM = Math.max(1, Math.min(60, Math.round(Number(postponeModalMonths) || 3)));
+        const nextIso = previewPostponedReminderDateIso(pendingPostponeTarget, cleanM, todayIso);
+        return (
+          <SwipeableSheet
+            asForm
+            mobileBreakpoint="md"
+            disabled={postponingMonths}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setPostponingMonths(true);
+              try {
+                await handlePostponeReminderMonths(pendingPostponeTarget, cleanM, {
+                  saveDefaultPostponeMonths: postponeModalSaveDefault,
+                });
+                setPendingPostponeTarget(null);
+              } finally {
+                setPostponingMonths(false);
+              }
+            }}
+            onDismiss={() => {
+              if (!postponingMonths) setPendingPostponeTarget(null);
+            }}
+            backdropClassName="fixed inset-0 z-[90] flex items-end md:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-xs md:p-4 animate-sheet-backdrop-in"
+            sheetClassName="w-full md:max-w-md bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-700 rounded-t-3xl md:rounded-2xl shadow-2xl flex flex-col max-h-[min(90dvh,100%)] overflow-hidden animate-sheet-slide-up"
+            ariaLabel={`Posticipa ${pendingPostponeTarget.title}`}
+          >
+            <div className="md:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
+
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 rounded-xl bg-sky-100 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 shrink-0">
+                  <FastForward className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base md:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                    Posticipa promemoria
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {pendingPostponeTarget.title}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={postponingMonths}
+                aria-label="Chiudi posticipo"
+                onClick={() => setPendingPostponeTarget(null)}
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto text-xs">
+              <div className="space-y-2">
+                <span className="text-slate-600 dark:text-slate-300 font-semibold block">
+                  Di quanti mesi vuoi posticipare?
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {[1, 2, 3, 6, 12].map((m) => (
+                    <button
+                      key={`pm-opt-${m}`}
+                      type="button"
+                      onClick={() => setPostponeModalMonths(String(m))}
+                      className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                        cleanM === m
+                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                          : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      +{m} {m === 1 ? 'mese' : 'mesi'}
+                    </button>
+                  ))}
+                </div>
+
+                <label className="flex items-center gap-2 pt-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                    Oppure scegli esattamente:
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    required
+                    value={postponeModalMonths}
+                    onChange={(e) => setPostponeModalMonths(e.target.value)}
+                    className="w-20 h-10 md:h-9 px-3 text-base md:text-xs text-center font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100"
+                  />
+                  <span className="text-slate-500 dark:text-slate-400">mesi</span>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-sky-50/80 dark:bg-sky-500/10 border border-sky-200/80 dark:border-sky-500/25">
+                <span className="text-sky-900 dark:text-sky-200 font-medium">
+                  Prossima data / avviso
+                </span>
+                <span className="font-mono font-bold text-sky-950 dark:text-white tabular-nums">
+                  {formatIsoToItDate(nextIso)}
+                </span>
+              </div>
+
+              <StyledSwitchRow
+                checked={postponeModalSaveDefault}
+                onChange={setPostponeModalSaveDefault}
+                label={`Ricorda come tasto rapido (+${cleanM}m)`}
+                subtitle="Mostrerà il pulsante diretto su questo promemoria"
+                icon={<FastForward className="w-4 h-4" />}
+                accent="sky"
+              />
+            </div>
+
+            <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-slate-50 dark:bg-slate-950/70 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={postponingMonths}
+                onClick={() => setPendingPostponeTarget(null)}
+                className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={postponingMonths}
+                className="flex-1 md:flex-initial min-h-[48px] md:min-h-[40px] px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 bg-sky-600 hover:bg-sky-700 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+              >
+                {postponingMonths && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                <span>
+                  {postponingMonths ? 'Salvataggio...' : `Posticipa +${cleanM}m`}
+                </span>
               </button>
             </div>
           </SwipeableSheet>

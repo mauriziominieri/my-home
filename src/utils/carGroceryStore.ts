@@ -10,6 +10,7 @@ import {
   HomeDocumentRecord,
   SupermarketId,
 } from '../types/home';
+import { resolveDocumentDisplayFileName } from './vaultCrypto';
 
 export const SYSTEM_ROOM_CAR = '__macchina__';
 export const SYSTEM_ROOM_GROCERY = '__spesa__';
@@ -267,13 +268,50 @@ export function parseResearchDocumentRef(
   };
 }
 
+export function resolveProductAttachmentSortTitle(
+  doc: HomeDocumentRecord,
+  productTitle?: string
+): string {
+  const rawTitle = (doc.title || '').trim();
+  const prodLow = (productTitle || '').trim().toLowerCase();
+  if (rawTitle && prodLow) {
+    const sepIdx = rawTitle.lastIndexOf(' · ');
+    if (sepIdx > 0) {
+      const left = rawTitle.slice(0, sepIdx).trim();
+      const right = rawTitle.slice(sepIdx + 3).trim();
+      if (right && prodLow.startsWith(right.toLowerCase())) {
+        return left;
+      }
+      if (left && prodLow.startsWith(left.toLowerCase())) {
+        return resolveDocumentDisplayFileName(doc.fileName, right || rawTitle, rawTitle);
+      }
+    }
+  }
+  return resolveDocumentDisplayFileName(rawTitle, doc.fileName, 'Allegato');
+}
+
 export function getDocumentsForResearch(
   documents: HomeDocumentRecord[],
-  researchId: string
+  researchId: string,
+  productTitle?: string
 ): HomeDocumentRecord[] {
-  return documents.filter(
-    (d) => parseResearchDocumentRef(d.referenceCode)?.researchId === researchId
-  );
+  return documents
+    .filter((d) => parseResearchDocumentRef(d.referenceCode)?.researchId === researchId)
+    .sort((a, b) => {
+      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+      if (pinDiff !== 0) return pinDiff;
+      const titleA = resolveProductAttachmentSortTitle(a, productTitle);
+      const titleB = resolveProductAttachmentSortTitle(b, productTitle);
+      const titleCmp = titleA.localeCompare(titleB, 'it', {
+        sensitivity: 'base',
+        numeric: true,
+      });
+      if (titleCmp !== 0) return titleCmp;
+      return (a.fileName || a.id).localeCompare(b.fileName || b.id, 'it', {
+        sensitivity: 'base',
+        numeric: true,
+      });
+    });
 }
 
 function sanitizeToken(val: string | undefined): string {
@@ -822,6 +860,48 @@ export function getEffectiveCheckoutUnitPrice(
   return Math.round(unitPrice * multiplier * 100) / 100;
 }
 
+export function findBestPackKgForPrice(
+  targetPackPriceEur: number,
+  pricePerKgEur: number
+): number | null {
+  if (
+    !Number.isFinite(targetPackPriceEur) ||
+    targetPackPriceEur <= 0 ||
+    !Number.isFinite(pricePerKgEur) ||
+    pricePerKgEur <= 0
+  ) {
+    return null;
+  }
+  const raw = targetPackPriceEur / pricePerKgEur;
+  const base3 = sanitizePackKg(raw);
+  if (base3 === null) return null;
+
+  const targetCents = Math.round(targetPackPriceEur * 100);
+  const candidates = [base3, base3 - 0.001, base3 + 0.001, base3 - 0.002, base3 + 0.002]
+    .map((c) => sanitizePackKg(c))
+    .filter((c): c is number => c !== null);
+
+  let bestCandidate = base3;
+  let bestCentsDiff = Number.POSITIVE_INFINITY;
+  let bestRawDiff = Number.POSITIVE_INFINITY;
+
+  for (const cand of candidates) {
+    const resultingCents = Math.round(pricePerKgEur * cand * 100);
+    const centsDiff = Math.abs(resultingCents - targetCents);
+    const rawDiff = Math.abs(cand - raw);
+    if (
+      centsDiff < bestCentsDiff ||
+      (centsDiff === bestCentsDiff && rawDiff < bestRawDiff)
+    ) {
+      bestCentsDiff = centsDiff;
+      bestRawDiff = rawDiff;
+      bestCandidate = cand;
+    }
+  }
+
+  return bestCandidate;
+}
+
 export function hasExplicitCheckoutPackPrice(
   item: Pick<GroceryProduct, 'name' | 'category' | 'unit' | 'packKg' | 'packKgByStore' | 'nonFood'>,
   store?: SupermarketId | null
@@ -832,7 +912,7 @@ export function hasExplicitCheckoutPackPrice(
 }
 
 export function isCartLineCheckoutPriceUnknown(
-  cartItem: { quantity?: number; weighedPrice?: number; pieceCount?: number },
+  cartItem: { quantity?: number; weighedPrice?: number; tempUnitPrice?: number; pieceCount?: number },
   product: {
     name: string;
     category?: string;
@@ -844,7 +924,7 @@ export function isCartLineCheckoutPriceUnknown(
   store?: SupermarketId | null,
   looseWeighable?: boolean
 ): boolean {
-  if (cartItem.weighedPrice !== undefined) return false;
+  if (cartItem.weighedPrice !== undefined || cartItem.tempUnitPrice !== undefined) return false;
   if (product.nonFood) {
     return false;
   }
@@ -1074,10 +1154,14 @@ export function calculateMealVoucherBreakdown(
         rawVouchers === maxVouchers && foodCashRemainderCents <= 200
           ? 'optimal'
           : 'over_limit';
+    } else if (
+      amountToNextVoucherCents !== null &&
+      amountToNextVoucherCents > 0 &&
+      amountToNextVoucherCents <= 200
+    ) {
+      efficiency = 'suboptimal';
     } else if (vouchersUsed >= 1 && foodCashRemainderCents <= 200) {
       efficiency = 'optimal';
-    } else if (foodCashRemainderCents > 350) {
-      efficiency = 'suboptimal';
     } else {
       efficiency = 'okay';
     }
@@ -1342,6 +1426,7 @@ export interface CartGroceryItem {
   quantity: number;
   pieceCount?: number;
   weighedPrice?: number;
+  tempUnitPrice?: number;
   listQuantity?: number;
   listPieceCount?: number;
   listWeighedPrice?: number;
@@ -1423,6 +1508,16 @@ export function sanitizeCartGroceryItems(raw: unknown): CartGroceryItem[] {
       rawWeighed !== undefined && rawWeighed > 0 && rawWeighed <= 999.99
         ? rawWeighed
         : undefined;
+    const rawTempUnit =
+      typeof obj.tempUnitPrice === 'number' &&
+      Number.isFinite(obj.tempUnitPrice) &&
+      obj.tempUnitPrice > 0
+        ? Math.round(obj.tempUnitPrice * 100) / 100
+        : undefined;
+    const tempUnitPrice =
+      rawTempUnit !== undefined && rawTempUnit > 0 && rawTempUnit <= 999.99
+        ? rawTempUnit
+        : undefined;
     const rawPieceCount =
       typeof obj.pieceCount === 'number' && Number.isFinite(obj.pieceCount)
         ? Math.round(obj.pieceCount)
@@ -1474,6 +1569,7 @@ export function sanitizeCartGroceryItems(raw: unknown): CartGroceryItem[] {
       quantity,
       ...(pieceCount !== undefined ? { pieceCount } : {}),
       ...(weighedPrice !== undefined ? { weighedPrice } : {}),
+      ...(tempUnitPrice !== undefined ? { tempUnitPrice } : {}),
       ...(listQuantity !== undefined ? { listQuantity } : {}),
       ...(listPieceCount !== undefined ? { listPieceCount } : {}),
       ...(listWeighedPrice !== undefined ? { listWeighedPrice } : {}),

@@ -15,6 +15,7 @@ import {
   Clock,
   Euro,
   ExternalLink,
+  FastForward,
   FileText,
   Gauge,
   History,
@@ -47,6 +48,7 @@ import {
 } from '../types/home';
 import {
   addDaysToIso,
+  addMonthsToIso,
   computeLocalTargetMs,
   formatIsoToItDate,
   formatReminderLinkDisplay,
@@ -185,6 +187,12 @@ interface RemindersMobileViewProps {
   onQuickAddPreset: (preset: ReminderTemplatePreset) => void | Promise<void>;
   onCompleteQuickToday: (item: HomeReminderRecord, onAfterConfirm?: () => void) => Promise<void>;
   onSnoozeQuickOneHour: (item: HomeReminderRecord, onAfterConfirm?: () => void) => Promise<void>;
+  onPostponeMonths: (
+    item: HomeReminderRecord,
+    months: number,
+    onAfterConfirm?: () => void
+  ) => Promise<void>;
+  onOpenPostponeModal: (item: HomeReminderRecord) => void;
   onRenewCycle: (item: HomeReminderRecord, onAfterConfirm?: () => void) => Promise<void>;
   onRequestRenewCarInsurance: (item: HomeReminderRecord) => void;
   onAttachQuietanza: (item: HomeReminderRecord, file: File) => Promise<void>;
@@ -242,6 +250,8 @@ export function RemindersMobileView({
   onQuickAddPreset,
   onCompleteQuickToday,
   onSnoozeQuickOneHour,
+  onPostponeMonths,
+  onOpenPostponeModal,
   onRenewCycle,
   onRequestRenewCarInsurance,
   onAttachQuietanza,
@@ -270,12 +280,14 @@ export function RemindersMobileView({
   const [showNoteInput, setShowNoteInput] = useState(false);
   const [qNotes, setQNotes] = useState('');
   const [qPresetKey, setQPresetKey] = useState<
-    '1h' | '3h' | '6h' | '12h' | 'tomorrow' | 'custom'
+    '1h' | '3h' | '6h' | '12h' | 'tomorrow' | 'months' | 'custom'
   >('tomorrow');
   const [qAlertStartDate, setQAlertStartDate] = useState(() => addDaysToIso(todayIso, 1));
   const [qDueTime, setQDueTime] = useState('09:00');
   const [qTargetAtMsOverride, setQTargetAtMsOverride] = useState<number | null>(null);
   const [qRepeatDaily, setQRepeatDaily] = useState(false);
+  const [qPostponeEnabled, setQPostponeEnabled] = useState(false);
+  const [qPostponeMonths, setQPostponeMonths] = useState('3');
   const [qNotifyEmail, setQNotifyEmail] = useState(false);
   const [qNotifyWhatsapp, setQNotifyWhatsapp] = useState(true);
   const [showDateTimeRow, setShowDateTimeRow] = useState(false);
@@ -652,6 +664,21 @@ export function RemindersMobileView({
     restoreKeyboardIfNeeded();
   }
 
+  function applyQuickMonthsPreset(months: number) {
+    triggerHaptic('selection');
+    const cleanMonths = Math.max(1, Math.min(60, Math.round(months || 3)));
+    const nextIso = addMonthsToIso(todayIso, cleanMonths);
+    setQPresetKey('months');
+    setQAlertStartDate(nextIso);
+    setQDueTime((prev) =>
+      prev && (qPresetKey === 'tomorrow' || qPresetKey === 'months') ? prev : '09:00'
+    );
+    setQTargetAtMsOverride(null);
+    setQPostponeMonths(String(cleanMonths));
+    setQPostponeEnabled(true);
+    restoreKeyboardIfNeeded();
+  }
+
   async function submitQuickReminderFromDrawer() {
     const cleanTitle = drawerQuery.trim();
     if (!cleanTitle || readOnly || qSaving) return;
@@ -662,6 +689,9 @@ export function RemindersMobileView({
       qTargetAtMsOverride && qTargetAtMsOverride > now - 60_000
         ? qTargetAtMsOverride
         : computeLocalTargetMs(alertStartIso, normTime || '09:00');
+    const parsedPostponeMonths = qPostponeEnabled
+      ? Math.max(1, Math.min(60, Math.round(Number(qPostponeMonths) || 3)))
+      : undefined;
 
     const payload: Omit<HomeReminderRecord, 'id'> = {
       title: cleanTitle.slice(0, 80),
@@ -681,6 +711,7 @@ export function RemindersMobileView({
       createdAtMs: now,
       alertStartDate: alertStartIso,
       repeatDaily: qRepeatDaily,
+      ...(parsedPostponeMonths ? { postponeMonths: parsedPostponeMonths } : {}),
       notifyEnabled: true,
       leadMonths: 0,
       leadDays: 0,
@@ -707,6 +738,10 @@ export function RemindersMobileView({
         setQTargetAtMsOverride(targetDt.getTime());
       } else if (qPresetKey === 'tomorrow') {
         setQAlertStartDate(addDaysToIso(todayIso, 1));
+        setQTargetAtMsOverride(null);
+      } else if (qPresetKey === 'months') {
+        const m = Math.max(1, Math.min(60, Math.round(Number(qPostponeMonths) || 3)));
+        setQAlertStartDate(addMonthsToIso(todayIso, m));
         setQTargetAtMsOverride(null);
       }
       closeDrawer();
@@ -932,6 +967,22 @@ export function RemindersMobileView({
     });
   }
 
+  async function handleOneTapPostponeMonths(
+    reminder: HomeReminderRecord,
+    months: number,
+    e: React.MouseEvent
+  ) {
+    e.stopPropagation();
+    if (readOnly) return;
+    const cleanM = Math.max(1, Math.min(60, Math.round(months || 1)));
+    const snapshot = { ...reminder };
+    triggerHaptic('light');
+    await onPostponeMonths(reminder, cleanM, () => {
+      triggerHaptic('success');
+      triggerUndoToast(`"${reminder.title}" posticipato +${cleanM}m`, snapshot);
+    });
+  }
+
   const activeCategoryLabel = useMemo(() => {
     if (filterCategory === 'all') return 'Tutti';
     if (filterCategory === 'in_scadenza') return 'In scadenza';
@@ -1062,6 +1113,9 @@ export function RemindersMobileView({
                       {qAlertStartDate === todayIso ? 'Oggi' : formatIsoToItDate(qAlertStartDate)}
                       {qDueTime ? ` · ${qDueTime}` : ''}
                       {qRepeatDaily ? ' · Ogni giorno' : ''}
+                      {qPostponeEnabled
+                        ? ` · +${Math.max(1, Math.min(60, Math.round(Number(qPostponeMonths) || 3)))}m`
+                        : ''}
                     </span>
                   </div>
 
@@ -1095,14 +1149,14 @@ export function RemindersMobileView({
                     })}
                   </div>
 
-                  {/* Tier 1B: Balanced 2-Column Split for Domani & Custom Date/Time */}
-                  <div className="grid grid-cols-2 gap-2">
+                  {/* Tier 1B: 3-Column Split for Domani, Tra tot mesi, Data/ora */}
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       aria-pressed={qPresetKey === 'tomorrow'}
                       {...keepKeyboardProps}
                       onClick={applyQuickTomorrowPreset}
-                      className={`min-h-[42px] px-3 rounded-xl border flex items-center justify-between gap-2 text-xs transition-colors ${
+                      className={`min-h-[42px] px-2.5 rounded-xl border flex items-center justify-between gap-1 text-xs transition-colors ${
                         qPresetKey === 'tomorrow'
                           ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 border-slate-900 dark:border-white font-semibold shadow-xs'
                           : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 font-medium'
@@ -1110,13 +1164,36 @@ export function RemindersMobileView({
                     >
                       <span className="truncate">Domani</span>
                       <span
-                        className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                        className={`text-[10px] font-mono tabular-nums shrink-0 ${
                           qPresetKey === 'tomorrow'
                             ? 'opacity-80'
                             : 'text-slate-400 dark:text-slate-500'
                         }`}
                       >
                         09:00
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-pressed={qPresetKey === 'months'}
+                      {...keepKeyboardProps}
+                      onClick={() => applyQuickMonthsPreset(Number(qPostponeMonths) || 3)}
+                      className={`min-h-[42px] px-2.5 rounded-xl border flex items-center justify-between gap-1 text-xs transition-colors ${
+                        qPresetKey === 'months'
+                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 border-slate-900 dark:border-white font-semibold shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 font-medium'
+                      }`}
+                    >
+                      <span className="truncate">+N mesi</span>
+                      <span
+                        className={`text-[10px] font-mono tabular-nums shrink-0 ${
+                          qPresetKey === 'months'
+                            ? 'opacity-80'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      >
+                        {Math.max(1, Math.min(60, Math.round(Number(qPostponeMonths) || 3)))}m
                       </span>
                     </button>
 
@@ -1129,15 +1206,15 @@ export function RemindersMobileView({
                         setShowDateTimeRow((prev) => !prev);
                         restoreKeyboardIfNeeded();
                       }}
-                      className={`min-h-[42px] px-3 rounded-xl border flex items-center justify-between gap-2 text-xs transition-colors ${
+                      className={`min-h-[42px] px-2.5 rounded-xl border flex items-center justify-between gap-1 text-xs transition-colors ${
                         showDateTimeRow || qPresetKey === 'custom'
                           ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-500/40 font-semibold'
                           : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 font-medium'
                       }`}
                     >
-                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <span className="inline-flex items-center gap-1 min-w-0">
                         <Calendar className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Data e ora</span>
+                        <span className="truncate">Data</span>
                       </span>
                       <ChevronDown
                         className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
@@ -1145,6 +1222,104 @@ export function RemindersMobileView({
                         }`}
                       />
                     </button>
+                  </div>
+
+                  {/* Postpone-every-N-months bar */}
+                  <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={qPostponeEnabled}
+                        {...keepKeyboardProps}
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setQPostponeEnabled((prev) => !prev);
+                          restoreKeyboardIfNeeded();
+                        }}
+                        className="flex-1 min-w-0 flex items-center gap-1.5 text-left text-xs font-medium text-slate-700 dark:text-slate-200"
+                      >
+                        <FastForward
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            qPostponeEnabled
+                              ? 'text-sky-600 dark:text-sky-400'
+                              : 'text-slate-400 dark:text-slate-500'
+                          }`}
+                        />
+                        <span className="truncate font-semibold">
+                          Posticipabile ogni {qPostponeEnabled ? `${Math.max(1, Math.min(60, Math.round(Number(qPostponeMonths) || 3)))} mesi` : 'tot mesi'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={qPostponeEnabled}
+                        aria-label="Attiva posticipabile ogni tot mesi"
+                        {...keepKeyboardProps}
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setQPostponeEnabled((prev) => !prev);
+                          restoreKeyboardIfNeeded();
+                        }}
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                          qPostponeEnabled
+                            ? 'bg-sky-600 dark:bg-sky-400'
+                            : 'bg-slate-300 dark:bg-slate-700'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 rounded-full bg-white dark:bg-slate-950 shadow-xs transition-transform duration-150 ${
+                            qPostponeEnabled ? 'translate-x-4' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    {(qPostponeEnabled || qPresetKey === 'months') && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[1, 2, 3, 6, 12].map((m) => {
+                          const active = Math.round(Number(qPostponeMonths) || 0) === m;
+                          return (
+                            <button
+                              key={`mob-qm-${m}`}
+                              type="button"
+                              {...keepKeyboardProps}
+                              onClick={() => applyQuickMonthsPreset(m)}
+                              className={`min-h-[32px] px-2.5 rounded-lg border text-xs font-semibold tabular-nums transition-colors ${
+                                active
+                                  ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
+                                  : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                              }`}
+                            >
+                              +{m}m
+                            </button>
+                          );
+                        })}
+                        <div className="flex items-center gap-1 ml-auto">
+                          <input
+                            type="number"
+                            min={1}
+                            max={60}
+                            inputMode="numeric"
+                            aria-label="Numero di mesi da posticipare"
+                            value={qPostponeMonths}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setQPostponeMonths(raw);
+                              const num = Math.round(Number(raw));
+                              if (Number.isFinite(num) && num >= 1 && num <= 60) {
+                                setQPostponeEnabled(true);
+                                if (qPresetKey === 'months') {
+                                  setQAlertStartDate(addMonthsToIso(todayIso, num));
+                                  setQTargetAtMsOverride(null);
+                                }
+                              }
+                            }}
+                            className="w-14 h-8 px-2 text-xs text-center font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                          />
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400">mesi</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Collapsible Date & Time Picker */}
@@ -2017,6 +2192,18 @@ export function RemindersMobileView({
                 </div>
                 {!readOnly && (
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {reminder.postponeMonths && reminder.postponeMonths > 0 && !reminder.completed && (
+                      <button
+                        type="button"
+                        onClick={(e) =>
+                          void handleOneTapPostponeMonths(reminder, reminder.postponeMonths!, e)
+                        }
+                        className="min-h-[38px] px-2.5 text-xs font-semibold text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 rounded-xl active:scale-95 inline-flex items-center gap-1"
+                      >
+                        <FastForward className="w-3 h-3 shrink-0" />
+                        <span>+{reminder.postponeMonths}m</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => void handleOneTapSnooze(reminder, e)}
@@ -2568,6 +2755,27 @@ export function RemindersMobileView({
 
                       {!readOnly && (
                         <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                          {reminder.postponeMonths &&
+                            reminder.postponeMonths > 0 &&
+                            !reminder.completed && (
+                              <button
+                                type="button"
+                                data-no-longpress="true"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) =>
+                                  void handleOneTapPostponeMonths(
+                                    reminder,
+                                    reminder.postponeMonths!,
+                                    e
+                                  )
+                                }
+                                aria-label={`Posticipa ${reminder.title} di ${reminder.postponeMonths} mesi`}
+                                className="min-w-[46px] min-h-[40px] px-2.5 inline-flex items-center justify-center gap-1 text-xs font-bold text-sky-700 dark:text-sky-200 bg-sky-50 dark:bg-sky-500/15 border border-sky-200 dark:border-sky-500/35 rounded-xl active:scale-95"
+                              >
+                                <FastForward className="w-3 h-3 shrink-0" />
+                                <span>+{reminder.postponeMonths}m</span>
+                              </button>
+                            )}
                           {reminder.isQuick && !reminder.completed && lifecycle.isQuickTriggered && (
                             <button
                               type="button"

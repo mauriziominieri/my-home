@@ -3856,11 +3856,14 @@ export function GroceryMobileView({
                         const lineEur =
                           cartItem.weighedPrice !== undefined
                             ? cartItem.weighedPrice
-                            : priceUnknown
-                              ? null
-                              : checkoutUnit !== null
-                                ? Math.round(checkoutUnit * cartItem.quantity * 100) / 100
-                                : null;
+                            : cartItem.tempUnitPrice !== undefined
+                              ? Math.round(cartItem.tempUnitPrice * cartItem.quantity * 100) / 100
+                              : priceUnknown
+                                ? null
+                                : checkoutUnit !== null
+                                  ? Math.round(checkoutUnit * cartItem.quantity * 100) / 100
+                                  : null;
+                        const hasTempUnitPrice = cartItem.tempUnitPrice !== undefined;
                         const hasPieceCount =
                           cartItem.weighedPrice === undefined &&
                           cartItem.pieceCount !== undefined &&
@@ -3868,6 +3871,7 @@ export function GroceryMobileView({
                         const needsWeighHint =
                           needsWeightControl &&
                           cartItem.weighedPrice === undefined &&
+                          !hasTempUnitPrice &&
                           (hasPieceCount || Math.abs(cartItem.quantity - 1) < 0.0005);
                         const qtyBadge =
                           cartItem.weighedPrice !== undefined
@@ -3901,11 +3905,16 @@ export function GroceryMobileView({
                               <div className="text-[11.5px] font-semibold text-slate-900 dark:text-slate-100 truncate">
                                 {cartItem.name}
                               </div>
-                              {(!isFood || qtyBadge || (needsWeightControl && cartItem.weighedPrice !== undefined)) && (
-                                <div className="flex items-center gap-1 mt-0.5">
+                              {(!isFood || hasTempUnitPrice || qtyBadge || (needsWeightControl && cartItem.weighedPrice !== undefined)) && (
+                                <div className="flex items-center gap-1 mt-0.5 flex-wrap">
                                   {!isFood && (
                                     <span className="px-1 py-[0.5px] rounded bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-200 text-[9px] font-semibold">
                                       No buono
+                                    </span>
+                                  )}
+                                  {hasTempUnitPrice && (
+                                    <span className="px-1 py-[0.5px] rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[9px] font-semibold">
+                                      Temp · {formatPriceEur(cartItem.tempUnitPrice!)}
                                     </span>
                                   )}
                                   {needsWeightControl && cartItem.weighedPrice !== undefined && (
@@ -3991,25 +4000,28 @@ export function GroceryMobileView({
                                       </button>
                                     </div>
                                   )}
-                                  {isFood &&
-                                  (lineEur === null || cartItem.weighedPrice !== undefined) &&
-                                  !readOnly ? (
+                                  {!readOnly && onOpenWeighModal ? (
                                     <button
                                       type="button"
                                       data-no-longpress="true"
                                       onPointerDown={(e) => e.stopPropagation()}
                                       onClick={() => {
                                         triggerHaptic('selection');
-                                        onOpenWeighModal?.({
+                                        onOpenWeighModal({
                                           kind: 'cart',
                                           cartItem,
                                           catalogProduct: liveProd,
                                         });
                                       }}
-                                      className={`min-h-[26px] px-1.5 py-0.5 rounded-lg font-sans tabular-nums text-[10.5px] font-bold border active:scale-95 ${
-                                        cartItem.weighedPrice !== undefined
-                                          ? 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
-                                          : 'bg-amber-50 dark:bg-amber-500/15 border-dashed border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200'
+                                      aria-label={`Modifica prezzo temporaneo per ${cartItem.name}`}
+                                      className={`min-h-[26px] px-1.5 py-0.5 rounded-lg font-sans tabular-nums text-[10.5px] font-bold border active:scale-95 transition-colors ${
+                                        hasTempUnitPrice
+                                          ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200'
+                                          : cartItem.weighedPrice !== undefined
+                                            ? 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
+                                            : lineEur === null
+                                              ? 'bg-amber-50 dark:bg-amber-500/15 border-dashed border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200'
+                                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-950/40'
                                       }`}
                                     >
                                       {lineEur !== null ? formatPriceEur(lineEur) : '€'}

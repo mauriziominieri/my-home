@@ -39,6 +39,7 @@ import { GroceryPlacePrice, GroceryProduct, SupermarketId } from '../types/home'
 import {
   calculateMealVoucherBreakdown,
   CartGroceryItem,
+  findBestPackKgForPrice,
   formatCustomUnit,
   formatPackWeightLabel,
   getEffectiveCheckoutUnitPrice,
@@ -410,7 +411,12 @@ function buildComparableShoppingListSignature(
     .map(([id, price]) => `${id}=${price.toFixed(2)}`)
     .join('|');
   const cleanCart = sanitizeCartGroceryItems(cartItems)
-    .map((c) => `${c.id}:${c.quantity}:${c.pieceCount ?? ''}:${c.weighedPrice !== undefined ? c.weighedPrice.toFixed(2) : ''}`)
+    .map(
+      (c) =>
+        `${c.id}:${c.quantity}:${c.pieceCount ?? ''}:${
+          c.weighedPrice !== undefined ? c.weighedPrice.toFixed(2) : ''
+        }:${c.tempUnitPrice !== undefined ? c.tempUnitPrice.toFixed(2) : ''}`
+    )
     .sort()
     .join('|');
   return `${cleanIds}::${cleanQuick}::${cleanQuantities}::${cleanPieceCounts}::${cleanWeighed}::${cleanCart}`;
@@ -914,6 +920,8 @@ export function GroceryView({
   const [weighQtyInput, setWeighQtyInput] = useState('');
   const [weighCountInput, setWeighCountInput] = useState('');
   const [weighLastEdited, setWeighLastEdited] = useState<'price' | 'qty'>('price');
+  const [weighSaveToArticle, setWeighSaveToArticle] = useState(true);
+  const [weighSaving, setWeighSaving] = useState(false);
   const [desktopCartExpanded, setDesktopCartExpanded] = useState(true);
   const [desktopVoucherDetailsOpen, setDesktopVoucherDetailsOpen] = useState(false);
   const [confirmDesktopClearCart, setConfirmDesktopClearCart] = useState(false);
@@ -2523,6 +2531,10 @@ export function GroceryView({
         : entry.pieceCount !== undefined && existing.pieceCount !== undefined
           ? Math.min(99, existing.pieceCount + entry.pieceCount)
           : (entry.pieceCount ?? existing.pieceCount);
+    const nextTempUnitPrice =
+      nextWeighed !== undefined
+        ? undefined
+        : (entry.tempUnitPrice ?? existing.tempUnitPrice);
     const nextListQty = entry.listQuantity ?? existing.listQuantity;
     const nextListPieceCount = entry.listPieceCount ?? existing.listPieceCount;
     const nextListWeighed = entry.listWeighedPrice ?? existing.listWeighedPrice;
@@ -2532,6 +2544,7 @@ export function GroceryView({
       listPieceCount: _droppedListPiece,
       listWeighedPrice: _droppedListWeighed,
       weighedPrice: _droppedWeighed,
+      tempUnitPrice: _droppedTempUnitPrice,
       ...existingBase
     } = existing;
     const merged: CartGroceryItem = {
@@ -2540,6 +2553,7 @@ export function GroceryView({
       quantity: nextQty,
       ...(nextPieceCount !== undefined ? { pieceCount: nextPieceCount } : {}),
       ...(nextWeighed !== undefined ? { weighedPrice: nextWeighed } : {}),
+      ...(nextTempUnitPrice !== undefined ? { tempUnitPrice: nextTempUnitPrice } : {}),
       ...(nextListQty !== undefined ? { listQuantity: nextListQty } : {}),
       ...(nextListPieceCount !== undefined ? { listPieceCount: nextListPieceCount } : {}),
       ...(nextListWeighed !== undefined ? { listWeighedPrice: nextListWeighed } : {}),
@@ -2619,6 +2633,42 @@ export function GroceryView({
     }));
   }
 
+  function setCartItemTemporaryOffer(
+    cartId: string,
+    opts: { quantity?: number; tempUnitPrice?: number | null }
+  ) {
+    if (readOnly) return;
+    const cleanQty =
+      opts.quantity !== undefined && Number.isFinite(opts.quantity) && opts.quantity > 0
+        ? Math.min(99, Math.round(opts.quantity * 1000) / 1000)
+        : undefined;
+    const cleanTemp =
+      opts.tempUnitPrice !== undefined
+        ? opts.tempUnitPrice !== null &&
+          Number.isFinite(opts.tempUnitPrice) &&
+          opts.tempUnitPrice > 0
+          ? Math.min(999.99, Math.round(opts.tempUnitPrice * 100) / 100)
+          : null
+        : undefined;
+    updateLocalList((prev) => ({
+      ids: prev.ids,
+      quickItems: prev.quickItems,
+      cartItems: (prev.cartItems || []).map((c) => {
+        if (c.id !== cartId) return c;
+        const { weighedPrice: _droppedWeighed, pieceCount: _droppedCount, ...rest } = c;
+        const nextQty = cleanQty ?? c.quantity ?? 1;
+        if (cleanTemp === null) {
+          const { tempUnitPrice: _droppedTemp, ...withoutTemp } = rest;
+          return { ...withoutTemp, quantity: nextQty };
+        }
+        if (cleanTemp !== undefined) {
+          return { ...rest, quantity: nextQty, tempUnitPrice: cleanTemp };
+        }
+        return { ...rest, quantity: nextQty };
+      }),
+    }));
+  }
+
   function setItemWeighedPrice(
     target: { kind: 'catalog' | 'quick' | 'cart'; id: string },
     priceEur: number | null
@@ -2635,10 +2685,11 @@ export function GroceryView({
         cartItems: (prev.cartItems || []).map((c) => {
           if (c.id !== target.id) return c;
           if (rounded === null) {
-            const { weighedPrice: _dropped, ...rest } = c;
+            const { weighedPrice: _dropped, tempUnitPrice: _droppedTemp, ...rest } = c;
             return rest;
           }
-          return { ...c, weighedPrice: rounded, quantity: 1 };
+          const { tempUnitPrice: _droppedTemp, ...rest } = c;
+          return { ...rest, weighedPrice: rounded, quantity: 1 };
         }),
       }));
       return;
@@ -2671,6 +2722,8 @@ export function GroceryView({
     let existingQty = 1;
     let hasExplicitQty = false;
     let existingPieceCount: number | undefined;
+    let isBulkKg = false;
+    let isCartPackDiscoveryMode = false;
     let isWeightInputMode = false;
     let rawStoreUnitPrice: number | null = null;
     let checkoutUnit: number | null = null;
@@ -2688,19 +2741,27 @@ export function GroceryView({
       : null;
 
     if (targetProd) {
-      const isBulkKg = Boolean(
+      isBulkKg = Boolean(
         (normalizeGroceryCategory(targetProd.category) === 'Frutta & Verdura' ||
           !isExplicitNonFoodName(targetProd.name)) &&
           isWeighableLooseItem(targetProd, activeStore)
       );
+      isCartPackDiscoveryMode = Boolean(
+        target.kind === 'cart' &&
+          !targetProd.nonFood &&
+          !isBulkKg &&
+          !hasExplicitCheckoutPackPrice(targetProd, activeStore)
+      );
       isWeightInputMode = Boolean(
         !targetProd.nonFood &&
-          (isBulkKg || !hasExplicitCheckoutPackPrice(targetProd, activeStore))
+          (isBulkKg ||
+            (!isCartPackDiscoveryMode &&
+              !hasExplicitCheckoutPackPrice(targetProd, activeStore)))
       );
       rawStoreUnitPrice = activeStore
         ? getStorePrice(targetProd, activeStore)
         : getBestSupermarkets(targetProd).minPrice;
-      checkoutUnit = isWeightInputMode
+      checkoutUnit = isWeightInputMode || isCartPackDiscoveryMode
         ? rawStoreUnitPrice
         : getEffectiveCheckoutUnitPrice(rawStoreUnitPrice, targetProd, activeStore);
     }
@@ -2723,6 +2784,9 @@ export function GroceryView({
     }
 
     const targetLiq = targetProd ? isItemLiquid(targetProd) : false;
+
+    setWeighSaveToArticle(true);
+    setWeighSaving(false);
 
     if (target.kind === 'catalog') {
       setWeighPriceInput('');
@@ -2754,7 +2818,26 @@ export function GroceryView({
     }
 
     setWeighCountInput('');
-    if (existingWeighed !== undefined) {
+    if (target.kind === 'cart' && isCartPackDiscoveryMode) {
+      const initialCount = existingPieceCount ?? existingQty;
+      const initialUnit =
+        target.cartItem.tempUnitPrice ??
+        (existingWeighed !== undefined && initialCount > 0
+          ? Math.round((existingWeighed / initialCount) * 100) / 100
+          : null);
+      setWeighQtyInput(String(initialCount));
+      setWeighPriceInput(initialUnit !== null ? initialUnit.toFixed(2) : '');
+      setWeighLastEdited('price');
+    } else if (target.kind === 'cart' && !isWeightInputMode) {
+      const initialUnit =
+        target.cartItem.tempUnitPrice ??
+        (existingWeighed !== undefined && existingQty > 0
+          ? Math.round((existingWeighed / existingQty) * 100) / 100
+          : checkoutUnit);
+      setWeighQtyInput(String(existingQty));
+      setWeighPriceInput(initialUnit !== null ? initialUnit.toFixed(2) : '');
+      setWeighLastEdited('price');
+    } else if (existingWeighed !== undefined) {
       setWeighPriceInput(existingWeighed.toFixed(2));
       if (isWeightInputMode && rawStoreUnitPrice !== null && rawStoreUnitPrice > 0) {
         setWeighQtyInput(formatWeightInputFromKg(existingWeighed / rawStoreUnitPrice, targetLiq));
@@ -3657,6 +3740,18 @@ export function GroceryView({
           } else {
             nonFoodCount++;
             nonFoodTotalCents += weighedCents;
+          }
+          continue;
+        }
+
+        if (cartItem.tempUnitPrice !== undefined) {
+          const tempLineCents = Math.round(cartItem.tempUnitPrice * cartItem.quantity * 100);
+          if (isFood) {
+            foodTotalCents += tempLineCents;
+            pricedFoodCount++;
+          } else {
+            nonFoodCount++;
+            nonFoodTotalCents += tempLineCents;
           }
           continue;
         }
@@ -4903,11 +4998,14 @@ export function GroceryView({
                       const lineEur =
                         cartItem.weighedPrice !== undefined
                           ? cartItem.weighedPrice
-                          : priceUnknown
-                            ? null
-                            : checkoutUnit !== null
-                              ? Math.round(checkoutUnit * cartItem.quantity * 100) / 100
-                              : null;
+                          : cartItem.tempUnitPrice !== undefined
+                            ? Math.round(cartItem.tempUnitPrice * cartItem.quantity * 100) / 100
+                            : priceUnknown
+                              ? null
+                              : checkoutUnit !== null
+                                ? Math.round(checkoutUnit * cartItem.quantity * 100) / 100
+                                : null;
+                      const hasTempUnitPrice = cartItem.tempUnitPrice !== undefined;
                       const hasPieceCount =
                         cartItem.weighedPrice === undefined &&
                         cartItem.pieceCount !== undefined &&
@@ -4915,6 +5013,7 @@ export function GroceryView({
                       const needsWeighHint =
                         needsWeightControl &&
                         cartItem.weighedPrice === undefined &&
+                        !hasTempUnitPrice &&
                         (hasPieceCount || Math.abs(cartItem.quantity - 1) < 0.0005);
                       const qtyBadge =
                         cartItem.weighedPrice !== undefined
@@ -4963,6 +5062,14 @@ export function GroceryView({
                               {!isFood && (
                                 <span className="px-1.5 py-[1px] rounded bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-200 text-[9.5px] font-semibold shrink-0">
                                   No buono
+                                </span>
+                              )}
+                              {hasTempUnitPrice && (
+                                <span
+                                  title="Prezzo temporaneo solo per questo carrello (il catalogo non cambia)"
+                                  className="px-1.5 py-[1px] rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[9.5px] font-semibold shrink-0"
+                                >
+                                  Temp · {formatPriceEur(cartItem.tempUnitPrice!)}
                                 </span>
                               )}
                               {needsWeightControl && cartItem.weighedPrice !== undefined && (
@@ -5045,12 +5152,11 @@ export function GroceryView({
                                     </button>
                                   </div>
                                 )}
-                                {isFood && (lineEur === null || cartItem.weighedPrice !== undefined) ? (
+                                {!readOnly ? (
                                   <button
                                     type="button"
                                     data-no-longpress="true"
                                     onPointerDown={(e) => e.stopPropagation()}
-                                    disabled={readOnly}
                                     onClick={() =>
                                       openWeighModal({
                                         kind: 'cart',
@@ -5058,11 +5164,19 @@ export function GroceryView({
                                         catalogProduct: liveProd,
                                       })
                                     }
-                                    title="Inserisci prezzo pagato per il calcolo buoni pasto"
+                                    title={
+                                      hasTempUnitPrice
+                                        ? 'Prezzo temporaneo attivo — clicca per modificare o ripristinare'
+                                        : 'Clicca per impostare un prezzo temporaneo (solo per questo carrello)'
+                                    }
                                     className={`min-h-[30px] px-2 py-1 rounded-lg font-sans tabular-nums text-[11px] font-bold border transition-colors ${
-                                      cartItem.weighedPrice !== undefined
-                                        ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
-                                        : 'bg-amber-50 dark:bg-amber-500/15 border-dashed border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70'
+                                      hasTempUnitPrice
+                                        ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200 hover:bg-amber-100/80'
+                                        : cartItem.weighedPrice !== undefined
+                                          ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
+                                          : lineEur === null
+                                            ? 'bg-amber-50 dark:bg-amber-500/15 border-dashed border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70'
+                                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-950/40 hover:border-sky-300 dark:hover:border-sky-500/50'
                                     }`}
                                   >
                                     {lineEur !== null ? formatPriceEur(lineEur) : '€'}
@@ -6776,7 +6890,6 @@ export function GroceryView({
                         seenPlaceKeys.add(key);
                         articleExtraPlaces.push(clean);
                       }
-                      const articlePlaceOptions = [...BASE_NON_FOOD_PLACES, ...articleExtraPlaces];
                       const trimmedPlace = buyPlace.trim();
                       const activePlaceLabel = trimmedPlace || 'Dove capita';
                       const activeHasSavedPrice = placePricesList.some(
@@ -6797,43 +6910,177 @@ export function GroceryView({
                             ? 'kg'
                             : unit;
 
+                      const selectSuggestedPlace = (place: string) => {
+                        const hasTypedStoreAndPrice =
+                          Boolean(trimmedPlace) &&
+                          parseOptionalPrice(pricePlace) !== null &&
+                          trimmedPlace.toLowerCase() !== place.toLowerCase();
+                        if (hasTypedStoreAndPrice) {
+                          commitPendingPlacePrice();
+                        }
+                        const existingMatch = placePricesList.find(
+                          (p) => p.place.toLowerCase() === place.toLowerCase()
+                        );
+                        setBuyPlace(place);
+                        if (existingMatch) {
+                          setPricePlace(existingMatch.price.toFixed(2));
+                        } else if (hasTypedStoreAndPrice) {
+                          setPricePlace('');
+                        }
+                        triggerHaptic('selection');
+                      };
+
+                      const baseSuggestedMeta: Record<
+                        (typeof BASE_NON_FOOD_PLACES)[number],
+                        {
+                          displayLabel: string;
+                          inactiveCard: string;
+                          activeCard: string;
+                          inactiveBadge: string;
+                          activeBadge: string;
+                        }
+                      > = {
+                        'Mela Rossa': {
+                          displayLabel: 'Mela Rossa',
+                          inactiveCard:
+                            'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-rose-300 dark:hover:border-rose-500/50 hover:bg-rose-50/45 dark:hover:bg-rose-950/20',
+                          activeCard:
+                            'bg-rose-600 border-rose-600 text-white shadow-sm shadow-rose-600/20 dark:bg-rose-500 dark:border-rose-400 dark:text-white',
+                          inactiveBadge:
+                            'bg-rose-100/90 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300',
+                          activeBadge: 'bg-white/20 text-white',
+                        },
+                        Action: {
+                          displayLabel: 'Action',
+                          inactiveCard:
+                            'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-sky-300 dark:hover:border-sky-500/50 hover:bg-sky-50/45 dark:hover:bg-sky-950/20',
+                          activeCard:
+                            'bg-sky-600 border-sky-600 text-white shadow-sm shadow-sky-600/20 dark:bg-sky-500 dark:border-sky-400 dark:text-white',
+                          inactiveBadge:
+                            'bg-sky-100/90 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
+                          activeBadge: 'bg-white/20 text-white',
+                        },
+                        Ikea: {
+                          displayLabel: 'IKEA',
+                          inactiveCard:
+                            'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-blue-300 dark:hover:border-blue-500/50 hover:bg-blue-50/45 dark:hover:bg-blue-950/20',
+                          activeCard:
+                            'bg-blue-700 border-blue-700 text-white shadow-sm shadow-blue-700/20 dark:bg-blue-600 dark:border-blue-500 dark:text-white',
+                          inactiveBadge:
+                            'bg-amber-100 text-blue-800 border border-amber-300/60 dark:bg-amber-400/20 dark:text-amber-300 dark:border-amber-400/30',
+                          activeBadge: 'bg-amber-300 text-blue-900',
+                        },
+                      };
+
                       return (
                         <>
-                          <div className="flex flex-wrap gap-1.5">
-                            {articlePlaceOptions.map((place) => {
-                              const active = trimmedPlace.toLowerCase() === place.toLowerCase();
-                              return (
-                                <button
-                                  key={place}
-                                  type="button"
-                                  onClick={() => {
-                                    const hasTypedStoreAndPrice =
-                                      Boolean(trimmedPlace) &&
-                                      parseOptionalPrice(pricePlace) !== null &&
-                                      trimmedPlace.toLowerCase() !== place.toLowerCase();
-                                    if (hasTypedStoreAndPrice) {
-                                      commitPendingPlacePrice();
-                                    }
-                                    const existingMatch = placePricesList.find(
-                                      (p) => p.place.toLowerCase() === place.toLowerCase()
-                                    );
-                                    setBuyPlace(place);
-                                    if (existingMatch) {
-                                      setPricePlace(existingMatch.price.toFixed(2));
-                                    } else if (hasTypedStoreAndPrice) {
-                                      setPricePlace('');
-                                    }
-                                  }}
-                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                                    active
-                                      ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
-                                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
-                                  }`}
-                                >
-                                  {place}
-                                </button>
-                              );
-                            })}
+                          <div className="space-y-1.5">
+                            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              Negozi suggeriti
+                            </span>
+                            <div className="grid grid-cols-3 gap-2">
+                              {BASE_NON_FOOD_PLACES.map((place) => {
+                                const active = trimmedPlace.toLowerCase() === place.toLowerCase();
+                                const meta = baseSuggestedMeta[place];
+                                const savedEntry = placePricesList.find(
+                                  (p) => p.place.toLowerCase() === place.toLowerCase()
+                                );
+                                return (
+                                  <button
+                                    key={place}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() => selectSuggestedPlace(place === 'Ikea' ? 'IKEA' : place)}
+                                    className={`group min-h-[56px] px-2 py-2 rounded-xl border transition-all duration-150 flex flex-col items-center justify-center gap-1 select-none active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+                                      active
+                                        ? meta.activeCard
+                                        : `${meta.inactiveCard} shadow-[0_1px_2px_rgba(15,23,42,0.04)]`
+                                    }`}
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition-colors ${
+                                        active ? meta.activeBadge : meta.inactiveBadge
+                                      }`}
+                                    >
+                                      {place === 'Mela Rossa' ? (
+                                        <svg
+                                          viewBox="0 0 24 24"
+                                          fill="none"
+                                          className="w-4 h-4"
+                                          stroke="currentColor"
+                                          strokeWidth="2"
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                        >
+                                          <path d="M12 6c-1.5-2.5 1-4.5 3-4.5 0 2-1 3.5-3 4.5Z" />
+                                          <path d="M16.5 7.5c-1.8 0-3 .9-4.5.9s-2.7-.9-4.5-.9C4.7 7.5 3 10 3 13c0 4 2.5 8 5.3 8 1.3 0 2.2-.8 3.7-.8s2.4.8 3.7.8c2.8 0 5.3-4 5.3-8 0-3-1.7-5.5-4.5-5.5Z" />
+                                        </svg>
+                                      ) : place === 'Action' ? (
+                                        <span className="text-[13px] font-black tracking-tight leading-none">
+                                          A
+                                        </span>
+                                      ) : (
+                                        <span className="text-[10px] font-black tracking-tight leading-none">
+                                          IK
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span className="text-[11.5px] font-semibold leading-tight whitespace-nowrap">
+                                      {meta.displayLabel}
+                                    </span>
+                                    {savedEntry && (
+                                      <span
+                                        className={`text-[10px] font-mono tabular-nums leading-none ${
+                                          active
+                                            ? 'text-white/90'
+                                            : 'text-slate-500 dark:text-slate-400'
+                                        }`}
+                                      >
+                                        {formatPriceEur(savedEntry.price)}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {articleExtraPlaces.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                {articleExtraPlaces.map((place) => {
+                                  const active = trimmedPlace.toLowerCase() === place.toLowerCase();
+                                  const savedEntry = placePricesList.find(
+                                    (p) => p.place.toLowerCase() === place.toLowerCase()
+                                  );
+                                  return (
+                                    <button
+                                      key={place}
+                                      type="button"
+                                      aria-pressed={active}
+                                      onClick={() => selectSuggestedPlace(place)}
+                                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold border inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.98] ${
+                                        active
+                                          ? 'bg-sky-600 text-white border-sky-600 shadow-sm shadow-sky-600/20 dark:bg-sky-500 dark:text-white dark:border-sky-400'
+                                          : 'bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 border-slate-200/90 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
+                                      }`}
+                                    >
+                                      <Store className="w-3.5 h-3.5 opacity-75 shrink-0" />
+                                      <span className="whitespace-nowrap">{place}</span>
+                                      {savedEntry && (
+                                        <span
+                                          className={`text-[10px] font-mono tabular-nums ${
+                                            active
+                                              ? 'text-white/90'
+                                              : 'text-slate-500 dark:text-slate-400'
+                                          }`}
+                                        >
+                                          {formatPriceEur(savedEntry.price)}
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
 
                           <input
@@ -7831,10 +8078,19 @@ export function GroceryView({
               !isExplicitNonFoodName(targetProd.name)) &&
             isWeighableLooseItem(targetProd, activeStore)
         );
+        const isCartPackDiscoveryMode = Boolean(
+          weighTarget.kind === 'cart' &&
+            targetProd &&
+            !targetProd.nonFood &&
+            !isBulkKg &&
+            !hasExplicitCheckoutPackPrice(targetProd, activeStore)
+        );
         const isWeightInputMode = Boolean(
           targetProd &&
             !targetProd.nonFood &&
-            (isBulkKg || !hasExplicitCheckoutPackPrice(targetProd, activeStore))
+            (isBulkKg ||
+              (!isCartPackDiscoveryMode &&
+                !hasExplicitCheckoutPackPrice(targetProd, activeStore)))
         );
         const rawStoreUnitPrice = targetProd
           ? activeStore
@@ -7842,13 +8098,17 @@ export function GroceryView({
             : getBestSupermarkets(targetProd).minPrice
           : null;
         const checkoutUnit = targetProd
-          ? isWeightInputMode
+          ? isWeightInputMode || isCartPackDiscoveryMode
             ? rawStoreUnitPrice
             : getEffectiveCheckoutUnitPrice(rawStoreUnitPrice, targetProd, activeStore)
           : null;
         const isLiq = targetProd ? isItemLiquid(targetProd) : false;
         const packLabel =
-          !isWeightInputMode && targetProd && !targetProd.nonFood && isDefaultMeasureUnit(targetProd.unit)
+          !isWeightInputMode &&
+          !isCartPackDiscoveryMode &&
+          targetProd &&
+          !targetProd.nonFood &&
+          isDefaultMeasureUnit(targetProd.unit)
             ? formatPackWeightLabel(getStorePackKg(targetProd, activeStore), isLiq)
             : null;
         const existingWeighed =
@@ -7907,6 +8167,30 @@ export function GroceryView({
               : { kind: 'cart', id: weighTarget.cartItem.id };
 
         const isCatalogModal = weighTarget.kind === 'catalog';
+        const isCartUnitPriceMode =
+          weighTarget.kind === 'cart' && !isWeightInputMode && !isCartPackDiscoveryMode;
+        const discoveryTargetStore: SupermarketId =
+          bestStoreFilter !== 'all'
+            ? bestStoreFilter
+            : (activeStore ??
+              (targetProd ? getBestSupermarkets(targetProd).bestIds[0] : null) ??
+              'ins');
+        const discoveryStoreKgPrice =
+          isCartPackDiscoveryMode && targetProd
+            ? getStorePrice(targetProd, discoveryTargetStore)
+            : null;
+        const discoveryComputedPackKg =
+          isCartPackDiscoveryMode &&
+          parsedPrice !== null &&
+          discoveryStoreKgPrice !== null &&
+          discoveryStoreKgPrice > 0
+            ? findBestPackKgForPrice(parsedPrice, discoveryStoreKgPrice)
+            : null;
+        const discoveryPackLabel =
+          discoveryComputedPackKg !== null
+            ? formatPackWeightLabel(discoveryComputedPackKg, isLiq)
+            : null;
+
         const defaultCatalogCount = Boolean(
           isCatalogModal &&
             targetProd &&
@@ -7917,9 +8201,9 @@ export function GroceryView({
             (!hasExistingExplicitQty && existingWeighed === undefined && defaultCatalogCount)
         );
 
-        const handleApplyWeighModal = (e: React.FormEvent) => {
+        const handleApplyWeighModal = async (e: React.FormEvent) => {
           e.preventDefault();
-          if (readOnly) return;
+          if (readOnly || weighSaving) return;
           if (isCatalogModal) {
             if (parsedCount !== null) {
               setItemPieceCount(targetRef.id, parsedCount);
@@ -7928,6 +8212,223 @@ export function GroceryView({
             } else {
               setItemQuantity(targetRef.id, 1, false);
             }
+            triggerHaptic('success');
+            setWeighTarget(null);
+            return;
+          }
+          if (isCartPackDiscoveryMode && targetProd) {
+            const nextQty =
+              parsedQty !== null && parsedQty > 0
+                ? Math.min(99, parsedQty)
+                : (existingPieceCount ?? existingQty);
+            if (parsedPrice === null) {
+              const cleanCount = Math.max(1, Math.min(99, Math.round(nextQty)));
+              updateLocalList((prev) => ({
+                ids: prev.ids,
+                quickItems: prev.quickItems,
+                cartItems: (prev.cartItems || []).map((c) => {
+                  if (c.id !== targetRef.id) return c;
+                  const { weighedPrice: _w, tempUnitPrice: _t, ...rest } = c;
+                  return { ...rest, quantity: 1, pieceCount: cleanCount };
+                }),
+              }));
+              triggerHaptic('success');
+              setWeighTarget(null);
+              return;
+            }
+
+            const roundedSinglePrice = Math.min(999.99, Math.round(parsedPrice * 100) / 100);
+            if (weighSaveToArticle) {
+              const { id: _prodId, ...baseProd } = targetProd;
+              let updatedPayload: Omit<GroceryProduct, 'id'> | null = null;
+              let tempFallbackPrice: number | null = null;
+              let savedNotice = `${targetProd.name}: salvato ${formatPriceEur(roundedSinglePrice)}/pz`;
+
+              if (discoveryStoreKgPrice !== null && discoveryStoreKgPrice > 0) {
+                const computedKg = findBestPackKgForPrice(
+                  roundedSinglePrice,
+                  discoveryStoreKgPrice
+                );
+                if (computedKg !== null) {
+                  const otherPricedStores = (['ins', 'md', 'conad'] as SupermarketId[]).filter(
+                    (sid) => sid !== discoveryTargetStore && getStorePrice(targetProd, sid) !== null
+                  );
+                  const useSingleGlobalPack =
+                    !targetProd.packKgByStore &&
+                    (bestStoreFilter === 'all' || otherPricedStores.length === 0);
+
+                  let nextPackKg: number | undefined;
+                  let nextPackByStore: Partial<Record<SupermarketId, number>> | undefined;
+                  if (useSingleGlobalPack) {
+                    nextPackKg = computedKg;
+                  } else {
+                    const seededMap: Partial<Record<SupermarketId, number>> = {
+                      ...(targetProd.packKgByStore || {}),
+                    };
+                    if (!targetProd.packKgByStore && targetProd.packKg) {
+                      for (const sid of otherPricedStores) {
+                        seededMap[sid] = targetProd.packKg;
+                      }
+                    }
+                    seededMap[discoveryTargetStore] = computedKg;
+                    const cleanMap = sanitizePackKgByStore(seededMap);
+                    const vals = cleanMap
+                      ? (['ins', 'md', 'conad'] as SupermarketId[])
+                          .map((sid) => cleanMap[sid])
+                          .filter((v): v is number => v !== undefined)
+                      : [];
+                    if (vals.length === 3 && new Set(vals).size === 1) {
+                      nextPackKg = vals[0];
+                    } else {
+                      nextPackByStore = cleanMap;
+                    }
+                  }
+
+                  const { packKg: _oldP, packKgByStore: _oldMap, ...restProd } = baseProd;
+                  updatedPayload = {
+                    ...restProd,
+                    ...(nextPackKg !== undefined ? { packKg: nextPackKg } : {}),
+                    ...(nextPackByStore ? { packKgByStore: nextPackByStore } : {}),
+                  };
+                  const resultingUnit = getEffectiveCheckoutUnitPrice(
+                    discoveryStoreKgPrice,
+                    updatedPayload,
+                    discoveryTargetStore
+                  );
+                  if (
+                    resultingUnit === null ||
+                    Math.abs(resultingUnit - roundedSinglePrice) >= 0.005
+                  ) {
+                    tempFallbackPrice = roundedSinglePrice;
+                  }
+                  const computedLabel = formatPackWeightLabel(computedKg, isLiq);
+                  if (computedLabel) {
+                    savedNotice = `${targetProd.name}: salvato ${formatPriceEur(roundedSinglePrice)}/pz (${computedLabel})`;
+                  }
+                } else {
+                  tempFallbackPrice = roundedSinglePrice;
+                }
+              } else {
+                const anyStoreHasPrice =
+                  targetProd.priceIns !== null ||
+                  targetProd.priceMd !== null ||
+                  targetProd.priceConad !== null;
+                if (!anyStoreHasPrice) {
+                  const { packKg: _oldP, packKgByStore: _oldMap, ...restProd } = baseProd;
+                  updatedPayload = {
+                    ...restProd,
+                    unit: 'al pezzo',
+                    priceIns:
+                      discoveryTargetStore === 'ins' ? roundedSinglePrice : baseProd.priceIns,
+                    priceMd:
+                      discoveryTargetStore === 'md' ? roundedSinglePrice : baseProd.priceMd,
+                    priceConad:
+                      discoveryTargetStore === 'conad'
+                        ? roundedSinglePrice
+                        : baseProd.priceConad,
+                  };
+                } else {
+                  const knownPack =
+                    targetProd.packKg ??
+                    (['ins', 'md', 'conad'] as SupermarketId[])
+                      .map((sid) => getStorePackKg(targetProd, sid))
+                      .find((v): v is number => v !== null) ??
+                    null;
+                  if (knownPack !== null && knownPack > 0) {
+                    const inferredKg = Math.round((roundedSinglePrice / knownPack) * 100) / 100;
+                    const seededMap: Partial<Record<SupermarketId, number>> = {
+                      ...(targetProd.packKgByStore || {}),
+                    };
+                    if (!targetProd.packKgByStore && targetProd.packKg) {
+                      for (const sid of ['ins', 'md', 'conad'] as SupermarketId[]) {
+                        if (getStorePrice(targetProd, sid) !== null) {
+                          seededMap[sid] = targetProd.packKg;
+                        }
+                      }
+                    }
+                    seededMap[discoveryTargetStore] = knownPack;
+                    const cleanMap = sanitizePackKgByStore(seededMap);
+                    const { packKg: _oldP, packKgByStore: _oldMap, ...restProd } = baseProd;
+                    updatedPayload = {
+                      ...restProd,
+                      priceIns: discoveryTargetStore === 'ins' ? inferredKg : baseProd.priceIns,
+                      priceMd: discoveryTargetStore === 'md' ? inferredKg : baseProd.priceMd,
+                      priceConad:
+                        discoveryTargetStore === 'conad' ? inferredKg : baseProd.priceConad,
+                      ...(cleanMap ? { packKgByStore: cleanMap } : {}),
+                    };
+                    const resultingUnit = getEffectiveCheckoutUnitPrice(
+                      inferredKg,
+                      updatedPayload,
+                      discoveryTargetStore
+                    );
+                    if (
+                      resultingUnit === null ||
+                      Math.abs(resultingUnit - roundedSinglePrice) >= 0.005
+                    ) {
+                      tempFallbackPrice = roundedSinglePrice;
+                    }
+                  } else {
+                    tempFallbackPrice = roundedSinglePrice;
+                    savedNotice = `Applicato al carrello · aggiungi €/kg per ${SUPERMARKET_META[discoveryTargetStore].label} per salvarlo`;
+                  }
+                }
+              }
+
+              if (updatedPayload) {
+                setWeighSaving(true);
+                try {
+                  await onUpdateProduct(targetProd.id, updatedPayload);
+                  setCartItemTemporaryOffer(targetRef.id, {
+                    quantity: nextQty,
+                    tempUnitPrice: tempFallbackPrice,
+                  });
+                  notifyQuick(savedNotice);
+                  triggerHaptic('success');
+                  setWeighTarget(null);
+                } catch {
+                  setCartItemTemporaryOffer(targetRef.id, {
+                    quantity: nextQty,
+                    tempUnitPrice: roundedSinglePrice,
+                  });
+                  notifyQuick('Applicato solo al carrello · errore salvataggio articolo');
+                  setWeighTarget(null);
+                } finally {
+                  setWeighSaving(false);
+                }
+                return;
+              }
+
+              setCartItemTemporaryOffer(targetRef.id, {
+                quantity: nextQty,
+                tempUnitPrice: tempFallbackPrice ?? roundedSinglePrice,
+              });
+              notifyQuick(savedNotice);
+              triggerHaptic('success');
+              setWeighTarget(null);
+              return;
+            }
+
+            setCartItemTemporaryOffer(targetRef.id, {
+              quantity: nextQty,
+              tempUnitPrice: roundedSinglePrice,
+            });
+            triggerHaptic('success');
+            setWeighTarget(null);
+            return;
+          }
+          if (isCartUnitPriceMode) {
+            const nextQty =
+              parsedQty !== null && parsedQty > 0 ? Math.min(99, parsedQty) : existingQty;
+            const matchesCatalog =
+              parsedPrice !== null &&
+              checkoutUnit !== null &&
+              Math.abs(parsedPrice - checkoutUnit) < 0.005;
+            setCartItemTemporaryOffer(targetRef.id, {
+              quantity: nextQty,
+              tempUnitPrice:
+                parsedPrice === null || matchesCatalog ? null : parsedPrice,
+            });
             triggerHaptic('success');
             setWeighTarget(null);
             return;
@@ -7962,12 +8463,19 @@ export function GroceryView({
         };
 
         const handleResetWeigh = () => {
-          if (readOnly) return;
-          setItemWeighedPrice(targetRef, null);
-          if (weighTarget.kind === 'cart') {
-            setCartItemQuantity(weighTarget.cartItem.id, 1);
+          if (readOnly || weighSaving) return;
+          if ((isCartUnitPriceMode || isCartPackDiscoveryMode) && weighTarget.kind === 'cart') {
+            setCartItemTemporaryOffer(weighTarget.cartItem.id, {
+              quantity: weighTarget.cartItem.quantity || 1,
+              tempUnitPrice: null,
+            });
           } else {
-            setItemQuantity(targetRef.id, 1, false);
+            setItemWeighedPrice(targetRef, null);
+            if (weighTarget.kind === 'cart') {
+              setCartItemQuantity(weighTarget.cartItem.id, 1);
+            } else {
+              setItemQuantity(targetRef.id, 1, false);
+            }
           }
           triggerHaptic('light');
           setWeighTarget(null);
@@ -7975,18 +8483,41 @@ export function GroceryView({
 
         const hasCustomization =
           existingWeighed !== undefined ||
+          (weighTarget.kind === 'cart' && weighTarget.cartItem.tempUnitPrice !== undefined) ||
           hasExistingExplicitQty ||
           existingPieceCount !== undefined;
+
+        const cartPreviewQty = isCartPackDiscoveryMode
+          ? parsedQty !== null && parsedQty > 0
+            ? parsedQty
+            : (existingPieceCount ?? existingQty)
+          : isCartUnitPriceMode && parsedQty !== null && parsedQty > 0
+            ? parsedQty
+            : existingQty;
+        const cartPreviewUnit = isCartPackDiscoveryMode
+          ? (parsedPrice ??
+            (weighTarget.kind === 'cart' ? (weighTarget.cartItem.tempUnitPrice ?? null) : null))
+          : isCartUnitPriceMode && parsedPrice !== null
+            ? parsedPrice
+            : checkoutUnit;
+        const cartPreviewLineTotal =
+          cartPreviewUnit !== null ? Math.round(cartPreviewUnit * cartPreviewQty * 100) / 100 : null;
 
         return (
           <SwipeableSheet
             portal
             mobileBreakpoint="sm"
-            onDismiss={() => setWeighTarget(null)}
+            onDismiss={() => {
+              if (!weighSaving) setWeighTarget(null);
+            }}
             ariaLabel={
               isCatalogModal
                 ? `Quanto vuoi comprare per ${targetName}`
-                : `Peso o importo per ${targetName}`
+                : isCartPackDiscoveryMode
+                  ? `Prezzo singolo pezzo per ${targetName}`
+                  : isCartUnitPriceMode
+                    ? `Prezzo temporaneo per ${targetName}`
+                    : `Peso o importo per ${targetName}`
             }
             backdropClassName="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
             sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-3.5 animate-sheet-slide-up"
@@ -7995,38 +8526,51 @@ export function GroceryView({
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 inline-flex items-center justify-center shrink-0">
-                  <Scale className="w-4 h-4" />
+                  {isCartUnitPriceMode || isCartPackDiscoveryMode ? (
+                    <Euro className="w-4 h-4" />
+                  ) : (
+                    <Scale className="w-4 h-4" />
+                  )}
                 </span>
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                     {targetName}
                   </h3>
-                  <p className="text-[11px] font-sans tabular-nums text-slate-500 dark:text-slate-400">
-                    {checkoutUnit !== null
-                      ? packLabel
-                        ? `Conf. ${packLabel} · ${formatPriceEur(checkoutUnit)}`
-                        : `${formatPriceEur(rawStoreUnitPrice ?? checkoutUnit)}${isLiq ? '/L' : isWeightInputMode ? '/kg' : '/pz'}${
-                            isCatalogModal && parsedQty !== null
-                              ? ` · ≈ ${formatPriceEur(parsedQty * (rawStoreUnitPrice ?? checkoutUnit))}`
-                              : ''
-                          }`
-                      : isCatalogModal
-                        ? 'Inserisci peso, volume o quantità'
-                        : 'Inserisci il peso o l’importo pagato'}
+                  <p className="text-[11px] font-sans tabular-nums text-slate-500 dark:text-slate-400 truncate">
+                    {isCartPackDiscoveryMode
+                      ? discoveryStoreKgPrice !== null
+                        ? `Catalogo: ${formatPriceEur(discoveryStoreKgPrice)}${isLiq ? '/L' : '/kg'} · Inserisci prezzo 1 pz`
+                        : 'Nessun prezzo · Inserisci prezzo 1 pz'
+                      : isCartUnitPriceMode
+                        ? checkoutUnit !== null
+                          ? `Catalogo: ${formatPriceEur(checkoutUnit)}/pz · Solo carrello`
+                          : 'Solo per questo carrello'
+                        : checkoutUnit !== null
+                          ? packLabel
+                            ? `Conf. ${packLabel} · ${formatPriceEur(checkoutUnit)}`
+                            : `${formatPriceEur(rawStoreUnitPrice ?? checkoutUnit)}${isLiq ? '/L' : isWeightInputMode ? '/kg' : '/pz'}${
+                                isCatalogModal && parsedQty !== null
+                                  ? ` · ≈ ${formatPriceEur(parsedQty * (rawStoreUnitPrice ?? checkoutUnit))}`
+                                  : ''
+                              }`
+                          : isCatalogModal
+                            ? 'Inserisci peso, volume o quantità'
+                            : 'Inserisci il peso o l’importo pagato'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
+                disabled={weighSaving}
                 onClick={() => setWeighTarget(null)}
-                aria-label="Chiudi scheda bilancia"
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                aria-label="Chiudi scheda prezzo"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleApplyWeighModal} className="space-y-3">
+            <form onSubmit={(e) => void handleApplyWeighModal(e)} className="space-y-3">
               {isCatalogModal ? (
                 isWeightInputMode ? (
                   <div className="space-y-2">
@@ -8122,13 +8666,14 @@ export function GroceryView({
                   </div>
                 )
               ) : weighTarget.kind !== 'quick' ? (
+                <div className="space-y-2.5">
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="space-y-1">
                     <label
                       htmlFor="weigh-qty-input"
                       className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
                     >
-                      {isWeightInputMode ? (isLiq ? 'Volume (ml o L)' : 'Peso (g o kg)') : 'Quantità'}
+                      {isWeightInputMode ? (isLiq ? 'Volume (ml o L)' : 'Peso (g o kg)') : 'Quantità (pz)'}
                     </label>
                     <input
                       ref={weighQtyInputRef}
@@ -8141,17 +8686,19 @@ export function GroceryView({
                         const nextVal = e.target.value;
                         setWeighQtyInput(nextVal);
                         setWeighLastEdited('qty');
-                        const nextQty = isWeightInputMode
-                          ? parseSmartMeasureToBaseUnit(nextVal)
-                          : parsePositiveDec(nextVal);
-                        if (nextQty !== null && checkoutUnit !== null) {
-                          setWeighPriceInput((nextQty * checkoutUnit).toFixed(2));
-                        } else {
-                          setWeighPriceInput('');
+                        if (!isCartUnitPriceMode && !isCartPackDiscoveryMode) {
+                          const nextQty = isWeightInputMode
+                            ? parseSmartMeasureToBaseUnit(nextVal)
+                            : parsePositiveDec(nextVal);
+                          if (nextQty !== null && checkoutUnit !== null) {
+                            setWeighPriceInput((nextQty * checkoutUnit).toFixed(2));
+                          } else {
+                            setWeighPriceInput('');
+                          }
                         }
                       }}
                       placeholder={
-                        isWeightInputMode ? (isLiq ? 'ml / L (es. 500 o 1)' : 'g / kg (es. 500 o 1)') : 'pz'
+                        isWeightInputMode ? (isLiq ? 'ml / L (es. 500 o 1)' : 'g / kg (es. 500 o 1)') : '1'
                       }
                       className={`w-full min-h-[42px] px-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-colors ${
                         weighQtyInput.trim() && weighLastEdited === 'qty'
@@ -8166,7 +8713,11 @@ export function GroceryView({
                       htmlFor="weigh-price-input"
                       className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
                     >
-                      Prezzo (€)
+                      {isCartPackDiscoveryMode
+                        ? 'Prezzo 1 pz (€)'
+                        : isCartUnitPriceMode
+                          ? 'Prezzo cad. temp. (€)'
+                          : 'Prezzo (€)'}
                     </label>
                     <div className="relative">
                       <Euro className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -8177,35 +8728,40 @@ export function GroceryView({
                         inputMode="decimal"
                         autoFocus={weighTarget.kind === 'cart'}
                         value={weighPriceInput}
+                        onFocus={(e) => {
+                          e.currentTarget.select();
+                        }}
                         onChange={(e) => {
                           const nextVal = e.target.value;
                           setWeighPriceInput(nextVal);
                           setWeighLastEdited('price');
-                          const nextPrice = parsePositiveDec(nextVal);
-                          if (
-                            nextPrice !== null &&
-                            rawStoreUnitPrice !== null &&
-                            rawStoreUnitPrice > 0 &&
-                            isWeightInputMode
-                          ) {
-                            setWeighQtyInput(
-                              formatWeightInputFromKg(nextPrice / rawStoreUnitPrice, isLiq)
-                            );
-                          } else if (
-                            !isWeightInputMode &&
-                            nextPrice !== null &&
-                            checkoutUnit !== null &&
-                            checkoutUnit > 0
-                          ) {
-                            const ratio = nextPrice / checkoutUnit;
+                          if (!isCartUnitPriceMode && !isCartPackDiscoveryMode) {
+                            const nextPrice = parsePositiveDec(nextVal);
                             if (
-                              ratio >= 0.99 &&
-                              Math.abs(ratio - Math.round(ratio)) < 0.02
+                              nextPrice !== null &&
+                              rawStoreUnitPrice !== null &&
+                              rawStoreUnitPrice > 0 &&
+                              isWeightInputMode
                             ) {
-                              setWeighQtyInput(String(Math.round(ratio)));
+                              setWeighQtyInput(
+                                formatWeightInputFromKg(nextPrice / rawStoreUnitPrice, isLiq)
+                              );
+                            } else if (
+                              !isWeightInputMode &&
+                              nextPrice !== null &&
+                              checkoutUnit !== null &&
+                              checkoutUnit > 0
+                            ) {
+                              const ratio = nextPrice / checkoutUnit;
+                              if (
+                                ratio >= 0.99 &&
+                                Math.abs(ratio - Math.round(ratio)) < 0.02
+                              ) {
+                                setWeighQtyInput(String(Math.round(ratio)));
+                              }
+                            } else if (isWeightInputMode) {
+                              setWeighQtyInput('');
                             }
-                          } else if (isWeightInputMode) {
-                            setWeighQtyInput('');
                           }
                         }}
                         placeholder="0.00"
@@ -8217,6 +8773,8 @@ export function GroceryView({
                       />
                     </div>
                     {!isWeightInputMode &&
+                      !isCartUnitPriceMode &&
+                      !isCartPackDiscoveryMode &&
                       isLiq &&
                       estWeightFromPrice !== null &&
                       estWeightFromPrice > 0 && (
@@ -8228,6 +8786,39 @@ export function GroceryView({
                         </div>
                       )}
                   </div>
+                </div>
+                {isCartPackDiscoveryMode && (
+                  <div className="rounded-xl bg-emerald-50/85 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-500/30 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                    <label className="inline-flex items-center gap-2 cursor-pointer min-w-0 select-none">
+                      <input
+                        type="checkbox"
+                        checked={weighSaveToArticle}
+                        onChange={(e) => setWeighSaveToArticle(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded accent-emerald-600 shrink-0"
+                      />
+                      <span className="text-emerald-900 dark:text-emerald-200 font-medium truncate">
+                        Salva nell&apos;articolo{discoveryPackLabel ? ` · ${discoveryPackLabel}` : ''}
+                      </span>
+                    </label>
+                    {cartPreviewLineTotal !== null && (
+                      <span className="font-sans tabular-nums font-bold text-emerald-950 dark:text-emerald-100 shrink-0">
+                        Tot. {formatPriceEur(cartPreviewLineTotal)}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {isCartUnitPriceMode && (
+                  <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-amber-900 dark:text-amber-200 truncate">
+                      Solo nel carrello · catalogo invariato
+                    </span>
+                    {cartPreviewLineTotal !== null && (
+                      <span className="font-sans tabular-nums font-bold text-amber-950 dark:text-amber-100 shrink-0">
+                        Tot. {formatPriceEur(cartPreviewLineTotal)}
+                      </span>
+                    )}
+                  </div>
+                )}
                 </div>
               ) : (
                 <div className="space-y-1">
@@ -8257,33 +8848,24 @@ export function GroceryView({
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-                {hasCustomization ? (
+              <div className="flex items-center gap-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                {hasCustomization && (
                   <button
                     type="button"
+                    disabled={weighSaving}
                     onClick={handleResetWeigh}
-                    className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20"
+                    className="flex-1 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 transition-colors disabled:opacity-50"
                   >
                     Ripristina
                   </button>
-                ) : (
-                  <span />
                 )}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setWeighTarget(null)}
-                    className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    Annulla
-                  </button>
-                  <button
-                    type="submit"
-                    className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
-                  >
-                    Applica
-                  </button>
-                </div>
+                <button
+                  type="submit"
+                  disabled={weighSaving}
+                  className="flex-1 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 transition-colors disabled:opacity-60"
+                >
+                  {weighSaving ? 'Salvataggio...' : 'Applica'}
+                </button>
               </div>
             </form>
           </SwipeableSheet>

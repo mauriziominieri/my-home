@@ -549,6 +549,7 @@ export interface HomeReminderRecord {
   createdAtMs?: number;
   alertStartDate?: string; // YYYY-MM-DD (data di partenza avviso)
   repeatDaily?: boolean; // ripeti avviso ogni giorno
+  postponeMonths?: number; // intervallo mensile predefinito per posticipo rapido (es. 1, 3, 6 mesi)
   trackKm?: boolean;
   startKm?: number;
   intervalKm?: number;

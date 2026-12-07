@@ -43,128 +43,237 @@ interface TextChunkItem {
   y: number;
 }
 
-const KNOWN_LANG_TOKENS: Array<{ code: string; pattern: RegExp }> = [
+const KNOWN_LANG_TOKENS: Array<{
+  code: string;
+  shortCodePattern?: RegExp;
+  fullNamePattern: RegExp;
+}> = [
   {
     code: 'IT',
-    pattern:
-      /^(?:it|ita|italiano|italian)\b|istruzioni\s+per\s+l['’]?uso|manuale\s+(?:utente|d['’]?uso|di\s+istruzioni)|piano\s+cottura/i,
+    shortCodePattern: /^(?:IT|ITA)$/,
+    fullNamePattern:
+      /^(?:italiano|italian)\b|istruzioni\s+per\s+l['’]?uso|manuale\s+(?:dell['’]?utente|utente|d['’]?uso|di\s+istruzioni)/i,
   },
   {
     code: 'EN',
-    pattern: /^(?:en|eng|english)\b|user\s+manual|operating\s+instructions/i,
+    shortCodePattern: /^(?:EN|ENG)$/,
+    fullNamePattern: /^(?:english)\b|user\s+manual|operating\s+instructions/i,
   },
   {
     code: 'FR',
-    pattern: /^(?:fr|fra|fran[çc]ais|french)\b|notice\s+d['’]?utilisation|mode\s+d['’]?emploi/i,
+    shortCodePattern: /^(?:FR|FRA)$/,
+    fullNamePattern: /^(?:fran[çc]ais|french)\b|notice\s+d['’]?utilisation|mode\s+d['’]?emploi/i,
   },
   {
     code: 'DE',
-    pattern:
-      /^(?:de|deu|deutsch|german)\b|benutzerinformation|gebrauchsanweisung|bedienungsanleitung/i,
+    shortCodePattern: /^(?:DE|DEU)$/,
+    fullNamePattern:
+      /^(?:deutsch|german)\b|benutzerinformation|gebrauchsanweisung|bedienungsanleitung/i,
   },
   {
     code: 'ES',
-    pattern: /^(?:es|esp|espa[ñn]ol|spanish)\b|manual\s+de\s+instrucciones/i,
+    shortCodePattern: /^(?:ES|ESP)$/,
+    fullNamePattern: /^(?:espa[ñn]ol|spanish)\b|manual\s+de\s+instrucciones/i,
   },
   {
     code: 'PT',
-    pattern: /^(?:pt|prt|portugu[êe]s|portuguese)\b|manual\s+de\s+instru[çc][õo]es/i,
+    shortCodePattern: /^(?:PT|PRT)$/,
+    fullNamePattern: /^(?:portugu[êe]s|portuguese)\b|manual\s+de\s+instru[çc][õo]es/i,
   },
   {
     code: 'NL',
-    pattern: /^(?:nl|nld|nederlands|dutch)\b|gebruiksaanwijzing/i,
+    shortCodePattern: /^(?:NL|NLD)$/,
+    fullNamePattern: /^(?:nederlands|dutch)\b|gebruiksaanwijzing/i,
   },
   {
     code: 'PL',
-    pattern: /^(?:pl|pol|polski|polish)\b|instrukcja\s+obs[łl]ugi/i,
+    shortCodePattern: /^(?:PL|POL)$/,
+    fullNamePattern: /^(?:polski|polish)\b|instrukcja\s+obs[łl]ugi/i,
   },
   {
     code: 'SV',
-    pattern: /^(?:sv|swe|svenska|swedish)\b|bruksanvisning/i,
+    shortCodePattern: /^(?:SV|SWE)$/,
+    fullNamePattern: /^(?:svenska|swedish)\b|bruksanvisning/i,
   },
   {
     code: 'NO',
-    pattern: /^(?:no|nor|norsk|norwegian)\b|bruksanvisning/i,
+    shortCodePattern: /^(?:NO|NOR)$/,
+    fullNamePattern: /^(?:norsk|norwegian)\b|bruksanvisning/i,
   },
   {
     code: 'DA',
-    pattern: /^(?:da|dan|dansk|danish)\b|brugsanvisning/i,
+    shortCodePattern: /^(?:DA|DAN)$/,
+    fullNamePattern: /^(?:dansk|danish)\b|brugsanvisning/i,
   },
   {
     code: 'FI',
-    pattern: /^(?:fi|fin|suomi|finnish)\b|k[äa]ytt[öo]ohje/i,
+    shortCodePattern: /^(?:FI|FIN)$/,
+    fullNamePattern: /^(?:suomi|finnish)\b|k[äa]ytt[öo]ohje/i,
   },
   {
     code: 'CS',
-    pattern: /^(?:cs|cz|cze|[čc]e[šs]tina|czech)\b|n[áa]vod\s+k\s+pou[žz]it[íi]/i,
+    shortCodePattern: /^(?:CS|CZ|CZE)$/,
+    fullNamePattern: /^(?:[čc]e[šs]tina|czech)\b|n[áa]vod\s+k\s+pou[žz]it[íi]/i,
   },
   {
     code: 'SK',
-    pattern: /^(?:sk|slk|sloven[čc]ina|slovak)\b/i,
+    shortCodePattern: /^(?:SK|SLK)$/,
+    fullNamePattern: /^(?:sloven[čc]ina|slovak)\b/i,
   },
   {
     code: 'HU',
-    pattern: /^(?:hu|hun|magyar|hungarian)\b|haszn[áa]lati\s+[úu]tmutat[óo]/i,
+    shortCodePattern: /^(?:HU|HUN)$/,
+    fullNamePattern: /^(?:magyar|hungarian)\b|haszn[áa]lati\s+[úu]tmutat[óo]/i,
   },
   {
     code: 'RO',
-    pattern: /^(?:ro|ron|rom[âa]n[ăa]|romanian)\b/i,
+    shortCodePattern: /^(?:RO|RON)$/,
+    fullNamePattern: /^(?:rom[âa]n[ăa]|romanian)\b/i,
   },
   {
     code: 'EL',
-    pattern: /^(?:el|gr|gre|greek|ελληνικ[άα])\b/i,
+    shortCodePattern: /^(?:EL|GR|GRE)$/,
+    fullNamePattern: /^(?:greek|ελληνικ[άα])\b/i,
   },
   {
     code: 'TR',
-    pattern: /^(?:tr|tur|t[üu]rk[çc]e|turkish)\b|kullanma\s+k[ıi]lavuzu/i,
+    shortCodePattern: /^(?:TR|TUR)$/,
+    fullNamePattern: /^(?:t[üu]rk[çc]e|turkish)\b|kullanma\s+k[ıi]lavuzu/i,
   },
   {
     code: 'RU',
-    pattern: /^(?:ru|rus|russian|русский)\b|руководство/i,
+    shortCodePattern: /^(?:RU|RUS)$/,
+    fullNamePattern: /^(?:russian|русский)\b|руководство/i,
   },
   {
     code: 'BG',
-    pattern: /^(?:bg|bul|bulgarian|български)\b/i,
+    shortCodePattern: /^(?:BG|BUL)$/,
+    fullNamePattern: /^(?:bulgarian|български)\b/i,
   },
   {
     code: 'HR',
-    pattern: /^(?:hr|hrv|hrvatski|croatian)\b/i,
+    shortCodePattern: /^(?:HR|HRV)$/,
+    fullNamePattern: /^(?:hrvatski|croatian)\b/i,
   },
   {
     code: 'SL',
-    pattern: /^(?:sl|slv|sloven[šs][čc]ina|slovenian)\b/i,
+    shortCodePattern: /^(?:SL|SLV)$/,
+    fullNamePattern: /^(?:sloven[šs][čc]ina|slovenian)\b/i,
   },
   {
     code: 'ET',
-    pattern: /^(?:et|est|eesti)\b/i,
+    shortCodePattern: /^(?:ET|EST)$/,
+    fullNamePattern: /^(?:eesti|estonian)\b/i,
   },
   {
     code: 'LV',
-    pattern: /^(?:lv|lav|latvie[šs]u)\b/i,
+    shortCodePattern: /^(?:LV|LAV)$/,
+    fullNamePattern: /^(?:latvie[šs]u|latvian)\b/i,
   },
   {
     code: 'LT',
-    pattern: /^(?:lt|lit|lietuvi[ųu])\b/i,
+    shortCodePattern: /^(?:LT|LIT)$/,
+    fullNamePattern: /^(?:lietuvi[ųu]|lithuanian)\b/i,
   },
   {
     code: 'UK',
-    pattern: /^(?:uk|ukr|українська)\b/i,
+    shortCodePattern: /^(?:UK|UKR)$/,
+    fullNamePattern: /^(?:українська|ukrainian)\b/i,
   },
   {
     code: 'AR',
-    pattern: /^(?:ar|ara|arabic)\b/i,
+    shortCodePattern: /^(?:AR|ARA)$/,
+    fullNamePattern: /^(?:arabic|العربية)\b/i,
   },
   {
     code: 'ZH',
-    pattern: /^(?:zh|chs|cht|chinese)\b/i,
+    shortCodePattern: /^(?:ZH|CHS|CHT)$/,
+    fullNamePattern: /^(?:chinese|中文)\b/i,
   },
 ];
 
 const ITALIAN_STOPWORDS_RE =
-  /\b(?:il|lo|la|gli|le|del|della|dello|delle|degli|dei|nel|nella|nelle|negli|sul|sulla|sulle|sugli|per|con|che|non|sono|pu[òo]|essere|questo|questa|queste|questi|prima|dopo|sempre|mai|anche|solo|tutti|tutte|istruzioni|sicurezza|avvertenze|utilizzo|installazione|manutenzione|cottura|apparecchio|alimentazione|garanzia|pagina|capitolo|tabella|funzioni|pulizia|errore|risoluzione|premere|spegnere|accendere|temperatura|livello|potenza)\b/gi;
+  /\b(?:il|lo|gli|della|dello|delle|degli|dei|nel|nella|nelle|negli|sul|sulla|sulle|sugli|alla|alle|agli|allo|dalla|dalle|dagli|dallo|per|con|che|non|sono|pu[òo]|essere|questo|questa|queste|questi|quello|quella|prima|dopo|sempre|anche|tutti|tutte|oppure|quindi|inoltre|durante|senza|istruzioni|sicurezza|avvertenze|utilizzo|installazione|manutenzione|cottura|lavastoviglie|lavatrice|asciugatrice|frigorifero|apparecchio|elettrodomestico|alimentazione|garanzia|pagina|capitolo|tabella|funzioni|pulizia|errore|risoluzione|premere|spegnere|accendere|temperatura|livello|potenza|programma|programmi|cestello|brillantante|detersivo|scarico|acqua|filtro|sportello|avvio|asciugatura|risciacquo|collegare|scollegare|utilizzare|selezionare|controllare|verificare|pulire|chiudere|aprire|aggiungere|rimuovere|attenzione|pericolo)\b/gi;
 
-const FOREIGN_STOPWORDS_RE =
-  /\b(?:the|and|with|your|this|that|for|warning|caution|appliance|instructions|switching|power|setting|cleaning|maintenance|installation|before|after|never|always|les|des|avec|pour|dans|vous|votre|cette|sont|avant|utilisation|sécurité|nettoyage|und|der|die|das|mit|für|nicht|sie|bitte|gerät|sicherheit|hinweise|reinigung|los|las|para|con|una|este|esta|por|usted|seguridad|limpieza|voor|met|het|een|niet|gebruik|veiligheid|reiniging|jest|nie|do|na|przed|urządzenia|instrukcja)\b/gi;
+const FOREIGN_LANG_STOPWORD_BUCKETS: Array<{ lang: string; regex: RegExp }> = [
+  {
+    lang: 'EN',
+    regex:
+      /\b(?:the|and|with|your|this|that|from|should|must|have|has|are|were|not|can|cannot|will|would|could|please|before|after|never|always|which|when|where|these|those|other|about|into|only|also|then|than|their|there|they|you|caution|appliance|instructions|switching|setting|cleaning|maintenance|installation|press|turn|ensure|check|clean|close|open|dishwasher|washing|troubleshooting|warranty|safety|children|connect|disconnect|select|remove|avoid|damage)\b/gi,
+  },
+  {
+    lang: 'FR',
+    regex:
+      /\b(?:les|des|avec|pour|dans|vous|votre|vos|cette|sont|avant|apr[èe]s|toujours|jamais|utilisation|s[ée]curit[ée]|nettoyage|appareil|entretien|lave-vaisselle|touche|appuyer|remplir|veuillez|avertissement|rin[çc]age|programme|eau|pas|une|aux|mais|tr[èe]s|tout|tous|toutes|nous|leur|leurs)\b/gi,
+  },
+  {
+    lang: 'DE',
+    regex:
+      /\b(?:und|der|die|das|mit|f[üu]r|nicht|sie|ihre|ihr|bitte|ger[äa]t|sicherheit|hinweise|reinigung|wartung|geschirrsp[üu]ler|wasser|programm|taste|dr[üu]cken|einschalten|ausschalten|achtung|warnung|bevor|nach|immer|niemals|oder|wenn|auch|sind|wird|kann|muss|k[öo]nnen|m[üu]ssen)\b/gi,
+  },
+  {
+    lang: 'ES',
+    regex:
+      /\b(?:los|las|para|usted|ustedes|esta|este|estos|estas|puede|pueden|antes|despu[ée]s|siempre|nunca|seguridad|limpieza|mantenimiento|instalaci[óo]n|lavavajillas|aparato|instrucciones|advertencia|precauci[óo]n|agua|programa|bot[óo]n|pulsar|encender|apagar|tambi[ée]n)\b/gi,
+  },
+  {
+    lang: 'PT',
+    regex:
+      /\b(?:voc[êe]|antes|depois|nunca|seguran[çc]a|limpeza|manuten[çc][ãa]o|instala[çc][ãa]o|aparelho|instru[çc][õo]es|aten[çc][ãa]o|aviso|[áa]gua|bot[ãa]o|pressionar|desligar|ligar|m[áa]quina|n[ãa]o)\b/gi,
+  },
+  {
+    lang: 'NL',
+    regex:
+      /\b(?:voor|met|het|een|niet|gebruik|veiligheid|reiniging|onderhoud|installatie|vaatwasser|apparaat|instructies|waarschuwing|voordat|altijd|nooit|drukken|water|programma|deur|knop|zijn|worden|moet)\b/gi,
+  },
+  {
+    lang: 'PL',
+    regex:
+      /\b(?:jest|nie|przed|urz[ąa]dzenia|instrukcja|bezpiecze[ńn]stwa|czyszczenie|konserwacja|instalacja|zmywarka|prosz[ęe]|nigdy|zawsze|woda|przycisk|uwaga|ostrze[żz]enie|mo[żz]na|nale[żz]y|oraz|lub|kt[óo]re|przez)\b/gi,
+  },
+  {
+    lang: 'CS',
+    regex:
+      /\b(?:p[řr]ed|nikdy|v[žz]dy|bezpe[čc]nost|[čc]i[šs]t[ěe]n[íi]|[úu]dr[žz]ba|instalace|my[čc]ka|spot[řr]ebi[čc]|n[áa]vod|upozorn[ěe]n[íi]|varov[áa]n[íi]|voda|tla[čc][íi]tko|pros[íi]m|m[ůu][žz]ete|mus[íi]|nebo|jsou|nen[íi])\b/gi,
+  },
+  {
+    lang: 'HU',
+    regex:
+      /\b(?:biztons[áa]gi|tiszt[íi]t[áa]s|karbantart[áa]s|telep[íi]t[ée]s|mosogat[óo]g[ée]p|k[ée]sz[üu]l[ée]k|haszn[áa]lati|[úu]tmutat[óo]|figyelem|figyelmeztet[ée]s|mindig|soha|el[őo]tt|ut[áa]n|nyomja|v[íi]z|vagy|hogy)\b/gi,
+  },
+  {
+    lang: 'NORDIC',
+    regex:
+      /\b(?:och|med|f[öo]r|inte|eller|alltid|aldrig|s[äa]kerhet|reng[öo]ring|underh[åa]ll|diskmaskin|apparat|bruksanvisning|varning|vatten|knapp|tryck|sikkerhet|vedlikehold|oppvaskmaskin|advarsel|sikkerhed|opvaskemaskine|reng[øo]ring|ikke|altid)\b/gi,
+  },
+  {
+    lang: 'FI',
+    regex:
+      /\b(?:k[äa]ytt[öo]ohje|turvallisuus|puhdistus|huolto|asennus|astianpesukone|laite|varoitus|huomio|aina|koskaan|ennen|j[äa]lkeen|vesi|ohjelma|paina)\b/gi,
+  },
+  {
+    lang: 'RO',
+    regex:
+      /\b(?:pentru|[îi]nainte|dup[ăa]|[îi]ntotdeauna|niciodat[ăa]|siguran[țţ][ăa]|cur[ăa][țţ]are|[îi]ntre[țţ]inere|instalare|ma[şs]in[ăa]|aparat|instruc[țţ]iuni|avertisment|aten[țţ]ie|ap[ăa]|buton|ap[ăa]sa[țţ]i|este|sunt)\b/gi,
+  },
+  {
+    lang: 'TR',
+    regex:
+      /\b(?:g[üu]venlik|temizlik|bak[ıi]m|kurulum|bula[şs][ıi]k|cihaz|kullanma|k[ıi]lavuzu|uyar[ıi]|dikkat|zaman|asla|[öo]nce|sonra|bas[ıi]n|veya|i[çc]in|de[ğg]il)\b/gi,
+  },
+  {
+    lang: 'CYRILLIC',
+    regex: /[а-яА-ЯёЁіїєґ]{3,}/g,
+  },
+  {
+    lang: 'GREEK',
+    regex: /[α-ωΑ-Ωά-ώ]{3,}/g,
+  },
+  {
+    lang: 'ARABIC',
+    regex: /[\u0600-\u06FF]{3,}/g,
+  },
+];
 
 async function extractPageLines(page: pdfjsLib.PDFPageProxy): Promise<string[]> {
   const textContent = await page.getTextContent();
@@ -201,30 +310,44 @@ async function extractPageLines(page: pdfjsLib.PDFPageProxy): Promise<string[]> 
     .filter(Boolean);
 }
 
-function detectLanguageCodeForLine(line: string): string | null {
-  const trimmed = line.trim();
-  if (!trimmed) return null;
+function detectLanguageCodeForLine(
+  line: string
+): { code: string; strong: boolean } | null {
+  const cleaned = line
+    .trim()
+    .replace(/^[\[(|/\-:\s]+/, '')
+    .replace(/[\]):\-\s]+$/, '');
+  if (!cleaned) return null;
+
+  const firstToken = cleaned.split(/[\s:/|\-]+/)[0] || '';
   for (const entry of KNOWN_LANG_TOKENS) {
-    if (entry.pattern.test(trimmed)) {
-      return entry.code;
+    if (entry.fullNamePattern.test(cleaned)) {
+      return { code: entry.code, strong: true };
+    }
+    if (entry.shortCodePattern && entry.shortCodePattern.test(firstToken)) {
+      return { code: entry.code, strong: false };
     }
   }
   return null;
 }
 
+const MEASUREMENT_UNIT_AFTER_NUM_RE =
+  /^[\s°]*(?:cm|mm|m|kg|g|l|ml|w|kw|kwh|v|hz|a|db|bar|coperti|min|ore|h|%)\b/i;
+
 function parseLanguageIndexFromLines(
   lines: string[],
   totalPages: number
 ): CoverLanguageEntry[] {
-  const entries: CoverLanguageEntry[] = [];
+  const entries: Array<CoverLanguageEntry & { strong: boolean }> = [];
   const seenLangs = new Set<string>();
 
   for (const rawLine of lines) {
     const line = rawLine.replace(/[._·•]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (line.length < 3 || line.length > 140) continue;
 
-    // Pattern A: "IT Istruzioni per l'uso | Piano cottura 65" or "IT 65-85"
+    // Pattern A: "IT Istruzioni per l'uso 65" or "IT 65-85"
     let matchedLang: string | null = null;
+    let matchedStrong = false;
     let startPage = 0;
     let explicitEndPage: number | undefined;
     let label = line;
@@ -236,9 +359,10 @@ function parseLanguageIndexFromLines(
       const prefix = trailingRangeMatch[1].trim();
       const num1 = Number(trailingRangeMatch[2]);
       const num2 = trailingRangeMatch[3] ? Number(trailingRangeMatch[3]) : undefined;
-      const lang = detectLanguageCodeForLine(prefix);
-      if (lang && num1 >= 1 && num1 <= totalPages) {
-        matchedLang = lang;
+      const detected = detectLanguageCodeForLine(prefix);
+      if (detected && num1 >= 1 && num1 <= totalPages) {
+        matchedLang = detected.code;
+        matchedStrong = detected.strong;
         startPage = num1;
         if (num2 && num2 >= num1 && num2 <= totalPages) {
           explicitEndPage = num2;
@@ -253,9 +377,15 @@ function parseLanguageIndexFromLines(
       if (leadingNumMatch) {
         const num1 = Number(leadingNumMatch[1]);
         const rest = leadingNumMatch[2].trim();
-        const lang = detectLanguageCodeForLine(rest);
-        if (lang && num1 >= 1 && num1 <= totalPages) {
-          matchedLang = lang;
+        const detected = detectLanguageCodeForLine(rest);
+        if (
+          detected &&
+          num1 >= 1 &&
+          num1 <= totalPages &&
+          !MEASUREMENT_UNIT_AFTER_NUM_RE.test(rest)
+        ) {
+          matchedLang = detected.code;
+          matchedStrong = detected.strong;
           startPage = num1;
           label = rest;
         }
@@ -270,47 +400,118 @@ function parseLanguageIndexFromLines(
       label: label.slice(0, 70),
       startPage,
       explicitEndPage,
+      strong: matchedStrong,
     });
   }
 
   // Fallback for multi-column cover index tables merged on the same Y coordinate
   if (entries.length < 2 || !entries.some((e) => e.lang === 'IT')) {
     const joined = lines.join(' ').replace(/[._·•]+/g, ' ').replace(/\s+/g, ' ');
-    const pairRe =
-      /\b(IT|ITA|ITALIANO|EN|ENG|ENGLISH|FR|FRA|FRAN[ÇC]AIS|DE|DEU|DEUTSCH|ES|ESP|ESPA[ÑN]OL|PT|PRT|PORTUGU[ÊE]S|NL|NEDERLANDS|PL|POLSKI|SV|SVENSKA|DA|DANSK|FI|SUOMI|CS|[ČC]E[ŠS]TINA|HU|MAGYAR|RO|ROM[ÂA]N[ĂA]|TR|T[ÜU]RK[ÇC]E|RU|RUSSIAN)\b(?:\s+[^0-9]{1,42}?)?\s+(\d{1,4})(?:\s*[-–]\s*(\d{1,4}))?(?=\s|$)/gi;
+    // Short ISO codes MUST be uppercase; full language names are matched case-insensitively
+    const globalPairRe =
+      /\b(IT|ITA|EN|ENG|FR|FRA|DE|DEU|ES|ESP|PT|PRT|NL|PL|SV|NO|DA|FI|CS|HU|RO|TR|RU|[Ii]taliano|[Ii]talian|[Ee]nglish|[Ff]ran[çc]ais|[Ff]rench|[Dd]eutsch|[Gg]erman|[Ee]spa[ñn]ol|[Ss]panish|[Pp]ortugu[êe]s|[Nn]ederlands|[Pp]olski|[Ss]venska|[Dd]ansk|[Ss]uomi|[ČčCc]e[šs]tina|[Mm]agyar|[Rr]om[âa]n[ăa]|[Tt][üu]rk[çc]e|[Rr]ussian)\b(?:\s+[^0-9]{1,34}?)?\s+(\d{1,4})(?:\s*[-–]\s*(\d{1,4}))?(?=\s|$)/g;
     let m: RegExpExecArray | null;
-    while ((m = pairRe.exec(joined)) !== null) {
+    while ((m = globalPairRe.exec(joined)) !== null) {
       const token = m[1];
       const num1 = Number(m[2]);
       const num2 = m[3] ? Number(m[3]) : undefined;
-      const lang = detectLanguageCodeForLine(token);
-      if (!lang || num1 < 1 || num1 > totalPages) continue;
-      if (seenLangs.has(lang)) continue;
-      seenLangs.add(lang);
+      const trailingContext = joined.slice(globalPairRe.lastIndex, globalPairRe.lastIndex + 24);
+      if (MEASUREMENT_UNIT_AFTER_NUM_RE.test(trailingContext)) continue;
+
+      const detected = detectLanguageCodeForLine(token);
+      if (!detected || num1 < 1 || num1 > totalPages) continue;
+      if (seenLangs.has(detected.code)) continue;
+      seenLangs.add(detected.code);
       entries.push({
-        lang,
+        lang: detected.code,
         label: token.toUpperCase(),
         startPage: num1,
         explicitEndPage: num2 && num2 >= num1 && num2 <= totalPages ? num2 : undefined,
+        strong: detected.strong,
       });
     }
   }
 
+  // Filter out spurious single matches; require at least 2 distinct languages with distinct startPages
   entries.sort((a, b) => a.startPage - b.startPage);
-  return entries;
+  const distinctStartPages = new Set(entries.map((e) => e.startPage));
+  if (entries.length < 2 || distinctStartPages.size < 2) {
+    return [];
+  }
+  const hasNonItForeignMatch = entries.some((e) => e.lang !== 'IT');
+  if (!hasNonItForeignMatch) {
+    return [];
+  }
+  return entries.map(({ strong: _strong, ...rest }) => rest);
 }
 
-function scorePageLanguage(text: string): { itScore: number; otherScore: number; wordsCount: number } {
+interface PageLanguageScore {
+  itScore: number;
+  otherScore: number;
+  dominantForeignLang: string | null;
+  wordsCount: number;
+}
+
+function scorePageLanguage(text: string): PageLanguageScore {
   const normalized = text.replace(/\s+/g, ' ').trim();
-  if (!normalized) return { itScore: 0, otherScore: 0, wordsCount: 0 };
+  if (!normalized) {
+    return { itScore: 0, otherScore: 0, dominantForeignLang: null, wordsCount: 0 };
+  }
   const words = normalized.split(' ').filter((w) => w.length >= 2);
   const itMatches = normalized.match(ITALIAN_STOPWORDS_RE) || [];
-  const foreignMatches = normalized.match(FOREIGN_STOPWORDS_RE) || [];
+
+  let bestForeignScore = 0;
+  let dominantForeignLang: string | null = null;
+  for (const bucket of FOREIGN_LANG_STOPWORD_BUCKETS) {
+    const matches = normalized.match(bucket.regex);
+    const count = matches ? matches.length : 0;
+    if (count > bestForeignScore) {
+      bestForeignScore = count;
+      dominantForeignLang = bucket.lang;
+    }
+  }
+
   return {
     itScore: itMatches.length,
-    otherScore: foreignMatches.length,
+    otherScore: bestForeignScore,
+    dominantForeignLang,
     wordsCount: words.length,
   };
+}
+
+async function verifyCoverIndexIsMultilingual(
+  pdf: pdfjsLib.PDFDocumentProxy,
+  entries: CoverLanguageEntry[],
+  totalPages: number
+): Promise<boolean> {
+  const foreignEntries = entries.filter((e) => e.lang !== 'IT');
+  if (foreignEntries.length === 0) return false;
+
+  const samplePages = new Set<number>();
+  for (const entry of foreignEntries.slice(0, 3)) {
+    samplePages.add(entry.startPage);
+    if (entry.startPage + 1 <= totalPages) {
+      samplePages.add(entry.startPage + 1);
+    }
+    if (entry.startPage + 2 <= totalPages) {
+      samplePages.add(entry.startPage + 2);
+    }
+  }
+
+  let confirmedForeign = 0;
+  let confirmedItalian = 0;
+  for (const pNum of samplePages) {
+    const page = await pdf.getPage(pNum);
+    const lines = await extractPageLines(page);
+    const { itScore, otherScore } = scorePageLanguage(lines.join(' '));
+    if (otherScore >= 5 && otherScore >= itScore * 1.8 && otherScore - itScore >= 3) {
+      confirmedForeign += 1;
+    } else if (itScore >= 3 && itScore >= otherScore * 1.25) {
+      confirmedItalian += 1;
+    }
+  }
+
+  return confirmedForeign >= 1 && confirmedItalian <= confirmedForeign;
 }
 
 export function formatPageRangesSummary(pages: number[]): string {
@@ -408,9 +609,12 @@ export async function analyzePdfItalianPages(
       const lines = await extractPageLines(page);
       const parsed = parseLanguageIndexFromLines(lines, totalPages);
       if (parsed.length >= 2 && parsed.some((e) => e.lang === 'IT')) {
-        indexEntries = parsed;
-        indexPageNum = pNum;
-        break;
+        const verified = await verifyCoverIndexIsMultilingual(pdf, parsed, totalPages);
+        if (verified) {
+          indexEntries = parsed;
+          indexPageNum = pNum;
+          break;
+        }
       }
     }
 
@@ -489,8 +693,9 @@ export async function analyzePdfItalianPages(
       const p = await pdf.getPage(pNum);
       const lines = await extractPageLines(p);
       const { itScore, otherScore } = scorePageLanguage(lines.join(' '));
-      const isIt = itScore >= 3 && itScore >= otherScore * 1.15;
-      const isForeign = otherScore >= 4 && otherScore > itScore * 1.25;
+      const isIt = itScore >= 3 && itScore >= otherScore * 1.25;
+      const isForeign =
+        otherScore >= 5 && otherScore >= itScore * 1.8 && otherScore - itScore >= 3;
       pageScores.push({ page: pNum, isIt, isForeign, itScore, otherScore });
     }
 
@@ -682,6 +887,183 @@ export async function autoTrimMultilingualManualPdf(
     };
   } catch {
     return { trimmed: false, file };
+  }
+}
+
+const PDF_MULTILANG_LS_KEY = 'myhome_pdf_multilang_cache_v2';
+const PDF_MULTILANG_MEM_CACHE = new Map<string, boolean>();
+let pdfMultilangStorageHydrated = false;
+
+function hydratePdfMultilangStorage(): void {
+  if (pdfMultilangStorageHydrated || typeof window === 'undefined') return;
+  pdfMultilangStorageHydrated = true;
+  try {
+    window.localStorage.removeItem('myhome_pdf_multilang_cache_v1');
+    const raw = window.localStorage.getItem(PDF_MULTILANG_LS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return;
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'boolean') {
+        PDF_MULTILANG_MEM_CACHE.set(k, v);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function persistPdfMultilangStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const entries = Array.from(PDF_MULTILANG_MEM_CACHE.entries());
+    const trimmed = entries.length > 400 ? entries.slice(entries.length - 400) : entries;
+    window.localStorage.setItem(PDF_MULTILANG_LS_KEY, JSON.stringify(Object.fromEntries(trimmed)));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function buildPdfMultilangCacheKey(opts: {
+  fileKey?: string;
+  fileSize?: number;
+  fileName?: string;
+}): string {
+  const keyPart = (opts.fileKey || '').trim();
+  const sizePart = Number(opts.fileSize || 0);
+  const namePart = (opts.fileName || '').trim().toLowerCase();
+  return `${keyPart}::${sizePart}::${namePart}`;
+}
+
+export function getCachedPdfMultilingual(cacheKey: string): boolean | undefined {
+  if (!cacheKey) return undefined;
+  hydratePdfMultilangStorage();
+  return PDF_MULTILANG_MEM_CACHE.get(cacheKey);
+}
+
+export function setCachedPdfMultilingual(cacheKey: string, value: boolean): void {
+  if (!cacheKey) return;
+  hydratePdfMultilangStorage();
+  if (PDF_MULTILANG_MEM_CACHE.get(cacheKey) === value) return;
+  PDF_MULTILANG_MEM_CACHE.set(cacheKey, value);
+  persistPdfMultilangStorage();
+}
+
+export function isAlreadySingleItalianPdfMetadata(meta: {
+  fileName?: string;
+  notes?: string;
+}): boolean {
+  const fileName = (meta.fileName || '').trim();
+  const notes = (meta.notes || '').trim();
+  const hasMultiLangSuffix = /-(?:[A-Z]{2}-)+[A-Z]{2}\.pdf$/i.test(fileName);
+  if (hasMultiLangSuffix) return false;
+  if (/(?:^|[^+\-])[-_](?:IT|ITA)\.pdf$/i.test(fileName)) {
+    return true;
+  }
+  if (/(?:\(\s*IT\s*\)|\[\s*IT\s*\])\.pdf$/i.test(fileName)) {
+    return true;
+  }
+  if (/\bSolo\s+IT\b/i.test(notes)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Fast check that detects whether a PDF actually contains multiple distinct
+ * language sections (verified cover language index with >= 2 languages including IT,
+ * or both Italian and multi-page foreign prose sections). Single-language Italian PDFs
+ * (even with English UI button labels or a lone compliance page) return false.
+ */
+export async function detectPdfMultilingual(
+  source: Blob | ArrayBuffer | Uint8Array
+): Promise<boolean> {
+  try {
+    const rawBytes = await readPdfBytesFromSource(source);
+    if (rawBytes.byteLength < 8) return false;
+    const header = String.fromCharCode(...rawBytes.slice(0, 5));
+    if (!header.startsWith('%PDF')) return false;
+
+    const loadingTask = pdfjsLib.getDocument({ data: rawBytes.slice() });
+    const pdf = await loadingTask.promise;
+    try {
+      const totalPages = pdf.numPages;
+      if (totalPages <= 1) return false;
+
+      // Strategy A: Check cover pages 1-2 for explicit multilingual index, and cross-verify against section pages
+      const coverCount = Math.min(2, totalPages);
+      for (let pNum = 1; pNum <= coverCount; pNum++) {
+        const page = await pdf.getPage(pNum);
+        const lines = await extractPageLines(page);
+        const entries = parseLanguageIndexFromLines(lines, totalPages);
+        if (entries.length >= 2 && entries.some((e) => e.lang === 'IT')) {
+          const verified = await verifyCoverIndexIsMultilingual(pdf, entries, totalPages);
+          if (verified) {
+            return true;
+          }
+        }
+      }
+
+      // Strategy B: Inspect pages (all pages up to 24, or 24 evenly spaced pages on large PDFs)
+      const pagesToScan: number[] = [];
+      if (totalPages <= 24) {
+        for (let p = 1; p <= totalPages; p++) pagesToScan.push(p);
+      } else {
+        const sampleTarget = 24;
+        const picked = new Set<number>();
+        for (let i = 0; i < sampleTarget; i++) {
+          const p = Math.max(
+            1,
+            Math.min(totalPages, 1 + Math.round((i * (totalPages - 1)) / (sampleTarget - 1)))
+          );
+          picked.add(p);
+        }
+        pagesToScan.push(...Array.from(picked).sort((a, b) => a - b));
+      }
+
+      let itCount = 0;
+      let foreignCount = 0;
+      let strongForeignCount = 0;
+
+      for (const pNum of pagesToScan) {
+        const page = await pdf.getPage(pNum);
+        const lines = await extractPageLines(page);
+        const { itScore, otherScore } = scorePageLanguage(lines.join(' '));
+        const isIt = itScore >= 3 && itScore >= otherScore * 1.25;
+        const isForeign =
+          otherScore >= 5 && otherScore >= itScore * 1.8 && otherScore - itScore >= 3;
+        if (isIt) {
+          itCount += 1;
+        } else if (isForeign) {
+          foreignCount += 1;
+          if (otherScore >= 7 && itScore <= 1) {
+            strongForeignCount += 1;
+          }
+        }
+      }
+
+      if (itCount === 0 || foreignCount === 0) {
+        return false;
+      }
+
+      // On very short 2-4 page leaflets, 1 clear Italian page + 1 strong foreign prose page is legitimately bilingual
+      if (totalPages <= 4) {
+        return strongForeignCount >= 1;
+      }
+
+      // On standard multi-page manuals (>= 5 pages), require at least 2 foreign prose pages
+      // and at least 12% foreign share so a single UI/compliance page never false-triggers
+      if (foreignCount < 2) {
+        return false;
+      }
+
+      const classifiedTotal = itCount + foreignCount;
+      return foreignCount / classifiedTotal >= 0.12;
+    } finally {
+      await loadingTask.destroy();
+    }
+  } catch {
+    return false;
   }
 }
 

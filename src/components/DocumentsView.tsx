@@ -183,9 +183,17 @@ import {
   ResolvedRecurringTemplate,
 } from '../utils/recurringDocuments';
 import {
+  MultilingualPdfCandidate,
+  useMultilingualPdfMap,
+} from '../hooks/useMultilingualPdfMap';
+import {
   autoTrimMultilingualManualPdf,
+  buildPdfMultilangCacheKey,
+  detectPdfMultilingual,
+  isAlreadySingleItalianPdfMetadata,
   PdfExtractResult,
   renderPdfPagesToJpegDataUrl,
+  setCachedPdfMultilingual,
 } from '../utils/pdfItalianExtractor';
 import { getResearchRoomLabel } from '../utils/researchHelpers';
 import {
@@ -1023,6 +1031,7 @@ export function DocumentsView({
     existingDoc?: HomeDocumentRecord;
     isPendingFormFile?: boolean;
   } | null>(null);
+  const [pendingFileMultilang, setPendingFileMultilang] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingDeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -1044,6 +1053,30 @@ export function DocumentsView({
     encrypted: boolean;
   } | null>(null);
   const [attachingBillKey, setAttachingBillKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!pendingFile) {
+      setPendingFileMultilang(false);
+      return;
+    }
+    const isPdf =
+      pendingFile.type === 'application/pdf' || /\.pdf$/i.test(pendingFile.name || '');
+    if (!isPdf || isAlreadySingleItalianPdfMetadata({ fileName: pendingFile.name })) {
+      setPendingFileMultilang(false);
+      return;
+    }
+    void detectPdfMultilingual(pendingFile)
+      .then((res) => {
+        if (!cancelled) setPendingFileMultilang(res);
+      })
+      .catch(() => {
+        if (!cancelled) setPendingFileMultilang(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingFile]);
 
   useEffect(() => {
     if (readOnly) {
@@ -2282,6 +2315,7 @@ export function DocumentsView({
     if (trimPdfModal.isPendingFormFile) {
       manuallyTrimmedFileRef.current = result.file;
       setPendingFile(result.file);
+      setPendingFileMultilang(false);
       setStatusNotice(
         `File ridotto (pag. ${result.rangeText}: ${formatFileSize(
           result.originalSize
@@ -2344,6 +2378,14 @@ export function DocumentsView({
     const trimTag = `Solo IT (pag. ${result.rangeText})`;
     const nextNotes = baseNote ? `${baseNote} · ${trimTag}` : trimTag;
 
+    setCachedPdfMultilingual(
+      buildPdfMultilangCacheKey({
+        fileKey: stored.key,
+        fileSize: stored.size,
+        fileName: stored.fileName,
+      }),
+      false
+    );
     await onUpdateDocument(existingDoc.id, {
       ...rest,
       attachmentKey: stored.key,
@@ -4466,6 +4508,70 @@ export function DocumentsView({
     }));
   }, [documents, researchesMap, carPlate]);
 
+  const docPdfLocalCandidates = useMemo<MultilingualPdfCandidate[]>(
+    () =>
+      allUnifiedDocumentRows.map((row) => {
+        const localFile = row.fileKey ? vaultMeta[row.fileKey] : undefined;
+        const isLinkOnly = !row.doc.fileSize && !localFile?.size && Boolean(row.doc.cloudUrl);
+        return {
+          id: row.doc.id,
+          fileKey: row.fileKey,
+          fileName: localFile?.fileName || row.doc.fileName,
+          fileSize: localFile?.size || row.doc.fileSize,
+          notes: row.doc.notes,
+          isPdf: isPdfDocumentCandidate(row.doc, localFile),
+          isEncrypted: Boolean(row.doc.encrypted || localFile?.encrypted),
+          isLinkOnly,
+          isCedolino: isCedolinoDocument(row.doc),
+        };
+      }),
+    [allUnifiedDocumentRows, vaultMeta]
+  );
+
+  const activeInspectedDocId =
+    mobileActionTarget?.kind === 'doc'
+      ? mobileActionTarget.row.doc.id
+      : showForm && editingDoc && !pendingFile
+        ? editingDoc.id
+        : null;
+
+  const docPdfActiveCandidates = useMemo<MultilingualPdfCandidate[]>(
+    () =>
+      allUnifiedDocumentRows
+        .filter(
+          (row) =>
+            row.origin.key === 'ricerche' ||
+            (activeInspectedDocId !== null && row.doc.id === activeInspectedDocId)
+        )
+        .map((row) => {
+          const localFile = row.fileKey ? vaultMeta[row.fileKey] : undefined;
+          const isLinkOnly = !row.doc.fileSize && !localFile?.size && Boolean(row.doc.cloudUrl);
+          return {
+            id: row.doc.id,
+            fileKey: row.fileKey,
+            fileName: localFile?.fileName || row.doc.fileName,
+            fileSize: localFile?.size || row.doc.fileSize,
+            notes: row.doc.notes,
+            isPdf: isPdfDocumentCandidate(row.doc, localFile),
+            isEncrypted: Boolean(row.doc.encrypted || localFile?.encrypted),
+            isLinkOnly,
+            isCedolino: isCedolinoDocument(row.doc),
+          };
+        }),
+    [allUnifiedDocumentRows, vaultMeta, activeInspectedDocId]
+  );
+
+  const docPdfLocalMap = useMultilingualPdfMap(docPdfLocalCandidates, {
+    allowRemoteFetch: false,
+  });
+  const docPdfActiveMap = useMultilingualPdfMap(docPdfActiveCandidates, {
+    allowRemoteFetch: true,
+  });
+  const multilingualPdfMap = useMemo(
+    () => ({ ...docPdfLocalMap, ...docPdfActiveMap }),
+    [docPdfLocalMap, docPdfActiveMap]
+  );
+
   const linkedProductFilterOptions = useMemo(() => {
     const map = new Map<
       string,
@@ -4699,14 +4805,35 @@ export function DocumentsView({
     }
 
     const dir = sortDirection === 'asc' ? 1 : -1;
-    const productGroups = [...productMap.values()].sort((a, b) => {
-      if (sortBy === 'date_desc' && a.latestDateMs !== b.latestDateMs) {
-        if (a.latestDateMs === 0) return 1;
-        if (b.latestDateMs === 0) return -1;
-        return (a.latestDateMs - b.latestDateMs) * dir;
-      }
-      return a.title.localeCompare(b.title, 'it') * dir;
-    });
+    const productGroups = [...productMap.values()]
+      .map((group) => {
+        if (sortBy === 'date_desc') return group;
+        const sortedRows = [...group.rows].sort((ra, rb) => {
+          const pinDiff = Number(Boolean(rb.doc.pinned)) - Number(Boolean(ra.doc.pinned));
+          if (pinDiff !== 0) return pinDiff;
+          const ta = formatScopedDocumentTitle(ra.doc.title, group.title);
+          const tb = formatScopedDocumentTitle(rb.doc.title, group.title);
+          const titleCmp = ta.localeCompare(tb, 'it', {
+            sensitivity: 'base',
+            numeric: true,
+          });
+          if (titleCmp !== 0) return titleCmp;
+          return (ra.doc.fileName || ra.doc.id).localeCompare(
+            rb.doc.fileName || rb.doc.id,
+            'it',
+            { sensitivity: 'base', numeric: true }
+          );
+        });
+        return { ...group, rows: sortedRows };
+      })
+      .sort((a, b) => {
+        if (sortBy === 'date_desc' && a.latestDateMs !== b.latestDateMs) {
+          if (a.latestDateMs === 0) return 1;
+          if (b.latestDateMs === 0) return -1;
+          return (a.latestDateMs - b.latestDateMs) * dir;
+        }
+        return a.title.localeCompare(b.title, 'it') * dir;
+      });
 
     return {
       baseHouseRows,
@@ -7030,7 +7157,11 @@ export function DocumentsView({
                       <Share2 className="w-4 h-4" />
                     </button>
 
-                    {!readOnly && editable && isPdfDocumentCandidate(doc, localFile) && !isCedolinoDocument(doc) && (
+                    {!readOnly &&
+                      editable &&
+                      isPdfDocumentCandidate(doc, localFile) &&
+                      !isCedolinoDocument(doc) &&
+                      Boolean(multilingualPdfMap[doc.id]) && (
                       <button
                         type="button"
                         onClick={() => openPdfTrimForDocument(doc, fileKey)}
@@ -7380,7 +7511,10 @@ export function DocumentsView({
 
                     {!readOnly && (editable || deletable) && (
                       <div className="flex items-center gap-0.5">
-                        {editable && isPdfDocumentCandidate(doc, localFile) && !isCedolinoDocument(doc) && (
+                        {editable &&
+                          isPdfDocumentCandidate(doc, localFile) &&
+                          !isCedolinoDocument(doc) &&
+                          Boolean(multilingualPdfMap[doc.id]) && (
                           <button
                             type="button"
                             onClick={() => openPdfTrimForDocument(doc, fileKey)}
@@ -9274,7 +9408,11 @@ export function DocumentsView({
                               <span className="truncate">Scarica</span>
                             </button>
                           )}
-                          {!isCedolinoForm && isCurrentFilePdf && (
+                          {!isCedolinoForm &&
+                            isCurrentFilePdf &&
+                            (pendingFile
+                              ? pendingFileMultilang
+                              : Boolean(editingDoc && multilingualPdfMap[editingDoc.id])) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -10470,7 +10608,11 @@ export function DocumentsView({
                       </button>
                     )}
 
-                    {!readOnly && editable && isPdfDocumentCandidate(doc, localFile) && !isCedolinoDocument(doc) && (
+                    {!readOnly &&
+                      editable &&
+                      isPdfDocumentCandidate(doc, localFile) &&
+                      !isCedolinoDocument(doc) &&
+                      Boolean(multilingualPdfMap[doc.id]) && (
                       <button
                         type="button"
                         onClick={() => {

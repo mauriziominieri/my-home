@@ -114,6 +114,12 @@ export function addDurationToDate(
   return target;
 }
 
+export function addMonthsToIso(baseIso: string, months: number): string {
+  const cleanMonths = Math.round(months || 0);
+  const dt = parseIsoLocalDate(baseIso) || new Date();
+  return toIsoLocal(addDurationToDate(dt, 0, cleanMonths, 0));
+}
+
 function diffDays(fromDt: Date, toDt: Date): number {
   const utcFrom = Date.UTC(fromDt.getFullYear(), fromDt.getMonth(), fromDt.getDate());
   const utcTo = Date.UTC(toDt.getFullYear(), toDt.getMonth(), toDt.getDate());
@@ -366,15 +372,26 @@ export interface ReminderLifecycleInfo {
 export function formatDurationLabel(
   r: Pick<
     HomeReminderRecord,
-    'durationYears' | 'durationMonths' | 'durationDays' | 'customEndDate' | 'isQuick' | 'repeatDaily' | 'dueTime'
+    | 'durationYears'
+    | 'durationMonths'
+    | 'durationDays'
+    | 'customEndDate'
+    | 'isQuick'
+    | 'repeatDaily'
+    | 'dueTime'
+    | 'postponeMonths'
   >
 ): string {
+  const postponeTag =
+    typeof r.postponeMonths === 'number' && r.postponeMonths > 0
+      ? ` · posticipabile +${Math.round(r.postponeMonths)}m`
+      : '';
   if (r.isQuick) {
     const timePart = normalizeTimeHHMM(r.dueTime);
     if (r.repeatDaily) {
-      return timePart ? `Ogni giorno · ${timePart}` : 'Ripetizione giornaliera';
+      return `${timePart ? `Ogni giorno · ${timePart}` : 'Ripetizione giornaliera'}${postponeTag}`;
     }
-    return timePart ? `Rapido · ore ${timePart}` : 'Promemoria rapido';
+    return `${timePart ? `Rapido · ore ${timePart}` : 'Promemoria rapido'}${postponeTag}`;
   }
   if (r.customEndDate) return `Scadenza fissa ${formatIsoToItDate(r.customEndDate)}`;
   const y = r.durationYears || 0;
@@ -385,6 +402,72 @@ export function formatDurationLabel(
   if (m > 0) parts.push(`${m} ${m === 1 ? 'mese' : 'mesi'}`);
   if (d > 0) parts.push(`${d} ${d === 1 ? 'giorno' : 'giorni'}`);
   return parts.length > 0 ? parts.join(' e ') : '1 anno';
+}
+
+export function previewPostponedReminderDateIso(
+  reminder: HomeReminderRecord,
+  months: number,
+  todayIso: string
+): string {
+  const cleanMonths = Math.max(1, Math.min(60, Math.round(months || 1)));
+  const currentDueIso = reminder.isQuick
+    ? normalizeReminderDateIso(reminder.alertStartDate) ||
+      normalizeReminderDateIso(reminder.customEndDate) ||
+      normalizeReminderDateIso(reminder.startDate) ||
+      todayIso
+    : computeReminderLifecycle(reminder, todayIso).dueDateIso;
+  const baseIso = currentDueIso >= todayIso ? currentDueIso : todayIso;
+  const baseDt = parseIsoLocalDate(baseIso) || new Date();
+  return toIsoLocal(addDurationToDate(baseDt, 0, cleanMonths, 0));
+}
+
+export function computePostponedReminderUpdate(
+  reminder: HomeReminderRecord,
+  months: number,
+  todayIso: string,
+  options?: { saveDefaultPostponeMonths?: boolean }
+): Omit<HomeReminderRecord, 'id'> {
+  const cleanMonths = Math.max(1, Math.min(60, Math.round(months || 1)));
+  const currentDueIso = reminder.isQuick
+    ? normalizeReminderDateIso(reminder.alertStartDate) ||
+      normalizeReminderDateIso(reminder.customEndDate) ||
+      normalizeReminderDateIso(reminder.startDate) ||
+      todayIso
+    : computeReminderLifecycle(reminder, todayIso).dueDateIso;
+  const nextDueIso = previewPostponedReminderDateIso(reminder, cleanMonths, todayIso);
+  const { id: _ignoredId, ...rest } = reminder;
+  const nextPostponeMonths = options?.saveDefaultPostponeMonths
+    ? cleanMonths
+    : reminder.postponeMonths;
+
+  if (reminder.isQuick) {
+    const dueTime = normalizeTimeHHMM(reminder.dueTime);
+    const nextTargetMs = computeLocalTargetMs(nextDueIso, dueTime || '09:00');
+    return {
+      ...rest,
+      alertStartDate: nextDueIso,
+      customEndDate: nextDueIso,
+      targetAtMs: nextTargetMs,
+      completed: false,
+      completedDate: undefined,
+      lastNotifiedDate: undefined,
+      lastRenewalDate: todayIso,
+      renewalCount: (reminder.renewalCount || 0) + 1,
+      ...(nextPostponeMonths !== undefined ? { postponeMonths: nextPostponeMonths } : {}),
+    };
+  }
+
+  return {
+    ...rest,
+    startDate: currentDueIso < todayIso ? todayIso : normalizeReminderDateIso(reminder.startDate) || todayIso,
+    customEndDate: nextDueIso,
+    completed: false,
+    completedDate: undefined,
+    lastNotifiedDate: undefined,
+    lastRenewalDate: todayIso,
+    renewalCount: (reminder.renewalCount || 0) + 1,
+    ...(nextPostponeMonths !== undefined ? { postponeMonths: nextPostponeMonths } : {}),
+  };
 }
 
 export function formatRemainingDaysHuman(days: number): string {
@@ -695,6 +778,12 @@ export function articleToReminder(article: HomeArticleRecord): HomeReminderRecor
             : undefined,
         alertStartDate: normalizeReminderDateIso(parsed.alertStartDate) || undefined,
         repeatDaily: Boolean(parsed.repeatDaily),
+        postponeMonths:
+          typeof parsed.postponeMonths === 'number' &&
+          Number.isFinite(parsed.postponeMonths) &&
+          parsed.postponeMonths >= 1
+            ? Math.min(60, Math.round(parsed.postponeMonths))
+            : undefined,
         trackKm: Boolean(parsed.trackKm),
         startKm: typeof parsed.startKm === 'number' ? parsed.startKm : undefined,
         intervalKm: typeof parsed.intervalKm === 'number' ? parsed.intervalKm : undefined,
@@ -813,9 +902,16 @@ export function reminderToArticlePayload(
       : undefined;
   const cleanBank = reminder.bankName?.trim().slice(0, 80) || undefined;
   const cleanVehiclePlate = reminder.vehiclePlate?.trim().toUpperCase().slice(0, 24) || undefined;
+  const cleanPostponeMonths =
+    typeof reminder.postponeMonths === 'number' &&
+    Number.isFinite(reminder.postponeMonths) &&
+    reminder.postponeMonths >= 1
+      ? Math.min(60, Math.round(reminder.postponeMonths))
+      : undefined;
   const normalizedReminder: Omit<HomeReminderRecord, 'id'> = {
     ...reminder,
     startDate: startIso,
+    postponeMonths: cleanPostponeMonths,
     paidPriceEur: cleanPaid,
     bankName: cleanBank,
     vehiclePlate: cleanVehiclePlate,

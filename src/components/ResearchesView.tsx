@@ -129,7 +129,16 @@ import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 import { useReorderableSections } from '../hooks/useReorderableSections';
-import { autoTrimMultilingualManualPdf, PdfExtractResult } from '../utils/pdfItalianExtractor';
+import {
+  MultilingualPdfCandidate,
+  useMultilingualPdfMap,
+} from '../hooks/useMultilingualPdfMap';
+import {
+  autoTrimMultilingualManualPdf,
+  buildPdfMultilangCacheKey,
+  PdfExtractResult,
+  setCachedPdfMultilingual,
+} from '../utils/pdfItalianExtractor';
 import {
   hasAvailableBackend,
   isStaticHostingOrigin,
@@ -1241,6 +1250,33 @@ export function ResearchesView({
     target: PdfItalianTrimTarget;
     docItem: HomeDocumentRecord;
   } | null>(null);
+
+  const researchPdfCandidates = useMemo<MultilingualPdfCandidate[]>(
+    () =>
+      researchDocuments.map((docItem) => {
+        const isImg = Boolean(docItem.fileMime?.startsWith('image/'));
+        const isLinkOnlyDoc = !docItem.fileSize && Boolean(docItem.cloudUrl);
+        const isPdf =
+          !isImg &&
+          (docItem.fileMime === 'application/pdf' ||
+            /\.pdf(?:[?#]|$)/i.test(`${docItem.fileName || ''} ${docItem.cloudUrl || ''}`));
+        return {
+          id: docItem.id,
+          fileKey: docItem.attachmentKey,
+          fileName: docItem.fileName,
+          fileSize: docItem.fileSize,
+          notes: docItem.notes,
+          isPdf,
+          isEncrypted: Boolean(docItem.encrypted),
+          isLinkOnly: isLinkOnlyDoc,
+        };
+      }),
+    [researchDocuments]
+  );
+
+  const multilingualPdfMap = useMultilingualPdfMap(researchPdfCandidates, {
+    allowRemoteFetch: true,
+  });
   const [linkInput, setLinkInput] = useState('');
   const [inspecting, setInspecting] = useState(false);
   const [savingNew, setSavingNew] = useState(false);
@@ -1956,7 +1992,7 @@ export function ResearchesView({
         const effectiveImg = pendingCardEdits[item.id]?.imageUrl ?? item.imageUrl;
         const hasWorkingExternalImg = Boolean(effectiveImg) && brokenImages[item.id] !== effectiveImg;
         if (hasWorkingExternalImg) continue;
-        const itemDocs = getDocumentsForResearch(researchDocuments, item.id);
+        const itemDocs = getDocumentsForResearch(researchDocuments, item.id, item.title);
         const imgDoc = itemDocs.find(
           (d) => Boolean(d.attachmentKey) && Boolean(d.fileMime?.startsWith('image/'))
         );
@@ -3825,7 +3861,7 @@ export function ResearchesView({
 
       if (olderInspectedDocs.length > 0) {
         const existingDocUrls = new Set(
-          getDocumentsForResearch(researchDocuments, item.id)
+          getDocumentsForResearch(researchDocuments, item.id, item.title)
             .map((d) => (d.cloudUrl || '').split('#')[0].toLowerCase())
             .filter(Boolean)
         );
@@ -4285,7 +4321,7 @@ export function ResearchesView({
   function collectPendingDocTypeChanges(item: ProductResearchRecord) {
     const pendingDocTypes = pendingCardEdits[item.id]?.docTypes;
     if (!pendingDocTypes) return [];
-    const itemDocsList = getDocumentsForResearch(researchDocuments, item.id);
+    const itemDocsList = getDocumentsForResearch(researchDocuments, item.id, item.title);
     const changes: Array<{
       docId: string;
       researchId: string;
@@ -6080,6 +6116,7 @@ export function ResearchesView({
           onDownloadDoc={handleDownloadDoc}
           onRetryLinkOnlyDocDownload={handleRetryLinkOnlyDocDownload}
           onToggleDocPinned={handleToggleDocPinned}
+          multilingualPdfMap={multilingualPdfMap}
           onRequestEditDoc={
             onUpdateResearchDocument || onRenameResearchDocument
               ? (docItem, productItem) => openEditDocModal(docItem, productItem)
@@ -7622,7 +7659,9 @@ export function ResearchesView({
             const statusMeta = getStatusMeta(effectiveItem.status);
             const isEditing = editingId === item.id;
             const imageBroken = Boolean(effectiveItem.imageUrl) && brokenImages[item.id] === effectiveItem.imageUrl;
-            const itemDocs = isLocalDraft ? [] : getDocumentsForResearch(researchDocuments, item.id);
+            const itemDocs = isLocalDraft
+              ? []
+              : getDocumentsForResearch(researchDocuments, item.id, effectiveItem.title);
             const itemDocUrlSet = new Set(
               itemDocs.map((d) => (d.cloudUrl || '').split('#')[0].toLowerCase()).filter(Boolean)
             );
@@ -10000,7 +10039,10 @@ export function ResearchesView({
                                                 )}
                                               </button>
                                             )}
-                                            {!readOnly && onUpdateResearchDocument && isPdfFile && (
+                                            {!readOnly &&
+                                              onUpdateResearchDocument &&
+                                              isPdfFile &&
+                                              Boolean(multilingualPdfMap[docItem.id]) && (
                                               <button
                                                 type="button"
                                                 onClick={() =>
@@ -11445,6 +11487,14 @@ export function ResearchesView({
             .trim();
           const trimTag = `Solo IT (pag. ${result.rangeText})`;
           const nextNotes = baseNote ? `${baseNote} · ${trimTag}` : trimTag;
+          setCachedPdfMultilingual(
+            buildPdfMultilangCacheKey({
+              fileKey: stored.key,
+              fileSize: stored.size,
+              fileName: stored.fileName,
+            }),
+            false
+          );
           await onUpdateResearchDocument(existingDoc.id, {
             ...rest,
             attachmentKey: stored.key,

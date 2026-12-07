@@ -41,7 +41,11 @@ import {
   ProductResearchStatus,
 } from '../types/home';
 import { ReorderableDragState } from '../hooks/useReorderableSections';
-import { getDocumentsForResearch, parseResearchDocumentRef } from '../utils/carGroceryStore';
+import {
+  getDocumentsForResearch,
+  parseResearchDocumentRef,
+  resolveProductAttachmentSortTitle,
+} from '../utils/carGroceryStore';
 import {
   formatFileSize,
   resolveDocumentDisplayFileName,
@@ -361,6 +365,7 @@ export interface ResearchesMobileViewProps {
   ) => void;
   onRequestDeleteDoc: (docItem: HomeDocumentRecord, productTitle: string) => void;
   onOpenTrimPdfModal: (target: PdfItalianTrimTarget, docItem: HomeDocumentRecord) => void;
+  multilingualPdfMap: Record<string, boolean>;
 
   // Draft & Edit Sheet Forms
   draftForm: MobileResearchDraftFormState;
@@ -691,6 +696,7 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
   onRequestEditDoc,
   onRequestDeleteDoc,
   onOpenTrimPdfModal,
+  multilingualPdfMap,
   draftForm,
   editForm,
 }) => {
@@ -1034,7 +1040,9 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
       : '';
     const hasExtraFamily = resolveEffectiveFamilyWarranty(effective);
 
-    const itemDocs = isLocalDraft ? [] : getDocumentsForResearch(researchDocuments, item.id);
+    const itemDocs = isLocalDraft
+      ? []
+      : getDocumentsForResearch(researchDocuments, item.id, effective.title);
     const queuedDraftDocs = isLocalDraft
       ? (pendingDraftFoundDocs[item.id] || []).slice(0, 12)
       : [];
@@ -1382,7 +1390,9 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
     const techSpecs = specEntries.filter((e) => !e.isBullet && Boolean(e.label));
     const bullets = specEntries.filter((e) => e.isBullet || !e.label);
 
-    const itemDocs = isLocalDraft ? [] : getDocumentsForResearch(researchDocuments, baseItem.id);
+    const itemDocs = isLocalDraft
+      ? []
+      : getDocumentsForResearch(researchDocuments, baseItem.id, effective.title);
     const queuedDraftDocs = isLocalDraft
       ? (pendingDraftFoundDocs[baseItem.id] || []).slice(0, 12)
       : [];
@@ -2195,19 +2205,21 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     const isLinkOnlyDoc = !docItem.fileSize && Boolean(docItem.cloudUrl);
                     const isRetryingHere = retryingDocId === docItem.id;
                     const openTabHref = isLinkOnlyDoc ? docItem.cloudUrl : vaultDocUrls[docItem.id];
-                    const displayTitle = resolveDocumentDisplayFileName(
-                      docItem.title,
-                      docItem.fileName,
-                      'Allegato'
+                    const displayTitle = resolveProductAttachmentSortTitle(
+                      docItem,
+                      effective.title
                     );
+                    const isPdfFile =
+                      docItem.fileMime === 'application/pdf' ||
+                      /\.pdf(?:[?#]|$)/i.test(
+                        `${docItem.fileName || ''} ${docItem.cloudUrl || ''}`
+                      );
                     const canTrimPdf =
                       !readOnly &&
                       hasUpdateDocumentSupport &&
                       !isImg &&
-                      (docItem.fileMime === 'application/pdf' ||
-                        /\.pdf(?:[?#]|$)/i.test(
-                          `${docItem.fileName || ''} ${docItem.cloudUrl || ''}`
-                        ));
+                      isPdfFile &&
+                      Boolean(multilingualPdfMap[docItem.id]);
                     const canOpenCard = Boolean(openTabHref || docItem.attachmentKey);
                     const cleanCustomNote =
                       docItem.notes &&
@@ -2220,11 +2232,6 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                     const isReceiptOrWarranty =
                       effectiveDocType === 'scontrino_fattura' ||
                       effectiveDocType === 'garanzia_extra_family';
-                    const isPdfFile =
-                      docItem.fileMime === 'application/pdf' ||
-                      /\.pdf(?:[?#]|$)/i.test(
-                        `${docItem.fileName || ''} ${docItem.cloudUrl || ''}`
-                      );
                     const fileFormatLabel = isImg
                       ? 'Immagine'
                       : isLinkOnlyDoc
