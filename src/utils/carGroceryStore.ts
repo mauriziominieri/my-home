@@ -633,7 +633,13 @@ export function isLiquidUnit(unit?: string | null): boolean {
     normalized === '1,0 l' ||
     normalized === '1.0 l' ||
     normalized === '1 lt' ||
-    normalized === 'lt'
+    normalized === 'lt' ||
+    normalized === 'al lt' ||
+    normalized === '/lt' ||
+    normalized === '1,0 lt' ||
+    normalized === '1.0 lt' ||
+    normalized === '1 litro' ||
+    normalized === 'litro'
   );
 }
 
@@ -729,6 +735,37 @@ export function sanitizePackKg(raw: unknown): number | null {
   return rounded > 0 ? rounded : null;
 }
 
+export function parseSmartMeasureToBaseUnit(raw: string): number | null {
+  const normalized = raw.trim().toLowerCase().replace(',', '.');
+  if (!normalized) return null;
+
+  const match = normalized.match(
+    /^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*(kg|chil[io]|lt|litr[io]?|l|ml|millilitr[io]?|cl|gr|gramm[io]?|g)?$/i
+  );
+  if (!match) return null;
+
+  const val = Number.parseFloat(match[1]);
+  if (!Number.isFinite(val) || val <= 0) return null;
+
+  const unitSuffix = (match[2] || '').toLowerCase();
+  let base = val;
+  if (
+    unitSuffix === 'ml' ||
+    unitSuffix.startsWith('millilitr') ||
+    unitSuffix === 'g' ||
+    unitSuffix === 'gr' ||
+    unitSuffix.startsWith('gramm')
+  ) {
+    base = val / 1000;
+  } else if (unitSuffix === 'cl') {
+    base = val / 100;
+  } else if (!unitSuffix && val >= 20) {
+    base = val / 1000;
+  }
+
+  return sanitizePackKg(base);
+}
+
 export function formatPackWeightLabel(packKg?: number | null, isLiquid = false): string | null {
   const clean = sanitizePackKg(packKg);
   if (clean === null) return null;
@@ -759,9 +796,17 @@ export function getStorePackKg(
   store?: SupermarketId | null
 ): number | null {
   if (item.nonFood || !isDefaultMeasureUnit(item.unit)) return null;
-  if (store && item.packKgByStore) {
-    const specific = sanitizePackKg(item.packKgByStore[store]);
-    if (specific !== null) return specific;
+  if (item.packKgByStore) {
+    if (store) {
+      return sanitizePackKg(item.packKgByStore[store]);
+    }
+    const vals = (['ins', 'md', 'conad'] as SupermarketId[])
+      .map((sid) => sanitizePackKg(item.packKgByStore![sid]))
+      .filter((v): v is number => v !== null);
+    if (vals.length === 3 && new Set(vals).size === 1) {
+      return vals[0];
+    }
+    return null;
   }
   return sanitizePackKg(item.packKg);
 }
@@ -781,13 +826,13 @@ export function hasExplicitCheckoutPackPrice(
   item: Pick<GroceryProduct, 'name' | 'category' | 'unit' | 'packKg' | 'packKgByStore' | 'nonFood'>,
   store?: SupermarketId | null
 ): boolean {
-  if (!isDefaultKgUnit(item.unit)) return true;
-  if (isItemLiquid(item)) return true;
+  if (item.nonFood) return true;
+  if (!isDefaultMeasureUnit(item.unit)) return true;
   return getStorePackKg(item, store) !== null;
 }
 
 export function isCartLineCheckoutPriceUnknown(
-  cartItem: { quantity?: number; weighedPrice?: number },
+  cartItem: { quantity?: number; weighedPrice?: number; pieceCount?: number },
   product: {
     name: string;
     category?: string;
@@ -800,7 +845,7 @@ export function isCartLineCheckoutPriceUnknown(
   looseWeighable?: boolean
 ): boolean {
   if (cartItem.weighedPrice !== undefined) return false;
-  if (isNonFoodGroceryItem({ nonFood: product.nonFood, category: product.category ?? '' })) {
+  if (product.nonFood) {
     return false;
   }
   const prodForPack = {
@@ -814,6 +859,7 @@ export function isCartLineCheckoutPriceUnknown(
   const isLoose = looseWeighable ?? isWeighableLooseItem(product, store);
   const hasExplicitPack = hasExplicitCheckoutPackPrice(prodForPack, store);
   if (!isLoose && hasExplicitPack) return false;
+  if (cartItem.pieceCount && cartItem.pieceCount > 0) return true;
   return Math.abs((cartItem.quantity ?? 1) - 1) < 0.0005;
 }
 
@@ -876,11 +922,13 @@ export function isWeighableLooseItem(
         activeStore
       )
     : null;
-  if (isSubKgFixedPack(item.packKg) || isSubKgFixedPack(storePack)) return false;
-  if (
-    item.packKgByStore &&
-    Object.values(item.packKgByStore).some((v) => isSubKgFixedPack(v))
-  ) {
+  if (item.packKgByStore) {
+    if (activeStore) {
+      if (isSubKgFixedPack(storePack)) return false;
+    } else if (Object.values(item.packKgByStore).some((v) => isSubKgFixedPack(v))) {
+      return false;
+    }
+  } else if (isSubKgFixedPack(item.packKg) || isSubKgFixedPack(storePack)) {
     return false;
   }
 
@@ -899,6 +947,64 @@ export function isWeighableLooseItem(
   }
 
   return LOOSE_COUNTER_FOOD_RE.test(foldedName);
+}
+
+const PACKAGED_CONTAINER_RE =
+  /\b(?:barattol\w*|vasett\w*|scatol\w*|lattin\w*|bottigli\w*|bust(?:a|e|in[ae])|pacch\w*|pacco|confezion\w*|vaschett\w*|brick|brik|carton\w*|tubett\w*|flacon\w*|spray|ciald\w*|capsul\w*|tris|multipack|ret(?:e|i|icell\w*)|rotol\w*)\b/;
+
+const EXPLICIT_LOOSE_RE =
+  /\b(?:sfus[oaie]|al\s+taglio|a\s+peso|al\s+banco)\b/;
+
+const SINGLE_SERVE_OR_BOTTLED_DRINK_RE =
+  /\b(?:birr\w*|succ(?:o|hi)|spremut\w*|nettare|bibit\w*|cola|coca(?:\s*cola)?|pepsi|aranciata|fanta|sprite|gassosa|tonica|limonata|chinotto|cedrata|ginger|aperitiv\w*|spritz|analcolico|crodino|sanbitter|energy\s*drink|gatorade|powerade|kombucha|kefir|actimel|yakult|the\s+freddo|te\s+freddo|estathe|acqua)\b/;
+
+const WEIGHT_BY_NATURE_RE =
+  /\b(?:farina(?:\s+(?:di|d|0|00|manitoba|integrale|tipo\s*\d+)\w*)*|semola|semolino|polenta|pangrattato|pan\s+grattato|amido|fecola|maizena|zucchero(?:\s+(?:a\s+velo|di\s+canna|semolato|integrale))?|sale(?:\s+(?:fino|grosso|marino|iodato))?|cacao(?:\s+(?:amaro|dolce|in\s+polvere))?|caffe\s+(?:macinato|in\s+grani)|noci|mandorle|nocciole|pistacchi|anacardi|pinoli|arachidi|uvetta|frutta\s+secca|parmigiano|grana(?:\s+padano)?|pecorino|gorgonzola|emmental|fontina|asiago|provolone|caciocavallo|caciotta|taleggio|toma|montasio|formaggio)\b/;
+
+export function shouldDefaultCatalogQuantoToPieceCount(
+  item: {
+    name: string;
+    category?: string;
+    unit?: string | null;
+    nonFood?: boolean;
+    packKg?: number | null;
+    packKgByStore?: Partial<Record<SupermarketId, number>> | null;
+  },
+  activeStore?: SupermarketId | null
+): boolean {
+  if (isNonFoodGroceryItem({ nonFood: item.nonFood, category: item.category ?? '' })) {
+    return true;
+  }
+  if (isPieceUnit(item.unit)) {
+    return true;
+  }
+
+  const foldedName = foldItalianForUnit(item.name);
+  if (!foldedName) return false;
+
+  if (PACKAGED_CONTAINER_RE.test(foldedName)) {
+    return true;
+  }
+  if (EXPLICIT_LOOSE_RE.test(foldedName)) {
+    return false;
+  }
+  if (isWeighableLooseItem(item, activeStore)) {
+    return false;
+  }
+
+  if (isItemLiquid({ name: item.name, category: item.category ?? '', unit: item.unit ?? '' })) {
+    return SINGLE_SERVE_OR_BOTTLED_DRINK_RE.test(foldedName);
+  }
+
+  if (PACKAGED_PRODUCE_RE.test(foldedName)) {
+    return true;
+  }
+
+  if (WEIGHT_BY_NATURE_RE.test(foldedName)) {
+    return false;
+  }
+
+  return true;
 }
 
 export type MealVoucherEfficiency =
@@ -1089,13 +1195,16 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
           conad: rawPkgsChunks[2] !== '-' ? sanitizePackKg(rawPkgsChunks[2]) : null,
         })
       : undefined;
+  const parsedStoreVals = parsedPackKgByStore
+    ? (['ins', 'md', 'conad'] as SupermarketId[])
+        .map((sid) => parsedPackKgByStore[sid])
+        .filter((v): v is number => v !== undefined)
+    : [];
+  const allThreeParsedSame =
+    parsedStoreVals.length === 3 && new Set(parsedStoreVals).size === 1;
   const packKg =
     !nonFood && isDefaultMeasureUnit(unit)
-      ? sanitizePackKg(kv.PACK) ??
-        parsedPackKgByStore?.ins ??
-        parsedPackKgByStore?.md ??
-        parsedPackKgByStore?.conad ??
-        null
+      ? sanitizePackKg(kv.PACK) ?? (allThreeParsedSame ? parsedStoreVals[0] : null)
       : null;
 
   return {
@@ -1143,29 +1252,25 @@ export function groceryProductToArticlePayload(
   const unitStr = (item.unit || '1 kg').trim().slice(0, 80);
   const allowPack = !item.nonFood && isDefaultMeasureUnit(unitStr);
   const cleanByStore = allowPack ? sanitizePackKgByStore(item.packKgByStore) : undefined;
+  const storeValues = cleanByStore
+    ? (['ins', 'md', 'conad'] as SupermarketId[])
+        .map((sid) => cleanByStore[sid])
+        .filter((v): v is number => v !== undefined)
+    : [];
+  const allThreeSamePack = storeValues.length === 3 && new Set(storeValues).size === 1;
   const cleanPackKg = allowPack
-    ? sanitizePackKg(item.packKg) ??
-      cleanByStore?.ins ??
-      cleanByStore?.md ??
-      cleanByStore?.conad ??
-      null
+    ? sanitizePackKg(item.packKg) ?? (allThreeSamePack ? storeValues[0] : null)
     : null;
 
   const specParts = [`INS:${ins}`, `MD:${md}`, `CONAD:${conad}`];
-  if (cleanPackKg !== null) {
+  if (cleanPackKg !== null && (!cleanByStore || allThreeSamePack)) {
     specParts.push(`PACK:${String(cleanPackKg)}`);
   }
-  if (cleanByStore) {
-    const storeValues = (['ins', 'md', 'conad'] as SupermarketId[])
-      .map((sid) => cleanByStore[sid])
-      .filter((v): v is number => v !== undefined);
-    const hasDistinctValues = new Set(storeValues).size >= 2;
-    if (hasDistinctValues) {
-      const encoded = (['ins', 'md', 'conad'] as SupermarketId[])
-        .map((sid) => (cleanByStore[sid] !== undefined ? String(cleanByStore[sid]) : '-'))
-        .join(';');
-      specParts.push(`PKGS:${encoded}`);
-    }
+  if (cleanByStore && !allThreeSamePack) {
+    const encoded = (['ins', 'md', 'conad'] as SupermarketId[])
+      .map((sid) => (cleanByStore[sid] !== undefined ? String(cleanByStore[sid]) : '-'))
+      .join(';');
+    specParts.push(`PKGS:${encoded}`);
   }
   if (item.nonFood) specParts.push('NF:1');
   if (placeToken) specParts.push(`PLACE:${placeToken}`);
@@ -1235,7 +1340,11 @@ export interface CartGroceryItem {
   nonFood?: boolean;
   buyPlace?: string;
   quantity: number;
+  pieceCount?: number;
   weighedPrice?: number;
+  listQuantity?: number;
+  listPieceCount?: number;
+  listWeighedPrice?: number;
   boughtAt: number;
 }
 
@@ -1243,6 +1352,7 @@ export interface GroceryShoppingListCloudState {
   ids: string[];
   quickItems: QuickGroceryItem[];
   quantities?: Record<string, number>;
+  pieceCounts?: Record<string, number>;
   weighedPrices?: Record<string, number>;
   cartItems?: CartGroceryItem[];
   updatedAt: number;
@@ -1313,6 +1423,40 @@ export function sanitizeCartGroceryItems(raw: unknown): CartGroceryItem[] {
       rawWeighed !== undefined && rawWeighed > 0 && rawWeighed <= 999.99
         ? rawWeighed
         : undefined;
+    const rawPieceCount =
+      typeof obj.pieceCount === 'number' && Number.isFinite(obj.pieceCount)
+        ? Math.round(obj.pieceCount)
+        : undefined;
+    const pieceCount =
+      rawPieceCount !== undefined && rawPieceCount >= 1 && rawPieceCount <= 99
+        ? rawPieceCount
+        : undefined;
+    const rawListQty =
+      typeof obj.listQuantity === 'number' &&
+      Number.isFinite(obj.listQuantity) &&
+      obj.listQuantity > 0
+        ? Math.min(99, Math.round(obj.listQuantity * 1000) / 1000)
+        : undefined;
+    const listQuantity =
+      rawListQty !== undefined && rawListQty > 0 ? rawListQty : undefined;
+    const rawListPieceCount =
+      typeof obj.listPieceCount === 'number' && Number.isFinite(obj.listPieceCount)
+        ? Math.round(obj.listPieceCount)
+        : undefined;
+    const listPieceCount =
+      rawListPieceCount !== undefined && rawListPieceCount >= 1 && rawListPieceCount <= 99
+        ? rawListPieceCount
+        : undefined;
+    const rawListWeighed =
+      typeof obj.listWeighedPrice === 'number' &&
+      Number.isFinite(obj.listWeighedPrice) &&
+      obj.listWeighedPrice > 0
+        ? Math.round(obj.listWeighedPrice * 100) / 100
+        : undefined;
+    const listWeighedPrice =
+      rawListWeighed !== undefined && rawListWeighed > 0 && rawListWeighed <= 999.99
+        ? rawListWeighed
+        : undefined;
     const boughtAt =
       typeof obj.boughtAt === 'number' && Number.isFinite(obj.boughtAt) && obj.boughtAt > 0
         ? Math.round(obj.boughtAt)
@@ -1328,7 +1472,11 @@ export function sanitizeCartGroceryItems(raw: unknown): CartGroceryItem[] {
       ...(nonFood ? { nonFood } : {}),
       ...(buyPlace ? { buyPlace } : {}),
       quantity,
+      ...(pieceCount !== undefined ? { pieceCount } : {}),
       ...(weighedPrice !== undefined ? { weighedPrice } : {}),
+      ...(listQuantity !== undefined ? { listQuantity } : {}),
+      ...(listPieceCount !== undefined ? { listPieceCount } : {}),
+      ...(listWeighedPrice !== undefined ? { listWeighedPrice } : {}),
       boughtAt,
     });
     if (out.length >= 80) break;
@@ -1345,7 +1493,20 @@ export function sanitizeGroceryQuantities(raw: unknown): Record<string, number> 
     if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
     const rounded = Math.round(rawVal * 1000) / 1000;
     if (rounded <= 0 || rounded > 99) continue;
-    if (Math.abs(rounded - 1) < 0.0005) continue;
+    out[cleanKey] = rounded;
+  }
+  return out;
+}
+
+export function sanitizeGroceryPieceCounts(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [rawKey, rawVal] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = rawKey.trim().slice(0, 80);
+    if (!cleanKey) continue;
+    if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
+    const rounded = Math.round(rawVal);
+    if (rounded < 1 || rounded > 99) continue;
     out[cleanKey] = rounded;
   }
   return out;
@@ -1522,6 +1683,7 @@ export function parseGroceryShoppingListDoc(
         ? Math.round(parsed.updatedAt)
         : 0;
     const quantities = sanitizeGroceryQuantities(parsed.quantities);
+    const pieceCounts = sanitizeGroceryPieceCounts(parsed.pieceCounts);
     const weighedPrices = sanitizeGroceryWeighedPrices(parsed.weighedPrices);
     const cartItems = sanitizeCartGroceryItems(parsed.cartItems);
     const purchaseCounts = sanitizeGroceryStatMap(parsed.purchaseCounts);
@@ -1532,6 +1694,7 @@ export function parseGroceryShoppingListDoc(
       ids: sanitizeShoppingListIds(parsed.ids),
       quickItems: sanitizeQuickGroceryItems(parsed.quickItems),
       ...(Object.keys(quantities).length > 0 ? { quantities } : {}),
+      ...(Object.keys(pieceCounts).length > 0 ? { pieceCounts } : {}),
       ...(Object.keys(weighedPrices).length > 0 ? { weighedPrices } : {}),
       ...(cartItems.length > 0 ? { cartItems } : {}),
       updatedAt,
@@ -1558,6 +1721,13 @@ export function buildGroceryShoppingListFirestorePayload(
   for (const [k, v] of Object.entries(cleanQuantitiesRaw)) {
     if (activeKeySet.has(k)) {
       quantitiesToSave[k] = v;
+    }
+  }
+  const cleanPieceCountsRaw = sanitizeGroceryPieceCounts(state.pieceCounts);
+  const pieceCountsToSave: Record<string, number> = {};
+  for (const [k, v] of Object.entries(cleanPieceCountsRaw)) {
+    if (activeKeySet.has(k)) {
+      pieceCountsToSave[k] = v;
     }
   }
   const cleanWeighedRaw = sanitizeGroceryWeighedPrices(state.weighedPrices);
@@ -1595,6 +1765,7 @@ export function buildGroceryShoppingListFirestorePayload(
       ids: idsToSave,
       quickItems: quickToSave,
       ...(Object.keys(quantitiesToSave).length > 0 ? { quantities: quantitiesToSave } : {}),
+      ...(Object.keys(pieceCountsToSave).length > 0 ? { pieceCounts: pieceCountsToSave } : {}),
       ...(Object.keys(weighedToSave).length > 0 ? { weighedPrices: weighedToSave } : {}),
       ...(cartToSave.length > 0 ? { cartItems: cartToSave } : {}),
       updatedAt,

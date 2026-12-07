@@ -60,7 +60,9 @@ export type GroceryArtKey =
   | 'olive'
   | 'legumes'
   | 'beans'
+  | 'green_beans'
   | 'chickpeas'
+  | 'lentils'
   | 'milk'
   | 'plant_milk'
   | 'eggs'
@@ -697,9 +699,11 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(porcin\w*|finferl\w*|pleurotus|cardoncell\w*)\b/, key: 'porcini' },
   { pattern: /\b(fungh\w*|champignon)\b/, key: 'mushroom' },
   { pattern: /\b(oliv[ae]|capper[io]|sottacet[io]|giardiniera)\b/, key: 'olive' },
+  { pattern: /\b(fagiolin\w*)\b/, key: 'green_beans' },
   { pattern: /\b(fagiol\w*|borlott\w*|cannellin\w*)\b/, key: 'beans' },
-  { pattern: /\b(cec[ei]|lenticchi\w*|cicerchi\w*|lupin[io])\b/, key: 'chickpeas' },
-  { pattern: /\b(pisell\w*|fagiolin\w*|fav[ae]|edamame|germogli|legum[ei])\b/, key: 'legumes' },
+  { pattern: /\b(lenticchi\w*)\b/, key: 'lentils' },
+  { pattern: /\b(cec[ei]|cicerchi\w*|lupin[io])\b/, key: 'chickpeas' },
+  { pattern: /\b(pisell\w*|fav[ae]|edamame|germogli|legum[ei])\b/, key: 'legumes' },
   { pattern: /\b(radicchi\w*|scarol[ae]|indivia)\b/, key: 'radicchio' },
   { pattern: /\b(rucol[ae]|valerian[ae]|songino)\b/, key: 'rucola' },
   {
@@ -3136,13 +3140,83 @@ function renderArtVector(
         </>
       );
 
+    case 'green_beans':
+      return (
+        <>
+          <path
+            d="M8.5 29 C13 21.5 20.5 14 29.5 8.5"
+            stroke="#15803d"
+            strokeWidth="3.6"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M11.5 31.5 C16.5 24 23.5 16.5 32.5 11"
+            stroke="#16a34a"
+            strokeWidth="3.6"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M15 32.5 C20 25.5 26.5 19 33.5 14.5"
+            stroke="#22c55e"
+            strokeWidth="3.4"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M7.5 25 C12 18.5 18 12.5 25 8"
+            stroke="#22c55e"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M12.5 29.5 C17 22.8 23.5 16 30.8 11.4"
+            stroke="#86efac"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M9.5 27 C13.5 20.5 20 14 27.5 9.5"
+            stroke="#86efac"
+            strokeWidth="1"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      );
+
     case 'chickpeas':
       return (
         <>
-          <circle cx="15" cy="18" r="5" fill="#fde68a" stroke="#d97706" strokeWidth="1" />
-          <circle cx="25" cy="18" r="5" fill="#fcd34d" stroke="#d97706" strokeWidth="1" />
-          <circle cx="20" cy="25.5" r="5.2" fill="#f59e0b" stroke="#b45309" strokeWidth="1" />
-          <path d="M18.5 22.5 L20 24.5" stroke="#b45309" strokeWidth="1.2" strokeLinecap="round" />
+          <circle cx="14.5" cy="16.5" r="5" fill="#d9ad7c" stroke="#a47148" strokeWidth="1.1" />
+          <path d="M12.5 14.5 C13.8 15.2 14.6 16.2 15 17.4" stroke="#9c6644" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+          <circle cx="25.5" cy="17" r="5" fill="#cca06e" stroke="#9c6644" strokeWidth="1.1" />
+          <path d="M23.5 15 C24.8 15.7 25.5 16.7 25.8 17.8" stroke="#8a5a36" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+          <circle cx="20" cy="25.8" r="5.3" fill="#c68f59" stroke="#8a5a36" strokeWidth="1.1" />
+          <path d="M18 23.4 C19.4 24.3 20.2 25.4 20.5 26.8" stroke="#7f4f24" strokeWidth="1.25" strokeLinecap="round" fill="none" />
+          <circle cx="18.2" cy="24.2" r="1.2" fill="#e6c39c" opacity="0.7" />
+        </>
+      );
+
+    case 'lentils':
+      return (
+        <>
+          <ellipse cx="14" cy="15.5" rx="3.1" ry="2.6" fill="#7c3f1d" stroke="#582910" strokeWidth="0.8" />
+          <ellipse cx="21" cy="14" rx="3" ry="2.5" fill="#92400e" stroke="#582910" strokeWidth="0.8" />
+          <ellipse cx="27" cy="16.5" rx="3.1" ry="2.6" fill="#6d3518" stroke="#4a200b" strokeWidth="0.8" />
+          <ellipse cx="11.5" cy="21.5" rx="3.1" ry="2.6" fill="#8b4513" stroke="#582910" strokeWidth="0.8" />
+          <ellipse cx="18" cy="20.5" rx="3.2" ry="2.7" fill="#78350f" stroke="#4a200b" strokeWidth="0.8" />
+          <ellipse cx="24.5" cy="21.5" rx="3.1" ry="2.6" fill="#a15826" stroke="#6d3518" strokeWidth="0.8" />
+          <ellipse cx="29.5" cy="22.5" rx="2.8" ry="2.4" fill="#7c3f1d" stroke="#4a200b" strokeWidth="0.8" />
+          <ellipse cx="14.5" cy="27" rx="3.1" ry="2.6" fill="#6d3518" stroke="#4a200b" strokeWidth="0.8" />
+          <ellipse cx="21" cy="27" rx="3.2" ry="2.7" fill="#92400e" stroke="#582910" strokeWidth="0.8" />
+          <ellipse cx="26.5" cy="27.5" rx="3" ry="2.5" fill="#78350f" stroke="#4a200b" strokeWidth="0.8" />
+          <circle cx="17.2" cy="19.8" r="0.8" fill="#b46936" opacity="0.8" />
+          <circle cx="20.2" cy="26.2" r="0.8" fill="#b46936" opacity="0.8" />
+          <circle cx="23.8" cy="20.7" r="0.8" fill="#c27c48" opacity="0.8" />
         </>
       );
 
