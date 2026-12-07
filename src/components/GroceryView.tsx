@@ -907,6 +907,10 @@ export function GroceryView({
   const priceMd = activeModalPrices.md;
   const priceConad = activeModalPrices.conad;
   const [inShoppingList, setInShoppingList] = useState(true);
+  const [listQtyInput, setListQtyInput] = useState('1');
+  const [listLooseWeightInput, setListLooseWeightInput] = useState('');
+  const [listLoosePiecesInput, setListLoosePiecesInput] = useState('');
+  const [listLoosePriceInput, setListLoosePriceInput] = useState('');
   const [nonFood, setNonFood] = useState(false);
   const [nonFoodManuallyPicked, setNonFoodManuallyPicked] = useState(false);
   const [buyPlace, setBuyPlace] = useState('');
@@ -1705,6 +1709,10 @@ export function GroceryView({
     setAutoMeasureStores({ ins: false, md: false, conad: false });
     setAutoPieceStores({ ins: false, md: false, conad: false });
     setInShoppingList(true);
+    setListQtyInput('1');
+    setListLooseWeightInput('');
+    setListLoosePiecesInput('');
+    setListLoosePriceInput('');
     setNonFood(false);
     setNonFoodManuallyPicked(false);
     setBuyPlace('');
@@ -1748,6 +1756,19 @@ export function GroceryView({
       }
 
       if (formFocusTarget === 'price') {
+        if (nonFood) {
+          const targetEl = pricePlaceInputRef.current;
+          if (targetEl) {
+            try {
+              targetEl.focus({ preventScroll: true });
+              targetEl.select();
+              targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            } catch {
+              // ignore
+            }
+          }
+          return;
+        }
         const candidates: Array<{ store: SupermarketId; empty: boolean; ref: React.RefObject<HTMLInputElement | null> }> = [
           { store: 'ins', empty: !priceIns.trim(), ref: priceInsInputRef },
           { store: 'md', empty: !priceMd.trim(), ref: priceMdInputRef },
@@ -1759,9 +1780,7 @@ export function GroceryView({
             : undefined;
         const targetRef =
           preferred?.ref.current ||
-          (nonFood && !pricePlace.trim() ? pricePlaceInputRef.current : null) ||
           candidates.find((c) => c.empty)?.ref.current ||
-          (nonFood ? pricePlaceInputRef.current : null) ||
           priceInsInputRef.current;
         if (targetRef) {
           try {
@@ -1988,6 +2007,12 @@ export function GroceryView({
       setBuyPlace(quickSource.buyPlace === 'Dove capita' ? '' : quickSource.buyPlace || '');
       setUnit('al pezzo');
     }
+    if (quickId) {
+      const quickWeighed = localListRef.current.weighedPrices?.[quickId];
+      if (quickWeighed !== undefined && quickWeighed > 0) {
+        setListLoosePriceInput(quickWeighed.toFixed(2));
+      }
+    }
     setFormFocusTarget(isNonFoodTarget ? 'place' : 'price');
     setFormPlayEnterAnim(true);
     setShowForm(true);
@@ -2068,6 +2093,29 @@ export function GroceryView({
       });
     }
     setInShoppingList(item.inShoppingList);
+    const existingListQty = localListRef.current.quantities?.[item.id];
+    const existingListPieceCount = localListRef.current.pieceCounts?.[item.id];
+    const existingListWeighed = localListRef.current.weighedPrices?.[item.id];
+    setListQtyInput(
+      existingListQty !== undefined && existingListQty > 0
+        ? String(Math.round(existingListQty * 1000) / 1000)
+        : '1'
+    );
+    setListLooseWeightInput(
+      existingListQty !== undefined && existingListQty > 0
+        ? formatWeightInputFromKg(existingListQty, itemIsLiquid)
+        : ''
+    );
+    setListLoosePiecesInput(
+      existingListPieceCount !== undefined && existingListPieceCount >= 1
+        ? String(existingListPieceCount)
+        : ''
+    );
+    setListLoosePriceInput(
+      existingListWeighed !== undefined && existingListWeighed > 0
+        ? existingListWeighed.toFixed(2)
+        : ''
+    );
     setNonFood(defaultNonFood);
     setNonFoodManuallyPicked(Boolean(item.nonFood));
     const existingPlacePrices = getGroceryPlacePrices(item);
@@ -2088,12 +2136,22 @@ export function GroceryView({
       initialCustomPlaces.push(clean);
     }
     setCustomArticlePlaces(initialCustomPlaces);
-    const hasNamedSinglePlace = Boolean(item.buyPlace && item.buyPlace !== 'Dove capita');
+    const cleanedItemBuyPlace =
+      item.buyPlace && item.buyPlace.trim().toLowerCase() !== 'dove capita'
+        ? item.buyPlace.trim()
+        : '';
+    const hasNamedSinglePlace = Boolean(cleanedItemBuyPlace) || existingPlacePrices.length > 0;
     if (existingPlacePrices.length > 0) {
-      setBuyPlace('');
-      setPricePlace('');
+      const matchedEntry =
+        (cleanedItemBuyPlace
+          ? existingPlacePrices.find(
+              (p) => p.place.toLowerCase() === cleanedItemBuyPlace.toLowerCase()
+            )
+          : undefined) ?? existingPlacePrices[0];
+      setBuyPlace(matchedEntry.place);
+      setPricePlace(matchedEntry.price.toFixed(2));
     } else {
-      setBuyPlace(item.buyPlace === 'Dove capita' ? '' : item.buyPlace || '');
+      setBuyPlace(cleanedItemBuyPlace);
       setPricePlace(
         item.pricePlace !== null && item.pricePlace !== undefined
           ? item.pricePlace.toFixed(2)
@@ -2108,9 +2166,7 @@ export function GroceryView({
       photoInputRef.current.value = '';
     }
     if (defaultNonFood) {
-      const focusPriceDirectly =
-        Boolean(options?.focusMissingPrice) && existingPlacePrices.length === 0 && hasNamedSinglePlace;
-      setFormFocusTarget(focusPriceDirectly ? 'price' : 'place');
+      setFormFocusTarget(hasNamedSinglePlace ? 'price' : 'place');
     } else {
       setFormFocusTarget(options?.focusMissingPrice ? 'price' : 'notes');
     }
@@ -2435,6 +2491,74 @@ export function GroceryView({
         photoDataUrl: photoDataUrl || undefined,
       };
 
+      const parsedListWeight = isLooseTarget
+        ? parseSmartMeasureToBaseUnit(listLooseWeightInput)
+        : null;
+      const parsedListPieceCount = isLooseTarget
+        ? (() => {
+            const clean = listLoosePiecesInput.trim().replace(/[^0-9]/g, '');
+            if (!clean) return null;
+            const n = Number.parseInt(clean, 10);
+            return Number.isFinite(n) && n >= 1 ? Math.min(99, n) : null;
+          })()
+        : null;
+      const parsedListWeighedRaw = isLooseTarget
+        ? parseOptionalPrice(listLoosePriceInput)
+        : null;
+      const parsedListWeighedPrice =
+        parsedListWeighedRaw !== null && parsedListWeighedRaw > 0
+          ? Math.min(999.99, Math.round(parsedListWeighedRaw * 100) / 100)
+          : null;
+      const parsedNormalQty = !isLooseTarget
+        ? (() => {
+            const clean = listQtyInput.trim().replace(',', '.').replace(/[^0-9.]/g, '');
+            if (!clean) return 1;
+            const num = Number.parseFloat(clean);
+            if (!Number.isFinite(num) || num <= 0) return 1;
+            return Math.min(99, Math.round(num * 1000) / 1000);
+          })()
+        : null;
+
+      const applyListQtyForId = (
+        targetId: string,
+        prevQuantities: Record<string, number> | undefined,
+        prevPieceCounts: Record<string, number> | undefined,
+        prevWeighed: Record<string, number> | undefined,
+        dropQuickId?: string | null
+      ) => {
+        const nextQuantities = { ...(prevQuantities || {}) };
+        const nextPieceCounts = { ...(prevPieceCounts || {}) };
+        const nextWeighed = { ...(prevWeighed || {}) };
+        delete nextQuantities[targetId];
+        delete nextPieceCounts[targetId];
+        delete nextWeighed[targetId];
+        if (dropQuickId) {
+          delete nextQuantities[dropQuickId];
+          delete nextPieceCounts[dropQuickId];
+          delete nextWeighed[dropQuickId];
+        }
+
+        if (inShoppingList) {
+          if (isLooseTarget) {
+            if (parsedListWeighedPrice !== null) {
+              nextWeighed[targetId] = parsedListWeighedPrice;
+            } else if (parsedListPieceCount !== null) {
+              nextPieceCounts[targetId] = parsedListPieceCount;
+            } else if (parsedListWeight !== null && parsedListWeight > 0) {
+              nextQuantities[targetId] = parsedListWeight;
+            }
+          } else if (parsedNormalQty !== null && Math.abs(parsedNormalQty - 1) >= 0.0005) {
+            nextQuantities[targetId] = parsedNormalQty;
+          }
+        }
+
+        return {
+          quantities: nextQuantities,
+          pieceCounts: nextPieceCounts,
+          weighedPrices: nextWeighed,
+        };
+      };
+
       if (editingId) {
         const prevRaw = products.find((p) => p.id === editingId);
         const catalogChanged =
@@ -2459,46 +2583,68 @@ export function GroceryView({
         }
 
         const wasLocallyInList = localIdsSet.has(editingId);
-        if (inShoppingList !== wasLocallyInList) {
-          const prevQty = localListRef.current.quantities?.[editingId];
-          const prevPieceCount = localListRef.current.pieceCounts?.[editingId];
-          if (inShoppingList) {
-            recordLocalEvent('added', [nextCatalogPayload.name]);
-            removeFromRecentRemoved((r) => r.productId !== editingId);
-          } else {
-            recordLocalEvent('removed', [nextCatalogPayload.name]);
-            pushRemovedEntries(`${nextCatalogPayload.name} tolto dalla lista`, [
-              {
-                entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                kind: 'catalog',
-                productId: editingId,
-                ...(prevQty !== undefined && prevQty > 0 ? { quantity: prevQty } : {}),
-                ...(prevPieceCount !== undefined && prevPieceCount >= 1
-                  ? { pieceCount: prevPieceCount }
-                  : {}),
-                name: nextCatalogPayload.name,
-                category: nextCatalogPayload.category,
-                removedAt: Date.now(),
-              },
-            ]);
+        const prevQty = localListRef.current.quantities?.[editingId];
+        const prevPieceCount = localListRef.current.pieceCounts?.[editingId];
+        const prevWeighed = localListRef.current.weighedPrices?.[editingId];
+        const previewMeta = applyListQtyForId(
+          editingId,
+          localListRef.current.quantities,
+          localListRef.current.pieceCounts,
+          localListRef.current.weighedPrices
+        );
+        const listMetaChanged =
+          previewMeta.quantities[editingId] !== prevQty ||
+          previewMeta.pieceCounts[editingId] !== prevPieceCount ||
+          previewMeta.weighedPrices[editingId] !== prevWeighed;
+
+        if (inShoppingList !== wasLocallyInList || listMetaChanged) {
+          if (inShoppingList !== wasLocallyInList) {
+            if (inShoppingList) {
+              recordLocalEvent('added', [nextCatalogPayload.name]);
+              removeFromRecentRemoved((r) => r.productId !== editingId);
+            } else {
+              recordLocalEvent('removed', [nextCatalogPayload.name]);
+              pushRemovedEntries(`${nextCatalogPayload.name} tolto dalla lista`, [
+                {
+                  entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  kind: 'catalog',
+                  productId: editingId,
+                  ...(prevQty !== undefined && prevQty > 0 ? { quantity: prevQty } : {}),
+                  ...(prevPieceCount !== undefined && prevPieceCount >= 1
+                    ? { pieceCount: prevPieceCount }
+                    : {}),
+                  ...(prevWeighed !== undefined && prevWeighed > 0
+                    ? { weighedPrice: prevWeighed }
+                    : {}),
+                  name: nextCatalogPayload.name,
+                  category: nextCatalogPayload.category,
+                  removedAt: Date.now(),
+                },
+              ]);
+            }
           }
           updateLocalList((prev) => {
-            const stats = !inShoppingList
-              ? incrementBoughtStats(prev, [editingId])
-              : undefined;
-            const nextQuantities = { ...(prev.quantities || {}) };
-            const nextPieceCounts = { ...(prev.pieceCounts || {}) };
-            if (!inShoppingList) {
-              delete nextQuantities[editingId];
-              delete nextPieceCounts[editingId];
-            }
+            const stats =
+              inShoppingList !== wasLocallyInList && !inShoppingList
+                ? incrementBoughtStats(prev, [editingId])
+                : undefined;
+            const updatedMeta = applyListQtyForId(
+              editingId,
+              prev.quantities,
+              prev.pieceCounts,
+              prev.weighedPrices
+            );
             return {
-              ids: inShoppingList
-                ? [...prev.ids, editingId]
-                : prev.ids.filter((id) => id !== editingId),
+              ids:
+                inShoppingList !== wasLocallyInList
+                  ? inShoppingList
+                    ? [...prev.ids, editingId]
+                    : prev.ids.filter((id) => id !== editingId)
+                  : prev.ids,
               quickItems: prev.quickItems,
-              quantities: nextQuantities,
-              pieceCounts: nextPieceCounts,
+              quantities: updatedMeta.quantities,
+              pieceCounts: updatedMeta.pieceCounts,
+              weighedPrices: updatedMeta.weighedPrices,
               ...stats,
               ...incrementTouchedStats(prev, [editingId]),
             };
@@ -2511,18 +2657,35 @@ export function GroceryView({
             sessionAddedIdsRef.current.add(newId);
             recordLocalEvent('added', [nextCatalogPayload.name]);
           }
-          updateLocalList((prev) => ({
-            ids: inShoppingList ? [...prev.ids, newId] : prev.ids,
-            quickItems: promotingQuickId
-              ? prev.quickItems.filter((q) => q.id !== promotingQuickId)
-              : prev.quickItems,
-            ...(inShoppingList ? incrementTouchedStats(prev, [newId]) : {}),
-          }));
+          updateLocalList((prev) => {
+            const updatedMeta = applyListQtyForId(
+              newId,
+              prev.quantities,
+              prev.pieceCounts,
+              prev.weighedPrices,
+              promotingQuickId
+            );
+            return {
+              ids: inShoppingList ? [...prev.ids, newId] : prev.ids,
+              quickItems: promotingQuickId
+                ? prev.quickItems.filter((q) => q.id !== promotingQuickId)
+                : prev.quickItems,
+              quantities: updatedMeta.quantities,
+              pieceCounts: updatedMeta.pieceCounts,
+              weighedPrices: updatedMeta.weighedPrices,
+              ...(inShoppingList ? incrementTouchedStats(prev, [newId]) : {}),
+            };
+          });
         } else if (promotingQuickId) {
-          updateLocalList((prev) => ({
-            ids: prev.ids,
-            quickItems: prev.quickItems.filter((q) => q.id !== promotingQuickId),
-          }));
+          updateLocalList((prev) => {
+            const nextWeighed = { ...(prev.weighedPrices || {}) };
+            delete nextWeighed[promotingQuickId];
+            return {
+              ids: prev.ids,
+              quickItems: prev.quickItems.filter((q) => q.id !== promotingQuickId),
+              weighedPrices: nextWeighed,
+            };
+          });
         }
       }
       triggerHaptic('success');
@@ -6672,6 +6835,148 @@ export function GroceryView({
 
       {/* ==================== BOTTOM SHEET / MODAL: AGGIUNGI O MODIFICA PRODOTTO ==================== */}
       {showForm && !readOnly && (() => {
+        const modalEffectiveCategory = categoryManuallyPicked
+          ? category.trim() || inferGroceryCategory(name) || 'Casa & Altro'
+          : inferGroceryCategory(name) || category.trim() || 'Casa & Altro';
+        const modalIsLiquid =
+          !nonFood && (isLiquidGroceryProduct(name, modalEffectiveCategory) || isLiquidUnit(unit));
+        const modalRawPacks = sanitizePackKgByStore({
+          ins: parseSmartMeasureToBaseUnit(packGramsByStore.ins),
+          md: parseSmartMeasureToBaseUnit(packGramsByStore.md),
+          conad: parseSmartMeasureToBaseUnit(packGramsByStore.conad),
+        });
+        const isModalLooseWeighable =
+          !nonFood &&
+          name.trim().length > 0 &&
+          isWeighableLooseItem({
+            name,
+            category: modalEffectiveCategory,
+            unit,
+            nonFood,
+            packKgByStore: modalRawPacks,
+          });
+        const modalMeasureUnit = modalIsLiquid ? 'L' : 'kg';
+        const modalSubUnit = modalIsLiquid ? 'ml' : 'g';
+
+        const modalStoreSnapshots = (['ins', 'md', 'conad'] as SupermarketId[]).map((sid) => {
+          const m = parseOptionalPrice(measurePrices[sid]);
+          const p = parseOptionalPrice(piecePrices[sid]);
+          const kg = modalRawPacks?.[sid] ?? null;
+          const effectivePiece =
+            p ?? (m !== null && kg !== null && kg > 0 ? Math.round(m * kg * 100) / 100 : null);
+          const compareVal = isPieceUnit(unit) ? p : (m ?? p);
+          return { sid, label: SUPERMARKET_META[sid].label, m, p, kg, effectivePiece, compareVal };
+        });
+
+        let bestSummaryLabel: string | null = null;
+        let bestUnitSummaryPrice: string | null = null;
+        let bestPackSummaryLabel: string | null = null;
+        let bestEstimateUnitPrice: number | null = null;
+        let bestEstimateIsMeasure = false;
+
+        if (!nonFood) {
+          const validCompare = modalStoreSnapshots.filter(
+            (s): s is typeof s & { compareVal: number } =>
+              s.compareVal !== null && s.compareVal > 0
+          );
+          if (validCompare.length > 0) {
+            const minVal = Math.min(...validCompare.map((s) => s.compareVal));
+            const winners = validCompare.filter((s) => s.compareVal === minVal);
+            bestSummaryLabel = winners.map((w) => w.label).join(' · ');
+            const firstWinner = winners[0];
+            if (isModalLooseWeighable || (!isPieceUnit(unit) && firstWinner.effectivePiece === null && firstWinner.m !== null)) {
+              const kgPrice = firstWinner.m ?? firstWinner.compareVal;
+              bestUnitSummaryPrice = `${formatPriceEur(kgPrice)}/${modalMeasureUnit}`;
+              bestEstimateUnitPrice = kgPrice;
+              bestEstimateIsMeasure = true;
+            } else if (firstWinner.effectivePiece !== null) {
+              bestUnitSummaryPrice = formatPriceEur(firstWinner.effectivePiece);
+              bestEstimateUnitPrice = firstWinner.effectivePiece;
+              if (firstWinner.kg !== null) {
+                bestPackSummaryLabel = formatPackWeightLabel(firstWinner.kg, modalIsLiquid);
+              } else if (firstWinner.m !== null) {
+                bestPackSummaryLabel = `${formatPriceEur(firstWinner.m)}/${modalMeasureUnit}`;
+              }
+            } else {
+              bestUnitSummaryPrice = formatPriceEur(firstWinner.compareVal);
+              bestEstimateUnitPrice = firstWinner.compareVal;
+            }
+          }
+        } else {
+          const activePlaceName = buyPlace.trim();
+          const pendingPlaceVal = parseOptionalPrice(pricePlace);
+          const placeEntries = [
+            ...placePricesList,
+            ...(activePlaceName && pendingPlaceVal !== null && pendingPlaceVal > 0
+              ? [{ place: activePlaceName, price: pendingPlaceVal }]
+              : []),
+          ].filter((e) => e.price > 0);
+          if (placeEntries.length > 0) {
+            const sortedPlaces = [...placeEntries].sort((a, b) => a.price - b.price);
+            bestSummaryLabel = sortedPlaces[0].place;
+            bestUnitSummaryPrice = formatPriceEur(sortedPlaces[0].price);
+            bestEstimateUnitPrice = sortedPlaces[0].price;
+          } else if (activePlaceName) {
+            bestSummaryLabel = activePlaceName;
+          } else {
+            const validCompare = modalStoreSnapshots.filter(
+              (s): s is typeof s & { compareVal: number } =>
+                s.compareVal !== null && s.compareVal > 0
+            );
+            if (validCompare.length > 0) {
+              const minVal = Math.min(...validCompare.map((s) => s.compareVal));
+              const winners = validCompare.filter((s) => s.compareVal === minVal);
+              bestSummaryLabel = winners.map((w) => w.label).join(' · ');
+              bestUnitSummaryPrice = formatPriceEur(minVal);
+              bestEstimateUnitPrice = minVal;
+            }
+          }
+        }
+
+        const parsedNormalModalQty = (() => {
+          const clean = listQtyInput.trim().replace(',', '.').replace(/[^0-9.]/g, '');
+          if (!clean) return 1;
+          const num = Number.parseFloat(clean);
+          return Number.isFinite(num) && num > 0 ? Math.min(99, Math.round(num * 1000) / 1000) : 1;
+        })();
+        const parsedLooseModalWeight = parseSmartMeasureToBaseUnit(listLooseWeightInput);
+        const parsedLooseModalPieces = (() => {
+          const clean = listLoosePiecesInput.trim().replace(/[^0-9]/g, '');
+          if (!clean) return null;
+          const n = Number.parseInt(clean, 10);
+          return Number.isFinite(n) && n >= 1 ? Math.min(99, n) : null;
+        })();
+        const parsedLooseModalWeighed = parseOptionalPrice(listLoosePriceInput);
+        const activeListEstimateText = (() => {
+          if (!inShoppingList) return null;
+          if (isModalLooseWeighable) {
+            if (parsedLooseModalWeighed !== null && parsedLooseModalWeighed > 0) {
+              return `Bilancia: ${formatPriceEur(parsedLooseModalWeighed)}`;
+            }
+            if (
+              parsedLooseModalWeight !== null &&
+              parsedLooseModalWeight > 0 &&
+              bestEstimateUnitPrice !== null &&
+              bestEstimateIsMeasure
+            ) {
+              const est = Math.round(parsedLooseModalWeight * bestEstimateUnitPrice * 100) / 100;
+              return `Stima: ~${formatPriceEur(est)}${bestSummaryLabel ? ` (${bestSummaryLabel})` : ''}`;
+            }
+            return null;
+          }
+          if (bestEstimateUnitPrice !== null && !bestEstimateIsMeasure) {
+            const tot = Math.round(parsedNormalModalQty * bestEstimateUnitPrice * 100) / 100;
+            return parsedNormalModalQty !== 1
+              ? `Totale: ${formatPriceEur(tot)}${bestSummaryLabel ? ` (${bestSummaryLabel})` : ''}`
+              : `${formatPriceEur(tot)}${bestSummaryLabel ? ` (${bestSummaryLabel})` : ''}`;
+          }
+          return null;
+        })();
+
+        const looseQuickChips = modalIsLiquid
+          ? ['250 ml', '500 ml', '1 L', '1.5 L', '2 L']
+          : ['250 g', '500 g', '1 kg', '1.5 kg', '2 kg'];
+
         const formModalNode = (
         <div
           onPointerDown={(e) => {
@@ -6744,6 +7049,65 @@ export function GroceryView({
                 </div>
               )}
 
+              {(bestSummaryLabel || bestUnitSummaryPrice || photoDataUrl) && (
+                <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/85 dark:bg-slate-950/75 px-3 py-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <GroceryProductArt
+                      name={name || 'Prodotto'}
+                      category={modalEffectiveCategory}
+                      notes={notes}
+                      className="w-9 h-9 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-bold text-slate-900 dark:text-slate-100">
+                        {bestSummaryLabel && (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
+                            <Store className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{bestSummaryLabel}</span>
+                          </span>
+                        )}
+                        {bestUnitSummaryPrice && (
+                          <span className="font-mono tabular-nums text-slate-800 dark:text-slate-100">
+                            {bestUnitSummaryPrice}
+                          </span>
+                        )}
+                        {bestPackSummaryLabel && (
+                          <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                            · {bestPackSummaryLabel}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                        {modalEffectiveCategory}
+                        {notes.trim() ? ` · ${notes.trim()}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  {photoDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPhotoPreviewTarget({
+                          name: name.trim() || 'Prodotto',
+                          category: modalEffectiveCategory,
+                          photoDataUrl,
+                          subtitle: 'Foto prodotto',
+                        })
+                      }
+                      aria-label="Ingrandisci foto prodotto"
+                      className="w-9 h-9 rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 active:scale-95"
+                    >
+                      <img
+                        src={photoDataUrl}
+                        alt=""
+                        draggable={false}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-3">
                 <label className="block space-y-1">
                   <span className="text-slate-600 dark:text-slate-400 font-medium">
@@ -6791,16 +7155,212 @@ export function GroceryView({
                   )}
                 </label>
 
+                {inShoppingList && (
+                  <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/25 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-emerald-900 dark:text-emerald-100">
+                        {isModalLooseWeighable ? (
+                          <Scale className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        ) : (
+                          <ShoppingBasket className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        )}
+                        <span>
+                          {isModalLooseWeighable
+                            ? modalIsLiquid
+                              ? 'Quanti litri per questa spesa'
+                              : 'Quanti kili per questa spesa'
+                            : 'Quantità per questa spesa'}
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {activeListEstimateText && (
+                          <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
+                            {activeListEstimateText}
+                          </span>
+                        )}
+                        {isModalLooseWeighable &&
+                          (listLooseWeightInput.trim() ||
+                            listLoosePiecesInput.trim() ||
+                            listLoosePriceInput.trim()) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setListLooseWeightInput('');
+                                setListLoosePiecesInput('');
+                                setListLoosePriceInput('');
+                              }}
+                              className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                            >
+                              Azzera
+                            </button>
+                          )}
+                      </div>
+                    </div>
+
+                    {isModalLooseWeighable ? (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap gap-1.5">
+                          {looseQuickChips.map((chip) => {
+                            const chipKg = parseSmartMeasureToBaseUnit(chip);
+                            const active =
+                              chipKg !== null &&
+                              parsedLooseModalWeight !== null &&
+                              Math.abs(chipKg - parsedLooseModalWeight) < 0.005 &&
+                              !listLoosePiecesInput.trim() &&
+                              !listLoosePriceInput.trim();
+                            return (
+                              <button
+                                key={chip}
+                                type="button"
+                                onClick={() => {
+                                  triggerHaptic('selection');
+                                  setListLooseWeightInput(chip);
+                                  setListLoosePiecesInput('');
+                                  setListLoosePriceInput('');
+                                }}
+                                className={`min-h-[30px] px-2.5 py-1 rounded-xl border text-[11px] font-mono tabular-nums font-semibold active:scale-95 transition-colors ${
+                                  active
+                                    ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-400 dark:text-slate-950 dark:border-emerald-400'
+                                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-emerald-200/90 dark:border-emerald-500/35 hover:border-emerald-400'
+                                }`}
+                              >
+                                {chip}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <label className="space-y-1">
+                            <span className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
+                              {modalIsLiquid ? 'Volume (ml / L)' : 'Peso (g / kg)'}
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="text"
+                              placeholder={`es. 500${modalSubUnit} / 1.5 ${modalMeasureUnit}`}
+                              value={listLooseWeightInput}
+                              onChange={(e) => {
+                                setListLooseWeightInput(e.target.value);
+                                if (e.target.value.trim()) {
+                                  setListLoosePiecesInput('');
+                                  setListLoosePriceInput('');
+                                }
+                              }}
+                              className="w-full min-h-[40px] sm:min-h-[34px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-emerald-300/80 dark:border-emerald-500/40 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
+                              Pezzi (pz)
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              placeholder="es. 3"
+                              value={listLoosePiecesInput}
+                              onChange={(e) => {
+                                setListLoosePiecesInput(e.target.value);
+                                if (e.target.value.trim()) {
+                                  setListLooseWeightInput('');
+                                  setListLoosePriceInput('');
+                                }
+                              }}
+                              className="w-full min-h-[40px] sm:min-h-[34px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
+                              Bilancia (€)
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              placeholder="es. 2,40"
+                              value={listLoosePriceInput}
+                              onBlur={() => {
+                                const normalized = normalizeLeadingZeroPriceText(listLoosePriceInput);
+                                if (
+                                  normalized &&
+                                  normalized !== listLoosePriceInput.trim() &&
+                                  /^0\.\d+$/.test(normalized)
+                                ) {
+                                  setListLoosePriceInput(normalized);
+                                }
+                              }}
+                              onChange={(e) => {
+                                setListLoosePriceInput(e.target.value);
+                                if (e.target.value.trim()) {
+                                  setListLooseWeightInput('');
+                                  setListLoosePiecesInput('');
+                                }
+                              }}
+                              className="w-full min-h-[40px] sm:min-h-[34px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                            />
+                          </label>
+                        </div>
+                        {parsedLooseModalPieces !== null && (
+                          <p className="text-[10.5px] text-emerald-800/80 dark:text-emerald-200/80">
+                            Selezionati {parsedLooseModalPieces}{' '}
+                            {parsedLooseModalPieces === 1 ? 'pezzo' : 'pezzi'}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="inline-flex items-center rounded-xl border border-emerald-300/80 dark:border-emerald-500/40 bg-white dark:bg-slate-900 p-0.5">
+                          <button
+                            type="button"
+                            disabled={parsedNormalModalQty <= 1}
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              setListQtyInput(String(Math.max(1, parsedNormalModalQty - 1)));
+                            }}
+                            aria-label="Diminuisci quantità"
+                            className="w-10 h-9 inline-flex items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 disabled:opacity-30 active:scale-95"
+                          >
+                            <Minus className="w-4 h-4" />
+                          </button>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            aria-label="Quantità pezzi"
+                            value={listQtyInput}
+                            onChange={(e) => setListQtyInput(e.target.value)}
+                            onBlur={() => {
+                              setListQtyInput(String(parsedNormalModalQty));
+                            }}
+                            className="w-14 h-9 text-center text-base sm:text-sm font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              setListQtyInput(String(Math.min(99, parsedNormalModalQty + 1)));
+                            }}
+                            aria-label="Aumenta quantità"
+                            className="w-10 h-9 inline-flex items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 active:scale-95"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <span className="text-[11px] font-medium text-emerald-800/85 dark:text-emerald-200/85">
+                          {parsedNormalModalQty === 1 ? '1 pezzo / conf.' : `${parsedNormalModalQty} pezzi / conf.`}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <label className="block space-y-1">
                   <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Quantità, descrizione
+                    Note (marca, formato, dettagli...)
                   </span>
                   <input
                     ref={notesInputRef}
                     type="text"
                     autoFocus={Boolean(editingId) && formFocusTarget === 'notes'}
                     maxLength={240}
-                    placeholder="Es. 2 confezioni, 500 g, marca Granarolo..."
+                    placeholder="Es. marca Granarolo, senza lattosio..."
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
@@ -7159,6 +7719,14 @@ export function GroceryView({
                                 value={pricePlace}
                                 onChange={(e) => setPricePlace(e.target.value)}
                                 onBlur={() => {
+                                  const normalized = normalizeLeadingZeroPriceText(pricePlace);
+                                  if (
+                                    normalized &&
+                                    normalized !== pricePlace.trim() &&
+                                    /^0\.\d+$/.test(normalized)
+                                  ) {
+                                    setPricePlace(normalized);
+                                  }
                                   if (activeHasSavedPrice) {
                                     commitPendingPlacePrice();
                                   }
@@ -7366,25 +7934,6 @@ export function GroceryView({
                         .map((e) => e.sid)
                     : []
                 );
-
-                const modalEffectiveCategory = categoryManuallyPicked
-                  ? category.trim() || inferGroceryCategory(name) || 'Casa & Altro'
-                  : inferGroceryCategory(name) || category.trim() || 'Casa & Altro';
-                const modalRawPacks = sanitizePackKgByStore({
-                  ins: parseSmartMeasureToBaseUnit(packGramsByStore.ins),
-                  md: parseSmartMeasureToBaseUnit(packGramsByStore.md),
-                  conad: parseSmartMeasureToBaseUnit(packGramsByStore.conad),
-                });
-                const isModalLooseWeighable =
-                  !nonFood &&
-                  name.trim().length > 0 &&
-                  isWeighableLooseItem({
-                    name,
-                    category: modalEffectiveCategory,
-                    unit,
-                    nonFood,
-                    packKgByStore: modalRawPacks,
-                  });
 
                 return (
                   <div className="space-y-3">
