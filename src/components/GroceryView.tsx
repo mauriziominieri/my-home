@@ -5,17 +5,21 @@ import {
   Award,
   Bell,
   BellRing,
+  Calculator,
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   CloudUpload,
   Copy,
   Euro,
   ExternalLink,
   History,
+  Minus,
   Pencil,
   Plus,
   RotateCcw,
+  Scale,
   Search,
   Send,
   ShoppingBasket,
@@ -23,6 +27,7 @@ import {
   Smartphone,
   Sparkles,
   Store,
+  Ticket,
   Trash2,
   TrendingDown,
   UserPlus,
@@ -32,14 +37,38 @@ import {
 } from 'lucide-react';
 import { GroceryPlacePrice, GroceryProduct, SupermarketId } from '../types/home';
 import {
+  calculateMealVoucherBreakdown,
+  CartGroceryItem,
+  formatCustomUnit,
+  formatPackWeightLabel,
+  getEffectiveCheckoutUnitPrice,
   getGroceryPlacePrices,
+  getStorePackKg,
   GROCERY_CATEGORIES,
   GroceryShoppingListCloudState,
+  hasExplicitCheckoutPackPrice,
+  isCartLineCheckoutPriceUnknown,
+  isDefaultKgUnit,
+  isDefaultMeasureUnit,
+  isItemLiquid,
+  isLiquidGroceryProduct,
+  isLiquidUnit,
+  isNonFoodGroceryItem,
+  isPieceUnit,
+  isWeighableLooseItem,
+  MEAL_VOUCHER_MAX_COUNT,
+  MEAL_VOUCHER_VALUE_EUR,
+  MealVoucherBreakdown,
   mergeGroceryStatMaps,
   normalizeGroceryCategory,
   QuickGroceryItem,
+  sanitizeCartGroceryItems,
   sanitizeGroceryPlacePrices,
+  sanitizeGroceryQuantities,
   sanitizeGroceryStatMap,
+  sanitizeGroceryWeighedPrices,
+  sanitizePackKg,
+  sanitizePackKgByStore,
   sanitizeQuickGroceryItems,
   sanitizeShoppingListIds,
   SpesaCloudEvent,
@@ -50,6 +79,7 @@ import {
   formatGroceryProductName,
   inferGroceryCategory,
   inferNonFoodDefaults,
+  isExplicitNonFoodName,
   runSmartGrocerySearch,
   SmartSuggestionItem,
 } from '../utils/grocerySmartSearch';
@@ -83,11 +113,18 @@ import { GroceryProductArt } from './GroceryProductArt';
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
 
+export type GroceryWeighTarget =
+  | { kind: 'catalog'; item: GroceryProduct }
+  | { kind: 'quick'; quickItem: QuickGroceryItem }
+  | { kind: 'cart'; cartItem: CartGroceryItem; catalogProduct?: GroceryProduct };
+
 export interface RecentRemovedGroceryEntry {
   entryId: string;
   kind: 'catalog' | 'quick';
   productId?: string;
   quickItem?: QuickGroceryItem;
+  quantity?: number;
+  weighedPrice?: number;
   name: string;
   category: string;
   removedAt: number;
@@ -151,6 +188,8 @@ interface GroceryViewProps {
   onDeleteProduct: (id: string) => Promise<void>;
   onSyncShoppingList?: (state: GroceryShoppingListCloudState) => Promise<void>;
   onShoppingListActivity?: () => void;
+  mealVoucherValueEur?: number;
+  mealVoucherSourceLabel?: string | null;
 }
 
 const GROCERY_LOCAL_LIST_STORAGE_KEY = 'myhome_grocery_list_v1';
@@ -168,6 +207,9 @@ function readLocalShoppingList(): LocalShoppingListStorage {
     return {
       ids: [],
       quickItems: [],
+      quantities: {},
+      weighedPrices: {},
+      cartItems: [],
       updatedAt: 0,
       seededFromLegacy: false,
       purchaseCounts: {},
@@ -181,6 +223,9 @@ function readLocalShoppingList(): LocalShoppingListStorage {
       return {
         ids: [],
         quickItems: [],
+        quantities: {},
+        weighedPrices: {},
+        cartItems: [],
         updatedAt: 0,
         seededFromLegacy: false,
         purchaseCounts: {},
@@ -192,6 +237,9 @@ function readLocalShoppingList(): LocalShoppingListStorage {
     return {
       ids: sanitizeShoppingListIds(parsed?.ids),
       quickItems: sanitizeQuickGroceryItems(parsed?.quickItems),
+      quantities: sanitizeGroceryQuantities(parsed?.quantities),
+      weighedPrices: sanitizeGroceryWeighedPrices(parsed?.weighedPrices),
+      cartItems: sanitizeCartGroceryItems(parsed?.cartItems),
       updatedAt:
         typeof parsed?.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
           ? Math.round(parsed.updatedAt)
@@ -205,6 +253,9 @@ function readLocalShoppingList(): LocalShoppingListStorage {
     return {
       ids: [],
       quickItems: [],
+      quantities: {},
+      weighedPrices: {},
+      cartItems: [],
       updatedAt: 0,
       seededFromLegacy: false,
       purchaseCounts: {},
@@ -256,6 +307,15 @@ function readRecentRemovedEntries(): RecentRemovedGroceryEntry[] {
           obj.kind === 'quick' && obj.quickItem && typeof obj.quickItem.name === 'string'
             ? obj.quickItem
             : undefined,
+        ...(typeof obj.quantity === 'number' && Number.isFinite(obj.quantity) && obj.quantity > 0 && Math.abs(obj.quantity - 1) >= 0.0005
+          ? { quantity: Math.round(obj.quantity * 1000) / 1000 }
+          : {}),
+        ...(typeof obj.weighedPrice === 'number' &&
+        Number.isFinite(obj.weighedPrice) &&
+        obj.weighedPrice > 0 &&
+        obj.weighedPrice <= 999.99
+          ? { weighedPrice: Math.round(obj.weighedPrice * 100) / 100 }
+          : {}),
         name: obj.name.trim().slice(0, 80),
         category: normalizeGroceryCategory(
           typeof obj.category === 'string' ? obj.category : undefined
@@ -289,21 +349,70 @@ function normalizeQuickNameKey(raw: string): string {
     .trim();
 }
 
+function parseLooseWeightKg(raw: string): number | null {
+  const normalized = raw.trim().toLowerCase().replace(',', '.');
+  if (!normalized) return null;
+  const hasGramsSuffix = /(^|\d|\s)g(r|rammi)?$/i.test(normalized) && !/kg$/i.test(normalized);
+  const hasKgSuffix = /kg$/i.test(normalized);
+  const numericStr = normalized.replace(/[^0-9.]/g, '');
+  if (!numericStr) return null;
+  const val = Number.parseFloat(numericStr);
+  if (!Number.isFinite(val) || val <= 0) return null;
+  let kg = val;
+  if (hasGramsSuffix) {
+    kg = val / 1000;
+  } else if (!hasKgSuffix && val >= 20) {
+    kg = val / 1000;
+  }
+  const rounded = Math.round(kg * 1000) / 1000;
+  if (rounded <= 0 || rounded > 99) return null;
+  return rounded;
+}
+
+function formatWeightInputFromKg(kg: number): string {
+  if (!Number.isFinite(kg) || kg <= 0) return '';
+  const grams = Math.round(kg * 1000);
+  if (grams <= 0) return '';
+  if (grams < 1000) return `${grams} g`;
+  const roundedKg = Math.round((grams / 1000) * 100) / 100;
+  return `${roundedKg} kg`;
+}
+
 function buildComparableShoppingListSignature(
   ids: string[],
   quickItems: QuickGroceryItem[],
-  existingIds?: Set<string>
+  existingIds?: Set<string>,
+  quantities?: Record<string, number>,
+  weighedPrices?: Record<string, number>,
+  cartItems?: CartGroceryItem[]
 ): string {
   const filteredIds =
     existingIds && existingIds.size > 0
       ? ids.filter((id) => existingIds.has(id))
       : ids;
-  const cleanIds = sanitizeShoppingListIds(filteredIds).slice().sort().join('|');
-  const cleanQuick = sanitizeQuickGroceryItems(quickItems)
+  const cleanIdsList = sanitizeShoppingListIds(filteredIds);
+  const cleanIds = cleanIdsList.slice().sort().join('|');
+  const cleanQuickList = sanitizeQuickGroceryItems(quickItems);
+  const cleanQuick = cleanQuickList
     .map((q) => `${q.id}:${q.name}:${q.category}:${q.unit || ''}`)
     .sort()
     .join('|');
-  return `${cleanIds}::${cleanQuick}`;
+  const activeSet = new Set<string>([...cleanIdsList, ...cleanQuickList.map((q) => q.id)]);
+  const cleanQuantities = Object.entries(sanitizeGroceryQuantities(quantities))
+    .filter(([id]) => activeSet.has(id))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, qty]) => `${id}=${qty}`)
+    .join('|');
+  const cleanWeighed = Object.entries(sanitizeGroceryWeighedPrices(weighedPrices))
+    .filter(([id]) => activeSet.has(id))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, price]) => `${id}=${price.toFixed(2)}`)
+    .join('|');
+  const cleanCart = sanitizeCartGroceryItems(cartItems)
+    .map((c) => `${c.id}:${c.quantity}:${c.weighedPrice !== undefined ? c.weighedPrice.toFixed(2) : ''}`)
+    .sort()
+    .join('|');
+  return `${cleanIds}::${cleanQuick}::${cleanQuantities}::${cleanWeighed}::${cleanCart}`;
 }
 
 const SUPERMARKET_META: Record<
@@ -421,8 +530,12 @@ function getBestSupermarkets(item: GroceryProduct): BestSupermarketInfo {
   for (const pp of placePrices) {
     entries.push({ kind: 'place', label: pp.place, price: pp.price });
   }
+  const cleanBuyPlace =
+    item.buyPlace?.trim() && item.buyPlace.trim().toLowerCase() !== 'dove capita'
+      ? item.buyPlace.trim()
+      : null;
   const fallbackPlaceLabel = item.nonFood
-    ? placePrices[0]?.place || item.buyPlace?.trim() || 'Dove capita'
+    ? placePrices[0]?.place || cleanBuyPlace
     : null;
   const fallbackPlacePrice = placePrices[0]?.price ?? null;
 
@@ -519,44 +632,36 @@ function getBestSupermarkets(item: GroceryProduct): BestSupermarketInfo {
 }
 
 function formatPriceEur(val: number): string {
-  return `${val.toFixed(2).replace('.', ',')} €`;
+  return `${val.toFixed(2)}\u202F€`;
 }
 
-function isDefaultKgUnit(unit?: string | null): boolean {
-  if (!unit) return true;
-  const normalized = unit.trim().toLowerCase().replace(/\s+/g, ' ');
-  return (
-    !normalized ||
-    normalized === '1 kg' ||
-    normalized === '1kg' ||
-    normalized === 'kg' ||
-    normalized === 'al kg' ||
-    normalized === '/kg' ||
-    normalized === '1,0 kg' ||
-    normalized === '1.0 kg'
-  );
+function parsePackGramsToKg(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const kgOrLiterMatch = trimmed.match(/^([0-9]+(?:[.,][0-9]+)?)\s*(?:kg|lt|l)$/i);
+  if (kgOrLiterMatch) {
+    const val = Number.parseFloat(kgOrLiterMatch[1].replace(',', '.'));
+    return sanitizePackKg(val);
+  }
+  const cleaned = trimmed.replace(/(?:ml|g|\s)/gi, '').replace(',', '.');
+  if (!cleaned) return null;
+  const grams = Number.parseFloat(cleaned);
+  if (!Number.isFinite(grams) || grams <= 0 || grams > 99_000) return null;
+  return sanitizePackKg(grams / 1000);
 }
 
-function isPieceUnit(unit?: string | null): boolean {
-  if (!unit) return false;
-  const normalized = unit.trim().toLowerCase().replace(/\s+/g, ' ');
-  return (
-    normalized === 'al pezzo' ||
-    normalized === '1 pz' ||
-    normalized === '1pz' ||
-    normalized === 'pz' ||
-    normalized === 'al pz' ||
-    normalized === '/pz' ||
-    normalized === 'pezzo' ||
-    normalized === '1 pezzo' ||
-    normalized === 'pezzi'
-  );
+function formatDecimalInput(val: number): string {
+  return (Math.round(val * 100) / 100).toFixed(2);
 }
 
-function formatCustomUnit(unit?: string | null): string | null {
-  if (isDefaultKgUnit(unit)) return null;
-  if (isPieceUnit(unit)) return 'al pezzo';
-  return unit ? unit.trim() : null;
+function arePackMapsEqual(
+  a?: Partial<Record<SupermarketId, number>>,
+  b?: Partial<Record<SupermarketId, number>>
+): boolean {
+  for (const sid of ['ins', 'md', 'conad'] as SupermarketId[]) {
+    if ((a?.[sid] ?? null) !== (b?.[sid] ?? null)) return false;
+  }
+  return true;
 }
 
 export function GroceryView({
@@ -580,7 +685,21 @@ export function GroceryView({
   onDeleteProduct,
   onSyncShoppingList,
   onShoppingListActivity,
+  mealVoucherValueEur,
+  mealVoucherSourceLabel = null,
 }: GroceryViewProps) {
+  const effectiveVoucherValueEur = useMemo(
+    () =>
+      typeof mealVoucherValueEur === 'number' &&
+      Number.isFinite(mealVoucherValueEur) &&
+      mealVoucherValueEur >= 1
+        ? Math.round(mealVoucherValueEur * 100) / 100
+        : MEAL_VOUCHER_VALUE_EUR,
+    [mealVoucherValueEur]
+  );
+  const voucherUnitText = Number.isInteger(effectiveVoucherValueEur)
+    ? String(effectiveVoucherValueEur)
+    : effectiveVoucherValueEur.toFixed(2);
   const fallbackDeviceId = useMemo(() => getOrCreateSpesaDeviceId(), []);
   const effectiveDeviceId = spesaDeviceId || fallbackDeviceId;
   const effectiveActorName = spesaActorName || 'Dispositivo';
@@ -753,9 +872,44 @@ export function GroceryView({
   const [categoryManuallyPicked, setCategoryManuallyPicked] = useState(false);
   const [categoryAutoDetected, setCategoryAutoDetected] = useState(false);
   const [unit, setUnit] = useState('1 kg');
-  const [priceIns, setPriceIns] = useState('');
-  const [priceMd, setPriceMd] = useState('');
-  const [priceConad, setPriceConad] = useState('');
+  const [packGramsByStore, setPackGramsByStore] = useState<Record<SupermarketId, string>>({
+    ins: '',
+    md: '',
+    conad: '',
+  });
+  const [packOriginByStore, setPackOriginByStore] = useState<
+    Record<SupermarketId, 'none' | 'manual' | 'auto'>
+  >({
+    ins: 'none',
+    md: 'none',
+    conad: 'none',
+  });
+  const [lastEditedPackStore, setLastEditedPackStore] = useState<SupermarketId>('ins');
+  const [measurePrices, setMeasurePrices] = useState<Record<SupermarketId, string>>({
+    ins: '',
+    md: '',
+    conad: '',
+  });
+  const [piecePrices, setPiecePrices] = useState<Record<SupermarketId, string>>({
+    ins: '',
+    md: '',
+    conad: '',
+  });
+  const [autoMeasureStores, setAutoMeasureStores] = useState<Record<SupermarketId, boolean>>({
+    ins: false,
+    md: false,
+    conad: false,
+  });
+  const [autoPieceStores, setAutoPieceStores] = useState<Record<SupermarketId, boolean>>({
+    ins: false,
+    md: false,
+    conad: false,
+  });
+  const isModalPieceMode = isPieceUnit(unit);
+  const activeModalPrices = isModalPieceMode ? piecePrices : measurePrices;
+  const priceIns = activeModalPrices.ins;
+  const priceMd = activeModalPrices.md;
+  const priceConad = activeModalPrices.conad;
   const [inShoppingList, setInShoppingList] = useState(true);
   const [nonFood, setNonFood] = useState(false);
   const [nonFoodManuallyPicked, setNonFoodManuallyPicked] = useState(false);
@@ -770,6 +924,21 @@ export function GroceryView({
   const [photoPreviewTarget, setPhotoPreviewTarget] =
     useState<GroceryPhotoPreviewTarget | null>(null);
   const [copiedList, setCopiedList] = useState(false);
+  const [weighTarget, setWeighTarget] = useState<GroceryWeighTarget | null>(null);
+  const [weighPriceInput, setWeighPriceInput] = useState('');
+  const [weighQtyInput, setWeighQtyInput] = useState('');
+  const [weighLastEdited, setWeighLastEdited] = useState<'price' | 'qty'>('price');
+  const [desktopCartExpanded, setDesktopCartExpanded] = useState(true);
+  const [desktopVoucherDetailsOpen, setDesktopVoucherDetailsOpen] = useState(false);
+  const [confirmDesktopClearCart, setConfirmDesktopClearCart] = useState(false);
+  useEffect(() => {
+    if (!confirmDesktopClearCart) return;
+    const timer = window.setTimeout(() => setConfirmDesktopClearCart(false), 3500);
+    return () => window.clearTimeout(timer);
+  }, [confirmDesktopClearCart]);
+  useEffect(() => {
+    if (!desktopCartExpanded) setConfirmDesktopClearCart(false);
+  }, [desktopCartExpanded]);
 
   const [quickAddText, setQuickAddText] = useState('');
   const [quickFeedback, setQuickFeedback] = useState<string | null>(null);
@@ -941,6 +1110,9 @@ export function GroceryView({
     updateLocalList((prev) => {
       const nextIds = [...prev.ids];
       const nextQuick = [...prev.quickItems];
+      const nextQuantities = { ...(prev.quantities || {}) };
+      const nextWeighed = { ...(prev.weighedPrices || {}) };
+      let nextCart = [...(prev.cartItems || [])];
       const existingQuickNames = new Set(
         nextQuick.map((q) => normalizeQuickNameKey(q.name))
       );
@@ -953,6 +1125,13 @@ export function GroceryView({
           }
           restoredCatalogIds.push(entry.productId);
           sessionAddedIdsRef.current.add(entry.productId);
+          if (entry.quantity && entry.quantity > 0 && Math.abs(entry.quantity - 1) >= 0.0005) {
+            nextQuantities[entry.productId] = entry.quantity;
+          }
+          if (entry.weighedPrice && entry.weighedPrice > 0) {
+            nextWeighed[entry.productId] = entry.weighedPrice;
+          }
+          nextCart = nextCart.filter((c) => c.productId !== entry.productId && c.id !== `c_${entry.productId}`);
         } else {
           const fallbackQuick: QuickGroceryItem = entry.quickItem ?? {
             id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -963,12 +1142,26 @@ export function GroceryView({
           if (!existingQuickNames.has(normKey)) {
             nextQuick.unshift(fallbackQuick);
             existingQuickNames.add(normKey);
+            if (entry.quantity && entry.quantity > 0 && Math.abs(entry.quantity - 1) >= 0.0005) {
+              nextQuantities[fallbackQuick.id] = entry.quantity;
+            }
+            if (entry.weighedPrice && entry.weighedPrice > 0) {
+              nextWeighed[fallbackQuick.id] = entry.weighedPrice;
+            }
           }
+          nextCart = nextCart.filter(
+            (c) =>
+              c.id !== `q_${fallbackQuick.id}` &&
+              !(c.kind === 'quick' && normalizeQuickNameKey(c.name) === normKey)
+          );
         }
       }
       return {
         ids: nextIds,
         quickItems: nextQuick,
+        quantities: nextQuantities,
+        weighedPrices: nextWeighed,
+        cartItems: nextCart,
         ...incrementTouchedStats(prev, restoredCatalogIds),
       };
     });
@@ -1076,20 +1269,30 @@ export function GroceryView({
     const localSig = buildComparableShoppingListSignature(
       currentLocal.ids,
       currentLocal.quickItems,
-      idSet
+      idSet,
+      currentLocal.quantities,
+      currentLocal.weighedPrices,
+      currentLocal.cartItems
     );
     const currentCloud = cloudShoppingListStateRef.current;
     if (currentCloud) {
       const cloudSig = buildComparableShoppingListSignature(
         currentCloud.ids,
         currentCloud.quickItems,
-        idSet
+        idSet,
+        currentCloud.quantities,
+        currentCloud.weighedPrices,
+        currentCloud.cartItems
       );
       if (localSig === cloudSig) {
         pendingBatchEventRef.current = null;
         return;
       }
-    } else if (currentLocal.ids.length === 0 && currentLocal.quickItems.length === 0) {
+    } else if (
+      currentLocal.ids.length === 0 &&
+      currentLocal.quickItems.length === 0 &&
+      (currentLocal.cartItems?.length ?? 0) === 0
+    ) {
       pendingBatchEventRef.current = null;
       return;
     }
@@ -1150,6 +1353,9 @@ export function GroceryView({
     updater: (prev: LocalShoppingListStorage) => {
       ids: string[];
       quickItems: QuickGroceryItem[];
+      quantities?: Record<string, number>;
+      weighedPrices?: Record<string, number>;
+      cartItems?: CartGroceryItem[];
       purchaseCounts?: Record<string, number>;
       lastBoughtAt?: Record<string, number>;
       lastTouchedAt?: Record<string, number>;
@@ -1162,6 +1368,9 @@ export function GroceryView({
     const saved: LocalShoppingListStorage = {
       ids: sanitizeShoppingListIds(next.ids),
       quickItems: sanitizeQuickGroceryItems(next.quickItems),
+      quantities: sanitizeGroceryQuantities(next.quantities ?? prev.quantities),
+      weighedPrices: sanitizeGroceryWeighedPrices(next.weighedPrices ?? prev.weighedPrices),
+      cartItems: sanitizeCartGroceryItems(next.cartItems ?? prev.cartItems),
       updatedAt: overrideUpdatedAt ?? Date.now(),
       seededFromLegacy: true,
       purchaseCounts: next.purchaseCounts ?? prev.purchaseCounts ?? {},
@@ -1259,9 +1468,19 @@ export function GroceryView({
       const cloudSig = buildComparableShoppingListSignature(
         cloudShoppingListState.ids,
         cloudShoppingListState.quickItems,
-        idSet
+        idSet,
+        cloudShoppingListState.quantities,
+        cloudShoppingListState.weighedPrices,
+        cloudShoppingListState.cartItems
       );
-      const prevSig = buildComparableShoppingListSignature(prev.ids, prev.quickItems, idSet);
+      const prevSig = buildComparableShoppingListSignature(
+        prev.ids,
+        prev.quickItems,
+        idSet,
+        prev.quantities,
+        prev.weighedPrices,
+        prev.cartItems
+      );
       const hasNewerTimestamp = cloudShoppingListState.updatedAt > prev.updatedAt;
       const hasFreshCloudUpdate =
         cloudSig !== prevSig &&
@@ -1274,6 +1493,9 @@ export function GroceryView({
       const adopted: LocalShoppingListStorage = {
         ids: sanitizeShoppingListIds(cloudShoppingListState.ids),
         quickItems: sanitizeQuickGroceryItems(cloudShoppingListState.quickItems),
+        quantities: sanitizeGroceryQuantities(cloudShoppingListState.quantities),
+        weighedPrices: sanitizeGroceryWeighedPrices(cloudShoppingListState.weighedPrices),
+        cartItems: sanitizeCartGroceryItems(cloudShoppingListState.cartItems),
         updatedAt: Math.max(cloudShoppingListState.updatedAt, prev.updatedAt),
         seededFromLegacy: true,
         purchaseCounts: mergeGroceryStatMaps(
@@ -1306,6 +1528,9 @@ export function GroceryView({
       const seeded: LocalShoppingListStorage = {
         ids: sanitizeShoppingListIds([...prev.ids, ...legacyIds]),
         quickItems: prev.quickItems,
+        quantities: prev.quantities ?? {},
+        weighedPrices: prev.weighedPrices ?? {},
+        cartItems: prev.cartItems ?? [],
         updatedAt: legacyIds.length > 0 && prev.updatedAt === 0 ? 1 : prev.updatedAt,
         seededFromLegacy: true,
         purchaseCounts: prev.purchaseCounts ?? {},
@@ -1345,9 +1570,13 @@ export function GroceryView({
     setCategoryManuallyPicked(false);
     setCategoryAutoDetected(false);
     setUnit('1 kg');
-    setPriceIns('');
-    setPriceMd('');
-    setPriceConad('');
+    setPackGramsByStore({ ins: '', md: '', conad: '' });
+    setPackOriginByStore({ ins: 'none', md: 'none', conad: 'none' });
+    setLastEditedPackStore('ins');
+    setMeasurePrices({ ins: '', md: '', conad: '' });
+    setPiecePrices({ ins: '', md: '', conad: '' });
+    setAutoMeasureStores({ ins: false, md: false, conad: false });
+    setAutoPieceStores({ ins: false, md: false, conad: false });
     setInShoppingList(true);
     setNonFood(false);
     setNonFoodManuallyPicked(false);
@@ -1523,6 +1752,8 @@ export function GroceryView({
   function handleNameChange(nextName: string) {
     setName(nextName);
     const guessed = !editingId ? inferGroceryCategory(nextName) : undefined;
+    const effectiveCategory =
+      !editingId && !categoryManuallyPicked ? guessed || 'Dispensa' : category;
     if (!editingId && !categoryManuallyPicked) {
       if (guessed) {
         setCategory(guessed);
@@ -1539,11 +1770,20 @@ export function GroceryView({
         if (nf.defaultPlace && nf.defaultPlace !== 'Dove capita') {
           setBuyPlace((prev) => prev || nf.defaultPlace);
         }
-        setUnit((prev) => (prev === '1 kg' ? 'al pezzo' : prev));
+        setUnit((prev) => (isDefaultMeasureUnit(prev) ? 'al pezzo' : prev));
       } else {
         setNonFood(false);
         setBuyPlace('');
+        const nextLiquid = isLiquidGroceryProduct(nextName, effectiveCategory);
+        setUnit((prev) =>
+          isPieceUnit(prev) ? prev : nextLiquid ? '1 L' : isLiquidUnit(prev) ? '1 kg' : prev
+        );
       }
+    } else if (!editingId && !nonFood) {
+      const nextLiquid = isLiquidGroceryProduct(nextName, effectiveCategory);
+      setUnit((prev) =>
+        isPieceUnit(prev) ? prev : nextLiquid ? '1 L' : isLiquidUnit(prev) ? '1 kg' : prev
+      );
     }
   }
 
@@ -1591,16 +1831,71 @@ export function GroceryView({
     setCategory(normalizedCat);
     setCategoryManuallyPicked(true);
     setCategoryAutoDetected(false);
+    const itemIsLiquid = isLiquidGroceryProduct(item.name, normalizedCat) || isLiquidUnit(item.unit);
     setUnit(
-      isDefaultKgUnit(item.unit)
-        ? '1 kg'
-        : isPieceUnit(item.unit)
-          ? 'al pezzo'
-          : item.unit.trim()
+      isPieceUnit(item.unit)
+        ? 'al pezzo'
+        : itemIsLiquid && isDefaultMeasureUnit(item.unit)
+          ? '1 L'
+          : isDefaultKgUnit(item.unit)
+            ? '1 kg'
+            : item.unit.trim()
     );
-    setPriceIns(item.priceIns !== null ? item.priceIns.toFixed(2).replace('.', ',') : '');
-    setPriceMd(item.priceMd !== null ? item.priceMd.toFixed(2).replace('.', ',') : '');
-    setPriceConad(item.priceConad !== null ? item.priceConad.toFixed(2).replace('.', ',') : '');
+    const itemIsPiece = isPieceUnit(item.unit);
+    const insStr = item.priceIns !== null ? item.priceIns.toFixed(2) : '';
+    const mdStr = item.priceMd !== null ? item.priceMd.toFixed(2) : '';
+    const conadStr = item.priceConad !== null ? item.priceConad.toFixed(2) : '';
+
+    if (itemIsPiece || defaultNonFood) {
+      setPackGramsByStore({ ins: '', md: '', conad: '' });
+      setPackOriginByStore({ ins: 'none', md: 'none', conad: 'none' });
+      setLastEditedPackStore('ins');
+      setMeasurePrices({ ins: '', md: '', conad: '' });
+      setPiecePrices({ ins: insStr, md: mdStr, conad: conadStr });
+      setAutoMeasureStores({ ins: false, md: false, conad: false });
+      setAutoPieceStores({ ins: false, md: false, conad: false });
+    } else {
+      const packIns =
+        !defaultNonFood && isDefaultMeasureUnit(item.unit) ? getStorePackKg(item, 'ins') : null;
+      const packMd =
+        !defaultNonFood && isDefaultMeasureUnit(item.unit) ? getStorePackKg(item, 'md') : null;
+      const packConad =
+        !defaultNonFood && isDefaultMeasureUnit(item.unit) ? getStorePackKg(item, 'conad') : null;
+      setPackGramsByStore({
+        ins: packIns !== null ? String(Math.round(packIns * 1000)) : '',
+        md: packMd !== null ? String(Math.round(packMd * 1000)) : '',
+        conad: packConad !== null ? String(Math.round(packConad * 1000)) : '',
+      });
+      setPackOriginByStore({
+        ins: packIns !== null ? 'manual' : 'none',
+        md: packMd !== null ? 'manual' : 'none',
+        conad: packConad !== null ? 'manual' : 'none',
+      });
+      setLastEditedPackStore(
+        packIns !== null ? 'ins' : packMd !== null ? 'md' : packConad !== null ? 'conad' : 'ins'
+      );
+      setMeasurePrices({ ins: insStr, md: mdStr, conad: conadStr });
+      setAutoMeasureStores({ ins: false, md: false, conad: false });
+      setPiecePrices({
+        ins:
+          item.priceIns !== null && packIns !== null
+            ? formatDecimalInput(item.priceIns * packIns)
+            : '',
+        md:
+          item.priceMd !== null && packMd !== null
+            ? formatDecimalInput(item.priceMd * packMd)
+            : '',
+        conad:
+          item.priceConad !== null && packConad !== null
+            ? formatDecimalInput(item.priceConad * packConad)
+            : '',
+      });
+      setAutoPieceStores({
+        ins: item.priceIns !== null && packIns !== null,
+        md: item.priceMd !== null && packMd !== null,
+        conad: item.priceConad !== null && packConad !== null,
+      });
+    }
     setInShoppingList(item.inShoppingList);
     setNonFood(defaultNonFood);
     setNonFoodManuallyPicked(Boolean(item.nonFood));
@@ -1630,7 +1925,7 @@ export function GroceryView({
       setBuyPlace(item.buyPlace === 'Dove capita' ? '' : item.buyPlace || '');
       setPricePlace(
         item.pricePlace !== null && item.pricePlace !== undefined
-          ? item.pricePlace.toFixed(2).replace('.', ',')
+          ? item.pricePlace.toFixed(2)
           : ''
       );
     }
@@ -1686,6 +1981,157 @@ export function GroceryView({
     return cleaned;
   }
 
+  function handleMatrixMeasureChange(sid: SupermarketId, nextVal: string) {
+    setMeasurePrices((prev) => ({ ...prev, [sid]: nextVal }));
+    setAutoMeasureStores((prev) => (prev[sid] ? { ...prev, [sid]: false } : prev));
+    if (nonFood) return;
+
+    const m = parseOptionalPrice(nextVal);
+    const p = parseOptionalPrice(piecePrices[sid]);
+    const kg = parsePackGramsToKg(packGramsByStore[sid]);
+
+    if (packOriginByStore[sid] !== 'manual' && p !== null && p > 0) {
+      if (m !== null && m > 0) {
+        const g = Math.round((p / m) * 1000);
+        if (g >= 1 && g <= 99_000) {
+          setPackGramsByStore((prev) => ({ ...prev, [sid]: String(g) }));
+          setPackOriginByStore((prev) => ({ ...prev, [sid]: 'auto' }));
+          setLastEditedPackStore(sid);
+        } else if (packOriginByStore[sid] === 'auto') {
+          setPackGramsByStore((prev) => ({ ...prev, [sid]: '' }));
+          setPackOriginByStore((prev) => ({ ...prev, [sid]: 'none' }));
+        }
+      } else if (packOriginByStore[sid] === 'auto') {
+        setPackGramsByStore((prev) => ({ ...prev, [sid]: '' }));
+        setPackOriginByStore((prev) => ({ ...prev, [sid]: 'none' }));
+      }
+      return;
+    }
+
+    if (kg !== null && kg > 0) {
+      if (m !== null && m > 0) {
+        setPiecePrices((prev) => ({ ...prev, [sid]: formatDecimalInput(m * kg) }));
+        setAutoPieceStores((prev) => ({ ...prev, [sid]: true }));
+      } else if (autoPieceStores[sid]) {
+        setPiecePrices((prev) => ({ ...prev, [sid]: '' }));
+        setAutoPieceStores((prev) => ({ ...prev, [sid]: false }));
+      }
+    }
+  }
+
+  function handleMatrixPieceChange(sid: SupermarketId, nextVal: string) {
+    setPiecePrices((prev) => ({ ...prev, [sid]: nextVal }));
+    setAutoPieceStores((prev) => (prev[sid] ? { ...prev, [sid]: false } : prev));
+    if (nonFood) return;
+
+    const p = parseOptionalPrice(nextVal);
+    const m = parseOptionalPrice(measurePrices[sid]);
+    const kg = parsePackGramsToKg(packGramsByStore[sid]);
+
+    if (packOriginByStore[sid] !== 'manual' && m !== null && m > 0) {
+      if (p !== null && p > 0) {
+        const g = Math.round((p / m) * 1000);
+        if (g >= 1 && g <= 99_000) {
+          setPackGramsByStore((prev) => ({ ...prev, [sid]: String(g) }));
+          setPackOriginByStore((prev) => ({ ...prev, [sid]: 'auto' }));
+          setLastEditedPackStore(sid);
+        } else if (packOriginByStore[sid] === 'auto') {
+          setPackGramsByStore((prev) => ({ ...prev, [sid]: '' }));
+          setPackOriginByStore((prev) => ({ ...prev, [sid]: 'none' }));
+        }
+      } else if (packOriginByStore[sid] === 'auto') {
+        setPackGramsByStore((prev) => ({ ...prev, [sid]: '' }));
+        setPackOriginByStore((prev) => ({ ...prev, [sid]: 'none' }));
+      }
+      return;
+    }
+
+    if (kg !== null && kg > 0) {
+      if (p !== null && p > 0) {
+        setMeasurePrices((prev) => ({ ...prev, [sid]: formatDecimalInput(p / kg) }));
+        setAutoMeasureStores((prev) => ({ ...prev, [sid]: true }));
+      } else if (autoMeasureStores[sid]) {
+        setMeasurePrices((prev) => ({ ...prev, [sid]: '' }));
+        setAutoMeasureStores((prev) => ({ ...prev, [sid]: false }));
+      }
+    }
+  }
+
+  function handleMatrixGramsChange(sid: SupermarketId, nextVal: string) {
+    setPackGramsByStore((prev) => ({ ...prev, [sid]: nextVal }));
+    setPackOriginByStore((prev) => ({ ...prev, [sid]: nextVal.trim() ? 'manual' : 'none' }));
+    if (nextVal.trim()) {
+      setLastEditedPackStore(sid);
+    }
+    if (nonFood) return;
+
+    const kg = parsePackGramsToKg(nextVal);
+    const m = parseOptionalPrice(measurePrices[sid]);
+    const p = parseOptionalPrice(piecePrices[sid]);
+
+    if (kg !== null && kg > 0) {
+      if (m !== null && m > 0 && !autoMeasureStores[sid]) {
+        setPiecePrices((prev) => ({ ...prev, [sid]: formatDecimalInput(m * kg) }));
+        setAutoPieceStores((prev) => ({ ...prev, [sid]: true }));
+      } else if (p !== null && p > 0 && !autoPieceStores[sid]) {
+        setMeasurePrices((prev) => ({ ...prev, [sid]: formatDecimalInput(p / kg) }));
+        setAutoMeasureStores((prev) => ({ ...prev, [sid]: true }));
+      }
+    } else {
+      if (autoPieceStores[sid]) {
+        setPiecePrices((prev) => ({ ...prev, [sid]: '' }));
+        setAutoPieceStores((prev) => ({ ...prev, [sid]: false }));
+      }
+      if (autoMeasureStores[sid]) {
+        setMeasurePrices((prev) => ({ ...prev, [sid]: '' }));
+        setAutoMeasureStores((prev) => ({ ...prev, [sid]: false }));
+      }
+    }
+  }
+
+  function handleApplyGramsToAllStores(gramsRaw: string) {
+    const kg = parsePackGramsToKg(gramsRaw);
+    if (kg === null || kg <= 0) return;
+    const cleanText = String(Math.round(kg * 1000));
+    const nextGrams: Record<SupermarketId, string> = {
+      ins: cleanText,
+      md: cleanText,
+      conad: cleanText,
+    };
+    const nextOrigins: Record<SupermarketId, 'none' | 'manual' | 'auto'> = {
+      ins: 'manual',
+      md: 'manual',
+      conad: 'manual',
+    };
+    const nextMeasure = { ...measurePrices };
+    const nextPiece = { ...piecePrices };
+    const nextAutoMeasure = { ...autoMeasureStores };
+    const nextAutoPiece = { ...autoPieceStores };
+
+    for (const sid of ['ins', 'md', 'conad'] as SupermarketId[]) {
+      const m = parseOptionalPrice(measurePrices[sid]);
+      const p = parseOptionalPrice(piecePrices[sid]);
+      if (m !== null && m > 0 && !autoMeasureStores[sid]) {
+        nextPiece[sid] = formatDecimalInput(m * kg);
+        nextAutoPiece[sid] = true;
+      } else if (p !== null && p > 0 && !autoPieceStores[sid]) {
+        nextMeasure[sid] = formatDecimalInput(p / kg);
+        nextAutoMeasure[sid] = true;
+      }
+    }
+
+    setPackGramsByStore(nextGrams);
+    setPackOriginByStore(nextOrigins);
+    setMeasurePrices(nextMeasure);
+    setPiecePrices(nextPiece);
+    setAutoMeasureStores(nextAutoMeasure);
+    setAutoPieceStores(nextAutoPiece);
+  }
+
+  function handleNonFoodStorePriceChange(sid: SupermarketId, nextVal: string) {
+    setPiecePrices((prev) => ({ ...prev, [sid]: nextVal }));
+  }
+
   function commitPendingPlacePrice() {
     const parsed = parseOptionalPrice(pricePlace);
     if (parsed === null) return;
@@ -1703,7 +2149,7 @@ export function GroceryView({
     }
     registerCustomPlaceForArticle(entry.place);
     setBuyPlace(entry.place);
-    setPricePlace(entry.price.toFixed(2).replace('.', ','));
+    setPricePlace(entry.price.toFixed(2));
     window.requestAnimationFrame(() => {
       pricePlaceInputRef.current?.focus();
       pricePlaceInputRef.current?.select();
@@ -1743,13 +2189,80 @@ export function GroceryView({
         ? nextPlacePrices[0]?.place || cleanedPlace || 'Dove capita'
         : cleanedPlace || undefined;
       const nextPrimaryPricePlace = nonFood ? (nextPlacePrices[0]?.price ?? null) : null;
+      const rawUnit = unit.trim() || '1 kg';
+      const isLiquidTarget =
+        !nonFood && (isLiquidGroceryProduct(name, finalCategory) || isLiquidUnit(rawUnit));
+      const storePacks = !nonFood
+        ? {
+            ins: parsePackGramsToKg(packGramsByStore.ins),
+            md: parsePackGramsToKg(packGramsByStore.md),
+            conad: parsePackGramsToKg(packGramsByStore.conad),
+          }
+        : { ins: null, md: null, conad: null };
+      const anyMeasureFilled = (['ins', 'md', 'conad'] as SupermarketId[]).some(
+        (sid) => parseOptionalPrice(measurePrices[sid]) !== null
+      );
+      const anyWeightFilled = (['ins', 'md', 'conad'] as SupermarketId[]).some(
+        (sid) => storePacks[sid] !== null
+      );
+      const anyPieceFilled = (['ins', 'md', 'conad'] as SupermarketId[]).some(
+        (sid) => parseOptionalPrice(piecePrices[sid]) !== null
+      );
+      const isCustomLegacyUnit =
+        !isDefaultMeasureUnit(rawUnit) && !isPieceUnit(rawUnit);
+
+      const nextUnit = nonFood
+        ? rawUnit
+        : isCustomLegacyUnit
+          ? rawUnit
+          : !anyMeasureFilled && !anyWeightFilled && anyPieceFilled
+            ? 'al pezzo'
+            : isLiquidTarget
+              ? '1 L'
+              : '1 kg';
+
+      const allowPacks = !nonFood && isDefaultMeasureUnit(nextUnit);
+      const cleanByStore = allowPacks
+        ? sanitizePackKgByStore({
+            ins: storePacks.ins,
+            md: storePacks.md,
+            conad: storePacks.conad,
+          })
+        : undefined;
+      const nextPackKg = cleanByStore
+        ? cleanByStore.ins ?? cleanByStore.md ?? cleanByStore.conad ?? null
+        : null;
+      const distinctPackCount = cleanByStore
+        ? new Set(Object.values(cleanByStore)).size
+        : 0;
+      const nextPackKgByStore = distinctPackCount >= 2 ? cleanByStore : undefined;
+
+      const resolveSubmitPrice = (sid: SupermarketId): number | null => {
+        if (nonFood) {
+          return parseOptionalPrice(piecePrices[sid]) ?? parseOptionalPrice(measurePrices[sid]);
+        }
+        if (isPieceUnit(nextUnit)) {
+          return parseOptionalPrice(piecePrices[sid]);
+        }
+        const m = parseOptionalPrice(measurePrices[sid]);
+        if (m !== null) return m;
+        const p = parseOptionalPrice(piecePrices[sid]);
+        const kg = storePacks[sid];
+        if (p !== null && kg !== null && kg > 0) {
+          return Math.round((p / kg) * 100) / 100;
+        }
+        return null;
+      };
+
       const nextCatalogPayload: Omit<GroceryProduct, 'id'> = {
         name: formatGroceryProductName(name),
         category: finalCategory,
-        unit: unit.trim() || '1 kg',
-        priceIns: parseOptionalPrice(priceIns),
-        priceMd: parseOptionalPrice(priceMd),
-        priceConad: parseOptionalPrice(priceConad),
+        unit: nextUnit,
+        ...(nextPackKg !== null ? { packKg: nextPackKg } : {}),
+        ...(nextPackKgByStore ? { packKgByStore: nextPackKgByStore } : {}),
+        priceIns: resolveSubmitPrice('ins'),
+        priceMd: resolveSubmitPrice('md'),
+        priceConad: resolveSubmitPrice('conad'),
         // Preserve existing Firestore boolean so catalog edits don't write shopping-list toggles
         inShoppingList: editingId
           ? (products.find((p) => p.id === editingId)?.inShoppingList ?? false)
@@ -1769,6 +2282,8 @@ export function GroceryView({
           prevRaw.name !== nextCatalogPayload.name ||
           prevRaw.category !== nextCatalogPayload.category ||
           prevRaw.unit !== nextCatalogPayload.unit ||
+          (prevRaw.packKg ?? null) !== (nextCatalogPayload.packKg ?? null) ||
+          !arePackMapsEqual(prevRaw.packKgByStore, nextCatalogPayload.packKgByStore) ||
           prevRaw.priceIns !== nextCatalogPayload.priceIns ||
           prevRaw.priceMd !== nextCatalogPayload.priceMd ||
           prevRaw.priceConad !== nextCatalogPayload.priceConad ||
@@ -1785,6 +2300,7 @@ export function GroceryView({
 
         const wasLocallyInList = localIdsSet.has(editingId);
         if (inShoppingList !== wasLocallyInList) {
+          const prevQty = localListRef.current.quantities?.[editingId];
           if (inShoppingList) {
             recordLocalEvent('added', [nextCatalogPayload.name]);
             removeFromRecentRemoved((r) => r.productId !== editingId);
@@ -1795,6 +2311,7 @@ export function GroceryView({
                 entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                 kind: 'catalog',
                 productId: editingId,
+                ...(prevQty && Math.abs(prevQty - 1) >= 0.0005 ? { quantity: prevQty } : {}),
                 name: nextCatalogPayload.name,
                 category: nextCatalogPayload.category,
                 removedAt: Date.now(),
@@ -1805,11 +2322,16 @@ export function GroceryView({
             const stats = !inShoppingList
               ? incrementBoughtStats(prev, [editingId])
               : undefined;
+            const nextQuantities = { ...(prev.quantities || {}) };
+            if (!inShoppingList) {
+              delete nextQuantities[editingId];
+            }
             return {
               ids: inShoppingList
                 ? [...prev.ids, editingId]
                 : prev.ids.filter((id) => id !== editingId),
               quickItems: prev.quickItems,
+              quantities: nextQuantities,
               ...stats,
               ...incrementTouchedStats(prev, [editingId]),
             };
@@ -1843,9 +2365,286 @@ export function GroceryView({
     }
   }
 
+  function upsertCartEntry(
+    prevCart: CartGroceryItem[] | undefined,
+    entry: Omit<CartGroceryItem, 'boughtAt'>
+  ): CartGroceryItem[] {
+    const clean = sanitizeCartGroceryItems(prevCart);
+    const normQuickName = entry.kind === 'quick' ? normalizeQuickNameKey(entry.name) : '';
+    const existingIdx = clean.findIndex((c) =>
+      entry.kind === 'catalog'
+        ? c.id === entry.id || (c.kind === 'catalog' && c.productId === entry.productId)
+        : c.id === entry.id || (c.kind === 'quick' && normalizeQuickNameKey(c.name) === normQuickName)
+    );
+    const now = Date.now();
+    if (existingIdx < 0) {
+      return [{ ...entry, boughtAt: now }, ...clean].slice(0, 80);
+    }
+    const existing = clean[existingIdx];
+    const nextWeighed =
+      entry.weighedPrice !== undefined && existing.weighedPrice !== undefined
+        ? Math.min(999.99, Math.round((existing.weighedPrice + entry.weighedPrice) * 100) / 100)
+        : (entry.weighedPrice ?? existing.weighedPrice);
+    const nextQty =
+      nextWeighed !== undefined
+        ? 1
+        : Math.min(99, Math.round((existing.quantity + entry.quantity) * 1000) / 1000);
+    const merged: CartGroceryItem = {
+      ...existing,
+      ...entry,
+      quantity: nextQty,
+      ...(nextWeighed !== undefined ? { weighedPrice: nextWeighed } : {}),
+      boughtAt: now,
+    };
+    const rest = clean.filter((_, idx) => idx !== existingIdx);
+    return [merged, ...rest].slice(0, 80);
+  }
+
+  function setItemQuantity(itemId: string, nextQty: number) {
+    if (readOnly) return;
+    const rounded = Math.round(nextQty * 1000) / 1000;
+    updateLocalList((prev) => {
+      const nextQuantities = { ...(prev.quantities || {}) };
+      const nextWeighed = { ...(prev.weighedPrices || {}) };
+      delete nextWeighed[itemId];
+      if (!Number.isFinite(rounded) || rounded <= 0 || Math.abs(rounded - 1) < 0.0005) {
+        delete nextQuantities[itemId];
+      } else {
+        nextQuantities[itemId] = Math.min(99, rounded);
+      }
+      return {
+        ids: prev.ids,
+        quickItems: prev.quickItems,
+        quantities: nextQuantities,
+        weighedPrices: nextWeighed,
+        ...incrementTouchedStats(prev, [itemId]),
+      };
+    });
+  }
+
+  function setCartItemQuantity(cartId: string, nextQty: number) {
+    if (readOnly) return;
+    const rounded = Math.round(nextQty * 1000) / 1000;
+    const cleanQty = !Number.isFinite(rounded) || rounded <= 0 ? 1 : Math.min(99, rounded);
+    updateLocalList((prev) => ({
+      ids: prev.ids,
+      quickItems: prev.quickItems,
+      cartItems: (prev.cartItems || []).map((c) => {
+        if (c.id !== cartId) return c;
+        const { weighedPrice: _dropped, ...rest } = c;
+        return { ...rest, quantity: cleanQty };
+      }),
+    }));
+  }
+
+  function setItemWeighedPrice(
+    target: { kind: 'catalog' | 'quick' | 'cart'; id: string },
+    priceEur: number | null
+  ) {
+    if (readOnly) return;
+    const rounded =
+      priceEur !== null && Number.isFinite(priceEur) && priceEur > 0
+        ? Math.min(999.99, Math.round(priceEur * 100) / 100)
+        : null;
+    if (target.kind === 'cart') {
+      updateLocalList((prev) => ({
+        ids: prev.ids,
+        quickItems: prev.quickItems,
+        cartItems: (prev.cartItems || []).map((c) => {
+          if (c.id !== target.id) return c;
+          if (rounded === null) {
+            const { weighedPrice: _dropped, ...rest } = c;
+            return rest;
+          }
+          return { ...c, weighedPrice: rounded, quantity: 1 };
+        }),
+      }));
+      return;
+    }
+    updateLocalList((prev) => {
+      const nextWeighed = { ...(prev.weighedPrices || {}) };
+      const nextQuantities = { ...(prev.quantities || {}) };
+      if (rounded === null) {
+        delete nextWeighed[target.id];
+      } else {
+        nextWeighed[target.id] = rounded;
+        delete nextQuantities[target.id];
+      }
+      return {
+        ids: prev.ids,
+        quickItems: prev.quickItems,
+        quantities: nextQuantities,
+        weighedPrices: nextWeighed,
+        ...(target.kind === 'catalog' ? incrementTouchedStats(prev, [target.id]) : {}),
+      };
+    });
+  }
+
+  function openWeighModal(target: GroceryWeighTarget) {
+    if (readOnly) return;
+    let existingWeighed: number | undefined;
+    let existingQty = 1;
+    let isWeightInputMode = false;
+    let rawStoreUnitPrice: number | null = null;
+    let checkoutUnit: number | null = null;
+
+    const targetProd =
+      target.kind === 'catalog'
+        ? target.item
+        : target.kind === 'cart'
+          ? target.catalogProduct
+          : undefined;
+    const activeStore: SupermarketId | null = targetProd
+      ? bestStoreFilter !== 'all'
+        ? bestStoreFilter
+        : (getBestSupermarkets(targetProd).bestIds[0] ?? null)
+      : null;
+
+    if (targetProd) {
+      const isBulkKg = Boolean(
+        (normalizeGroceryCategory(targetProd.category) === 'Frutta & Verdura' ||
+          !isExplicitNonFoodName(targetProd.name)) &&
+          isWeighableLooseItem(targetProd, activeStore)
+      );
+      isWeightInputMode = Boolean(
+        !targetProd.nonFood &&
+          (isBulkKg || !hasExplicitCheckoutPackPrice(targetProd, activeStore))
+      );
+      rawStoreUnitPrice = activeStore
+        ? getStorePrice(targetProd, activeStore)
+        : getBestSupermarkets(targetProd).minPrice;
+      checkoutUnit = isWeightInputMode
+        ? rawStoreUnitPrice
+        : getEffectiveCheckoutUnitPrice(rawStoreUnitPrice, targetProd, activeStore);
+    }
+
+    if (target.kind === 'cart') {
+      existingWeighed = target.cartItem.weighedPrice;
+      existingQty = target.cartItem.quantity || 1;
+    } else if (target.kind === 'catalog') {
+      existingWeighed = activeWeighedPrices[target.item.id];
+      existingQty = activeQuantities[target.item.id] ?? 1;
+    } else {
+      existingWeighed = activeWeighedPrices[target.quickItem.id];
+      existingQty = activeQuantities[target.quickItem.id] ?? 1;
+    }
+
+    if (existingWeighed !== undefined) {
+      setWeighPriceInput(existingWeighed.toFixed(2));
+      if (isWeightInputMode && rawStoreUnitPrice !== null && rawStoreUnitPrice > 0) {
+        setWeighQtyInput(formatWeightInputFromKg(existingWeighed / rawStoreUnitPrice));
+      } else if (!isWeightInputMode && target.kind !== 'quick') {
+        setWeighQtyInput(String(existingQty));
+      } else {
+        setWeighQtyInput('');
+      }
+      setWeighLastEdited('price');
+    } else if (isWeightInputMode) {
+      if (Math.abs(existingQty - 1) < 0.0005) {
+        setWeighQtyInput('');
+        setWeighPriceInput('');
+      } else {
+        setWeighQtyInput(formatWeightInputFromKg(existingQty));
+        setWeighPriceInput(
+          checkoutUnit !== null ? (existingQty * checkoutUnit).toFixed(2) : ''
+        );
+      }
+      setWeighLastEdited('qty');
+    } else {
+      setWeighQtyInput(String(existingQty));
+      setWeighPriceInput(
+        checkoutUnit !== null ? (existingQty * checkoutUnit).toFixed(2) : ''
+      );
+      setWeighLastEdited(target.kind === 'quick' ? 'price' : 'qty');
+    }
+    setWeighTarget(target);
+  }
+
+  function returnCartItemToList(cartId: string) {
+    if (readOnly) return;
+    const currentCart = localListRef.current.cartItems || [];
+    const target = currentCart.find((c) => c.id === cartId);
+    if (!target) return;
+
+    const validProdIds = new Set(products.map((p) => p.id));
+    updateLocalList((prev) => {
+      const nextCart = (prev.cartItems || []).filter((c) => c.id !== cartId);
+      const nextIds = [...prev.ids];
+      const nextQuick = [...prev.quickItems];
+      const nextQuantities = { ...(prev.quantities || {}) };
+      const nextWeighed = { ...(prev.weighedPrices || {}) };
+      let restoredTouched: string[] = [];
+
+      if (target.kind === 'catalog' && target.productId && validProdIds.has(target.productId)) {
+        if (!nextIds.includes(target.productId)) {
+          nextIds.push(target.productId);
+        }
+        sessionAddedIdsRef.current.add(target.productId);
+        if (target.weighedPrice !== undefined) {
+          nextWeighed[target.productId] = target.weighedPrice;
+        } else if (Math.abs(target.quantity - 1) >= 0.0005) {
+          nextQuantities[target.productId] = target.quantity;
+        }
+        restoredTouched = [target.productId];
+      } else {
+        const quickObj: QuickGroceryItem = target.quickItem ?? {
+          id: target.id.startsWith('q_') ? target.id.slice(2) : target.id,
+          name: target.name,
+          category: target.category,
+          ...(target.unit ? { unit: target.unit } : {}),
+          ...(target.nonFood ? { nonFood: true } : {}),
+          ...(target.buyPlace ? { buyPlace: target.buyPlace } : {}),
+        };
+        const normKey = normalizeQuickNameKey(quickObj.name);
+        const existingQuick = nextQuick.find((q) => normalizeQuickNameKey(q.name) === normKey);
+        const destQuickId = existingQuick ? existingQuick.id : quickObj.id;
+        if (!existingQuick) {
+          nextQuick.unshift(quickObj);
+        }
+        if (target.weighedPrice !== undefined) {
+          nextWeighed[destQuickId] = target.weighedPrice;
+        } else if (Math.abs(target.quantity - 1) >= 0.0005) {
+          nextQuantities[destQuickId] = target.quantity;
+        }
+      }
+
+      return {
+        ids: nextIds,
+        quickItems: nextQuick,
+        quantities: nextQuantities,
+        weighedPrices: nextWeighed,
+        cartItems: nextCart,
+        ...incrementTouchedStats(prev, restoredTouched),
+      };
+    });
+    recordLocalEvent('added', [target.name]);
+    notifyQuick(`${target.name} rimesso in lista`);
+  }
+
+  function removeFromCart(cartId: string) {
+    if (readOnly) return;
+    updateLocalList((prev) => ({
+      ids: prev.ids,
+      quickItems: prev.quickItems,
+      cartItems: (prev.cartItems || []).filter((c) => c.id !== cartId),
+    }));
+  }
+
+  function handleClearCart() {
+    if (readOnly || activeCartItems.length === 0) return;
+    updateLocalList((prev) => ({
+      ids: prev.ids,
+      quickItems: prev.quickItems,
+      cartItems: [],
+    }));
+    notifyQuick('Carrello svuotato · Buoni a 0.00 €');
+  }
+
   function toggleShoppingList(item: GroceryProduct) {
     if (readOnly) return;
     const nextInList = !localListRef.current.ids.includes(item.id);
+    const prevQty = localListRef.current.quantities?.[item.id];
+    const prevWeighed = localListRef.current.weighedPrices?.[item.id];
     let wasSessionAdded = false;
     if (nextInList) {
       sessionAddedIdsRef.current.add(item.id);
@@ -1857,11 +2656,13 @@ export function GroceryView({
         wasSessionAdded = true;
       }
       recordLocalEvent('removed', [item.name]);
-      pushRemovedEntries(`${item.name} tolto dalla lista`, [
+      pushRemovedEntries(`${item.name} nel carrello`, [
         {
           entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           kind: 'catalog',
           productId: item.id,
+          ...(prevQty && Math.abs(prevQty - 1) >= 0.0005 ? { quantity: prevQty } : {}),
+          ...(prevWeighed !== undefined ? { weighedPrice: prevWeighed } : {}),
           name: item.name,
           category: item.category,
           removedAt: Date.now(),
@@ -1871,11 +2672,33 @@ export function GroceryView({
     updateLocalList((prev) => {
       const stats =
         !nextInList && !wasSessionAdded ? incrementBoughtStats(prev, [item.id]) : undefined;
+      const nextQuantities = { ...(prev.quantities || {}) };
+      const nextWeighed = { ...(prev.weighedPrices || {}) };
+      let nextCart = prev.cartItems || [];
+      if (!nextInList) {
+        nextCart = upsertCartEntry(prev.cartItems, {
+          id: `c_${item.id}`,
+          kind: 'catalog',
+          productId: item.id,
+          name: item.name,
+          category: item.category,
+          unit: item.unit,
+          ...(item.nonFood ? { nonFood: true } : {}),
+          ...(item.buyPlace ? { buyPlace: item.buyPlace } : {}),
+          quantity: prevQty && prevQty > 0 ? prevQty : 1,
+          ...(prevWeighed !== undefined ? { weighedPrice: prevWeighed } : {}),
+        });
+        delete nextQuantities[item.id];
+        delete nextWeighed[item.id];
+      }
       return {
         ids: nextInList
           ? [...prev.ids, item.id]
           : prev.ids.filter((id) => id !== item.id),
         quickItems: prev.quickItems,
+        quantities: nextQuantities,
+        weighedPrices: nextWeighed,
+        cartItems: nextCart,
         ...stats,
         ...incrementTouchedStats(prev, [item.id]),
       };
@@ -1892,12 +2715,21 @@ export function GroceryView({
         const nextCounts = { ...(prev.purchaseCounts || {}) };
         const nextLast = { ...(prev.lastBoughtAt || {}) };
         const nextTouched = { ...(prev.lastTouchedAt || {}) };
+        const nextQuantities = { ...(prev.quantities || {}) };
+        const nextWeighed = { ...(prev.weighedPrices || {}) };
         delete nextCounts[deletedId];
         delete nextLast[deletedId];
         delete nextTouched[deletedId];
+        delete nextQuantities[deletedId];
+        delete nextWeighed[deletedId];
         return {
           ids: prev.ids.filter((id) => id !== deletedId),
           quickItems: prev.quickItems,
+          quantities: nextQuantities,
+          weighedPrices: nextWeighed,
+          cartItems: (prev.cartItems || []).filter(
+            (c) => c.productId !== deletedId && c.id !== `c_${deletedId}`
+          ),
           purchaseCounts: nextCounts,
           lastBoughtAt: nextLast,
           lastTouchedAt: nextTouched,
@@ -1924,10 +2756,16 @@ export function GroceryView({
 
   const totalShoppingListCount = shoppingListItems.length + activeQuickItems.length;
 
+  const isItemExcludedByAlimentiFilter = (
+    item:
+      | Pick<GroceryProduct, 'name' | 'nonFood' | 'category'>
+      | Pick<QuickGroceryItem, 'name' | 'nonFood' | 'category'>
+  ): boolean => isNonFoodGroceryItem(item) || isExplicitNonFoodName(item.name);
+
   const visibleShoppingListItems = useMemo(
     () =>
       excludeNonFoodInList
-        ? shoppingListItems.filter((p) => !p.nonFood)
+        ? shoppingListItems.filter((p) => !isItemExcludedByAlimentiFilter(p))
         : shoppingListItems,
     [shoppingListItems, excludeNonFoodInList]
   );
@@ -1935,15 +2773,15 @@ export function GroceryView({
   const visibleQuickItemsUnfiltered = useMemo(
     () =>
       excludeNonFoodInList
-        ? activeQuickItems.filter((q) => !q.nonFood)
+        ? activeQuickItems.filter((q) => !isItemExcludedByAlimentiFilter(q))
         : activeQuickItems,
     [activeQuickItems, excludeNonFoodInList]
   );
 
   const hiddenNonFoodInListCount = useMemo(
     () =>
-      shoppingListItems.filter((p) => Boolean(p.nonFood)).length +
-      activeQuickItems.filter((q) => Boolean(q.nonFood)).length,
+      shoppingListItems.filter((p) => isItemExcludedByAlimentiFilter(p)).length +
+      activeQuickItems.filter((q) => isItemExcludedByAlimentiFilter(q)).length,
     [shoppingListItems, activeQuickItems]
   );
 
@@ -2019,26 +2857,77 @@ export function GroceryView({
     notifyQuick(`${item.name} aggiunto alla lista`);
   }
 
+  const activeQuantities = useMemo(
+    () =>
+      sanitizeGroceryQuantities(
+        readOnly ? cloudShoppingListState?.quantities : localList.quantities
+      ),
+    [readOnly, cloudShoppingListState?.quantities, localList.quantities]
+  );
+
+  const activeWeighedPrices = useMemo(
+    () =>
+      sanitizeGroceryWeighedPrices(
+        readOnly ? cloudShoppingListState?.weighedPrices : localList.weighedPrices
+      ),
+    [readOnly, cloudShoppingListState?.weighedPrices, localList.weighedPrices]
+  );
+
+  const activeCartItems = useMemo(
+    () =>
+      sanitizeCartGroceryItems(
+        readOnly ? cloudShoppingListState?.cartItems : localList.cartItems
+      ),
+    [readOnly, cloudShoppingListState?.cartItems, localList.cartItems]
+  );
+
   function removeQuickItem(quickId: string) {
     if (readOnly) return;
     const target = localListRef.current.quickItems.find((q) => q.id === quickId);
+    const prevQty = localListRef.current.quantities?.[quickId];
+    const prevWeighed = localListRef.current.weighedPrices?.[quickId];
     if (target) {
       recordLocalEvent('removed', [target.name]);
-      pushRemovedEntries(`${target.name} tolto dalla lista`, [
+      pushRemovedEntries(`${target.name} nel carrello`, [
         {
           entryId: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           kind: 'quick',
           quickItem: target,
+          ...(prevQty && Math.abs(prevQty - 1) >= 0.0005 ? { quantity: prevQty } : {}),
+          ...(prevWeighed !== undefined ? { weighedPrice: prevWeighed } : {}),
           name: target.name,
           category: target.category,
           removedAt: Date.now(),
         },
       ]);
     }
-    updateLocalList((prev) => ({
-      ids: prev.ids,
-      quickItems: prev.quickItems.filter((q) => q.id !== quickId),
-    }));
+    updateLocalList((prev) => {
+      const nextQuantities = { ...(prev.quantities || {}) };
+      const nextWeighed = { ...(prev.weighedPrices || {}) };
+      delete nextQuantities[quickId];
+      delete nextWeighed[quickId];
+      const nextCart = target
+        ? upsertCartEntry(prev.cartItems, {
+            id: `q_${target.id}`,
+            kind: 'quick',
+            quickItem: target,
+            name: target.name,
+            category: target.category,
+            ...(target.unit ? { unit: target.unit } : {}),
+            ...(target.nonFood ? { nonFood: true } : {}),
+            ...(target.buyPlace ? { buyPlace: target.buyPlace } : {}),
+            quantity: prevQty && prevQty > 0 ? prevQty : 1,
+            ...(prevWeighed !== undefined ? { weighedPrice: prevWeighed } : {}),
+          })
+        : prev.cartItems || [];
+      return {
+        ids: prev.ids,
+        quickItems: prev.quickItems.filter((q) => q.id !== quickId),
+        quantities: nextQuantities,
+        weighedPrices: nextWeighed,
+        cartItems: nextCart,
+      };
+    });
   }
 
   function addQuickItemByName(rawName: string): boolean {
@@ -2101,10 +2990,14 @@ export function GroceryView({
     for (const id of current.ids) {
       const prod = catalogById.get(id);
       if (prod) {
+        const qty = current.quantities?.[id];
+        const weighed = current.weighedPrices?.[id];
         removedBatch.push({
           entryId: `rem_${now}_${id}`,
           kind: 'catalog',
           productId: id,
+          ...(qty && Math.abs(qty - 1) >= 0.0005 ? { quantity: qty } : {}),
+          ...(weighed !== undefined ? { weighedPrice: weighed } : {}),
           name: prod.name,
           category: prod.category,
           removedAt: now,
@@ -2112,10 +3005,14 @@ export function GroceryView({
       }
     }
     for (const qItem of current.quickItems) {
+      const qty = current.quantities?.[qItem.id];
+      const weighed = current.weighedPrices?.[qItem.id];
       removedBatch.push({
         entryId: `rem_${now}_${qItem.id}`,
         kind: 'quick',
         quickItem: qItem,
+        ...(qty && Math.abs(qty - 1) >= 0.0005 ? { quantity: qty } : {}),
+        ...(weighed !== undefined ? { weighedPrice: weighed } : {}),
         name: qItem.name,
         category: qItem.category,
         removedAt: now,
@@ -2136,6 +3033,8 @@ export function GroceryView({
       return {
         ids: [],
         quickItems: [],
+        quantities: {},
+        weighedPrices: {},
         ...stats,
         ...touched,
       };
@@ -2154,17 +3053,27 @@ export function GroceryView({
     const cleanLocalSig = buildComparableShoppingListSignature(
       localList.ids,
       localList.quickItems,
-      existingProductIdSet
+      existingProductIdSet,
+      localList.quantities,
+      localList.weighedPrices,
+      localList.cartItems
     );
 
     if (!cloudShoppingListState) {
-      return localList.ids.length > 0 || localList.quickItems.length > 0;
+      return (
+        localList.ids.length > 0 ||
+        localList.quickItems.length > 0 ||
+        (localList.cartItems?.length ?? 0) > 0
+      );
     }
 
     const cleanCloudSig = buildComparableShoppingListSignature(
       cloudShoppingListState.ids,
       cloudShoppingListState.quickItems,
-      existingProductIdSet
+      existingProductIdSet,
+      cloudShoppingListState.quantities,
+      cloudShoppingListState.weighedPrices,
+      cloudShoppingListState.cartItems
     );
 
     return cleanLocalSig !== cleanCloudSig;
@@ -2187,6 +3096,17 @@ export function GroceryView({
         idSet.size > 0
           ? currentLocal.ids.filter((id) => idSet.has(id))
           : currentLocal.ids;
+      const cleanQuick = sanitizeQuickGroceryItems(currentLocal.quickItems);
+      const activeKeySet = new Set<string>([...filteredIds, ...cleanQuick.map((q) => q.id)]);
+      const cleanQuantities: Record<string, number> = {};
+      for (const [k, v] of Object.entries(sanitizeGroceryQuantities(currentLocal.quantities))) {
+        if (activeKeySet.has(k)) cleanQuantities[k] = v;
+      }
+      const cleanWeighed: Record<string, number> = {};
+      for (const [k, v] of Object.entries(sanitizeGroceryWeighedPrices(currentLocal.weighedPrices))) {
+        if (activeKeySet.has(k)) cleanWeighed[k] = v;
+      }
+      const cleanCart = sanitizeCartGroceryItems(currentLocal.cartItems);
 
       let eventToSend: SpesaCloudEvent | undefined;
       if (batchSnapshot) {
@@ -2246,7 +3166,10 @@ export function GroceryView({
 
       const payload: GroceryShoppingListCloudState = {
         ids: sanitizeShoppingListIds(filteredIds),
-        quickItems: sanitizeQuickGroceryItems(currentLocal.quickItems),
+        quickItems: cleanQuick,
+        ...(Object.keys(cleanQuantities).length > 0 ? { quantities: cleanQuantities } : {}),
+        ...(Object.keys(cleanWeighed).length > 0 ? { weighedPrices: cleanWeighed } : {}),
+        ...(cleanCart.length > 0 ? { cartItems: cleanCart } : {}),
         updatedAt: nextUpdatedAt,
         purchaseCounts: currentLocal.purchaseCounts,
         lastBoughtAt: currentLocal.lastBoughtAt,
@@ -2271,11 +3194,21 @@ export function GroceryView({
       const latestSig = buildComparableShoppingListSignature(
         latestLocal.ids,
         latestLocal.quickItems,
-        idSet
+        idSet,
+        latestLocal.quantities,
+        latestLocal.weighedPrices,
+        latestLocal.cartItems
       );
       const latestCloud = cloudShoppingListStateRef.current;
       const cloudSig = latestCloud
-        ? buildComparableShoppingListSignature(latestCloud.ids, latestCloud.quickItems, idSet)
+        ? buildComparableShoppingListSignature(
+            latestCloud.ids,
+            latestCloud.quickItems,
+            idSet,
+            latestCloud.quantities,
+            latestCloud.weighedPrices,
+            latestCloud.cartItems
+          )
         : '';
       if (latestSig !== cloudSig && !readOnlyRef.current) {
         scheduleAutoCloudSync();
@@ -2304,14 +3237,36 @@ export function GroceryView({
     const catalogLines = visibleShoppingListItems.map((item) => {
       const best = getBestSupermarkets(item);
       const customUnit = formatCustomUnit(item.unit);
-      const unitSuffix = customUnit ? ` (${customUnit})` : '';
+      const itemIsLiquid = isItemLiquid(item);
+      const bestStoreId = best.bestIds[0] ?? null;
+      const packLabel = !item.nonFood
+        ? formatPackWeightLabel(getStorePackKg(item, bestStoreId), itemIsLiquid)
+        : null;
+      const weighedEur = activeWeighedPrices[item.id];
+      const qty = activeQuantities[item.id] ?? 1;
+      const qtyPrefix =
+        weighedEur === undefined && qty !== 1 ? `${String(qty)}× ` : '';
+      const unitSuffix = packLabel
+        ? ` (${packLabel})`
+        : customUnit
+          ? ` (${customUnit})`
+          : itemIsLiquid
+            ? ' (al L)'
+            : '';
+      const packBestPrice =
+        best.minPrice !== null ? getEffectiveCheckoutUnitPrice(best.minPrice, item, bestStoreId) : null;
       const bestText =
-        best.bestOverallLabel && best.minPrice !== null
-          ? ` — ${best.bestOverallLabel} ${best.minPrice.toFixed(2).replace('.', ',')} €`
-          : '';
-      return `- ${item.name}${unitSuffix}${bestText}`;
+        weighedEur !== undefined
+          ? ` — Bilancia ${formatPriceEur(weighedEur)}`
+          : best.bestOverallLabel && packBestPrice !== null
+            ? ` — ${best.bestOverallLabel} ${formatPriceEur(Math.round(packBestPrice * qty * 100) / 100)}`
+            : '';
+      return `- ${qtyPrefix}${item.name}${unitSuffix}${bestText}`;
     });
-    const quickLines = visibleQuickItemsUnfiltered.map((q) => `- ${q.name}`);
+    const quickLines = visibleQuickItemsUnfiltered.map((q) => {
+      const weighed = activeWeighedPrices[q.id];
+      return weighed !== undefined ? `- ${q.name} — Bilancia ${formatPriceEur(weighed)}` : `- ${q.name}`;
+    });
     const text = `Lista spesa (${visibleShoppingListCount}):\n${[...catalogLines, ...quickLines].join('\n')}`;
     try {
       await navigator.clipboard.writeText(text);
@@ -2335,7 +3290,116 @@ export function GroceryView({
     return effectiveProducts;
   }, [visibleShoppingListItems, excludeNonFoodInList, shoppingListItems.length, effectiveProducts]);
 
+  const productsById = useMemo(
+    () => new Map(effectiveProducts.map((p) => [p.id, p])),
+    [effectiveProducts]
+  );
+
+  // Meal vouchers calculate ONLY on bought/clicked items in Carrello (0 € while still in "Da comprare")
+  const voucherSummary = useMemo(() => {
+    const computeForMode = (mode: 'optimal' | SupermarketId): MealVoucherBreakdown => {
+      let foodTotalCents = 0;
+      let nonFoodTotalCents = 0;
+      let pricedFoodCount = 0;
+      let unpricedFoodCount = 0;
+      let estimated1KgCount = 0;
+      let nonFoodCount = 0;
+
+      for (const cartItem of activeCartItems) {
+        const liveProd =
+          cartItem.kind === 'catalog' && cartItem.productId
+            ? productsById.get(cartItem.productId)
+            : undefined;
+        const isFood = !(liveProd
+          ? isItemExcludedByAlimentiFilter(liveProd)
+          : isItemExcludedByAlimentiFilter(cartItem));
+        const weighedEur = cartItem.weighedPrice;
+
+        if (weighedEur !== undefined) {
+          const weighedCents = Math.round(weighedEur * 100);
+          if (isFood) {
+            foodTotalCents += weighedCents;
+            pricedFoodCount++;
+          } else {
+            nonFoodCount++;
+            nonFoodTotalCents += weighedCents;
+          }
+          continue;
+        }
+
+        if (liveProd) {
+          const bestStoreId =
+            mode === 'optimal' ? (getBestSupermarkets(liveProd).bestIds[0] ?? null) : mode;
+          const unitPrice =
+            mode === 'optimal'
+              ? getBestSupermarkets(liveProd).minPrice
+              : getStorePrice(liveProd, mode);
+          const looseWeighable =
+            isFood &&
+            (normalizeGroceryCategory(liveProd.category) === 'Frutta & Verdura' ||
+              !isExplicitNonFoodName(liveProd.name)) &&
+            isWeighableLooseItem(liveProd, bestStoreId);
+          const checkoutUnit = looseWeighable
+            ? unitPrice
+            : getEffectiveCheckoutUnitPrice(unitPrice, liveProd, bestStoreId);
+
+          if (isFood) {
+            if (checkoutUnit !== null) {
+              if (isCartLineCheckoutPriceUnknown(cartItem, liveProd, bestStoreId, looseWeighable)) {
+                estimated1KgCount++;
+              } else {
+                foodTotalCents += Math.round(checkoutUnit * cartItem.quantity * 100);
+                pricedFoodCount++;
+              }
+            } else {
+              unpricedFoodCount++;
+            }
+          } else {
+            nonFoodCount++;
+            if (checkoutUnit !== null) {
+              nonFoodTotalCents += Math.round(checkoutUnit * cartItem.quantity * 100);
+            }
+          }
+        } else {
+          if (isFood) {
+            unpricedFoodCount++;
+          } else {
+            nonFoodCount++;
+          }
+        }
+      }
+
+      return calculateMealVoucherBreakdown(
+        foodTotalCents / 100,
+        nonFoodTotalCents / 100,
+        {
+          pricedFoodCount,
+          unpricedFoodCount,
+          estimated1KgCount,
+          nonFoodCount,
+        },
+        effectiveVoucherValueEur,
+        MEAL_VOUCHER_MAX_COUNT
+      );
+    };
+
+    const ins = computeForMode('ins');
+    const md = computeForMode('md');
+    const conad = computeForMode('conad');
+    const optimal = computeForMode('optimal');
+    return { optimal, ins, md, conad };
+  }, [activeCartItems, productsById, effectiveVoucherValueEur]);
+
+  const activeVoucherBreakdown = useMemo(
+    () =>
+      bestStoreFilter === 'all'
+        ? voucherSummary.optimal
+        : voucherSummary[bestStoreFilter],
+    [voucherSummary, bestStoreFilter]
+  );
+
   const basketSummary = useMemo(() => {
+    const isListMode = shoppingListItems.length > 0;
     let insTotal = 0;
     let insCount = 0;
     let mdTotal = 0;
@@ -2346,38 +3410,65 @@ export function GroceryView({
     let optimalCount = 0;
 
     for (const p of basketSource) {
-      if (p.priceIns !== null) {
-        insTotal += p.priceIns;
+      const weighed = isListMode ? activeWeighedPrices[p.id] : undefined;
+      const qty = isListMode ? (activeQuantities[p.id] ?? 1) : 1;
+      const insLine =
+        weighed !== undefined && p.priceIns !== null
+          ? weighed
+          : isListMode
+            ? getEffectiveCheckoutUnitPrice(p.priceIns, p, 'ins')
+            : p.priceIns;
+      const mdLine =
+        weighed !== undefined && p.priceMd !== null
+          ? weighed
+          : isListMode
+            ? getEffectiveCheckoutUnitPrice(p.priceMd, p, 'md')
+            : p.priceMd;
+      const conadLine =
+        weighed !== undefined && p.priceConad !== null
+          ? weighed
+          : isListMode
+            ? getEffectiveCheckoutUnitPrice(p.priceConad, p, 'conad')
+            : p.priceConad;
+
+      if (insLine !== null) {
+        insTotal += weighed !== undefined ? insLine : insLine * qty;
         insCount++;
       }
-      if (p.priceMd !== null) {
-        mdTotal += p.priceMd;
+      if (mdLine !== null) {
+        mdTotal += weighed !== undefined ? mdLine : mdLine * qty;
         mdCount++;
       }
-      if (p.priceConad !== null) {
-        conadTotal += p.priceConad;
+      if (conadLine !== null) {
+        conadTotal += weighed !== undefined ? conadLine : conadLine * qty;
         conadCount++;
       }
       const best = getBestSupermarkets(p);
-      if (best.minPrice !== null) {
-        optimalTotal += best.minPrice;
+      const bestLine =
+        weighed !== undefined
+          ? weighed
+          : isListMode
+            ? getEffectiveCheckoutUnitPrice(best.minPrice, p, best.bestIds[0] ?? null)
+            : best.minPrice;
+      if (bestLine !== null) {
+        optimalTotal += weighed !== undefined ? bestLine : bestLine * qty;
         optimalCount++;
       }
     }
 
     return {
       totalItems: basketSource.length,
-      isShoppingList: shoppingListItems.length > 0,
-      insTotal,
+      isShoppingList: isListMode,
+      insTotal: Math.round(insTotal * 100) / 100,
       insCount,
-      mdTotal,
+      mdTotal: Math.round(mdTotal * 100) / 100,
       mdCount,
-      conadTotal,
+      conadTotal: Math.round(conadTotal * 100) / 100,
       conadCount,
-      optimalTotal,
+      optimalTotal: Math.round(optimalTotal * 100) / 100,
       optimalCount,
     };
-  }, [basketSource, shoppingListItems.length]);
+  }, [basketSource, shoppingListItems.length, activeQuantities, activeWeighedPrices]);
 
   const categoriesPresent = useMemo(() => {
     const set = new Set<string>(GROCERY_CATEGORIES);
@@ -2416,6 +3507,7 @@ export function GroceryView({
 
   const hasActiveFilters =
     onlyShoppingList ||
+    excludeNonFoodInList ||
     selectedCategory !== 'all' ||
     priceFilter !== 'all' ||
     searchQuery.trim().length > 0;
@@ -2464,14 +3556,23 @@ export function GroceryView({
         }
       }
 
-      if (p.inShoppingList && (!excludeNonFoodInList || !p.nonFood)) {
-        if (isWinnerHere && best.minPrice !== null) {
+      if (p.inShoppingList && (!excludeNonFoodInList || !isItemExcludedByAlimentiFilter(p))) {
+        const weighed = activeWeighedPrices[p.id];
+        const qty = activeQuantities[p.id] ?? 1;
+        const unitHere =
+          best.minPrice !== null
+            ? (getEffectiveCheckoutUnitPrice(best.minPrice, p, bestStoreFilter) ?? best.minPrice)
+            : null;
+        if (isWinnerHere && unitHere !== null) {
           listBuyHereCount++;
-          listBuyHereTotal += best.minPrice;
+          listBuyHereTotal += weighed !== undefined ? weighed : unitHere * qty;
           if (best.isStrictWin || best.isTieWithAdvantage) {
             listStrictWinCount++;
-            listSavingVsNextTotal += best.savingVsNextEur;
+            listSavingVsNextTotal += best.savingVsNextEur * (weighed !== undefined ? 1 : qty);
           }
+        } else if (weighed !== undefined) {
+          listBuyHereCount++;
+          listBuyHereTotal += weighed;
         } else if (best.minPrice !== null) {
           listCheaperElsewhereCount++;
         }
@@ -2489,7 +3590,7 @@ export function GroceryView({
       catalogStrictWinCount,
       catalogSavingVsNextTotal: Math.round(catalogSavingVsNextTotal * 100) / 100,
     };
-  }, [effectiveProducts, bestStoreFilter, excludeNonFoodInList]);
+  }, [effectiveProducts, bestStoreFilter, excludeNonFoodInList, activeWeighedPrices, activeQuantities]);
 
   const desktopSmartSearch = useMemo(() => {
     const q = searchQuery.trim();
@@ -2517,7 +3618,7 @@ export function GroceryView({
     return effectiveProducts
       .filter((p) => {
         if (onlyShoppingList && !p.inShoppingList) return false;
-        if (excludeNonFoodInList && p.inShoppingList && p.nonFood) return false;
+        if (excludeNonFoodInList && isItemExcludedByAlimentiFilter(p)) return false;
         if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
         if (priceFilter === 'no_prices') {
           if (p.nonFood || p.priceIns !== null || p.priceMd !== null || p.priceConad !== null) return false;
@@ -2849,6 +3950,18 @@ export function GroceryView({
         purchaseCounts={readOnly ? cloudShoppingListState?.purchaseCounts : localList.purchaseCounts}
         lastBoughtAt={readOnly ? cloudShoppingListState?.lastBoughtAt : localList.lastBoughtAt}
         lastTouchedAt={readOnly ? cloudShoppingListState?.lastTouchedAt : localList.lastTouchedAt}
+        quantities={activeQuantities}
+        weighedPrices={activeWeighedPrices}
+        cartItems={activeCartItems}
+        onSetItemQuantity={setItemQuantity}
+        onOpenWeighModal={openWeighModal}
+        onSetCartItemQuantity={setCartItemQuantity}
+        onReturnCartItemToList={returnCartItemToList}
+        onRemoveFromCart={removeFromCart}
+        onClearCart={handleClearCart}
+        voucherByStore={voucherSummary}
+        activeVoucherBreakdown={activeVoucherBreakdown}
+        mealVoucherSourceLabel={mealVoucherSourceLabel}
         basketSummary={basketSummary}
         inStoreStats={inStoreStats}
         storeMeta={SUPERMARKET_META}
@@ -3029,22 +4142,25 @@ export function GroceryView({
               id: 'ins' as SupermarketId,
               total: basketSummary.insTotal,
               count: basketSummary.insCount,
+              vouchers: voucherSummary.ins,
               defaultBorder: 'border-amber-200 dark:border-amber-500/30 hover:border-amber-400 dark:hover:border-amber-400/60',
             },
             {
               id: 'md' as SupermarketId,
               total: basketSummary.mdTotal,
               count: basketSummary.mdCount,
+              vouchers: voucherSummary.md,
               defaultBorder: 'border-sky-200 dark:border-sky-500/30 hover:border-sky-400 dark:hover:border-sky-400/60',
             },
             {
               id: 'conad' as SupermarketId,
               total: basketSummary.conadTotal,
               count: basketSummary.conadCount,
+              vouchers: voucherSummary.conad,
               defaultBorder: 'border-rose-200 dark:border-rose-500/30 hover:border-rose-400 dark:hover:border-rose-400/60',
             },
           ] as const
-        ).map(({ id, total, count, defaultBorder }) => {
+        ).map(({ id, total, count, vouchers, defaultBorder }) => {
           const meta = SUPERMARKET_META[id];
           const isSelected = bestStoreFilter === id;
           return (
@@ -3073,17 +4189,24 @@ export function GroceryView({
               <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
                 {count > 0 ? formatPriceEur(total) : '—'}
               </div>
-              <div className="text-[11px] mt-0.5 truncate">
-                {isSelected ? (
-                  <span className={`font-semibold ${meta.colorClass}`}>
-                    Selezionato · tocca per uscire
-                  </span>
-                ) : (
-                  <span className="text-slate-500 dark:text-slate-400">
-                    Tocca se sei da {meta.label}
-                  </span>
-                )}
-              </div>
+              {activeCartItems.length > 0 && vouchers.foodTotalEur > 0 ? (
+                <div className="text-[11px] mt-0.5 truncate font-mono tabular-nums text-emerald-700 dark:text-emerald-300 font-semibold">
+                  {vouchers.vouchersUsed}/{vouchers.maxVouchers} buoni · resto{' '}
+                  {formatPriceEur(vouchers.totalCashRemainderEur)}
+                </div>
+              ) : (
+                <div className="text-[11px] mt-0.5 truncate">
+                  {isSelected ? (
+                    <span className={`font-semibold ${meta.colorClass}`}>
+                      Selezionato · tocca per uscire
+                    </span>
+                  ) : (
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Tocca se sei da {meta.label}
+                    </span>
+                  )}
+                </div>
+              )}
             </button>
           );
         })}
@@ -3110,11 +4233,528 @@ export function GroceryView({
               ? formatPriceEur(basketSummary.optimalTotal)
               : '—'}
           </div>
-          <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
-            {bestStoreFilter === 'all' ? 'Tutti i prezzi a confronto' : 'Torna a tutti i negozi'}
-          </div>
+          {activeCartItems.length > 0 && voucherSummary.optimal.foodTotalEur > 0 ? (
+            <div className="text-[11px] mt-0.5 truncate font-mono tabular-nums text-emerald-800 dark:text-emerald-200 font-semibold">
+              {voucherSummary.optimal.vouchersUsed}/{voucherSummary.optimal.maxVouchers} buoni · resto{' '}
+              {formatPriceEur(voucherSummary.optimal.totalCashRemainderEur)}
+            </div>
+          ) : (
+            <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+              {bestStoreFilter === 'all' ? 'Tutti i prezzi a confronto' : 'Torna a tutti i negozi'}
+            </div>
+          )}
         </button>
                 </div>
+
+        {(totalShoppingListCount > 0 || activeCartItems.length > 0) && (
+          <div
+            className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
+              activeVoucherBreakdown.efficiency === 'suboptimal'
+                ? 'border-rose-300/90 dark:border-rose-500/40 bg-gradient-to-br from-rose-50/80 via-white to-amber-50/50 dark:from-rose-950/35 dark:via-slate-900/90 dark:to-amber-950/25'
+                : activeVoucherBreakdown.efficiency === 'over_limit' ||
+                    activeVoucherBreakdown.efficiency === 'okay'
+                  ? 'border-amber-200/90 dark:border-amber-500/35 bg-gradient-to-br from-amber-50/75 via-white to-slate-50/50 dark:from-amber-950/30 dark:via-slate-900/90 dark:to-slate-900/90'
+                  : 'border-emerald-200/90 dark:border-emerald-500/35 bg-gradient-to-br from-emerald-50/80 via-white to-sky-50/50 dark:from-emerald-950/35 dark:via-slate-900/90 dark:to-slate-900/90'
+            }`}
+          >
+            <button
+              type="button"
+              aria-expanded={desktopVoucherDetailsOpen}
+              onClick={() => setDesktopVoucherDetailsOpen((v) => !v)}
+              className="w-full flex items-center justify-between gap-3 text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className={`w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0 ${
+                    activeVoucherBreakdown.efficiency === 'suboptimal'
+                      ? 'bg-rose-600/15 dark:bg-rose-400/20 text-rose-700 dark:text-rose-300'
+                      : activeVoucherBreakdown.efficiency === 'okay' ||
+                          activeVoucherBreakdown.efficiency === 'over_limit'
+                        ? 'bg-amber-600/15 dark:bg-amber-400/20 text-amber-700 dark:text-amber-300'
+                        : 'bg-emerald-600/15 dark:bg-emerald-400/20 text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  <Ticket className="w-4 h-4" />
+                </span>
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Buoni pasto
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 font-sans tabular-nums">
+                <span
+                  className={`text-sm font-bold ${
+                    activeVoucherBreakdown.efficiency === 'suboptimal'
+                      ? 'text-rose-700 dark:text-rose-300'
+                      : 'text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  {activeVoucherBreakdown.vouchersUsed}{' '}
+                  <span className="text-xs font-bold">
+                    {activeVoucherBreakdown.vouchersUsed === 1 ? 'buono' : 'buoni'}
+                  </span>
+                </span>
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  e
+                </span>
+                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {formatPriceEur(activeVoucherBreakdown.totalCashRemainderEur)}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-400 dark:text-slate-500 ml-1 transition-transform duration-200 ${
+                    desktopVoucherDetailsOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </div>
+            </button>
+
+            {desktopVoucherDetailsOpen && (
+              <div className="pt-2.5 border-t border-slate-200/75 dark:border-slate-700/45 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      Buoni da {voucherUnitText} € ·{' '}
+                      {bestStoreFilter === 'all'
+                        ? 'Prezzi migliori'
+                        : `Da ${SUPERMARKET_META[bestStoreFilter].label}`}
+                    </span>
+                    {activeVoucherBreakdown.efficiency === 'optimal' && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-[10px] font-bold uppercase tracking-wide">
+                        Ottimale
+                      </span>
+                    )}
+                    {activeVoucherBreakdown.efficiency === 'okay' && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px] font-bold uppercase tracking-wide">
+                        {activeVoucherBreakdown.vouchersUsed === 0 ? 'Sotto 1 buono' : 'Discreto'}
+                      </span>
+                    )}
+                    {activeVoucherBreakdown.efficiency === 'suboptimal' && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 text-[10px] font-bold uppercase tracking-wide">
+                        Non ottimale
+                      </span>
+                    )}
+                    {activeVoucherBreakdown.efficiency === 'over_limit' && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px] font-bold uppercase tracking-wide">
+                        Oltre 8 buoni
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] font-sans tabular-nums text-slate-500 dark:text-slate-400">
+                    Solo comprati · alimenti · max {MEAL_VOUCHER_MAX_COUNT}
+                    {mealVoucherSourceLabel ? ` · ${mealVoucherSourceLabel}` : ''}
+                    {activeVoucherBreakdown.nonFoodTotalEur > 0
+                      ? ` · Non alimentari: ${formatPriceEur(activeVoucherBreakdown.nonFoodTotalEur)}`
+                      : ''}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center font-sans tabular-nums">
+                  <div className="rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 px-2 py-1.5">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Totale
+                    </div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      {formatPriceEur(activeVoucherBreakdown.grandTotalEur)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-emerald-500/12 dark:bg-emerald-500/20 border border-emerald-300/70 dark:border-emerald-500/35 px-2 py-1.5">
+                    <div className="text-[10px] uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                      Buoni ({activeVoucherBreakdown.vouchersUsed}×{voucherUnitText} €)
+                    </div>
+                    <div className="text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                      −{formatPriceEur(activeVoucherBreakdown.vouchersCoveredEur)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 px-2 py-1.5">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Paghi
+                    </div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      {formatPriceEur(activeVoucherBreakdown.totalCashRemainderEur)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Visual 8-voucher slot bar */}
+                <div className="grid grid-cols-8 gap-1.5" aria-label="Slot 8 buoni pasto">
+                  {Array.from({ length: MEAL_VOUCHER_MAX_COUNT }, (_, idx) => {
+                    const filled = idx < activeVoucherBreakdown.vouchersUsed;
+                    const isNextProgress =
+                      !filled &&
+                      idx === activeVoucherBreakdown.vouchersUsed &&
+                      activeVoucherBreakdown.foodCashRemainderEur > 0;
+                    const pct = isNextProgress
+                      ? Math.min(
+                          99,
+                          Math.round(
+                            (activeVoucherBreakdown.foodCashRemainderEur /
+                              effectiveVoucherValueEur) *
+                              100
+                          )
+                        )
+                      : 0;
+                    return (
+                      <div
+                        key={idx}
+                        className={`relative h-6 rounded-lg border text-[10px] font-mono font-bold flex items-center justify-center overflow-hidden ${
+                          filled
+                            ? 'bg-emerald-600 dark:bg-emerald-500 border-emerald-600 dark:border-emerald-400 text-white dark:text-slate-950'
+                            : 'bg-white/80 dark:bg-slate-950/60 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {isNextProgress && pct > 0 && (
+                          <span
+                            className={`absolute inset-y-0 left-0 ${
+                              activeVoucherBreakdown.efficiency === 'suboptimal'
+                                ? 'bg-rose-400/40 dark:bg-rose-500/35'
+                                : activeVoucherBreakdown.efficiency === 'okay'
+                                  ? 'bg-amber-400/35 dark:bg-amber-400/25'
+                                  : 'bg-emerald-400/30 dark:bg-emerald-400/25'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        )}
+                        <span className="relative z-10">#{idx + 1}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {activeCartItems.length === 0 ? (
+                      <span className="font-sans tabular-nums font-medium text-slate-600 dark:text-slate-300">
+                        Clicca gli articoli comprati dalla lista &quot;Da comprare&quot; per calcolare i buoni (ora 0.00 €).
+                      </span>
+                    ) : activeVoucherBreakdown.exceedsMaxVoucherLimit ? (
+                      <span className="font-sans tabular-nums font-medium text-amber-700 dark:text-amber-300">
+                        Limite {MEAL_VOUCHER_MAX_COUNT} buoni ({formatPriceEur(activeVoucherBreakdown.maxCoveredEur)}) raggiunto.
+                      </span>
+                    ) : activeVoucherBreakdown.efficiency === 'optimal' ? (
+                      activeVoucherBreakdown.foodCashRemainderEur === 0 ? (
+                        <span className="font-sans tabular-nums font-medium text-emerald-700 dark:text-emerald-300">
+                          Importo esatto per {activeVoucherBreakdown.vouchersUsed}&nbsp;
+                          {activeVoucherBreakdown.vouchersUsed === 1 ? 'buono' : 'buoni'}.
+                        </span>
+                      ) : (
+                        <span className="font-sans tabular-nums font-medium text-emerald-700 dark:text-emerald-300">
+                          Solo {formatPriceEur(activeVoucherBreakdown.foodCashRemainderEur)} oltre {activeVoucherBreakdown.vouchersUsed}&nbsp;
+                          {activeVoucherBreakdown.vouchersUsed === 1 ? 'buono' : 'buoni'}.
+                        </span>
+                      )
+                    ) : activeVoucherBreakdown.efficiency === 'suboptimal' &&
+                      activeVoucherBreakdown.amountToNextVoucherEur !== null ? (
+                      <span className="font-sans tabular-nums font-medium text-rose-700 dark:text-rose-300">
+                        Con +{formatPriceEur(activeVoucherBreakdown.amountToNextVoucherEur)} usi il {activeVoucherBreakdown.vouchersUsed + 1}°&nbsp;buono.
+                      </span>
+                    ) : activeVoucherBreakdown.amountToNextVoucherEur !== null ? (
+                      <span className="font-sans tabular-nums font-medium text-slate-700 dark:text-slate-300">
+                        Mancano {formatPriceEur(activeVoucherBreakdown.amountToNextVoucherEur)} per il {activeVoucherBreakdown.vouchersUsed + 1}°&nbsp;buono.
+                      </span>
+                    ) : (
+                      <span className="text-slate-500 dark:text-slate-400">
+                        Imposta il prezzo o peso sugli alimenti nel carrello per calcolare i buoni.
+                      </span>
+                    )}
+                  </div>
+
+                  {(activeVoucherBreakdown.estimated1KgCount > 0 ||
+                    activeVoucherBreakdown.unpricedFoodCount > 0) && (
+                    <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400">
+                      {activeVoucherBreakdown.estimated1KgCount > 0 && (
+                        <span>
+                          {activeVoucherBreakdown.estimated1KgCount}{' '}
+                          {activeVoucherBreakdown.estimated1KgCount === 1
+                            ? 'al kg escluso (inserisci peso o € nel carrello)'
+                            : 'al kg esclusi (inserisci peso o € nel carrello)'}
+                        </span>
+                      )}
+                      {activeVoucherBreakdown.unpricedFoodCount > 0 && (
+                        <span>
+                          · {activeVoucherBreakdown.unpricedFoodCount}{' '}
+                          {activeVoucherBreakdown.unpricedFoodCount === 1
+                            ? 'alimento senza prezzo'
+                            : 'alimenti senza prezzo'}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeCartItems.length > 0 && (
+              <div className="pt-2.5 border-t border-emerald-200/80 dark:border-emerald-500/25 space-y-2">
+                <button
+                  type="button"
+                  aria-expanded={desktopCartExpanded}
+                  onClick={() => setDesktopCartExpanded((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 text-left"
+                >
+                  <span className="min-w-0 inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-200 hover:underline">
+                    <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Nel carrello · comprati ({activeCartItems.length})</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0 transition-transform duration-200 ${
+                      desktopCartExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {desktopCartExpanded && (
+                  <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                    {[...activeCartItems]
+                      .sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }))
+                      .map((cartItem) => {
+                      const liveProd =
+                        cartItem.kind === 'catalog' && cartItem.productId
+                          ? productsById.get(cartItem.productId)
+                          : undefined;
+                      const activeStore =
+                        bestStoreFilter !== 'all'
+                          ? bestStoreFilter
+                          : liveProd
+                            ? (getBestSupermarkets(liveProd).bestIds[0] ?? null)
+                            : null;
+                      const unitPrice = liveProd
+                        ? bestStoreFilter !== 'all'
+                          ? getStorePrice(liveProd, bestStoreFilter)
+                          : getBestSupermarkets(liveProd).minPrice
+                        : null;
+                      const isFood = !(liveProd
+                        ? isItemExcludedByAlimentiFilter(liveProd)
+                        : isItemExcludedByAlimentiFilter(cartItem));
+                      const isLooseWeighable =
+                        isFood &&
+                        (liveProd
+                          ? (normalizeGroceryCategory(liveProd.category) === 'Frutta & Verdura' ||
+                              !isExplicitNonFoodName(liveProd.name)) &&
+                            isWeighableLooseItem(liveProd, activeStore)
+                          : (normalizeGroceryCategory(cartItem.category) === 'Frutta & Verdura' ||
+                              !isExplicitNonFoodName(cartItem.name)) &&
+                            isWeighableLooseItem(cartItem));
+                      const checkoutUnit = liveProd
+                        ? isLooseWeighable
+                          ? unitPrice
+                          : getEffectiveCheckoutUnitPrice(unitPrice, liveProd, activeStore)
+                        : null;
+                      const priceUnknown = Boolean(
+                        liveProd &&
+                          isFood &&
+                          isCartLineCheckoutPriceUnknown(cartItem, liveProd, activeStore, isLooseWeighable)
+                      );
+                      const needsWeightControl = Boolean(
+                        isLooseWeighable ||
+                          priceUnknown ||
+                          (liveProd && isFood && !hasExplicitCheckoutPackPrice(liveProd, activeStore))
+                      );
+                      const lineEur =
+                        cartItem.weighedPrice !== undefined
+                          ? cartItem.weighedPrice
+                          : priceUnknown
+                            ? null
+                            : checkoutUnit !== null
+                              ? Math.round(checkoutUnit * cartItem.quantity * 100) / 100
+                              : null;
+                      const needsWeighHint =
+                        needsWeightControl &&
+                        cartItem.weighedPrice === undefined &&
+                        Math.abs(cartItem.quantity - 1) < 0.0005;
+                      const qtyBadge =
+                        cartItem.weighedPrice !== undefined || priceUnknown
+                          ? null
+                          : needsWeightControl
+                            ? cartItem.quantity < 1
+                              ? `${Math.round(cartItem.quantity * 1000)} g`
+                              : `${String(cartItem.quantity)} kg`
+                            : null;
+
+                      return (
+                        <div
+                          key={cartItem.id}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900/85 border border-slate-200/80 dark:border-slate-700/80 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {cartItem.name}
+                              </span>
+                              {!isFood && (
+                                <span className="px-1.5 py-[1px] rounded bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-200 text-[9.5px] font-semibold shrink-0">
+                                  No buono
+                                </span>
+                              )}
+                              {needsWeightControl && cartItem.weighedPrice !== undefined && (
+                                <span className="px-1.5 py-[1px] rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-[9.5px] font-semibold shrink-0">
+                                  Pesato
+                                </span>
+                              )}
+                              {qtyBadge && (
+                                <span className="px-1.5 py-[1px] rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono text-[10px] font-semibold shrink-0">
+                                  {qtyBadge}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {needsWeightControl ? (
+                              <button
+                                type="button"
+                                disabled={readOnly}
+                                onClick={() =>
+                                  openWeighModal({
+                                    kind: 'cart',
+                                    cartItem,
+                                    catalogProduct: liveProd,
+                                  })
+                                }
+                                title="Inserisci peso esatto (g/kg) o prezzo pagato (€)"
+                                className={`min-h-[30px] px-2 py-1 rounded-lg font-sans tabular-nums text-[11px] font-bold inline-flex items-center gap-1 border transition-colors ${
+                                  cartItem.weighedPrice !== undefined
+                                    ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
+                                    : needsWeighHint
+                                      ? 'bg-amber-50 dark:bg-amber-500/15 border-dashed border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70'
+                                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100'
+                                }`}
+                              >
+                                <Scale className="w-3 h-3 shrink-0" />
+                                <span>
+                                  {lineEur !== null ? formatPriceEur(lineEur) : 'Peso / €'}
+                                </span>
+                              </button>
+                            ) : (
+                              <>
+                                {!readOnly && (
+                                  <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/80 text-[10.5px] font-mono tabular-nums overflow-hidden">
+                                    <button
+                                      type="button"
+                                      disabled={cartItem.quantity <= 1}
+                                      onClick={() =>
+                                        setCartItemQuantity(
+                                          cartItem.id,
+                                          Math.max(1, cartItem.quantity - 1)
+                                        )
+                                      }
+                                      aria-label={`Diminuisci quantità ${cartItem.name}`}
+                                      className="px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35"
+                                    >
+                                      <Minus className="w-2.5 h-2.5" />
+                                    </button>
+                                    <span className="px-1 font-bold text-slate-700 dark:text-slate-200">
+                                      ×{String(cartItem.quantity)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setCartItemQuantity(cartItem.id, cartItem.quantity + 1)
+                                      }
+                                      aria-label={`Aumenta quantità ${cartItem.name}`}
+                                      className="px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-slate-700"
+                                    >
+                                      <Plus className="w-2.5 h-2.5" />
+                                    </button>
+                                  </div>
+                                )}
+                                {isFood && (lineEur === null || cartItem.weighedPrice !== undefined) ? (
+                                  <button
+                                    type="button"
+                                    disabled={readOnly}
+                                    onClick={() =>
+                                      openWeighModal({
+                                        kind: 'cart',
+                                        cartItem,
+                                        catalogProduct: liveProd,
+                                      })
+                                    }
+                                    title="Inserisci prezzo pagato per il calcolo buoni pasto"
+                                    className={`min-h-[30px] px-2 py-1 rounded-lg font-sans tabular-nums text-[11px] font-bold border transition-colors ${
+                                      cartItem.weighedPrice !== undefined
+                                        ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
+                                        : 'bg-amber-50 dark:bg-amber-500/15 border-dashed border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70'
+                                    }`}
+                                  >
+                                    {lineEur !== null ? formatPriceEur(lineEur) : '€'}
+                                  </button>
+                                ) : (
+                                  lineEur !== null && (
+                                    <span className="min-h-[30px] px-2 py-1 rounded-lg font-sans tabular-nums text-[11px] font-bold inline-flex items-center bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200">
+                                      {formatPriceEur(lineEur)}
+                                    </span>
+                                  )
+                                )}
+                              </>
+                            )}
+                            {!readOnly && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => returnCartItemToList(cartItem.id)}
+                                  title="Rimetti in Da comprare"
+                                  aria-label={`Rimetti ${cartItem.name} in Da comprare`}
+                                  className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:text-slate-400 dark:hover:text-sky-300 dark:hover:bg-sky-950/40"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeFromCart(cartItem.id)}
+                                  title="Togli dal carrello"
+                                  aria-label={`Togli ${cartItem.name} dal carrello`}
+                                  className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/40"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {!readOnly && (
+                    <div className="pt-1 flex items-center justify-end gap-2">
+                      {confirmDesktopClearCart ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDesktopClearCart(false)}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 hover:bg-slate-50"
+                          >
+                            Annulla
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDesktopClearCart(false);
+                              handleClearCart();
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-white bg-rose-600 hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-600"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Conferma svuota?</span>
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDesktopClearCart(true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-white/80 hover:bg-rose-50 dark:bg-slate-900/80 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-500/35"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Svuota carrello</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {!readOnly && (
@@ -3205,8 +4845,10 @@ export function GroceryView({
                 const bestLabel =
                   best.bestOverallLabel && best.minPrice !== null
                     ? `${best.bestOverallLabel} · ${formatPriceEur(best.minPrice)}${extraPlaceHints.length > 0 ? ` (${extraPlaceHints.join(', ')})` : ''}`
-                    : match.nonFood
-                      ? match.buyPlace || 'Dove capita'
+                    : match.nonFood &&
+                        match.buyPlace?.trim() &&
+                        match.buyPlace.trim().toLowerCase() !== 'dove capita'
+                      ? match.buyPlace
                       : null;
                 return (
                   <button
@@ -3366,8 +5008,10 @@ export function GroceryView({
                     const bestText =
                       best.bestOverallLabel && best.minPrice !== null
                         ? `${best.bestOverallLabel} ${formatPriceEur(best.minPrice)}`
-                        : item.nonFood
-                          ? item.buyPlace || 'Dove capita'
+                        : item.nonFood &&
+                            item.buyPlace?.trim() &&
+                            item.buyPlace.trim().toLowerCase() !== 'dove capita'
+                          ? item.buyPlace
                           : item.category;
                     return (
                       <button
@@ -3471,7 +5115,11 @@ export function GroceryView({
             )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
-            {filteredQuickItems.map((qItem) => (
+            {filteredQuickItems.map((qItem) => {
+              const qIsLoose =
+                isWeighableLooseItem(qItem) && !isExplicitNonFoodName(qItem.name);
+              const qWeighed = qIsLoose ? activeWeighedPrices[qItem.id] : undefined;
+              return (
               <div
                 key={qItem.id}
                 className="min-h-[48px] px-2.5 py-2 rounded-xl bg-white/95 dark:bg-slate-900/90 border-[1.5px] border-dashed border-emerald-400/85 dark:border-emerald-400/60 flex items-center justify-between gap-2"
@@ -3502,22 +5150,44 @@ export function GroceryView({
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {qItem.nonFood ? `${qItem.buyPlace || 'Dove capita'} · ${qItem.category}` : qItem.category}
+                      {qItem.nonFood &&
+                      qItem.buyPlace?.trim() &&
+                      qItem.buyPlace.trim().toLowerCase() !== 'dove capita'
+                        ? `${qItem.buyPlace} · ${qItem.category}`
+                        : qItem.category}
                     </div>
                   </div>
                 </button>
                 {!readOnly && (
-                  <button
-                    type="button"
-                    onClick={() => openNewFormWithPrefill(qItem.name, qItem.id)}
-                    title="Apri scheda e clicca Salva prodotto per salvarlo nel catalogo"
-                    className="min-h-[34px] px-2.5 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-50/80 hover:bg-sky-100 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 border border-dashed border-sky-300/90 dark:border-sky-500/45 rounded-lg whitespace-nowrap shrink-0"
-                  >
-                    Salva nel catalogo
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {qIsLoose && (
+                      <button
+                        type="button"
+                        onClick={() => openWeighModal({ kind: 'quick', quickItem: qItem })}
+                        title="Pesa alla bilancia e inserisci €"
+                        className={`min-h-[34px] px-2 py-1 text-[11px] font-semibold rounded-lg border inline-flex items-center gap-1 whitespace-nowrap ${
+                          qWeighed !== undefined
+                            ? 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200 font-sans tabular-nums'
+                            : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <Scale className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <span>{qWeighed !== undefined ? formatPriceEur(qWeighed) : 'Pesa'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openNewFormWithPrefill(qItem.name, qItem.id)}
+                      title="Apri scheda e clicca Salva prodotto per salvarlo nel catalogo"
+                      className="min-h-[34px] px-2.5 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-50/80 hover:bg-sky-100 dark:bg-sky-500/10 dark:hover:bg-sky-500/20 border border-dashed border-sky-300/90 dark:border-sky-500/45 rounded-lg whitespace-nowrap shrink-0"
+                    >
+                      Salva
+                    </button>
+                  </div>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -3545,8 +5215,8 @@ export function GroceryView({
             aria-pressed={excludeNonFoodInList}
             title={
               excludeNonFoodInList
-                ? 'Mostra anche prodotti non alimentari nella lista da comprare'
-                : 'Escludi dalla lista da comprare i prodotti non alimentari'
+                ? 'Mostra anche prodotti non alimentari (Casa & Altro)'
+                : 'Mostra solo alimenti (escludi Casa & Altro e non alimentari)'
             }
             onClick={() => setExcludeNonFoodInList((v) => !v)}
             className={`w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors shrink-0 ${
@@ -3916,32 +5586,82 @@ export function GroceryView({
                     filteredProducts[idx - 1].inShoppingList &&
                     !item.inShoppingList;
 
+                  const itemIsLiquid = isItemLiquid(item);
                   const renderPriceCell = (sid: SupermarketId, val: number | null) => {
                     const isBest = val !== null && best.bestIds.includes(sid);
                     const isActiveCol = bestStoreFilter === sid;
+                    const storePackKg = getStorePackKg(item, sid);
+                    const storePackLabel = storePackKg
+                      ? formatPackWeightLabel(storePackKg, itemIsLiquid)
+                      : null;
+                    const packPrice =
+                      val !== null &&
+                      !item.nonFood &&
+                      storePackKg !== null &&
+                      isDefaultMeasureUnit(item.unit)
+                        ? getEffectiveCheckoutUnitPrice(val, item, sid)
+                        : null;
                     return (
                       <td
-                        className={`px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap ${
+                        className={`px-3 py-2.5 text-right font-sans tabular-nums whitespace-nowrap ${
                           isActiveCol ? 'bg-slate-50/80 dark:bg-slate-800/35' : ''
                         }`}
                       >
                         {val !== null ? (
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${
-                              isBest
-                                ? 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-500/35'
-                                : 'text-slate-800 dark:text-slate-200'
-                            }`}
-                          >
-                            {isBest && <Check className="w-3 h-3" />}
-                            {formatPriceEur(val)}
-                          </span>
+                          <div className="inline-flex flex-col items-end">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${
+                                isBest
+                                  ? 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-500/35'
+                                  : 'text-slate-800 dark:text-slate-200'
+                              }`}
+                            >
+                              {isBest && <Check className="w-3 h-3" />}
+                              {formatPriceEur(val)}
+                            </span>
+                            {packPrice !== null && (
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 pr-0.5">
+                                {formatPriceEur(packPrice)}
+                                {storePackLabel ? ` · ${storePackLabel}` : ' / conf.'}
+                              </span>
+                            )}
+                          </div>
                         ) : (
                           <span className="text-slate-400 dark:text-slate-600">—</span>
                         )}
                       </td>
                     );
                   };
+
+                  const itemQty = item.inShoppingList ? (activeQuantities[item.id] ?? 1) : 1;
+                  const weighedVal = item.inShoppingList ? activeWeighedPrices[item.id] : undefined;
+                  const packWeightText =
+                    !item.nonFood && isDefaultMeasureUnit(item.unit)
+                      ? (() => {
+                          if (item.packKgByStore) {
+                            const uniqueLabels = Array.from(
+                              new Set(
+                                (['ins', 'md', 'conad'] as SupermarketId[])
+                                  .map((sid) => getStorePackKg(item, sid))
+                                  .filter((v): v is number => v !== null)
+                                  .map((v) => formatPackWeightLabel(v, itemIsLiquid))
+                                  .filter((v): v is string => Boolean(v))
+                              )
+                            );
+                            if (uniqueLabels.length >= 2) return uniqueLabels.join(' / ');
+                            if (uniqueLabels.length === 1) return uniqueLabels[0];
+                          }
+                          return formatPackWeightLabel(item.packKg, itemIsLiquid);
+                        })()
+                      : null;
+                  const itemActiveStore =
+                    bestStoreFilter === 'all' ? (best.bestIds[0] ?? null) : bestStoreFilter;
+                  const isFoodItem = !isItemExcludedByAlimentiFilter(item);
+                  const isLooseWeighable =
+                    isFoodItem &&
+                    (isWeighableLooseItem(item, itemActiveStore) ||
+                      !hasExplicitCheckoutPackPrice(item, itemActiveStore));
+                  const isBulkKgItem = isLooseWeighable;
 
                   return (
                     <React.Fragment key={item.id}>
@@ -3978,35 +5698,93 @@ export function GroceryView({
                         }`}
                       >
                         <td className="px-3 py-2.5 text-center">
-                          <button
-                            type="button"
-                            disabled={readOnly}
-                            onClick={() => toggleShoppingList(item)}
-                            title={
-                              readOnly
-                                ? 'Accedi con Google per modificare la lista'
-                                : item.inShoppingList
-                                  ? 'Segna come preso / rimuovi dalla lista'
-                                  : 'Aggiungi alla lista da comprare'
-                            }
-                            className={`p-1.5 rounded-lg transition-all ${
-                              readOnly ? 'cursor-default opacity-80' : ''
-                            } ${
-                              item.inShoppingList
-                                ? readOnly
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20'
-                                : readOnly
-                                  ? 'border border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-600'
-                                  : 'border border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-300'
-                            }`}
-                          >
-                            {item.inShoppingList ? (
-                              <CheckCircle2 className="w-4 h-4" />
+                          <div className="inline-flex flex-col items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={readOnly}
+                              onClick={() => toggleShoppingList(item)}
+                              title={
+                                readOnly
+                                  ? 'Accedi con Google per modificare la lista'
+                                  : item.inShoppingList
+                                    ? 'Segna come comprato e sposta nel carrello'
+                                    : 'Aggiungi alla lista da comprare'
+                              }
+                              className={`p-1.5 rounded-lg transition-all ${
+                                readOnly ? 'cursor-default opacity-80' : ''
+                              } ${
+                                item.inShoppingList
+                                  ? readOnly
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20'
+                                  : readOnly
+                                    ? 'border border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-600'
+                                    : 'border border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-300'
+                              }`}
+                            >
+                              {item.inShoppingList ? (
+                                <CheckCircle2 className="w-4 h-4" />
+                              ) : (
+                                <Plus className="w-4 h-4" />
+                              )}
+                            </button>
+                            {item.inShoppingList &&
+                            !readOnly &&
+                            (isLooseWeighable ? (
+                              <button
+                                type="button"
+                                onClick={() => openWeighModal({ kind: 'catalog', item })}
+                                title="Bilancia: inserisci € o grammi esatti"
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-sans tabular-nums font-bold whitespace-nowrap transition-colors ${
+                                  weighedVal !== undefined || itemQty !== 1
+                                    ? 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
+                                    : 'bg-emerald-50/90 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100'
+                                }`}
+                              >
+                                <Scale className="w-2.5 h-2.5 shrink-0" />
+                                <span>
+                                  {weighedVal !== undefined
+                                    ? formatPriceEur(weighedVal)
+                                    : itemQty !== 1
+                                      ? itemQty < 1
+                                        ? `${Math.round(itemQty * 1000)}g`
+                                        : `${String(itemQty)}kg`
+                                      : 'Bilancia'}
+                                </span>
+                              </button>
                             ) : (
-                              <Plus className="w-4 h-4" />
-                            )}
-                          </button>
+                              <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10px] font-mono tabular-nums overflow-hidden">
+                                <button
+                                  type="button"
+                                  disabled={itemQty <= 1}
+                                  onClick={() =>
+                                    setItemQuantity(item.id, Math.max(1, itemQty - 1))
+                                  }
+                                  aria-label={`Diminuisci quantità ${item.name}`}
+                                  className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
+                                >
+                                  <Minus className="w-2.5 h-2.5" />
+                                </button>
+                                <span
+                                  className={`px-1 font-bold ${
+                                    itemQty !== 1
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  ×{String(itemQty)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setItemQuantity(item.id, itemQty + 1)}
+                                  aria-label={`Aumenta quantità ${item.name}`}
+                                  className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                >
+                                  <Plus className="w-2.5 h-2.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-2.5">
@@ -4049,9 +5827,24 @@ export function GroceryView({
                                 }`}
                               >
                                 <span>{item.name}</span>
-                                {formatCustomUnit(item.unit) && (
-                                  <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
-                                    ({formatCustomUnit(item.unit)})
+                                {(() => {
+                                  const unitBadge =
+                                    formatCustomUnit(item.unit) ||
+                                    (itemIsLiquid && isDefaultMeasureUnit(item.unit) ? 'al L' : null);
+                                  return unitBadge ? (
+                                    <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                                      ({unitBadge})
+                                    </span>
+                                  ) : null;
+                                })()}
+                                {packWeightText && (
+                                  <span className="px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30 text-[10px] font-semibold">
+                                    Conf. {packWeightText}
+                                  </span>
+                                )}
+                                {weighedVal !== undefined && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border border-emerald-300/80 dark:border-emerald-500/40 text-[10px] font-sans tabular-nums font-bold">
+                                    Pesato {formatPriceEur(weighedVal)}
                                   </span>
                                 )}
                                 {item.nonFood &&
@@ -4071,23 +5864,23 @@ export function GroceryView({
                                           {pp.place} · {formatPriceEur(pp.price)}
                                           {isPieceUnit(item.unit)
                                             ? '/pz'
-                                            : isDefaultKgUnit(item.unit)
-                                              ? '/kg'
-                                              : `/${item.unit}`}
+                                            : itemIsLiquid
+                                              ? '/L'
+                                              : isDefaultKgUnit(item.unit)
+                                                ? '/kg'
+                                                : `/${item.unit}`}
                                         </span>
                                       );
                                     })
                                   ) : (
-                                    <span className="px-1.5 py-0.5 rounded bg-indigo-50/85 dark:bg-indigo-500/15 text-[10px] font-semibold text-indigo-700 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-500/35">
-                                      {item.buyPlace || 'Dove capita'}
-                                    </span>
+                                    item.buyPlace?.trim() &&
+                                    item.buyPlace.trim().toLowerCase() !== 'dove capita' && (
+                                      <span className="px-1.5 py-0.5 rounded bg-indigo-50/85 dark:bg-indigo-500/15 text-[10px] font-semibold text-indigo-700 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-500/35">
+                                        {item.buyPlace}
+                                      </span>
+                                    )
                                   ))}
                               </div>
-                              {item.notes && (
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                                  {item.notes}
-                                </div>
-                              )}
                             </div>
                           </div>
                         </td>
@@ -4143,9 +5936,11 @@ export function GroceryView({
                                 </span>
                               )}
                             </div>
-                          ) : item.nonFood ? (
+                          ) : item.nonFood &&
+                              item.buyPlace?.trim() &&
+                              item.buyPlace.trim().toLowerCase() !== 'dove capita' ? (
                             <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                              {item.buyPlace || 'Dove capita'}
+                              {item.buyPlace}
                             </span>
                           ) : (
                             <span className="text-slate-400 dark:text-slate-600">—</span>
@@ -4461,6 +6256,10 @@ export function GroceryView({
                     onClick={() => {
                       setNonFood(false);
                       setNonFoodManuallyPicked(true);
+                      const nextLiquid = isLiquidGroceryProduct(name, category);
+                      setUnit((prev) =>
+                        isPieceUnit(prev) ? (nextLiquid ? '1 L' : '1 kg') : prev
+                      );
                     }}
                     aria-pressed={!nonFood}
                     className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition-colors ${
@@ -4476,7 +6275,12 @@ export function GroceryView({
                     onClick={() => {
                       setNonFood(true);
                       setNonFoodManuallyPicked(true);
-                      setUnit((prev) => (prev === '1 kg' ? 'al pezzo' : prev));
+                      setUnit((prev) => (isDefaultMeasureUnit(prev) ? 'al pezzo' : prev));
+                      setPiecePrices((prev) => ({
+                        ins: prev.ins || measurePrices.ins,
+                        md: prev.md || measurePrices.md,
+                        conad: prev.conad || measurePrices.conad,
+                      }));
                       window.requestAnimationFrame(() => {
                         buyPlaceInputRef.current?.focus();
                       });
@@ -4523,7 +6327,13 @@ export function GroceryView({
                                   <span>{entry.place}</span>
                                   <span className="font-mono tabular-nums">
                                     {formatPriceEur(entry.price)}/
-                                    {isPieceUnit(unit) ? 'pz' : isDefaultKgUnit(unit) ? 'kg' : unit}
+                                    {isPieceUnit(unit)
+                                      ? 'pz'
+                                      : isLiquidGroceryProduct(name, category) || isLiquidUnit(unit)
+                                        ? 'L'
+                                        : isDefaultKgUnit(unit)
+                                          ? 'kg'
+                                          : unit}
                                   </span>
                                 </button>
                                 <button
@@ -4561,6 +6371,20 @@ export function GroceryView({
                       const activeHasSavedPrice = placePricesList.some(
                         (p) => p.place.toLowerCase() === activePlaceLabel.toLowerCase()
                       );
+                      const placeLongUnit = isPieceUnit(unit)
+                        ? 'pezzo'
+                        : isLiquidGroceryProduct(name, category) || isLiquidUnit(unit)
+                          ? 'L'
+                          : isDefaultKgUnit(unit)
+                            ? 'kg'
+                            : unit;
+                      const placeShortUnit = isPieceUnit(unit)
+                        ? 'pz'
+                        : isLiquidGroceryProduct(name, category) || isLiquidUnit(unit)
+                          ? 'L'
+                          : isDefaultKgUnit(unit)
+                            ? 'kg'
+                            : unit;
 
                       return (
                         <>
@@ -4584,7 +6408,7 @@ export function GroceryView({
                                     );
                                     setBuyPlace(place);
                                     if (existingMatch) {
-                                      setPricePlace(existingMatch.price.toFixed(2).replace('.', ','));
+                                      setPricePlace(existingMatch.price.toFixed(2));
                                     } else if (hasTypedStoreAndPrice) {
                                       setPricePlace('');
                                     }
@@ -4626,9 +6450,9 @@ export function GroceryView({
                             <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                               {trimmedPlace
                                 ? activeHasSavedPrice
-                                  ? `Modifica prezzo da ${trimmedPlace} (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit})`
-                                  : `Prezzo da ${trimmedPlace} (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — opzionale`
-                                : `Prezzo (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — opzionale`}
+                                  ? `Modifica prezzo da ${trimmedPlace} (€/${placeLongUnit})`
+                                  : `Prezzo da ${trimmedPlace} (€/${placeLongUnit}) — opzionale`
+                                : `Prezzo (€/${placeLongUnit}) — opzionale`}
                             </span>
                             <div className="relative">
                               <input
@@ -4646,7 +6470,7 @@ export function GroceryView({
                                 className="w-full min-h-[42px] sm:min-h-0 px-3 py-1.5 pr-12 text-base sm:text-xs bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-500/40 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
                               />
                               <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-400 dark:text-slate-500">
-                                €/{isPieceUnit(unit) ? 'pz' : isDefaultKgUnit(unit) ? 'kg' : unit}
+                                €/{placeShortUnit}
                               </span>
                             </div>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -4660,140 +6484,359 @@ export function GroceryView({
                 )}
               </div>
 
-              {/* 3-Column Supermarket Price Inputs */}
-              <div className="space-y-1.5">
-                <div className="text-slate-600 dark:text-slate-400 font-medium">
-                  {nonFood
-                    ? `Confronto opzionale supermercati (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — es. se lo trovi anche da IN'S/MD/CONAD`
-                    : `Prezzi (€/${isPieceUnit(unit) ? 'pezzo' : isDefaultKgUnit(unit) ? 'kg' : unit}) — lascia vuoto se assente`}
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <label className="space-y-1">
-                    <span className="block text-[11px] text-amber-700 dark:text-amber-300 font-bold">
-                      IN&apos;S (€)
-                    </span>
-                    <input
-                      ref={priceInsInputRef}
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="—"
-                      value={priceIns}
-                      onChange={(e) => setPriceIns(e.target.value)}
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-amber-500"
-                    />
-                  </label>
+              {/* Unified Supermarket Prices & Pack Matrix */}
+              {(() => {
+                const modalIsLiquid =
+                  !nonFood && (isLiquidGroceryProduct(name, category) || isLiquidUnit(unit));
+                const measureUnitCode = modalIsLiquid ? 'L' : 'kg';
+                const subUnitCode = modalIsLiquid ? 'ml' : 'g';
+                const isCustomLegacyUnit =
+                  !nonFood && !isDefaultMeasureUnit(unit) && !isPieceUnit(unit);
 
-                  <label className="space-y-1">
-                    <span className="block text-[11px] text-sky-700 dark:text-sky-300 font-bold">
-                      MD (€)
+                const categorySelectField = (
+                  <label className="block space-y-1 min-w-0">
+                    <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center justify-between gap-1.5">
+                      <span className="truncate">Categoria</span>
+                      {categoryAutoDetected && (
+                        <span className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-300 shrink-0">
+                          <Sparkles className="w-3 h-3" />
+                          Auto
+                        </span>
+                      )}
                     </span>
-                    <input
-                      ref={priceMdInputRef}
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="—"
-                      value={priceMd}
-                      onChange={(e) => setPriceMd(e.target.value)}
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-sky-300 dark:border-sky-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
-                    />
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="block text-[11px] text-rose-700 dark:text-rose-300 font-bold">
-                      CONAD (€)
-                    </span>
-                    <input
-                      ref={priceConadInputRef}
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="—"
-                      value={priceConad}
-                      onChange={(e) => setPriceConad(e.target.value)}
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-rose-300 dark:border-rose-500/35 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-rose-500"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5 items-start">
-                <div className="space-y-1">
-                  <span className="block text-slate-600 dark:text-slate-400 font-medium">
-                    Prezzo riferito a
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Prezzo riferito a">
-                    <button
-                      type="button"
-                      onClick={() => setUnit('1 kg')}
-                      aria-pressed={isDefaultKgUnit(unit)}
-                      className={`min-h-[40px] sm:min-h-[34px] px-2 py-1.5 rounded-xl sm:rounded-lg text-[11.5px] font-semibold border transition-colors ${
-                        isDefaultKgUnit(unit)
-                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
-                          : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
-                      }`}
+                    <select
+                      value={category}
+                      onChange={(e) => {
+                        const nextCat = e.target.value;
+                        setCategory(nextCat);
+                        setCategoryManuallyPicked(true);
+                        setCategoryAutoDetected(false);
+                        if (
+                          nextCat === 'Casa & Altro' &&
+                          !nonFood &&
+                          !(measurePrices.ins.trim() || piecePrices.ins.trim()) &&
+                          !(measurePrices.md.trim() || piecePrices.md.trim()) &&
+                          !(measurePrices.conad.trim() || piecePrices.conad.trim())
+                        ) {
+                          setNonFood(true);
+                          setUnit((prev) =>
+                            isDefaultMeasureUnit(prev) ? 'al pezzo' : prev
+                          );
+                          window.requestAnimationFrame(() => {
+                            buyPlaceInputRef.current?.focus();
+                          });
+                        } else if (!nonFood && !isPieceUnit(unit)) {
+                          const nextLiquid = isLiquidGroceryProduct(name, nextCat);
+                          setUnit(nextLiquid ? '1 L' : '1 kg');
+                        }
+                      }}
+                      className="w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 text-sm sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 truncate"
                     >
-                      Al kg
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUnit('al pezzo')}
-                      aria-pressed={isPieceUnit(unit)}
-                      className={`min-h-[40px] sm:min-h-[34px] px-2 py-1.5 rounded-xl sm:rounded-lg text-[11.5px] font-semibold border transition-colors ${
-                        isPieceUnit(unit)
-                          ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400'
-                          : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
-                      }`}
-                    >
-                      Al pezzo
-                    </button>
-                  </div>
-                  {!isDefaultKgUnit(unit) && !isPieceUnit(unit) && (
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Valore precedente: {unit} (seleziona Al kg o Al pezzo per aggiornare)
+                      {categoriesPresent.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+
+                if (nonFood || isCustomLegacyUnit) {
+                  const headerUnit = isPieceUnit(unit)
+                    ? 'pezzo'
+                    : modalIsLiquid || isLiquidUnit(unit)
+                      ? 'L'
+                      : isDefaultKgUnit(unit)
+                        ? 'kg'
+                        : unit;
+                  return (
+                    <>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-slate-600 dark:text-slate-400 font-medium">
+                          <span>
+                            {nonFood
+                              ? `Confronto opzionale supermercati (€/${headerUnit})`
+                              : `Prezzi (€/${headerUnit})`}
+                          </span>
+                          {isCustomLegacyUnit && (
+                            <button
+                              type="button"
+                              onClick={() => setUnit(modalIsLiquid ? '1 L' : '1 kg')}
+                              className="text-[11px] font-semibold text-sky-600 dark:text-sky-300 hover:underline shrink-0"
+                            >
+                              Passa a €/kg · pezzo
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          {(
+                            [
+                              {
+                                sid: 'ins' as SupermarketId,
+                                label: "IN'S (€)",
+                                ref: priceInsInputRef,
+                                labelTone: 'text-amber-700 dark:text-amber-300',
+                                borderTone:
+                                  'border-amber-300 dark:border-amber-500/35 focus:border-amber-500',
+                              },
+                              {
+                                sid: 'md' as SupermarketId,
+                                label: 'MD (€)',
+                                ref: priceMdInputRef,
+                                labelTone: 'text-sky-700 dark:text-sky-300',
+                                borderTone:
+                                  'border-sky-300 dark:border-sky-500/35 focus:border-sky-500',
+                              },
+                              {
+                                sid: 'conad' as SupermarketId,
+                                label: 'CONAD (€)',
+                                ref: priceConadInputRef,
+                                labelTone: 'text-rose-700 dark:text-rose-300',
+                                borderTone:
+                                  'border-rose-300 dark:border-rose-500/35 focus:border-rose-500',
+                              },
+                            ] as const
+                          ).map(({ sid, label, ref, labelTone, borderTone }) => (
+                            <label key={sid} className="space-y-1">
+                              <span className={`block text-[11px] font-bold ${labelTone}`}>
+                                {label}
+                              </span>
+                              <input
+                                ref={ref}
+                                type="text"
+                                inputMode="decimal"
+                                placeholder="—"
+                                value={nonFood ? piecePrices[sid] : measurePrices[sid]}
+                                onChange={(e) =>
+                                  nonFood
+                                    ? handleNonFoodStorePriceChange(sid, e.target.value)
+                                    : handleMatrixMeasureChange(sid, e.target.value)
+                                }
+                                className={`w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none ${borderTone}`}
+                              />
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                      {categorySelectField}
+                    </>
+                  );
+                }
+
+                const storesMeta: Array<{
+                  sid: SupermarketId;
+                  label: string;
+                  ref: React.RefObject<HTMLInputElement | null>;
+                  pillBg: string;
+                  colHighlight: string;
+                }> = [
+                  {
+                    sid: 'ins',
+                    label: "IN'S",
+                    ref: priceInsInputRef,
+                    pillBg:
+                      'bg-amber-100/80 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-300/70 dark:border-amber-500/35',
+                    colHighlight: 'focus:border-amber-500',
+                  },
+                  {
+                    sid: 'md',
+                    label: 'MD',
+                    ref: priceMdInputRef,
+                    pillBg:
+                      'bg-sky-100/80 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300/70 dark:border-sky-500/35',
+                    colHighlight: 'focus:border-sky-500',
+                  },
+                  {
+                    sid: 'conad',
+                    label: 'CONAD',
+                    ref: priceConadInputRef,
+                    pillBg:
+                      'bg-rose-100/80 dark:bg-rose-500/15 text-rose-800 dark:text-rose-200 border-rose-300/70 dark:border-rose-500/35',
+                    colHighlight: 'focus:border-rose-500',
+                  },
+                ];
+
+                const numericMeasurePrices = storesMeta
+                  .map(({ sid }) => ({ sid, val: parseOptionalPrice(measurePrices[sid]) }))
+                  .filter((e): e is { sid: SupermarketId; val: number } => e.val !== null);
+                const minMeasurePrice =
+                  numericMeasurePrices.length >= 2
+                    ? Math.min(...numericMeasurePrices.map((e) => e.val))
+                    : null;
+                const bestMeasureStoreIds = new Set(
+                  minMeasurePrice !== null
+                    ? numericMeasurePrices
+                        .filter((e) => e.val === minMeasurePrice)
+                        .map((e) => e.sid)
+                    : []
+                );
+
+                const templatePackStore = (
+                  [lastEditedPackStore, 'ins', 'md', 'conad'] as SupermarketId[]
+                ).find((sid) => parsePackGramsToKg(packGramsByStore[sid]) !== null);
+                const templatePackKg = templatePackStore
+                  ? parsePackGramsToKg(packGramsByStore[templatePackStore])
+                  : null;
+                const templatePackLabel =
+                  templatePackKg !== null
+                    ? formatPackWeightLabel(templatePackKg, modalIsLiquid)
+                    : null;
+                const canCopyPackToAll =
+                  templatePackStore !== undefined &&
+                  templatePackKg !== null &&
+                  (['ins', 'md', 'conad'] as SupermarketId[]).some(
+                    (sid) => parsePackGramsToKg(packGramsByStore[sid]) !== templatePackKg
+                  );
+
+                return (
+                  <div className="space-y-3">
+                    {categorySelectField}
+
+                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/65 overflow-hidden">
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200/80 dark:border-slate-800 bg-white/75 dark:bg-slate-900/70">
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
+                          <Ticket className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span>Prezzi e confezioni</span>
+                        </span>
+                        <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                          {modalIsLiquid ? `Liquidi (€/L · ${subUnitCode})` : `Peso (€/kg · ${subUnitCode})`}
+                        </span>
+                      </div>
+
+                      <div className="p-2.5 space-y-1.5">
+                        {/* Column Headers */}
+                        <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
+                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                            Voce
+                          </span>
+                          {storesMeta.map(({ sid, label, pillBg }) => {
+                            const isBestCol = bestMeasureStoreIds.has(sid);
+                            return (
+                              <div
+                                key={sid}
+                                className={`flex items-center justify-center gap-1 py-1 px-1.5 rounded-lg border text-[11px] font-bold ${
+                                  isBestCol
+                                    ? 'bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/45'
+                                    : pillBg
+                                }`}
+                              >
+                                <span className="truncate">{label}</span>
+                                {isBestCol && <Check className="w-3 h-3 shrink-0" />}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Row 1: Al kg / Al L */}
+                        <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
+                          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 leading-tight">
+                            Al {measureUnitCode}
+                            <span className="block text-[9.5px] font-normal text-slate-400">
+                              €/{measureUnitCode}
+                            </span>
+                          </span>
+                          {storesMeta.map(({ sid, label, ref, colHighlight }) => {
+                            const isAuto = autoMeasureStores[sid];
+                            return (
+                              <input
+                                key={sid}
+                                ref={ref}
+                                type="text"
+                                inputMode="decimal"
+                                placeholder="—"
+                                aria-label={`Prezzo al ${measureUnitCode} da ${label}`}
+                                value={measurePrices[sid]}
+                                onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
+                                className={`w-full min-h-[40px] sm:min-h-[32px] px-1.5 sm:px-2 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
+                                  isAuto
+                                    ? 'border-emerald-400 dark:border-emerald-500/70 bg-emerald-50/40 dark:bg-emerald-950/30 focus:border-emerald-500'
+                                    : `border-slate-300 dark:border-slate-700 ${colHighlight}`
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+
+                        {/* Row 2: Al pezzo */}
+                        <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
+                          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 leading-tight">
+                            Pezzo
+                            <span className="block text-[9.5px] font-normal text-slate-400">
+                              €/pz
+                            </span>
+                          </span>
+                          {storesMeta.map(({ sid, label, colHighlight }) => {
+                            const isAuto = autoPieceStores[sid];
+                            return (
+                              <input
+                                key={sid}
+                                type="text"
+                                inputMode="decimal"
+                                placeholder="—"
+                                aria-label={`Prezzo singolo pezzo da ${label}`}
+                                value={piecePrices[sid]}
+                                onChange={(e) => handleMatrixPieceChange(sid, e.target.value)}
+                                className={`w-full min-h-[40px] sm:min-h-[32px] px-1.5 sm:px-2 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
+                                  isAuto
+                                    ? 'border-sky-400 dark:border-sky-500/65 bg-sky-50/40 dark:bg-sky-950/30 focus:border-sky-500'
+                                    : `border-slate-300 dark:border-slate-700 ${colHighlight}`
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+
+                        {/* Row 3: Peso / Volume */}
+                        <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
+                          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 leading-tight">
+                            {modalIsLiquid ? 'Vol.' : 'Peso'}
+                            <span className="block text-[9.5px] font-normal text-emerald-600/80 dark:text-emerald-400/80">
+                              in {subUnitCode}
+                            </span>
+                          </span>
+                          {storesMeta.map(({ sid, label }) => {
+                            const isAuto = packOriginByStore[sid] === 'auto';
+                            return (
+                              <input
+                                key={sid}
+                                type="text"
+                                inputMode="numeric"
+                                placeholder={subUnitCode}
+                                aria-label={`${modalIsLiquid ? 'Contenuto confezione' : 'Peso confezione'} da ${label} in ${subUnitCode}`}
+                                value={packGramsByStore[sid]}
+                                onChange={(e) => handleMatrixGramsChange(sid, e.target.value)}
+                                className={`w-full min-h-[40px] sm:min-h-[32px] px-1.5 sm:px-2 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
+                                  isAuto
+                                    ? 'border-emerald-400 dark:border-emerald-500/70 bg-emerald-50/50 dark:bg-emerald-950/35 focus:border-emerald-500'
+                                    : 'border-emerald-200 dark:border-emerald-500/35 focus:border-emerald-500'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+
+                        {/* Matrix Footer */}
+                        <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            Compila 2 righe per negozio: la 3ª si calcola da sola
+                          </span>
+                          {canCopyPackToAll && templatePackLabel && templatePackStore && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleApplyGramsToAllStores(packGramsByStore[templatePackStore])
+                              }
+                              className="ml-auto px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-semibold transition-colors whitespace-nowrap"
+                            >
+                              Applica {templatePackLabel} a tutti
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  )}
-                </div>
-
-                <label className="space-y-1 min-w-0">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center justify-between gap-1.5">
-                    <span className="truncate">Categoria</span>
-                    {categoryAutoDetected && (
-                      <span className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-300 shrink-0">
-                        <Sparkles className="w-3 h-3" />
-                        Auto
-                      </span>
-                    )}
-                  </span>
-                  <select
-                    value={category}
-                    onChange={(e) => {
-                      const nextCat = e.target.value;
-                      setCategory(nextCat);
-                      setCategoryManuallyPicked(true);
-                      setCategoryAutoDetected(false);
-                      if (
-                        nextCat === 'Casa & Altro' &&
-                        !nonFood &&
-                        !priceIns.trim() &&
-                        !priceMd.trim() &&
-                        !priceConad.trim()
-                      ) {
-                        setNonFood(true);
-                        setUnit((prev) => (prev === '1 kg' ? 'al pezzo' : prev));
-                        window.requestAnimationFrame(() => {
-                          buyPlaceInputRef.current?.focus();
-                        });
-                      }
-                    }}
-                    className="w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 text-sm sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 truncate"
-                  >
-                    {categoriesPresent.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
+                  </div>
+                );
+              })()}
 
               <div className="space-y-1.5">
                 <span className="block text-slate-600 dark:text-slate-400 font-medium">
@@ -5379,6 +7422,334 @@ export function GroceryView({
             </div>
         </SwipeableSheet>
       )}
+
+      {/* ==================== MODAL / BOTTOM SHEET: PESO SFUSO / PREZZO BILANCIA ==================== */}
+      {weighTarget && (() => {
+        const targetName =
+          weighTarget.kind === 'catalog'
+            ? weighTarget.item.name
+            : weighTarget.kind === 'quick'
+              ? weighTarget.quickItem.name
+              : weighTarget.cartItem.name;
+        const targetProd =
+          weighTarget.kind === 'catalog'
+            ? weighTarget.item
+            : weighTarget.kind === 'cart'
+              ? weighTarget.catalogProduct
+              : undefined;
+        const activeStore: SupermarketId | null = targetProd
+          ? bestStoreFilter !== 'all'
+            ? bestStoreFilter
+            : (getBestSupermarkets(targetProd).bestIds[0] ?? null)
+          : null;
+        const isBulkKg = Boolean(
+          targetProd &&
+            (normalizeGroceryCategory(targetProd.category) === 'Frutta & Verdura' ||
+              !isExplicitNonFoodName(targetProd.name)) &&
+            isWeighableLooseItem(targetProd, activeStore)
+        );
+        const isWeightInputMode = Boolean(
+          targetProd &&
+            !targetProd.nonFood &&
+            (isBulkKg || !hasExplicitCheckoutPackPrice(targetProd, activeStore))
+        );
+        const rawStoreUnitPrice = targetProd
+          ? activeStore
+            ? getStorePrice(targetProd, activeStore)
+            : getBestSupermarkets(targetProd).minPrice
+          : null;
+        const checkoutUnit = targetProd
+          ? isWeightInputMode
+            ? rawStoreUnitPrice
+            : getEffectiveCheckoutUnitPrice(rawStoreUnitPrice, targetProd, activeStore)
+          : null;
+        const isLiq = targetProd ? isItemLiquid(targetProd) : false;
+        const packLabel =
+          !isWeightInputMode && targetProd && !targetProd.nonFood && isDefaultMeasureUnit(targetProd.unit)
+            ? formatPackWeightLabel(getStorePackKg(targetProd, activeStore), isLiq)
+            : null;
+        const existingWeighed =
+          weighTarget.kind === 'catalog'
+            ? activeWeighedPrices[weighTarget.item.id]
+            : weighTarget.kind === 'quick'
+              ? activeWeighedPrices[weighTarget.quickItem.id]
+              : weighTarget.cartItem.weighedPrice;
+        const existingQty =
+          weighTarget.kind === 'catalog'
+            ? (activeQuantities[weighTarget.item.id] ?? 1)
+            : weighTarget.kind === 'quick'
+              ? (activeQuantities[weighTarget.quickItem.id] ?? 1)
+              : weighTarget.cartItem.quantity;
+
+        const parsePositiveDec = (raw: string): number | null => {
+          const clean = raw.trim().replace(',', '.').replace(/[^0-9.]/g, '');
+          if (!clean) return null;
+          const v = Number.parseFloat(clean);
+          return Number.isFinite(v) && v > 0 ? v : null;
+        };
+        const parsedPrice = parsePositiveDec(weighPriceInput);
+        const parsedQty = isWeightInputMode
+          ? parseLooseWeightKg(weighQtyInput)
+          : parsePositiveDec(weighQtyInput);
+
+        const estWeightFromPrice =
+          parsedPrice !== null && rawStoreUnitPrice !== null && rawStoreUnitPrice > 0 && (isWeightInputMode || isLiq)
+            ? Math.round((parsedPrice / rawStoreUnitPrice) * 1000)
+            : null;
+
+        const targetRef: { kind: 'catalog' | 'quick' | 'cart'; id: string } =
+          weighTarget.kind === 'catalog'
+            ? { kind: 'catalog', id: weighTarget.item.id }
+            : weighTarget.kind === 'quick'
+              ? { kind: 'quick', id: weighTarget.quickItem.id }
+              : { kind: 'cart', id: weighTarget.cartItem.id };
+
+        const handleApplyWeighModal = (e: React.FormEvent) => {
+          e.preventDefault();
+          if (readOnly) return;
+          if (
+            (weighLastEdited === 'price' && parsedPrice !== null) ||
+            (parsedPrice !== null && parsedQty === null)
+          ) {
+            setItemWeighedPrice(targetRef, parsedPrice);
+          } else if (parsedQty !== null) {
+            if (
+              isWeightInputMode &&
+              Math.abs(parsedQty - 1) < 0.0005 &&
+              rawStoreUnitPrice !== null
+            ) {
+              setItemWeighedPrice(targetRef, Math.round(rawStoreUnitPrice * 100) / 100);
+            } else if (weighTarget.kind === 'cart') {
+              setCartItemQuantity(weighTarget.cartItem.id, parsedQty);
+            } else {
+              setItemQuantity(targetRef.id, parsedQty);
+            }
+          } else {
+            setItemWeighedPrice(targetRef, null);
+            if (weighTarget.kind === 'cart') {
+              setCartItemQuantity(weighTarget.cartItem.id, 1);
+            } else {
+              setItemQuantity(targetRef.id, 1);
+            }
+          }
+          triggerHaptic('success');
+          setWeighTarget(null);
+        };
+
+        const handleResetWeigh = () => {
+          if (readOnly) return;
+          setItemWeighedPrice(targetRef, null);
+          if (weighTarget.kind === 'cart') {
+            setCartItemQuantity(weighTarget.cartItem.id, 1);
+          } else {
+            setItemQuantity(targetRef.id, 1);
+          }
+          triggerHaptic('light');
+          setWeighTarget(null);
+        };
+
+        const hasCustomization =
+          existingWeighed !== undefined || Math.abs(existingQty - 1) >= 0.0005;
+
+        return (
+          <SwipeableSheet
+            portal
+            mobileBreakpoint="sm"
+            onDismiss={() => setWeighTarget(null)}
+            ariaLabel={`Peso o importo per ${targetName}`}
+            backdropClassName="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+            sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-3.5 animate-sheet-slide-up"
+          >
+            <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 inline-flex items-center justify-center shrink-0">
+                  <Scale className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {targetName}
+                  </h3>
+                  <p className="text-[11px] font-sans tabular-nums text-slate-500 dark:text-slate-400">
+                    {checkoutUnit !== null
+                      ? packLabel
+                        ? `Conf. ${packLabel} · ${formatPriceEur(checkoutUnit)}`
+                        : `${formatPriceEur(rawStoreUnitPrice ?? checkoutUnit)}${isLiq ? '/L' : isWeightInputMode ? '/kg' : '/pz'}`
+                      : 'Inserisci il peso o l’importo pagato'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWeighTarget(null)}
+                aria-label="Chiudi scheda bilancia"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleApplyWeighModal} className="space-y-3">
+              {weighTarget.kind !== 'quick' ? (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="weigh-qty-input"
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                    >
+                      {isWeightInputMode ? 'Peso (g o kg)' : 'Quantità'}
+                    </label>
+                    <input
+                      id="weigh-qty-input"
+                      type="text"
+                      inputMode={isWeightInputMode ? 'text' : 'decimal'}
+                      value={weighQtyInput}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setWeighQtyInput(nextVal);
+                        setWeighLastEdited('qty');
+                        const nextQty = isWeightInputMode
+                          ? parseLooseWeightKg(nextVal)
+                          : parsePositiveDec(nextVal);
+                        if (nextQty !== null && checkoutUnit !== null) {
+                          setWeighPriceInput((nextQty * checkoutUnit).toFixed(2));
+                        } else {
+                          setWeighPriceInput('');
+                        }
+                      }}
+                      placeholder={isWeightInputMode ? 'g / kg' : 'pz'}
+                      className={`w-full min-h-[42px] px-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-colors ${
+                        weighQtyInput.trim() && weighLastEdited === 'qty'
+                          ? 'bg-white dark:bg-slate-900 border border-emerald-500 ring-2 ring-emerald-500/15'
+                          : 'bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500'
+                      }`}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="weigh-price-input"
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                    >
+                      Prezzo (€)
+                    </label>
+                    <div className="relative">
+                      <Euro className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="weigh-price-input"
+                        type="text"
+                        inputMode="decimal"
+                        value={weighPriceInput}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setWeighPriceInput(nextVal);
+                          setWeighLastEdited('price');
+                          const nextPrice = parsePositiveDec(nextVal);
+                          if (
+                            nextPrice !== null &&
+                            rawStoreUnitPrice !== null &&
+                            rawStoreUnitPrice > 0 &&
+                            isWeightInputMode
+                          ) {
+                            setWeighQtyInput(
+                              formatWeightInputFromKg(nextPrice / rawStoreUnitPrice)
+                            );
+                          } else if (
+                            !isWeightInputMode &&
+                            nextPrice !== null &&
+                            checkoutUnit !== null &&
+                            checkoutUnit > 0
+                          ) {
+                            const ratio = nextPrice / checkoutUnit;
+                            if (
+                              ratio >= 0.99 &&
+                              Math.abs(ratio - Math.round(ratio)) < 0.02
+                            ) {
+                              setWeighQtyInput(String(Math.round(ratio)));
+                            }
+                          } else if (isWeightInputMode) {
+                            setWeighQtyInput('');
+                          }
+                        }}
+                        placeholder="0.00"
+                        className={`w-full min-h-[42px] pl-8 pr-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-colors ${
+                          weighPriceInput.trim() && weighLastEdited === 'price'
+                            ? 'bg-white dark:bg-slate-900 border border-emerald-500 ring-2 ring-emerald-500/15'
+                            : 'bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500'
+                        }`}
+                      />
+                    </div>
+                    {!isWeightInputMode &&
+                      isLiq &&
+                      estWeightFromPrice !== null &&
+                      estWeightFromPrice > 0 && (
+                        <div className="text-[11px] font-sans tabular-nums font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                          ≈{' '}
+                          {estWeightFromPrice >= 1000
+                            ? `${(estWeightFromPrice / 1000).toFixed(2)} L`
+                            : `${estWeightFromPrice} ml`}
+                        </div>
+                      )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <label
+                    htmlFor="weigh-price-input"
+                    className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                  >
+                    Prezzo pagato (€)
+                  </label>
+                  <div className="relative">
+                    <Euro className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="weigh-price-input"
+                      type="text"
+                      inputMode="decimal"
+                      value={weighPriceInput}
+                      onChange={(e) => {
+                        setWeighPriceInput(e.target.value);
+                        setWeighLastEdited('price');
+                      }}
+                      placeholder="0.00"
+                      className="w-full min-h-[42px] pl-9 pr-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                {hasCustomization ? (
+                  <button
+                    type="button"
+                    onClick={handleResetWeigh}
+                    className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20"
+                  >
+                    Ripristina
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setWeighTarget(null)}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    type="submit"
+                    className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                  >
+                    Applica
+                  </button>
+                </div>
+              </div>
+            </form>
+          </SwipeableSheet>
+        );
+      })()}
     </div>
   );
 }

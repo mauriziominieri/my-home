@@ -739,6 +739,7 @@ import {
   parseOfficialCareerDocumentText,
   parsePayslipFinancialsFromText,
   payslipNeedsDeepUpgrade,
+  resolveLatestMealVoucherUnitEur,
   SYSTEM_ROOM_LAVORO,
   workPayslipToArticlePayload,
   workProfileToArticlePayload,
@@ -8207,6 +8208,10 @@ export default function App() {
 
   const workProfiles = workProfileResolution.profiles;
   const workProfileLocks = workProfileResolution.locks;
+  const latestMealVoucherInfo = useMemo(
+    () => resolveLatestMealVoucherUnitEur(workPayslips, workProfiles),
+    [workPayslips, workProfiles]
+  );
 
   // Auto-initialize Google-account bound AES-256 Vault if user has never configured one yet
   useEffect(() => {
@@ -10432,6 +10437,8 @@ export default function App() {
                 authReady && canEditSpesa ? handleSyncGroceryShoppingList : undefined
               }
               onShoppingListActivity={handleSpesaLocalActivity}
+              mealVoucherValueEur={latestMealVoucherInfo.unitEur}
+              mealVoucherSourceLabel={latestMealVoucherInfo.sourceLabel}
             />
           )}
 

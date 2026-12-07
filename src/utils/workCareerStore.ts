@@ -5091,3 +5091,125 @@ export function applyParsedOfficialCareerDocToProfile(
   return { nextProfile: next, changed };
 }
 
+export interface ResolvedMealVoucherInfo {
+  unitEur: number;
+  sourceLabel: string | null;
+  fromPayslip: boolean;
+}
+
+export function resolveLatestMealVoucherUnitEur(
+  payslips: WorkPayslipEntry[],
+  profiles?: Partial<Record<WorkHolderId, WorkCareerProfile>>,
+  defaultUnitEur = 7
+): ResolvedMealVoucherInfo {
+  if (!Array.isArray(payslips) || payslips.length === 0) {
+    return { unitEur: defaultUnitEur, sourceLabel: null, fromPayslip: false };
+  }
+
+  const teacherHolders = new Set<WorkHolderId>();
+  const holdersInPayslips = Array.from(new Set(payslips.map((p) => p.holder)));
+  for (const h of holdersInPayslips) {
+    const prof = profiles?.[h];
+    if (prof && isTeacherPaProfile(prof, payslips.filter((p) => p.holder === h))) {
+      teacherHolders.add(h);
+    }
+  }
+
+  const sortedNewestFirst = [...payslips]
+    .filter((p) => !teacherHolders.has(p.holder))
+    .sort((a, b) => {
+      if (b.year !== a.year) return b.year - a.year;
+      if (b.month !== a.month) return b.month - a.month;
+      const tagWeight = (t?: 'Tredicesima' | 'Quattordicesima' | null) =>
+        t === 'Quattordicesima' ? 1 : t === 'Tredicesima' ? 2 : 0;
+      if (tagWeight(b.specialTag) !== tagWeight(a.specialTag)) {
+        return tagWeight(b.specialTag) - tagWeight(a.specialTag);
+      }
+      return (b.updatedAtMs || 0) - (a.updatedAtMs || 0);
+    });
+
+  for (const p of sortedNewestFirst) {
+    const ticketFallbackLine = p.lineItems?.find(
+      (li) => li.kind === 'ticket' || /\bticket\s*pasto|\bbuon[oi]\s*past/i.test(li.description)
+    );
+    const ticketLineEur =
+      typeof ticketFallbackLine?.informativeEur === 'number' && ticketFallbackLine.informativeEur > 0
+        ? Math.round(ticketFallbackLine.informativeEur * 100) / 100
+        : typeof ticketFallbackLine?.competenzeEur === 'number' && ticketFallbackLine.competenzeEur > 0
+          ? Math.round(ticketFallbackLine.competenzeEur * 100) / 100
+          : 0;
+    const isPreV4Doubled =
+      Boolean(p.parsedFromPdf) &&
+      (p.deepVersion || 0) < 4 &&
+      typeof p.mealVouchersTotalEur === 'number' &&
+      ticketLineEur > 0 &&
+      Math.abs(p.mealVouchersTotalEur - ticketLineEur * 2) <= 0.1;
+
+    const vouchersTotal = isPreV4Doubled
+      ? ticketLineEur
+      : typeof p.mealVouchersTotalEur === 'number' && p.mealVouchersTotalEur > 0
+        ? Math.round(p.mealVouchersTotalEur * 100) / 100
+        : ticketLineEur;
+
+    const rateMatch = ticketFallbackLine?.quantityOrBase?.match(
+      /^(\d{1,3})\s*[×x]\s*(\d{1,3}(?:[.,]\d{1,2})?)/i
+    );
+    const buoniOnlyMatch = ticketFallbackLine?.quantityOrBase?.match(/^(\d{1,3})\s*buon/i);
+    const parsedUnit = rateMatch ? Number(rateMatch[2].replace(',', '.')) : undefined;
+    const parsedCount = rateMatch
+      ? Number(rateMatch[1])
+      : buoniOnlyMatch
+        ? Number(buoniOnlyMatch[1])
+        : undefined;
+
+    let vouchersUnit =
+      typeof p.mealVoucherUnitEur === 'number' && p.mealVoucherUnitEur > 0
+        ? Math.round(p.mealVoucherUnitEur * 100) / 100
+        : parsedUnit && Number.isFinite(parsedUnit) && parsedUnit > 0
+          ? Math.round(parsedUnit * 100) / 100
+          : null;
+
+    const vouchersCount = isPreV4Doubled
+      ? parsedCount && Number.isFinite(parsedCount) && parsedCount > 0
+        ? Math.round(parsedCount)
+        : typeof p.mealVouchersCount === 'number' && p.mealVouchersCount > 0
+          ? Math.round(p.mealVouchersCount / 2)
+          : vouchersTotal > 0 && vouchersUnit
+            ? Math.round(vouchersTotal / vouchersUnit)
+            : 0
+      : typeof p.mealVouchersCount === 'number' && p.mealVouchersCount > 0
+        ? Math.round(p.mealVouchersCount)
+        : parsedCount && Number.isFinite(parsedCount) && parsedCount > 0
+          ? Math.round(parsedCount)
+          : vouchersTotal > 0 && vouchersUnit
+            ? Math.round(vouchersTotal / vouchersUnit)
+            : 0;
+
+    if (!vouchersUnit && vouchersCount >= 2 && vouchersTotal > 0 && vouchersTotal <= 15) {
+      vouchersUnit = vouchersTotal;
+    } else if (!vouchersUnit && vouchersCount >= 1 && vouchersTotal > 0) {
+      const implied = Math.round((vouchersTotal / vouchersCount) * 100) / 100;
+      if (implied >= 2 && implied <= 25) {
+        vouchersUnit = implied;
+      }
+    }
+
+    if (vouchersUnit !== null && vouchersUnit >= 2 && vouchersUnit <= 25) {
+      const mShort =
+        p.month >= 1 && p.month <= 12
+          ? ITALIAN_MONTHS_SHORT[p.month - 1]
+          : p.month === 13
+            ? '13ª'
+            : '14ª';
+      return {
+        unitEur: vouchersUnit,
+        sourceLabel: `Da cedolino ${mShort} ${p.year}`,
+        fromPayslip: true,
+      };
+    }
+  }
+
+  return { unitEur: defaultUnitEur, sourceLabel: null, fromPayslip: false };
+}
+
+
