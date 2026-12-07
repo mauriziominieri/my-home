@@ -1328,24 +1328,28 @@ export function GroceryMobileView({
           defaultMeasure &&
           (item.priceIns !== null || item.priceMd !== null || item.priceConad !== null));
       const isLooseTile =
-        canWeightTile &&
-        (isWeighableLooseItem(item, activeDisplayStore) ||
-          !hasExplicitCheckoutPackPrice(item, activeDisplayStore));
+        canWeightTile && isWeighableLooseItem(item, activeDisplayStore);
+      const hasKnownPieceUnit =
+        isLooseTile || hasExplicitCheckoutPackPrice(item, activeDisplayStore);
+      const isRefUnitOnly = !isLooseTile && !hasKnownPieceUnit;
       const effectiveUnitPrice = isLooseTile
         ? best.minPrice
         : getEffectiveCheckoutUnitPrice(best.minPrice, item, activeDisplayStore) ?? best.minPrice;
       const lineTotalPrice =
-        itemPieceCount !== undefined
+        itemPieceCount !== undefined || !hasKnownPieceUnit
           ? effectiveUnitPrice
           : Math.round(effectiveUnitPrice * itemQty * 100) / 100;
       const qtyFmt = String(itemQty);
       const subUnitTag = liquidItem ? 'ml' : 'g';
       const baseUnitTag = liquidItem ? 'L' : 'kg';
+      const refPerUnitTag = liquidItem ? '/L' : '/kg';
+      const isMultipliedPieceTotal =
+        !isRefUnitOnly && !isLooseTile && itemPieceCount === undefined && itemQty > 1;
       const qtyTag =
         itemPieceCount !== undefined
           ? ` ×${String(itemPieceCount)}`
           : hasExplicitQty || itemQty !== 1
-            ? isLooseTile || (!packLabel && !item.nonFood && defaultMeasure)
+            ? isLooseTile
               ? itemQty < 1
                 ? ` · ${Math.round(itemQty * 1000)}${subUnitTag}`
                 : ` · ${qtyFmt}${baseUnitTag}`
@@ -1361,17 +1365,13 @@ export function GroceryMobileView({
               ? `×${qtyFmt}`
               : packLabel
             : hasExplicitQty || itemQty !== 1
-              ? isLooseTile || (!item.nonFood && defaultMeasure)
+              ? isLooseTile
                 ? itemQty < 1
                   ? `${Math.round(itemQty * 1000)} ${subUnitTag}`
                   : `${qtyFmt} ${baseUnitTag}`
                 : itemQty !== 1
                   ? `×${qtyFmt}`
-                  : isLooseTile
-                    ? liquidItem
-                      ? 'al L'
-                      : 'al kg'
-                    : customUnit || (liquidItem ? 'al L' : 'al kg')
+                  : customUnit || (liquidItem ? 'al L' : 'al kg')
               : isLooseTile
                 ? liquidItem
                   ? 'al L'
@@ -1386,7 +1386,26 @@ export function GroceryMobileView({
             ? 'text-emerald-900 dark:text-emerald-100'
             : 'text-slate-600 dark:text-slate-300';
 
+      const refUnitBadgeClass =
+        itemQty > 1
+          ? 'border-amber-300/90 dark:border-amber-500/45 bg-amber-50/85 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200'
+          : 'border-slate-300/90 dark:border-slate-600/80 bg-white/75 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400';
+
       if (mode === 'grid') {
+        if (isRefUnitOnly) {
+          return (
+            <div className="flex items-center justify-center max-w-full pt-0.5">
+              <span
+                title={`Prezzo al ${liquidItem ? 'litro' : 'kg'} (prezzo singolo pezzo non impostato)`}
+                className={`inline-flex items-center px-1.5 py-[1px] rounded-md border border-dashed font-sans tabular-nums text-[11px] font-semibold tracking-tight whitespace-nowrap ${refUnitBadgeClass}`}
+              >
+                {formatPriceEur(lineTotalPrice)}
+                {refPerUnitTag}
+              </span>
+            </div>
+          );
+        }
+
         return (
           <div className="flex items-center justify-center gap-1.5 max-w-full pt-0.5">
             <span
@@ -1395,7 +1414,13 @@ export function GroceryMobileView({
               {formatPriceEur(lineTotalPrice)}
             </span>
             {compactGridSuffix && (
-              <span className="inline-flex items-center px-1.5 py-[1px] rounded-md bg-slate-100/90 dark:bg-slate-800/80 text-[9.5px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+              <span
+                className={`inline-flex items-center px-1.5 py-[1px] rounded-md text-[9.5px] truncate ${
+                  isMultipliedPieceTotal
+                    ? 'bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 font-bold border border-emerald-300/60 dark:border-emerald-500/35'
+                    : 'bg-slate-100/90 dark:bg-slate-800/80 font-semibold text-slate-500 dark:text-slate-400'
+                }`}
+              >
                 {compactGridSuffix}
               </span>
             )}
@@ -1415,14 +1440,30 @@ export function GroceryMobileView({
           >
             {storeLabel}
           </span>
-          <div className="flex items-baseline gap-1 whitespace-nowrap shrink-0">
-            <span className={`text-[12.5px] font-bold tracking-tight ${priceColorClass}`}>
+          {isRefUnitOnly ? (
+            <span
+              title={`Prezzo al ${liquidItem ? 'litro' : 'kg'} (prezzo singolo pezzo non impostato)`}
+              className={`inline-flex items-center px-1.5 py-[2px] rounded-md border border-dashed text-[11px] font-semibold tracking-tight whitespace-nowrap shrink-0 ${refUnitBadgeClass}`}
+            >
               {formatPriceEur(lineTotalPrice)}
+              {refPerUnitTag}
             </span>
-            <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
-              {packLabel ? (qtyTag ? qtyTag : `· ${packLabel}`) : qtyTag || unitSuffix}
-            </span>
-          </div>
+          ) : (
+            <div className="flex items-baseline gap-1 whitespace-nowrap shrink-0">
+              <span className={`text-[12.5px] font-bold tracking-tight ${priceColorClass}`}>
+                {formatPriceEur(lineTotalPrice)}
+              </span>
+              {isMultipliedPieceTotal ? (
+                <span className="inline-flex items-center px-1 py-[0.5px] rounded bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-[9.5px] font-bold">
+                  ×{qtyFmt}
+                </span>
+              ) : (
+                <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                  {packLabel ? (qtyTag ? qtyTag : `· ${packLabel}`) : qtyTag || unitSuffix}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       );
     }
@@ -2742,9 +2783,7 @@ export function GroceryMobileView({
         isDefaultMeasureUnit(item.unit) &&
         (item.priceIns !== null || item.priceMd !== null || item.priceConad !== null));
     const isLooseWeighable =
-      canWeightGrid &&
-      (isWeighableLooseItem(item, gridActiveStore) ||
-        !hasExplicitCheckoutPackPrice(item, gridActiveStore));
+      canWeightGrid && isWeighableLooseItem(item, gridActiveStore);
     const isBulkKgItem = isLooseWeighable;
     const hasExplicitQty = quantities?.[item.id] !== undefined;
     const itemQty = quantities?.[item.id] ?? 1;
@@ -2895,7 +2934,7 @@ export function GroceryMobileView({
                   triggerHaptic('selection');
                   onOpenWeighModal({ kind: 'catalog', item });
                 }}
-                aria-label={`Quanto per ${item.name}`}
+                aria-label={`${gridLiquid ? 'Quanti litri' : 'Quanti kili'} per ${item.name}`}
                 className={`mt-1 w-full h-6 inline-flex items-center justify-center gap-1 rounded-lg border text-[10.5px] font-sans tabular-nums font-bold active:scale-95 ${
                   weighedPrice !== undefined || hasExplicitQty || itemPieceCount !== undefined
                     ? 'border-emerald-400/75 dark:border-emerald-500/45 bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
@@ -2912,7 +2951,9 @@ export function GroceryMobileView({
                         ? itemQty < 1
                           ? `${Math.round(itemQty * 1000)} ${gridLiquid ? 'ml' : 'g'}`
                           : `${String(itemQty)} ${gridLiquid ? 'L' : 'kg'}`
-                        : 'Quanto?'}
+                        : gridLiquid
+                          ? 'Quanti litri'
+                          : 'Quanti kili'}
                 </span>
               </button>
             ) : onSetItemQuantity ? (
@@ -3002,9 +3043,7 @@ export function GroceryMobileView({
         defaultMeasure &&
         (item.priceIns !== null || item.priceMd !== null || item.priceConad !== null));
     const isLooseWeighable =
-      canWeightRow &&
-      (isWeighableLooseItem(item, activeRowStore) ||
-        !hasExplicitCheckoutPackPrice(item, activeRowStore));
+      canWeightRow && isWeighableLooseItem(item, activeRowStore);
     const isBulkKgItem = isLooseWeighable;
     const hasExplicitQty = quantities?.[item.id] !== undefined;
     const itemQty = quantities?.[item.id] ?? 1;
@@ -3138,7 +3177,7 @@ export function GroceryMobileView({
                 triggerHaptic('selection');
                 onOpenWeighModal({ kind: 'catalog', item });
               }}
-              aria-label={`Quanto per ${item.name}`}
+              aria-label={`${liquidItem ? 'Quanti litri' : 'Quanti kili'} per ${item.name}`}
               className={`min-h-[32px] px-2 rounded-xl border inline-flex items-center gap-1 text-[11px] font-sans tabular-nums font-bold shrink-0 active:scale-95 ${
                 weighedPrice !== undefined || hasExplicitQty || itemPieceCount !== undefined
                   ? 'border-emerald-400/75 dark:border-emerald-500/45 bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
@@ -3155,7 +3194,9 @@ export function GroceryMobileView({
                       ? itemQty < 1
                         ? `${Math.round(itemQty * 1000)} ${liquidItem ? 'ml' : 'g'}`
                         : `${String(itemQty)} ${liquidItem ? 'L' : 'kg'}`
-                      : 'Quanto?'}
+                      : liquidItem
+                        ? 'Quanti litri'
+                        : 'Quanti kili'}
               </span>
             </button>
           ) : onSetItemQuantity ? (
@@ -3848,11 +3889,7 @@ export function GroceryMobileView({
                               isLooseWeighable
                             )
                         );
-                        const needsWeightControl = Boolean(
-                          isLooseWeighable ||
-                            priceUnknown ||
-                            (liveProd && canWeightCart && !hasExplicitCheckoutPackPrice(liveProd, activeStore))
-                        );
+                        const needsWeightControl = Boolean(isLooseWeighable);
                         const lineEur =
                           cartItem.weighedPrice !== undefined
                             ? cartItem.weighedPrice
@@ -3868,6 +3905,9 @@ export function GroceryMobileView({
                           cartItem.weighedPrice === undefined &&
                           cartItem.pieceCount !== undefined &&
                           cartItem.pieceCount > 0;
+                        const effectivePieceQty = hasPieceCount
+                          ? (cartItem.pieceCount ?? 1)
+                          : cartItem.quantity;
                         const needsWeighHint =
                           needsWeightControl &&
                           cartItem.weighedPrice === undefined &&
@@ -3876,7 +3916,7 @@ export function GroceryMobileView({
                         const qtyBadge =
                           cartItem.weighedPrice !== undefined
                             ? null
-                            : hasPieceCount
+                            : needsWeightControl && hasPieceCount
                               ? `×${String(cartItem.pieceCount)}`
                               : needsWeightControl && !priceUnknown
                                 ? cartItem.quantity < 1
@@ -3914,7 +3954,7 @@ export function GroceryMobileView({
                                   )}
                                   {hasTempUnitPrice && (
                                     <span className="px-1 py-[0.5px] rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[9px] font-semibold">
-                                      Temp · {formatPriceEur(cartItem.tempUnitPrice!)}
+                                      In offerta · {formatPriceEur(cartItem.tempUnitPrice!)}
                                     </span>
                                   )}
                                   {needsWeightControl && cartItem.weighedPrice !== undefined && (
@@ -3970,12 +4010,12 @@ export function GroceryMobileView({
                                       <button
                                         type="button"
                                         data-no-longpress="true"
-                                        disabled={cartItem.quantity <= 1}
+                                        disabled={effectivePieceQty <= 1}
                                         onClick={() => {
                                           triggerHaptic('selection');
                                           onSetCartItemQuantity(
                                             cartItem.id,
-                                            Math.max(1, cartItem.quantity - 1)
+                                            Math.max(1, effectivePieceQty - 1)
                                           );
                                         }}
                                         aria-label={`Diminuisci quantità ${cartItem.name}`}
@@ -3984,14 +4024,14 @@ export function GroceryMobileView({
                                         <Minus className="w-2.5 h-2.5" />
                                       </button>
                                       <span className="px-1 font-bold text-slate-700 dark:text-slate-200">
-                                        ×{String(cartItem.quantity)}
+                                        ×{String(effectivePieceQty)}
                                       </span>
                                       <button
                                         type="button"
                                         data-no-longpress="true"
                                         onClick={() => {
                                           triggerHaptic('selection');
-                                          onSetCartItemQuantity(cartItem.id, cartItem.quantity + 1);
+                                          onSetCartItemQuantity(cartItem.id, effectivePieceQty + 1);
                                         }}
                                         aria-label={`Aumenta quantità ${cartItem.name}`}
                                         className="w-5 h-6 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 active:bg-slate-200/70"
@@ -4013,7 +4053,7 @@ export function GroceryMobileView({
                                           catalogProduct: liveProd,
                                         });
                                       }}
-                                      aria-label={`Modifica prezzo temporaneo per ${cartItem.name}`}
+                                      aria-label={`Modifica prezzo in offerta per ${cartItem.name}`}
                                       className={`min-h-[26px] px-1.5 py-0.5 rounded-lg font-sans tabular-nums text-[10.5px] font-bold border active:scale-95 transition-colors ${
                                         hasTempUnitPrice
                                           ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200'

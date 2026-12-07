@@ -938,7 +938,9 @@ export function isCartLineCheckoutPriceUnknown(
   };
   const isLoose = looseWeighable ?? isWeighableLooseItem(product, store);
   const hasExplicitPack = hasExplicitCheckoutPackPrice(prodForPack, store);
-  if (!isLoose && hasExplicitPack) return false;
+  if (!isLoose) {
+    return !hasExplicitPack;
+  }
   if (cartItem.pieceCount && cartItem.pieceCount > 0) return true;
   return Math.abs((cartItem.quantity ?? 1) - 1) < 0.0005;
 }
@@ -947,7 +949,10 @@ const LOOSE_BAG_PRODUCE_RE =
   /\b(?:zucchin\w*|melanzan\w*|pomodor\w*|peperon\w*|patat\w*|carot\w*|cipoll\w*|banan\w*|mel(?:a|e)|per(?:a|e)|aranci\w*|limon\w*|mandarin\w*|clementin\w*|pesc(?:a|he)|nettarin\w*|albicocc\w*|susin\w*|prugn\w*|ciliegi\w*|uva|fragol\w*|kiwi|finocch\w*|carciof\w*|broccol\w*|cavolfior\w*|verza|cavol\w*|spinac\w*|biet\w*|fungh\w*|castagn\w*|cetriol\w*|fagiolin\w*|fave|asparag\w*|porr\w*|scalogn\w*|zucc(?:a|he)|agretti|radicchi\w*|cicori\w*|sedan\w*|zenzero|ravanell\w*|barbabietol\w*|insalat\w*|lattuga|rucola|pompelm\w*|melone|anguria|cocomero|fic(?:o|hi)|cachi|frutta|verdur\w*|ortagg\w*)\b/;
 
 const PACKAGED_PRODUCE_RE =
-  /\b(?:vaschett[ae]|bust[ae]|in\s+busta|ret[ei]|reticell[ae]|confezion\w*|scatol[ae]|barattol\w*|vasett\w*|tris|surgelat\w*|in\s+padella|grigliat\w*|sott\s*olio|sott\s*aceto|passata|polpa|pelati|concentrato|succo|spremut\w*|nettare|chips|patatine|pure|crema|vellutata|marmellat\w*|confettur\w*|composta|sciroppat\w*|essiccat\w*|secc(?:o|a|hi|he)|torta|crostata|gelat\w*|sorbett\w*|yogurt|kefir|budin\w*|cioccolat\w*|biscott\w*|merendin\w*|plumcake|muffin|cornett\w*|brioche|wafer|cereali|muesli|pasta|pizza|risotto|sugo|pesto|dado|olio|aceto|tisana|infuso)\b/;
+  /\b(?:vaschett[ae]|bust[ae]|in\s+busta|ret[ei]|reticell[ae]|confezion\w*|scatol[ae]|barattol\w*|vasett\w*|tris|surgelat\w*|in\s+padella|grigliat\w*|sott\s*olio|sott\s*aceto|passata|polpa|pelati|concentrato|succo|spremut\w*|nettare|chips|patatine|pure|crema|vellutata|marmellat\w*|confettur\w*|composta|sciroppat\w*|essiccat\w*|secc(?:o|a|hi|he)|torta|crostata|gelat\w*|sorbett\w*|yogurt|yougurt|yoghurt|yogurth|skyr|kefir|budin\w*|dessert|mousse|ricotta|stracchino|mozzarella|formagg\w*|panna|cioccolat\w*|biscott\w*|merendin\w*|plumcake|muffin|cornett\w*|brioche|wafer|cereali|muesli|caramell\w*|gomme|barrett\w*|pasta|pizza|risotto|sugo|pesto|dado|olio|aceto|tisana|infuso)\b/;
+
+const FLAVOR_PRODUCE_RE =
+  /\b(?:alla|all\s+|al|alle|ai|gusto|aroma|sapore|estratto)\s+(?:frutta|fragol\w*|pesc\w*|limon\w*|aranci\w*|mel[ae]|per[ae]|banan\w*|ciliegi\w*|albicocc\w*|mirtill\w*|lampon\w*|frutti\s+di\s+bosco|ananas|mango|cocco|kiwi|mandarin\w*|pompelm\w*|castagn\w*|zucc\w*|fungh\w*|carciof\w*|asparag\w*|spinac\w*|pomodor\w*|peperon\w*|melanzan\w*|zucchin\w*)\b/;
 
 const LOOSE_COUNTER_FOOD_RE =
   /\b(?:pane(?:\s+(?:fresco|casereccio|integrale|sfuso|toscano|di\s+semola))?|focaccia|pizza\s+al\s+taglio|carne|manzo|vitello|maiale|suino|pollo|petto\s+di\s+pollo|cosce?\s+di\s+pollo|tacchino|fesa|bistecc\w*|fettin\w*|macinato|tritato|ragu\s+fresco|spezzatino|arista|lonza|braciole?|costin[ae]|salsicci[ae]|pesce|branzino|spigola|orata|merluzzo|salmone\s+fresco|tonno\s+fresco|polpo|calamari|seppie|gamber\w*|cozze|vongole|prosciutto(?:\s+(?:crudo|cotto))?|salame|mortadella|speck|bresaola|culatello|pancetta\s+tesa|olive\s+sfuse|frutta\s+secca\s+sfusa)\b/;
@@ -979,10 +984,11 @@ export function isWeighableLooseItem(
   const normCat = normalizeGroceryCategory(item.category);
 
   // Fresh loose produce (e.g. zucchine, melanzane, banane, pomodori) is always weighable
-  // unless explicitly packaged (vaschetta, busta, barattolo, ecc.)
+  // unless explicitly packaged (vaschetta, busta, barattolo, yogurt) or a flavor phrase ("alla frutta")
   if (
     LOOSE_BAG_PRODUCE_RE.test(foldedName) &&
     !PACKAGED_PRODUCE_RE.test(foldedName) &&
+    !FLAVOR_PRODUCE_RE.test(foldedName) &&
     normCat !== 'Colazione & Dolci' &&
     normCat !== 'Bevande'
   ) {

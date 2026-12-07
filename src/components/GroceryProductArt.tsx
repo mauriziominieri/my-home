@@ -596,7 +596,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(gorgonzol\w*|roquefort|erborinat\w*)\b/, key: 'gorgonzola' },
   { pattern: /\b(parmigian\w*|grana|pecorin\w*)\b/, key: 'parmesan' },
   { pattern: /\b(panna(?:\s+(?:da\s+cucina|fresca|montata|vegetale))?|besciamell[ae])\b/, key: 'cream' },
-  { pattern: /\b(yogurt|kefir|budin[io]|dessert|tiramisu)\b/, key: 'yogurt' },
+  { pattern: /\b(yogurt|yougurt|yoghurt|yogurth|skyr|kefir|budin[io]|dessert|tiramisu)\b/, key: 'yogurt' },
   { pattern: /\b(burro|margarin[ae])\b/, key: 'butter' },
   {
     pattern: /\b(formagg\w*|provolone|emmental|fontin[ae]|caciott[ae]|asiago|montasio|edamer)\b/,

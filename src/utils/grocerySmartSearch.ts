@@ -1017,7 +1017,7 @@ export function inferGroceryCategory(rawName: string): string | null {
     return 'Colazione & Dolci';
   }
   if (
-    /(latte|uov|tuorl|yogurt|kefir|burro|ghee|margarina|strutto|formagg|parmigian|grana|pecorin|mozzarell|fiordilatte|fior\s+di\s+latte|burrata|stracciatell|ricotta|mascarpone|philadelphia|spalmabile|crescenza|stracchino|robiola|squacquerone|taleggio|caciotta|caciocavallo|toma|montasio|primo\s+sale|brie|camembert|scamorza|provola|provolone|sottilett|cheddar|panna|besciamella|gorgonzola|roquefort|feta|asiago|emmental|fontina|tofu|tempeh|seitan|hummus)/.test(
+    /(latte|uov|tuorl|yogurt|yougurt|yoghurt|yogurth|skyr|kefir|burro|ghee|margarina|strutto|formagg|parmigian|grana|pecorin|mozzarell|fiordilatte|fior\s+di\s+latte|burrata|stracciatell|ricotta|mascarpone|philadelphia|spalmabile|crescenza|stracchino|robiola|squacquerone|taleggio|caciotta|caciocavallo|toma|montasio|primo\s+sale|brie|camembert|scamorza|provola|provolone|sottilett|cheddar|panna|besciamella|gorgonzola|roquefort|feta|asiago|emmental|fontina|tofu|tempeh|seitan|hummus)/.test(
       t
     )
   ) {

@@ -468,8 +468,13 @@ const SUPERMARKET_META: Record<
   },
 };
 
-function parseOptionalPrice(raw: string): number | null {
+function normalizeLeadingZeroPriceText(raw: string): string {
   const cleaned = raw.trim().replace(/[€\s]/g, '').replace(',', '.');
+  return /^0\d+$/.test(cleaned) ? `0.${cleaned.slice(1)}` : cleaned;
+}
+
+function parseOptionalPrice(raw: string): number | null {
+  const cleaned = normalizeLeadingZeroPriceText(raw);
   if (!cleaned) return null;
   const val = Number.parseFloat(cleaned);
   return Number.isFinite(val) && val >= 0 ? Math.round(val * 100) / 100 : null;
@@ -2193,6 +2198,16 @@ export function GroceryView({
     setAutoPieceStores((prev) => (prev[sid] ? { ...prev, [sid]: false } : prev));
     if (nonFood) return;
 
+    if (!nextVal.trim()) {
+      setPackGramsByStore((prev) => ({ ...prev, [sid]: '' }));
+      setPackOriginByStore((prev) => ({ ...prev, [sid]: 'none' }));
+      if (autoMeasureStores[sid]) {
+        setMeasurePrices((prev) => ({ ...prev, [sid]: '' }));
+        setAutoMeasureStores((prev) => ({ ...prev, [sid]: false }));
+      }
+      return;
+    }
+
     const p = parseOptionalPrice(nextVal);
     const m = parseOptionalPrice(measurePrices[sid]);
     const kg = parseSmartMeasureToBaseUnit(packGramsByStore[sid]);
@@ -2233,6 +2248,16 @@ export function GroceryView({
     setPackGramsByStore((prev) => ({ ...prev, [sid]: nextVal }));
     setPackOriginByStore((prev) => ({ ...prev, [sid]: nextVal.trim() ? 'manual' : 'none' }));
     if (nonFood) return;
+
+    if (!nextVal.trim()) {
+      setPiecePrices((prev) => ({ ...prev, [sid]: '' }));
+      setAutoPieceStores((prev) => ({ ...prev, [sid]: false }));
+      if (autoMeasureStores[sid]) {
+        setMeasurePrices((prev) => ({ ...prev, [sid]: '' }));
+        setAutoMeasureStores((prev) => ({ ...prev, [sid]: false }));
+      }
+      return;
+    }
 
     const kg = parseSmartMeasureToBaseUnit(nextVal);
     const m = parseOptionalPrice(measurePrices[sid]);
@@ -2322,20 +2347,30 @@ export function GroceryView({
       const rawUnit = unit.trim() || '1 kg';
       const isLiquidTarget =
         !nonFood && (isLiquidGroceryProduct(name, finalCategory) || isLiquidUnit(rawUnit));
-      const storePacks = !nonFood
+      const rawStorePacks = !nonFood
         ? {
             ins: parseSmartMeasureToBaseUnit(packGramsByStore.ins),
             md: parseSmartMeasureToBaseUnit(packGramsByStore.md),
             conad: parseSmartMeasureToBaseUnit(packGramsByStore.conad),
           }
         : { ins: null, md: null, conad: null };
+      const isLooseTarget =
+        !nonFood &&
+        isWeighableLooseItem({
+          name,
+          category: finalCategory,
+          unit: rawUnit,
+          nonFood,
+          packKgByStore: sanitizePackKgByStore(rawStorePacks),
+        });
+      const storePacks = isLooseTarget ? { ins: null, md: null, conad: null } : rawStorePacks;
       const anyMeasureFilled = (['ins', 'md', 'conad'] as SupermarketId[]).some(
         (sid) => parseOptionalPrice(measurePrices[sid]) !== null
       );
       const anyWeightFilled = (['ins', 'md', 'conad'] as SupermarketId[]).some(
         (sid) => storePacks[sid] !== null
       );
-      const anyPieceFilled = (['ins', 'md', 'conad'] as SupermarketId[]).some(
+      const anyPieceFilled = !isLooseTarget && (['ins', 'md', 'conad'] as SupermarketId[]).some(
         (sid) => parseOptionalPrice(piecePrices[sid]) !== null
       );
       const isCustomLegacyUnit =
@@ -2345,7 +2380,7 @@ export function GroceryView({
         ? rawUnit
         : isCustomLegacyUnit
           ? rawUnit
-          : !anyMeasureFilled && !anyWeightFilled && anyPieceFilled
+          : !isLooseTarget && !anyMeasureFilled && !anyWeightFilled && anyPieceFilled
             ? 'al pezzo'
             : isLiquidTarget
               ? '1 L'
@@ -2785,7 +2820,12 @@ export function GroceryView({
 
     const targetLiq = targetProd ? isItemLiquid(targetProd) : false;
 
-    setWeighSaveToArticle(true);
+    const hasExistingArticlePiecePrice = Boolean(
+      targetProd &&
+        hasExplicitCheckoutPackPrice(targetProd, activeStore) &&
+        checkoutUnit !== null
+    );
+    setWeighSaveToArticle(!hasExistingArticlePiecePrice);
     setWeighSaving(false);
 
     if (target.kind === 'catalog') {
@@ -3645,7 +3685,7 @@ export function GroceryView({
       const hasExplicitQty = activeQuantities[item.id] !== undefined;
       const qty = activeQuantities[item.id] ?? 1;
       const isLooseMeasureLine =
-        !item.nonFood && storePack === null && isDefaultMeasureUnit(item.unit);
+        !item.nonFood && isWeighableLooseItem(item, bestStoreId);
       const qtyPrefix =
         weighedEur === undefined
           ? pieceCount !== undefined
@@ -3671,12 +3711,15 @@ export function GroceryView({
               : '';
       const packBestPrice =
         best.minPrice !== null ? getEffectiveCheckoutUnitPrice(best.minPrice, item, bestStoreId) : null;
-      const effectiveMultiplier = pieceCount !== undefined ? 1 : qty;
+      const isRefUnitLine =
+        !item.nonFood && !isLooseMeasureLine && !hasExplicitCheckoutPackPrice(item, bestStoreId);
+      const effectiveMultiplier =
+        pieceCount !== undefined || isRefUnitLine ? 1 : qty;
       const bestText =
         weighedEur !== undefined
           ? ` — Bilancia ${formatPriceEur(weighedEur)}`
           : best.bestOverallLabel && packBestPrice !== null
-            ? ` — ${best.bestOverallLabel} ${formatPriceEur(Math.round(packBestPrice * effectiveMultiplier * 100) / 100)}`
+            ? ` — ${best.bestOverallLabel} ${formatPriceEur(Math.round(packBestPrice * effectiveMultiplier * 100) / 100)}${isRefUnitLine ? (itemIsLiquid ? '/L' : '/kg') : ''}`
             : '';
       return `- ${qtyPrefix}${item.name}${unitSuffix}${bestText}`;
     });
@@ -4990,11 +5033,7 @@ export function GroceryView({
                           canWeightCheck &&
                           isCartLineCheckoutPriceUnknown(cartItem, liveProd, activeStore, isLooseWeighable)
                       );
-                      const needsWeightControl = Boolean(
-                        isLooseWeighable ||
-                          priceUnknown ||
-                          (liveProd && canWeightCheck && !hasExplicitCheckoutPackPrice(liveProd, activeStore))
-                      );
+                      const needsWeightControl = Boolean(isLooseWeighable);
                       const lineEur =
                         cartItem.weighedPrice !== undefined
                           ? cartItem.weighedPrice
@@ -5010,6 +5049,9 @@ export function GroceryView({
                         cartItem.weighedPrice === undefined &&
                         cartItem.pieceCount !== undefined &&
                         cartItem.pieceCount > 0;
+                      const effectivePieceQty = hasPieceCount
+                        ? (cartItem.pieceCount ?? 1)
+                        : cartItem.quantity;
                       const needsWeighHint =
                         needsWeightControl &&
                         cartItem.weighedPrice === undefined &&
@@ -5018,7 +5060,7 @@ export function GroceryView({
                       const qtyBadge =
                         cartItem.weighedPrice !== undefined
                           ? null
-                          : hasPieceCount
+                          : needsWeightControl && hasPieceCount
                             ? `×${String(cartItem.pieceCount)}`
                             : !priceUnknown && needsWeightControl
                               ? cartItem.quantity < 1
@@ -5066,10 +5108,10 @@ export function GroceryView({
                               )}
                               {hasTempUnitPrice && (
                                 <span
-                                  title="Prezzo temporaneo solo per questo carrello (il catalogo non cambia)"
+                                  title="Prezzo in offerta solo per questo carrello (il catalogo non cambia)"
                                   className="px-1.5 py-[1px] rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[9.5px] font-semibold shrink-0"
                                 >
-                                  Temp · {formatPriceEur(cartItem.tempUnitPrice!)}
+                                  In offerta · {formatPriceEur(cartItem.tempUnitPrice!)}
                                 </span>
                               )}
                               {needsWeightControl && cartItem.weighedPrice !== undefined && (
@@ -5124,11 +5166,11 @@ export function GroceryView({
                                     <button
                                       type="button"
                                       data-no-longpress="true"
-                                      disabled={cartItem.quantity <= 1}
+                                      disabled={effectivePieceQty <= 1}
                                       onClick={() =>
                                         setCartItemQuantity(
                                           cartItem.id,
-                                          Math.max(1, cartItem.quantity - 1)
+                                          Math.max(1, effectivePieceQty - 1)
                                         )
                                       }
                                       aria-label={`Diminuisci quantità ${cartItem.name}`}
@@ -5137,13 +5179,13 @@ export function GroceryView({
                                       <Minus className="w-2.5 h-2.5" />
                                     </button>
                                     <span className="px-1 font-bold text-slate-700 dark:text-slate-200">
-                                      ×{String(cartItem.quantity)}
+                                      ×{String(effectivePieceQty)}
                                     </span>
                                     <button
                                       type="button"
                                       data-no-longpress="true"
                                       onClick={() =>
-                                        setCartItemQuantity(cartItem.id, cartItem.quantity + 1)
+                                        setCartItemQuantity(cartItem.id, effectivePieceQty + 1)
                                       }
                                       aria-label={`Aumenta quantità ${cartItem.name}`}
                                       className="px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-slate-700"
@@ -5166,8 +5208,8 @@ export function GroceryView({
                                     }
                                     title={
                                       hasTempUnitPrice
-                                        ? 'Prezzo temporaneo attivo — clicca per modificare o ripristinare'
-                                        : 'Clicca per impostare un prezzo temporaneo (solo per questo carrello)'
+                                        ? 'Prezzo in offerta attivo — clicca per modificare o ripristinare'
+                                        : 'Clicca per impostare un prezzo in offerta (solo per questo carrello)'
                                     }
                                     className={`min-h-[30px] px-2 py-1 rounded-lg font-sans tabular-nums text-[11px] font-bold border transition-colors ${
                                       hasTempUnitPrice
@@ -6175,9 +6217,7 @@ export function GroceryView({
                       isDefaultMeasureUnit(item.unit) &&
                       (item.priceIns !== null || item.priceMd !== null || item.priceConad !== null));
                   const isLooseWeighable =
-                    canWeightItem &&
-                    (isWeighableLooseItem(item, itemActiveStore) ||
-                      !hasExplicitCheckoutPackPrice(item, itemActiveStore));
+                    canWeightItem && isWeighableLooseItem(item, itemActiveStore);
                   const isBulkKgItem = isLooseWeighable;
 
                   return (
@@ -6274,7 +6314,9 @@ export function GroceryView({
                                         ? itemQty < 1
                                           ? `${Math.round(itemQty * 1000)}${itemIsLiquid ? 'ml' : 'g'}`
                                           : `${String(itemQty)}${itemIsLiquid ? 'L' : 'kg'}`
-                                        : 'Quanto?'}
+                                          : itemIsLiquid
+                                            ? 'Quanti litri'
+                                            : 'Quanti kili'}
                                 </span>
                               </button>
                             ) : (
@@ -7329,6 +7371,25 @@ export function GroceryView({
                     : []
                 );
 
+                const modalEffectiveCategory = categoryManuallyPicked
+                  ? category.trim() || inferGroceryCategory(name) || 'Casa & Altro'
+                  : inferGroceryCategory(name) || category.trim() || 'Casa & Altro';
+                const modalRawPacks = sanitizePackKgByStore({
+                  ins: parseSmartMeasureToBaseUnit(packGramsByStore.ins),
+                  md: parseSmartMeasureToBaseUnit(packGramsByStore.md),
+                  conad: parseSmartMeasureToBaseUnit(packGramsByStore.conad),
+                });
+                const isModalLooseWeighable =
+                  !nonFood &&
+                  name.trim().length > 0 &&
+                  isWeighableLooseItem({
+                    name,
+                    category: modalEffectiveCategory,
+                    unit,
+                    nonFood,
+                    packKgByStore: modalRawPacks,
+                  });
+
                 return (
                   <div className="space-y-3">
                     {categorySelectField}
@@ -7337,10 +7398,14 @@ export function GroceryView({
                       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200/80 dark:border-slate-800 bg-white/75 dark:bg-slate-900/70">
                         <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
                           <Ticket className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          <span>Prezzi e confezioni</span>
+                          <span>{isModalLooseWeighable ? 'Prezzi al kg' : 'Prezzi e confezioni'}</span>
                         </span>
                         <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                          {modalIsLiquid ? 'Liquidi (€/L · ml/L)' : 'Peso (€/kg · g/kg)'}
+                          {isModalLooseWeighable
+                            ? 'Prodotto sfuso (€/kg)'
+                            : modalIsLiquid
+                              ? 'Liquidi (€/L · ml/L)'
+                              : 'Peso (€/kg · g/kg)'}
                         </span>
                       </div>
 
@@ -7387,6 +7452,12 @@ export function GroceryView({
                                 placeholder="—"
                                 aria-label={`Prezzo al ${measureUnitCode} da ${label}`}
                                 value={measurePrices[sid]}
+                                onBlur={() => {
+                                  const normalized = normalizeLeadingZeroPriceText(measurePrices[sid]);
+                                  if (normalized && normalized !== measurePrices[sid].trim() && /^0\.\d+$/.test(normalized)) {
+                                    handleMatrixMeasureChange(sid, normalized);
+                                  }
+                                }}
                                 onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
                                 className={`w-full min-h-[40px] sm:min-h-[32px] px-1.5 sm:px-2 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
                                   isAuto
@@ -7398,6 +7469,8 @@ export function GroceryView({
                           })}
                         </div>
 
+                        {!isModalLooseWeighable && (
+                          <>
                         {/* Row 2: Al pezzo */}
                         <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
                           <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 leading-tight">
@@ -7416,6 +7489,12 @@ export function GroceryView({
                                 placeholder="—"
                                 aria-label={`Prezzo singolo pezzo da ${label}`}
                                 value={piecePrices[sid]}
+                                onBlur={() => {
+                                  const normalized = normalizeLeadingZeroPriceText(piecePrices[sid]);
+                                  if (normalized && normalized !== piecePrices[sid].trim() && /^0\.\d+$/.test(normalized)) {
+                                    handleMatrixPieceChange(sid, normalized);
+                                  }
+                                }}
                                 onChange={(e) => handleMatrixPieceChange(sid, e.target.value)}
                                 className={`w-full min-h-[40px] sm:min-h-[32px] px-1.5 sm:px-2 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
                                   isAuto
@@ -7455,11 +7534,15 @@ export function GroceryView({
                             );
                           })}
                         </div>
+                          </>
+                        )}
 
                         {/* Matrix Footer */}
                         <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800/80 text-[10.5px]">
                           <span className="text-slate-500 dark:text-slate-400">
-                            Compila 2 righe per negozio: la 3ª si calcola da sola
+                            {isModalLooseWeighable
+                              ? 'Prodotto sfuso: qui serve solo il prezzo al kg, il peso si sceglie in lista o carrello'
+                              : 'Compila 2 righe per negozio: la 3ª si calcola da sola'}
                           </span>
                         </div>
                       </div>
@@ -8142,13 +8225,20 @@ export function GroceryView({
           const v = Number.parseFloat(clean);
           return Number.isFinite(v) && v > 0 ? v : null;
         };
+        const parsePositivePrice = (raw: string): number | null => {
+          const clean = normalizeLeadingZeroPriceText(raw).replace(/[^0-9.]/g, '');
+          const normalized = /^0\d+$/.test(clean) ? `0.${clean.slice(1)}` : clean;
+          if (!normalized) return null;
+          const v = Number.parseFloat(normalized);
+          return Number.isFinite(v) && v > 0 ? v : null;
+        };
         const parsePositiveCount = (raw: string): number | null => {
           const clean = raw.trim().replace(/[^0-9]/g, '');
           if (!clean) return null;
           const n = Number.parseInt(clean, 10);
           return Number.isFinite(n) && n >= 1 ? Math.min(99, n) : null;
         };
-        const parsedPrice = parsePositiveDec(weighPriceInput);
+        const parsedPrice = parsePositivePrice(weighPriceInput);
         const parsedQty = isWeightInputMode
           ? parseSmartMeasureToBaseUnit(weighQtyInput)
           : parsePositiveDec(weighQtyInput);
@@ -8169,6 +8259,11 @@ export function GroceryView({
         const isCatalogModal = weighTarget.kind === 'catalog';
         const isCartUnitPriceMode =
           weighTarget.kind === 'cart' && !isWeightInputMode && !isCartPackDiscoveryMode;
+        const hasExistingArticlePiecePrice = Boolean(
+          targetProd &&
+            hasExplicitCheckoutPackPrice(targetProd, activeStore) &&
+            checkoutUnit !== null
+        );
         const discoveryTargetStore: SupermarketId =
           bestStoreFilter !== 'all'
             ? bestStoreFilter
@@ -8176,11 +8271,14 @@ export function GroceryView({
               (targetProd ? getBestSupermarkets(targetProd).bestIds[0] : null) ??
               'ins');
         const discoveryStoreKgPrice =
-          isCartPackDiscoveryMode && targetProd
+          (isCartPackDiscoveryMode || isCartUnitPriceMode) && targetProd
             ? getStorePrice(targetProd, discoveryTargetStore)
             : null;
         const discoveryComputedPackKg =
-          isCartPackDiscoveryMode &&
+          (isCartPackDiscoveryMode || (isCartUnitPriceMode && weighSaveToArticle)) &&
+          targetProd &&
+          !targetProd.nonFood &&
+          isDefaultMeasureUnit(targetProd.unit) &&
           parsedPrice !== null &&
           discoveryStoreKgPrice !== null &&
           discoveryStoreKgPrice > 0
@@ -8216,22 +8314,29 @@ export function GroceryView({
             setWeighTarget(null);
             return;
           }
-          if (isCartPackDiscoveryMode && targetProd) {
+          if ((isCartPackDiscoveryMode || isCartUnitPriceMode) && targetProd) {
             const nextQty =
               parsedQty !== null && parsedQty > 0
                 ? Math.min(99, parsedQty)
                 : (existingPieceCount ?? existingQty);
             if (parsedPrice === null) {
-              const cleanCount = Math.max(1, Math.min(99, Math.round(nextQty)));
-              updateLocalList((prev) => ({
-                ids: prev.ids,
-                quickItems: prev.quickItems,
-                cartItems: (prev.cartItems || []).map((c) => {
-                  if (c.id !== targetRef.id) return c;
-                  const { weighedPrice: _w, tempUnitPrice: _t, ...rest } = c;
-                  return { ...rest, quantity: 1, pieceCount: cleanCount };
-                }),
-              }));
+              if (isCartPackDiscoveryMode) {
+                const cleanCount = Math.max(1, Math.min(99, Math.round(nextQty)));
+                updateLocalList((prev) => ({
+                  ids: prev.ids,
+                  quickItems: prev.quickItems,
+                  cartItems: (prev.cartItems || []).map((c) => {
+                    if (c.id !== targetRef.id) return c;
+                    const { weighedPrice: _w, tempUnitPrice: _t, ...rest } = c;
+                    return { ...rest, quantity: 1, pieceCount: cleanCount };
+                  }),
+                }));
+              } else {
+                setCartItemTemporaryOffer(targetRef.id, {
+                  quantity: nextQty,
+                  tempUnitPrice: null,
+                });
+              }
               triggerHaptic('success');
               setWeighTarget(null);
               return;
@@ -8244,45 +8349,72 @@ export function GroceryView({
               let tempFallbackPrice: number | null = null;
               let savedNotice = `${targetProd.name}: salvato ${formatPriceEur(roundedSinglePrice)}/pz`;
 
-              if (discoveryStoreKgPrice !== null && discoveryStoreKgPrice > 0) {
+              if (targetProd.nonFood || !isDefaultMeasureUnit(targetProd.unit)) {
+                const hasAnyCoreStorePrice =
+                  targetProd.priceIns !== null ||
+                  targetProd.priceMd !== null ||
+                  targetProd.priceConad !== null;
+                if (
+                  targetProd.nonFood &&
+                  bestStoreFilter === 'all' &&
+                  !hasAnyCoreStorePrice &&
+                  targetProd.buyPlace &&
+                  targetProd.buyPlace.toLowerCase() !== 'dove capita'
+                ) {
+                  const targetPlaceName = targetProd.buyPlace.trim();
+                  const targetPlaceKey = targetPlaceName.toLowerCase();
+                  const existingPlaces = (baseProd.placePrices || []).filter(
+                    (pp) => pp.place.trim().toLowerCase() !== targetPlaceKey
+                  );
+                  updatedPayload = {
+                    ...baseProd,
+                    pricePlace: roundedSinglePrice,
+                    placePrices: [
+                      ...existingPlaces,
+                      { place: targetPlaceName, price: roundedSinglePrice },
+                    ],
+                  };
+                  savedNotice = `${targetProd.name}: salvato ${formatPriceEur(roundedSinglePrice)} (${targetPlaceName})`;
+                } else {
+                  updatedPayload = {
+                    ...baseProd,
+                    priceIns:
+                      discoveryTargetStore === 'ins' ? roundedSinglePrice : baseProd.priceIns,
+                    priceMd:
+                      discoveryTargetStore === 'md' ? roundedSinglePrice : baseProd.priceMd,
+                    priceConad:
+                      discoveryTargetStore === 'conad'
+                        ? roundedSinglePrice
+                        : baseProd.priceConad,
+                  };
+                  savedNotice = `${targetProd.name}: salvato ${formatPriceEur(roundedSinglePrice)} (${SUPERMARKET_META[discoveryTargetStore].label})`;
+                }
+              } else if (discoveryStoreKgPrice !== null && discoveryStoreKgPrice > 0) {
                 const computedKg = findBestPackKgForPrice(
                   roundedSinglePrice,
                   discoveryStoreKgPrice
                 );
                 if (computedKg !== null) {
-                  const otherPricedStores = (['ins', 'md', 'conad'] as SupermarketId[]).filter(
-                    (sid) => sid !== discoveryTargetStore && getStorePrice(targetProd, sid) !== null
-                  );
-                  const useSingleGlobalPack =
-                    !targetProd.packKgByStore &&
-                    (bestStoreFilter === 'all' || otherPricedStores.length === 0);
-
-                  let nextPackKg: number | undefined;
-                  let nextPackByStore: Partial<Record<SupermarketId, number>> | undefined;
-                  if (useSingleGlobalPack) {
-                    nextPackKg = computedKg;
-                  } else {
-                    const seededMap: Partial<Record<SupermarketId, number>> = {
-                      ...(targetProd.packKgByStore || {}),
-                    };
-                    if (!targetProd.packKgByStore && targetProd.packKg) {
-                      for (const sid of otherPricedStores) {
+                  const seededMap: Partial<Record<SupermarketId, number>> = {
+                    ...(targetProd.packKgByStore || {}),
+                  };
+                  if (!targetProd.packKgByStore && targetProd.packKg) {
+                    for (const sid of ['ins', 'md', 'conad'] as SupermarketId[]) {
+                      if (sid !== discoveryTargetStore && getStorePrice(targetProd, sid) !== null) {
                         seededMap[sid] = targetProd.packKg;
                       }
                     }
-                    seededMap[discoveryTargetStore] = computedKg;
-                    const cleanMap = sanitizePackKgByStore(seededMap);
-                    const vals = cleanMap
-                      ? (['ins', 'md', 'conad'] as SupermarketId[])
-                          .map((sid) => cleanMap[sid])
-                          .filter((v): v is number => v !== undefined)
-                      : [];
-                    if (vals.length === 3 && new Set(vals).size === 1) {
-                      nextPackKg = vals[0];
-                    } else {
-                      nextPackByStore = cleanMap;
-                    }
                   }
+                  seededMap[discoveryTargetStore] = computedKg;
+                  const cleanMap = sanitizePackKgByStore(seededMap);
+                  const vals = cleanMap
+                    ? (['ins', 'md', 'conad'] as SupermarketId[])
+                        .map((sid) => cleanMap[sid])
+                        .filter((v): v is number => v !== undefined)
+                    : [];
+                  const allThreeSamePack = vals.length === 3 && new Set(vals).size === 1;
+                  const nextPackKg = allThreeSamePack ? vals[0] : undefined;
+                  const nextPackByStore = !allThreeSamePack ? cleanMap : undefined;
 
                   const { packKg: _oldP, packKgByStore: _oldMap, ...restProd } = baseProd;
                   updatedPayload = {
@@ -8302,9 +8434,7 @@ export function GroceryView({
                     tempFallbackPrice = roundedSinglePrice;
                   }
                   const computedLabel = formatPackWeightLabel(computedKg, isLiq);
-                  if (computedLabel) {
-                    savedNotice = `${targetProd.name}: salvato ${formatPriceEur(roundedSinglePrice)}/pz (${computedLabel})`;
-                  }
+                  savedNotice = `${targetProd.name}: salvato ${formatPriceEur(roundedSinglePrice)}/pz (${SUPERMARKET_META[discoveryTargetStore].label}${computedLabel ? ` · ${computedLabel}` : ''})`;
                 } else {
                   tempFallbackPrice = roundedSinglePrice;
                 }
@@ -8409,9 +8539,12 @@ export function GroceryView({
               return;
             }
 
+            const matchesCatalog =
+              checkoutUnit !== null &&
+              Math.abs(roundedSinglePrice - checkoutUnit) < 0.005;
             setCartItemTemporaryOffer(targetRef.id, {
               quantity: nextQty,
-              tempUnitPrice: roundedSinglePrice,
+              tempUnitPrice: matchesCatalog ? null : roundedSinglePrice,
             });
             triggerHaptic('success');
             setWeighTarget(null);
@@ -8512,11 +8645,11 @@ export function GroceryView({
             }}
             ariaLabel={
               isCatalogModal
-                ? `Quanto vuoi comprare per ${targetName}`
+                ? `Quanti kili per ${targetName}`
                 : isCartPackDiscoveryMode
                   ? `Prezzo singolo pezzo per ${targetName}`
                   : isCartUnitPriceMode
-                    ? `Prezzo temporaneo per ${targetName}`
+                    ? `Prezzo in offerta per ${targetName}`
                     : `Peso o importo per ${targetName}`
             }
             backdropClassName="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
@@ -8539,12 +8672,14 @@ export function GroceryView({
                   <p className="text-[11px] font-sans tabular-nums text-slate-500 dark:text-slate-400 truncate">
                     {isCartPackDiscoveryMode
                       ? discoveryStoreKgPrice !== null
-                        ? `Catalogo: ${formatPriceEur(discoveryStoreKgPrice)}${isLiq ? '/L' : '/kg'} · Inserisci prezzo 1 pz`
-                        : 'Nessun prezzo · Inserisci prezzo 1 pz'
+                        ? `${SUPERMARKET_META[discoveryTargetStore].label}: ${formatPriceEur(discoveryStoreKgPrice)}${isLiq ? '/L' : '/kg'} · Prezzo 1 pz`
+                        : `${SUPERMARKET_META[discoveryTargetStore].label} · Prezzo al pezzo vuoto`
                       : isCartUnitPriceMode
                         ? checkoutUnit !== null
-                          ? `Catalogo: ${formatPriceEur(checkoutUnit)}/pz · Solo carrello`
-                          : 'Solo per questo carrello'
+                          ? `${SUPERMARKET_META[discoveryTargetStore].label}: ${formatPriceEur(checkoutUnit)}/pz · ${
+                              weighSaveToArticle ? 'Aggiorna articolo' : 'In offerta (solo carrello)'
+                            }`
+                          : `${SUPERMARKET_META[discoveryTargetStore].label} · Prezzo al pezzo vuoto`
                         : checkoutUnit !== null
                           ? packLabel
                             ? `Conf. ${packLabel} · ${formatPriceEur(checkoutUnit)}`
@@ -8638,7 +8773,7 @@ export function GroceryView({
                       </div>
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Inserisci {isLiq ? 'i ml/litri' : 'i grammi/kg'} oppure quanti pezzi vuoi (es. 4 barattoli).
+                      Inserisci {isLiq ? 'i ml/litri' : 'i grammi/kg'} oppure quanti pezzi vuoi (es. 4 pezzi).
                     </p>
                   </div>
                 ) : (
@@ -8713,11 +8848,9 @@ export function GroceryView({
                       htmlFor="weigh-price-input"
                       className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
                     >
-                      {isCartPackDiscoveryMode
+                      {isCartPackDiscoveryMode || isCartUnitPriceMode
                         ? 'Prezzo 1 pz (€)'
-                        : isCartUnitPriceMode
-                          ? 'Prezzo cad. temp. (€)'
-                          : 'Prezzo (€)'}
+                        : 'Prezzo (€)'}
                     </label>
                     <div className="relative">
                       <Euro className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -8731,12 +8864,18 @@ export function GroceryView({
                         onFocus={(e) => {
                           e.currentTarget.select();
                         }}
+                        onBlur={() => {
+                          const normalized = normalizeLeadingZeroPriceText(weighPriceInput);
+                          if (normalized && normalized !== weighPriceInput.trim() && /^0\.\d+$/.test(normalized)) {
+                            setWeighPriceInput(normalized);
+                          }
+                        }}
                         onChange={(e) => {
                           const nextVal = e.target.value;
                           setWeighPriceInput(nextVal);
                           setWeighLastEdited('price');
                           if (!isCartUnitPriceMode && !isCartPackDiscoveryMode) {
-                            const nextPrice = parsePositiveDec(nextVal);
+                            const nextPrice = parsePositivePrice(nextVal);
                             if (
                               nextPrice !== null &&
                               rawStoreUnitPrice !== null &&
@@ -8787,30 +8926,74 @@ export function GroceryView({
                       )}
                   </div>
                 </div>
-                {isCartPackDiscoveryMode && (
-                  <div className="rounded-xl bg-emerald-50/85 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-500/30 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-                    <label className="inline-flex items-center gap-2 cursor-pointer min-w-0 select-none">
-                      <input
-                        type="checkbox"
-                        checked={weighSaveToArticle}
-                        onChange={(e) => setWeighSaveToArticle(e.target.checked)}
-                        className="w-3.5 h-3.5 rounded accent-emerald-600 shrink-0"
-                      />
-                      <span className="text-emerald-900 dark:text-emerald-200 font-medium truncate">
-                        Salva nell&apos;articolo{discoveryPackLabel ? ` · ${discoveryPackLabel}` : ''}
+                {(isCartPackDiscoveryMode || isCartUnitPriceMode) && targetProd ? (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={weighSaveToArticle}
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setWeighSaveToArticle((prev) => !prev);
+                    }}
+                    className={`w-full rounded-2xl border px-3 py-2.5 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] select-none ${
+                      weighSaveToArticle
+                        ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/90 dark:border-emerald-500/40 shadow-xs'
+                        : 'bg-slate-50/90 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        aria-hidden="true"
+                        className={`w-[20px] h-[20px] rounded-[7px] inline-flex items-center justify-center border transition-all shrink-0 ${
+                          weighSaveToArticle
+                            ? 'bg-emerald-600 dark:bg-emerald-500 border-emerald-600 dark:border-emerald-400 text-white shadow-sm shadow-emerald-600/25'
+                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-transparent'
+                        }`}
+                      >
+                        <Check className="w-3 h-3 stroke-[3]" />
                       </span>
-                    </label>
+                      <div className="min-w-0">
+                        <div
+                          className={`text-[12px] font-semibold leading-tight truncate ${
+                            weighSaveToArticle
+                              ? 'text-emerald-950 dark:text-emerald-100'
+                              : 'text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          Salva su {SUPERMARKET_META[discoveryTargetStore].label}
+                          {discoveryPackLabel ? ` · ${discoveryPackLabel}` : ''}
+                        </div>
+                        <div
+                          className={`text-[10.5px] leading-tight mt-0.5 truncate ${
+                            weighSaveToArticle
+                              ? 'text-emerald-700 dark:text-emerald-300/90'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {weighSaveToArticle
+                            ? !hasExistingArticlePiecePrice
+                              ? 'Automatico · prezzo al pezzo vuoto'
+                              : 'Aggiorna anche il prezzo in catalogo'
+                            : 'In offerta · solo per questo carrello'}
+                        </div>
+                      </div>
+                    </div>
                     {cartPreviewLineTotal !== null && (
-                      <span className="font-sans tabular-nums font-bold text-emerald-950 dark:text-emerald-100 shrink-0">
+                      <span
+                        className={`px-2 py-1 rounded-lg text-[11px] font-sans tabular-nums font-bold shrink-0 ${
+                          weighSaveToArticle
+                            ? 'bg-white/80 dark:bg-emerald-900/45 text-emerald-950 dark:text-emerald-100 border border-emerald-200/80 dark:border-emerald-500/30'
+                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700'
+                        }`}
+                      >
                         Tot. {formatPriceEur(cartPreviewLineTotal)}
                       </span>
                     )}
-                  </div>
-                )}
-                {isCartUnitPriceMode && (
-                  <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                  </button>
+                ) : isCartUnitPriceMode ? (
+                  <div className="rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
                     <span className="text-amber-900 dark:text-amber-200 truncate">
-                      Solo nel carrello · catalogo invariato
+                      In offerta · solo per questo carrello
                     </span>
                     {cartPreviewLineTotal !== null && (
                       <span className="font-sans tabular-nums font-bold text-amber-950 dark:text-amber-100 shrink-0">
@@ -8818,7 +9001,7 @@ export function GroceryView({
                       </span>
                     )}
                   </div>
-                )}
+                ) : null}
                 </div>
               ) : (
                 <div className="space-y-1">
@@ -8837,6 +9020,12 @@ export function GroceryView({
                       inputMode="decimal"
                       autoFocus
                       value={weighPriceInput}
+                      onBlur={() => {
+                        const normalized = normalizeLeadingZeroPriceText(weighPriceInput);
+                        if (normalized && normalized !== weighPriceInput.trim() && /^0\.\d+$/.test(normalized)) {
+                          setWeighPriceInput(normalized);
+                        }
+                      }}
                       onChange={(e) => {
                         setWeighPriceInput(e.target.value);
                         setWeighLastEdited('price');
