@@ -2202,7 +2202,6 @@ export function GroceryView({
       setPackGramsByStore((prev) => ({ ...prev, [sid]: '' }));
       setPackOriginByStore((prev) => ({ ...prev, [sid]: 'none' }));
       if (autoMeasureStores[sid]) {
-        setMeasurePrices((prev) => ({ ...prev, [sid]: '' }));
         setAutoMeasureStores((prev) => ({ ...prev, [sid]: false }));
       }
       return;
@@ -2238,7 +2237,6 @@ export function GroceryView({
         setMeasurePrices((prev) => ({ ...prev, [sid]: formatDecimalInput(p / kg) }));
         setAutoMeasureStores((prev) => ({ ...prev, [sid]: true }));
       } else if (autoMeasureStores[sid]) {
-        setMeasurePrices((prev) => ({ ...prev, [sid]: '' }));
         setAutoMeasureStores((prev) => ({ ...prev, [sid]: false }));
       }
     }
@@ -2253,7 +2251,6 @@ export function GroceryView({
       setPiecePrices((prev) => ({ ...prev, [sid]: '' }));
       setAutoPieceStores((prev) => ({ ...prev, [sid]: false }));
       if (autoMeasureStores[sid]) {
-        setMeasurePrices((prev) => ({ ...prev, [sid]: '' }));
         setAutoMeasureStores((prev) => ({ ...prev, [sid]: false }));
       }
       return;
@@ -2277,7 +2274,6 @@ export function GroceryView({
         setAutoPieceStores((prev) => ({ ...prev, [sid]: false }));
       }
       if (autoMeasureStores[sid]) {
-        setMeasurePrices((prev) => ({ ...prev, [sid]: '' }));
         setAutoMeasureStores((prev) => ({ ...prev, [sid]: false }));
       }
     }
