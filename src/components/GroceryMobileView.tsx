@@ -1398,6 +1398,21 @@ export function GroceryMobileView({
           : 'border-slate-300/90 dark:border-slate-600/80 bg-white/75 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400';
 
       if (mode === 'grid') {
+        if (!isHighlighted) {
+          return (
+            <div className="flex items-baseline justify-center gap-0.5 max-w-full pt-0.5">
+              <span
+                className={`text-[12px] font-sans tabular-nums font-bold tracking-tight whitespace-nowrap ${priceColorClass}`}
+              >
+                {formatPriceEur(best.minPrice)}
+              </span>
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                {unitSuffix}
+              </span>
+            </div>
+          );
+        }
+
         if (isRefUnitOnly) {
           return (
             <div className="flex items-center justify-center max-w-full pt-0.5">
@@ -1722,7 +1737,7 @@ export function GroceryMobileView({
               >
                 {layoutMode === 'grid' ? (
                   (smartSearch.unifiedGridEntries.length > 0 || smartSearch.customNewName) ? (
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-3 gap-2">
                       {smartSearch.unifiedGridEntries.map((entry) => {
                         if (entry.kind === 'quick') {
                           const { item } = entry;
@@ -1743,19 +1758,19 @@ export function GroceryMobileView({
                                 showSheetNotice(`${item.name} tolto dalla lista`);
                                 keepSearchKeyboardFocus();
                               }}
-                              className={`relative overflow-hidden min-h-[70px] px-1.5 py-2 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border-[1.5px] border-dashed border-emerald-500/75 dark:border-emerald-400/60 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(searchKey)}`}
+                              className={`relative overflow-hidden min-h-[106px] px-1.5 pt-3 pb-2 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border-[1.5px] border-dashed border-emerald-500/75 dark:border-emerald-400/60 flex flex-col items-center justify-center gap-1 text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(searchKey)}`}
                             >
                               {renderHoldProgressBar(searchKey)}
                               <GroceryProductArt
                                 name={item.name}
                                 category={item.category}
-                                className="w-7 h-7"
+                                className="w-12 h-12 shrink-0"
                                 tempDashed
                               />
-                              <div className="w-full mt-1 text-[11.5px] font-bold leading-tight text-slate-900 dark:text-slate-100 line-clamp-2">
+                              <div className="w-full text-[11.5px] font-bold leading-tight text-slate-900 dark:text-slate-100 line-clamp-2">
                                 {item.name}
                               </div>
-                              <span className="mt-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                              <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 leading-snug">
                                 In lista
                               </span>
                             </button>
@@ -1765,27 +1780,39 @@ export function GroceryMobileView({
                         if (entry.kind === 'catalog') {
                           const { product, matchKind } = entry;
                           const best = getBestSupermarkets(product);
+                          const customUnit = formatCustomUnit(product.unit);
+                          const liquidItem = isItemLiquid(product);
+                          const unitSuffix = !customUnit
+                            ? liquidItem
+                              ? '/L'
+                              : '/kg'
+                            : customUnit === 'al pezzo'
+                              ? '/pz'
+                              : customUnit === 'al L'
+                                ? '/L'
+                                : `/${customUnit}`;
+                          const namedBuyPlace =
+                            product.nonFood &&
+                            product.buyPlace?.trim() &&
+                            product.buyPlace.trim().toLowerCase() !== 'dove capita'
+                              ? product.buyPlace.trim()
+                              : null;
                           const searchKey = `search-cat-${product.id}`;
-                          const shortBest =
-                            best.bestOverallLabel && best.minPrice !== null
-                              ? `${best.bestOverallLabel} ${formatPriceEur(best.minPrice)}`
+                          const perUnitPriceLabel =
+                            best.minPrice !== null
+                              ? `${formatPriceEur(best.minPrice)}${unitSuffix}`
                               : null;
                           return (
                             <div
                               key={entry.key}
-                              className={`relative overflow-hidden min-h-[70px] rounded-2xl border transition-all ${
+                              className={`relative overflow-hidden min-h-[104px] rounded-2xl border transition-all ${
                                 product.inShoppingList
                                   ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/40'
                                   : 'bg-white dark:bg-slate-900/65 border-slate-200 dark:border-slate-700/90'
                               } ${getHapticCardClass(searchKey)}`}
                             >
                               {renderHoldProgressBar(searchKey)}
-                              {matchKind === 'smart' && (
-                                <Sparkles
-                                  aria-hidden="true"
-                                  className="pointer-events-none absolute top-1.5 left-1.5 w-3 h-3 text-amber-500"
-                                />
-                              )}
+                              {renderGridStoreCornerTag(product, product.inShoppingList)}
                               {product.photoDataUrl && (
                                 <button
                                   type="button"
@@ -1795,7 +1822,7 @@ export function GroceryMobileView({
                                     onPreviewPhoto(product);
                                   }}
                                   aria-label={`Vedi foto grande di ${product.name}`}
-                                  className="absolute top-1 right-1 z-10 w-5 h-5 rounded-md overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 active:scale-95"
+                                  className="absolute top-1 right-1 z-10 w-6 h-6 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 active:scale-95"
                                 >
                                   <img
                                     src={product.photoDataUrl}
@@ -1835,29 +1862,46 @@ export function GroceryMobileView({
                                   }
                                   keepSearchKeyboardFocus();
                                 }}
-                                className="w-full h-full px-1.5 py-2 flex flex-col items-center justify-between text-center active:scale-[0.96] select-none [-webkit-touch-callout:none]"
+                                className="w-full h-full px-1.5 pt-5 pb-2 flex flex-col items-center justify-center gap-1 text-center active:scale-[0.96] select-none [-webkit-touch-callout:none]"
                               >
                                 <GroceryProductArt
                                   name={product.name}
                                   category={product.category}
                                   notes={product.notes}
-                                  className="w-7 h-7"
+                                  className="w-12 h-12 shrink-0"
                                   muted={!product.inShoppingList}
                                 />
-                                <div className="w-full mt-1 text-[11.5px] font-bold leading-tight text-slate-900 dark:text-slate-100 line-clamp-2">
+                                <div className="w-full text-[11.5px] font-bold leading-tight text-slate-900 dark:text-slate-100 line-clamp-2">
+                                  {matchKind === 'smart' && (
+                                    <Sparkles
+                                      aria-hidden="true"
+                                      className="inline-block w-3 h-3 text-amber-500 mr-0.5 align-text-top"
+                                    />
+                                  )}
                                   {product.name}
                                 </div>
-                                <span
-                                  className={`mt-0.5 max-w-full truncate text-[10px] font-semibold tabular-nums ${
-                                    product.inShoppingList
-                                      ? 'text-emerald-700 dark:text-emerald-300'
-                                      : 'text-sky-700 dark:text-sky-300'
-                                  }`}
-                                >
-                                  {product.inShoppingList
-                                    ? 'In lista'
-                                    : shortBest || 'Aggiungi'}
-                                </span>
+                                {perUnitPriceLabel ? (
+                                  <span
+                                    className={`max-w-full inline-flex items-center justify-center gap-0.5 truncate text-[10.5px] font-bold tabular-nums leading-snug ${
+                                      product.inShoppingList
+                                        ? 'text-emerald-700 dark:text-emerald-300'
+                                        : 'text-slate-700 dark:text-slate-200'
+                                    }`}
+                                  >
+                                    {product.inShoppingList && <Check className="w-2.5 h-2.5 shrink-0" />}
+                                    <span className="truncate leading-snug">{perUnitPriceLabel}</span>
+                                  </span>
+                                ) : (
+                                  <span
+                                    className={`max-w-full truncate text-[10px] font-semibold leading-snug ${
+                                      product.inShoppingList
+                                        ? 'text-emerald-700 dark:text-emerald-300'
+                                        : 'text-sky-700 dark:text-sky-300'
+                                    }`}
+                                  >
+                                    {product.inShoppingList ? 'In lista' : namedBuyPlace || 'Aggiungi'}
+                                  </span>
+                                )}
                               </button>
                             </div>
                           );
@@ -1895,7 +1939,7 @@ export function GroceryMobileView({
                               }
                               keepSearchKeyboardFocus();
                             }}
-                            className={`relative overflow-hidden min-h-[70px] px-1.5 py-2 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/85 dark:bg-slate-800/65 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(sugKey)}`}
+                            className={`relative overflow-hidden min-h-[106px] px-1.5 pt-3 pb-2 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/85 dark:bg-slate-800/65 flex flex-col items-center justify-center gap-1 text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(sugKey)}`}
                           >
                             {renderHoldProgressBar(sugKey)}
                             <Sparkles
@@ -1905,12 +1949,12 @@ export function GroceryMobileView({
                             <GroceryProductArt
                               name={sug.name}
                               category={sug.category}
-                              className="w-7 h-7"
+                              className="w-12 h-12 shrink-0"
                             />
-                            <div className="w-full mt-1 text-[11.5px] font-bold leading-tight text-slate-900 dark:text-slate-100 line-clamp-2">
+                            <div className="w-full text-[11.5px] font-bold leading-tight text-slate-900 dark:text-slate-100 line-clamp-2">
                               {sug.name}
                             </div>
-                            <span className="mt-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-0.5">
+                            <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-0.5 leading-snug">
                               <Plus className="w-2.5 h-2.5" />
                               <span>Lista</span>
                             </span>
@@ -1952,18 +1996,18 @@ export function GroceryMobileView({
                             }
                             keepSearchKeyboardFocus();
                           }}
-                          className={`relative overflow-hidden min-h-[70px] px-1.5 py-2 rounded-2xl border-[1.5px] border-dashed border-emerald-500/75 dark:border-emerald-400/65 bg-emerald-50/70 dark:bg-emerald-950/30 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass('search-new-item')}`}
+                          className={`relative overflow-hidden min-h-[106px] px-1.5 pt-3 pb-2 rounded-2xl border-[1.5px] border-dashed border-emerald-500/75 dark:border-emerald-400/65 bg-emerald-50/70 dark:bg-emerald-950/30 flex flex-col items-center justify-center gap-1 text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass('search-new-item')}`}
                         >
                           {renderHoldProgressBar('search-new-item')}
                           <GroceryProductArt
                             name={smartSearch.customNewName}
                             category={smartSearch.guessedCategory}
-                            className="w-7 h-7"
+                            className="w-12 h-12 shrink-0"
                           />
-                          <div className="w-full mt-1 text-[11.5px] font-bold leading-tight text-slate-900 dark:text-slate-100 line-clamp-2">
+                          <div className="w-full text-[11.5px] font-bold leading-tight text-slate-900 dark:text-slate-100 line-clamp-2">
                             {smartSearch.customNewName}
                           </div>
-                          <span className="mt-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-0.5">
+                          <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-0.5 leading-snug">
                             <Plus className="w-2.5 h-2.5" />
                             <span>Lista</span>
                           </span>
@@ -2019,33 +2063,52 @@ export function GroceryMobileView({
                 {/* Primary Catalog Matches */}
                 {smartSearch.primaryCatalogMatches.map(({ product, meta }) => {
                   const best = getBestSupermarkets(product);
+                  const customUnit = formatCustomUnit(product.unit);
+                  const liquidItem = isItemLiquid(product);
+                  const unitSuffix = !customUnit
+                    ? liquidItem
+                      ? '/L'
+                      : '/kg'
+                    : customUnit === 'al pezzo'
+                      ? '/pz'
+                      : customUnit === 'al L'
+                        ? '/L'
+                        : `/${customUnit}`;
+                  const namedBuyPlace =
+                    product.nonFood &&
+                    product.buyPlace?.trim() &&
+                    product.buyPlace.trim().toLowerCase() !== 'dove capita'
+                      ? product.buyPlace.trim()
+                      : null;
+                  const hasCornerTag =
+                    (best.bestIds.length > 0 || best.winningPlaceLabels.length > 0 || Boolean(namedBuyPlace)) &&
+                    (best.minPrice !== null || Boolean(namedBuyPlace));
                   const searchKey = `search-cat-${product.id}`;
                   const winningPlaceKeys = new Set(
                     best.winningPlaceLabels.map((label) => label.toLowerCase())
                   );
                   const extraPlaceHints = best.placePrices
                     .filter((pp) => !winningPlaceKeys.has(pp.place.toLowerCase()))
-                    .map((pp) => `${pp.place} ${formatPriceEur(pp.price)}`);
+                    .map((pp) => `${pp.place} ${formatPriceEur(pp.price)}${unitSuffix}`);
                   const placePriceExtra =
                     extraPlaceHints.length > 0 ? ` · ${extraPlaceHints.join(' · ')}` : '';
                   const bestText =
                     best.bestOverallLabel && best.minPrice !== null
-                      ? `${best.bestOverallLabel} ${formatPriceEur(best.minPrice)}${placePriceExtra}`
-                      : product.nonFood &&
-                          product.buyPlace?.trim() &&
-                          product.buyPlace.trim().toLowerCase() !== 'dove capita'
-                        ? product.buyPlace
-                        : null;
+                      ? `${formatPriceEur(best.minPrice)}${unitSuffix}${placePriceExtra}`
+                      : namedBuyPlace;
                   return (
                     <div
                       key={product.id}
-                      className={`relative overflow-hidden min-h-[48px] px-3 py-1.5 rounded-2xl border flex items-center gap-2 transition-all ${
+                      className={`relative overflow-hidden min-h-[48px] px-3 ${
+                        hasCornerTag ? 'pt-5 pb-1.5' : 'py-1.5'
+                      } rounded-2xl border flex items-center gap-2 transition-all ${
                         product.inShoppingList
                           ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/40'
                           : 'bg-slate-50/80 dark:bg-slate-900/45 border-slate-200 dark:border-slate-800'
                       } ${getHapticCardClass(searchKey)}`}
                     >
                       {renderHoldProgressBar(searchKey)}
+                      {renderGridStoreCornerTag(product, product.inShoppingList)}
                       <button
                         type="button"
                         disabled={readOnly}
@@ -2201,25 +2264,44 @@ export function GroceryMobileView({
                       })}
                       {smartSearch.relatedCatalogMatches.map(({ product }) => {
                         const best = getBestSupermarkets(product);
+                        const customUnit = formatCustomUnit(product.unit);
+                        const liquidItem = isItemLiquid(product);
+                        const unitSuffix = !customUnit
+                          ? liquidItem
+                            ? '/L'
+                            : '/kg'
+                          : customUnit === 'al pezzo'
+                            ? '/pz'
+                            : customUnit === 'al L'
+                              ? '/L'
+                              : `/${customUnit}`;
+                        const namedBuyPlace =
+                          product.nonFood &&
+                          product.buyPlace?.trim() &&
+                          product.buyPlace.trim().toLowerCase() !== 'dove capita'
+                            ? product.buyPlace.trim()
+                            : null;
+                        const hasCornerTag =
+                          (best.bestIds.length > 0 || best.winningPlaceLabels.length > 0 || Boolean(namedBuyPlace)) &&
+                          (best.minPrice !== null || Boolean(namedBuyPlace));
                         const searchKey = `search-cat-${product.id}`;
                         const bestText =
                           best.bestOverallLabel && best.minPrice !== null
-                            ? `${best.bestOverallLabel} ${formatPriceEur(best.minPrice)}`
-                            : product.nonFood &&
-                                product.buyPlace?.trim() &&
-                                product.buyPlace.trim().toLowerCase() !== 'dove capita'
-                              ? product.buyPlace
-                              : null;
+                            ? `${formatPriceEur(best.minPrice)}${unitSuffix}`
+                            : namedBuyPlace;
                         return (
                           <div
                             key={product.id}
-                            className={`relative overflow-hidden min-h-[48px] px-3 py-1.5 rounded-2xl border flex items-center gap-2 transition-all ${
+                            className={`relative overflow-hidden min-h-[48px] px-3 ${
+                              hasCornerTag ? 'pt-5 pb-1.5' : 'py-1.5'
+                            } rounded-2xl border flex items-center gap-2 transition-all ${
                               product.inShoppingList
                                 ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/40'
                                 : 'bg-slate-50/80 dark:bg-slate-900/45 border-slate-200 dark:border-slate-800'
                             } ${getHapticCardClass(searchKey)}`}
                           >
                             {renderHoldProgressBar(searchKey)}
+                            {renderGridStoreCornerTag(product, product.inShoppingList)}
                             <button
                               type="button"
                               disabled={readOnly}
@@ -2808,13 +2890,17 @@ export function GroceryMobileView({
         ? weighedPrice !== undefined
           ? formatPriceEur(weighedPrice)
           : itemPieceCount !== undefined
-            ? `×${String(itemPieceCount)}`
+            ? itemPieceCount !== 1
+              ? `×${String(itemPieceCount)}`
+              : null
             : hasExplicitQty
               ? itemQty < 1
                 ? `${Math.round(itemQty * 1000)} ${gridLiquid ? 'ml' : 'g'}`
                 : `${String(itemQty)} ${gridLiquid ? 'L' : 'kg'}`
               : null
-        : `×${String(itemQty)}`;
+        : itemQty !== 1
+          ? `×${String(itemQty)}`
+          : null;
       const isHighlightQty = isLooseWeighable
         ? miniQtyLabel !== null
         : hasExplicitQty && itemQty !== 1;
@@ -2949,26 +3035,6 @@ export function GroceryMobileView({
                 className="w-full h-full object-cover"
               />
             </span>
-          </button>
-        )}
-
-        {!readOnly && (
-          <button
-            type="button"
-            data-no-longpress="true"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenEditForm(item);
-            }}
-            aria-label={`Modifica ${item.name}`}
-            className={`absolute top-1 right-1 p-1.5 rounded-lg ${
-              isHighlighted
-                ? 'text-slate-500/80 hover:text-sky-600 dark:text-slate-300/80 dark:hover:text-sky-300'
-                : 'text-slate-400/80 hover:text-sky-600 dark:text-slate-500 dark:hover:text-sky-300'
-            }`}
-          >
-            <Pencil className="w-3.5 h-3.5" />
           </button>
         )}
 
@@ -4261,13 +4327,17 @@ export function GroceryMobileView({
                     const qMiniQtyLabel = qWeighed !== undefined
                       ? formatPriceEur(qWeighed)
                       : qPieceCount !== undefined
-                        ? `×${String(qPieceCount)}`
+                        ? qPieceCount !== 1
+                          ? `×${String(qPieceCount)}`
+                          : null
                         : qQty !== undefined
                           ? qIsLoose && qQty < 1
                             ? `${Math.round(qQty * 1000)} g`
                             : qIsLoose
                               ? `${String(qQty)} kg`
-                              : `×${String(qQty)}`
+                              : qQty !== 1
+                                ? `×${String(qQty)}`
+                                : null
                           : null;
                     return (
                       <div

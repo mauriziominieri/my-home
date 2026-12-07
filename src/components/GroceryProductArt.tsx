@@ -79,6 +79,7 @@ export type GroceryArtKey =
   | 'cream'
   | 'cheese'
   | 'yogurt'
+  | 'fruit_yogurt'
   | 'butter'
   | 'tofu'
   | 'tortelloni'
@@ -596,6 +597,11 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(gorgonzol\w*|roquefort|erborinat\w*)\b/, key: 'gorgonzola' },
   { pattern: /\b(parmigian\w*|grana|pecorin\w*)\b/, key: 'parmesan' },
   { pattern: /\b(panna(?:\s+(?:da\s+cucina|fresca|montata|vegetale))?|besciamell[ae])\b/, key: 'cream' },
+  {
+    pattern:
+      /\b(?:yogurt|yougurt|yoghurt|yogurth|skyr|kefir)\b.*\b(?:frutt[aoie]|fragol\w*|mirtill\w*|lampon\w*|pesc[ae]|albicocc\w*|banana|ananas|cocco|ciliegi\w*|amarena|bosco|mango|agrum\w*|limon\w*|aranci[ae]|pera|mela)\b|\b(?:frutt[aoie])\b.*\b(?:yogurt|yougurt|yoghurt|yogurth)\b/,
+    key: 'fruit_yogurt',
+  },
   { pattern: /\b(yogurt|yougurt|yoghurt|yogurth|skyr|kefir|budin[io]|dessert|tiramisu)\b/, key: 'yogurt' },
   { pattern: /\b(burro|margarin[ae])\b/, key: 'butter' },
   {
@@ -1336,6 +1342,20 @@ function renderArtVector(
           <rect x="9" y="12.5" width="22" height="4.2" rx="2.1" fill="#38bdf8" />
           <path d="M12 22 L28 22 L27.3 26.5 L12.7 26.5 Z" fill="#bae6fd" />
           <circle cx="20" cy="24.2" r="2" fill="#0284c7" />
+        </>
+      );
+
+    case 'fruit_yogurt':
+      return (
+        <>
+          <path d="M10.5 16 L29.5 16 L27 32.5 C26.8 33.6 25.8 34.2 24.5 34.2 L15.5 34.2 C14.2 34.2 13.2 33.6 13 32.5 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.3" />
+          <rect x="9" y="12.5" width="22" height="4.2" rx="2.1" fill="#fb7185" />
+          <path d="M12 21.5 L28 21.5 L27.3 27 L12.7 27 Z" fill="#ffe4e6" />
+          <path d="M16.4 23.2 C16.4 21.7 18.2 21.3 20 21.5 C21.8 21.3 23.6 21.7 23.6 23.2 C23.6 25.8 21.5 29.4 20 29.4 C18.5 29.4 16.4 25.8 16.4 23.2 Z" fill="#e11d48" />
+          <path d="M17.2 21.4 L20 22.3 L22.8 21.4 C21.8 20.1 20.8 19.7 20 20.5 C19.2 19.7 18.2 20.1 17.2 21.4 Z" fill="#16a34a" />
+          <circle cx="18.6" cy="24.2" r="0.55" fill="#fef08a" />
+          <circle cx="21.4" cy="24.2" r="0.55" fill="#fef08a" />
+          <circle cx="20" cy="26.5" r="0.55" fill="#fef08a" />
         </>
       );
 

@@ -7018,15 +7018,23 @@ export function GroceryView({
               onTouchCancel={handleFormSwipeEnd}
               className="touch-none select-none shrink-0"
             >
-              <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden" />
-              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                  {editingId ? 'Modifica prodotto' : 'Nuovo prodotto'}
-                </h3>
+              <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2 sm:hidden" />
+              <div className="px-4 sm:px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <GroceryProductArt
+                    name={name || 'Prodotto'}
+                    category={modalEffectiveCategory}
+                    notes={notes}
+                    className="w-7 h-7 shrink-0"
+                  />
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {editingId ? 'Modifica prodotto' : 'Nuovo prodotto'}
+                  </h3>
+                </div>
                 <button
                   type="button"
                   onClick={closeForm}
-                  className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl"
+                  className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl shrink-0"
                   aria-label="Chiudi modale prodotto"
                 >
                   <X className="w-5 h-5 sm:w-4 sm:h-4" />
@@ -7040,730 +7048,55 @@ export function GroceryView({
               onTouchMove={(e) => handleFormSwipeMove(e, true)}
               onTouchEnd={handleFormSwipeEnd}
               onTouchCancel={handleFormSwipeEnd}
-              className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-3.5 text-xs touch-pan-y"
+              className="p-3 sm:p-4 overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y"
             >
               {!editingId && promotingQuickId && (
-                <div className="rounded-xl border border-sky-200 dark:border-sky-500/35 bg-sky-50/90 dark:bg-sky-950/35 px-3 py-2 text-[11.5px] leading-snug text-sky-900 dark:text-sky-100">
-                  <strong>Lista temporanea:</strong> questo articolo è solo nella lista temporanea. Se vuoi salvarlo nel catalogo permanente, premi{' '}
-                  <strong className="text-emerald-700 dark:text-emerald-300">Salva prodotto</strong> qui sotto.
+                <div className="rounded-xl border border-sky-200 dark:border-sky-500/35 bg-sky-50/90 dark:bg-sky-950/35 px-3 py-1.5 text-[11px] leading-snug text-sky-900 dark:text-sky-100">
+                  <strong>Lista temporanea:</strong> premi{' '}
+                  <strong className="text-emerald-700 dark:text-emerald-300">Salva prodotto</strong> per salvarlo nel catalogo permanente.
                 </div>
               )}
 
-              {(bestSummaryLabel || bestUnitSummaryPrice || photoDataUrl) && (
-                <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/85 dark:bg-slate-950/75 px-3 py-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <GroceryProductArt
-                      name={name || 'Prodotto'}
-                      category={modalEffectiveCategory}
-                      notes={notes}
-                      className="w-9 h-9 shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-bold text-slate-900 dark:text-slate-100">
-                        {bestSummaryLabel && (
-                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
-                            <Store className="w-3 h-3 shrink-0" />
-                            <span className="truncate">{bestSummaryLabel}</span>
-                          </span>
-                        )}
-                        {bestUnitSummaryPrice && (
-                          <span className="font-mono tabular-nums text-slate-800 dark:text-slate-100">
-                            {bestUnitSummaryPrice}
-                          </span>
-                        )}
-                        {bestPackSummaryLabel && (
-                          <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
-                            · {bestPackSummaryLabel}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
-                        {modalEffectiveCategory}
-                        {notes.trim() ? ` · ${notes.trim()}` : ''}
-                      </div>
-                    </div>
+              {(bestSummaryLabel || bestUnitSummaryPrice) && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/85 dark:bg-slate-950/75 px-2.5 py-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0 text-[11px] font-bold">
+                    {bestSummaryLabel && (
+                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 min-w-0">
+                        <Store className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{bestSummaryLabel}</span>
+                      </span>
+                    )}
+                    {bestUnitSummaryPrice && (
+                      <span className="font-mono tabular-nums text-slate-800 dark:text-slate-100 shrink-0">
+                        {bestUnitSummaryPrice}
+                      </span>
+                    )}
+                    {bestPackSummaryLabel && (
+                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                        · {bestPackSummaryLabel}
+                      </span>
+                    )}
                   </div>
-                  {photoDataUrl && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPhotoPreviewTarget({
-                          name: name.trim() || 'Prodotto',
-                          category: modalEffectiveCategory,
-                          photoDataUrl,
-                          subtitle: 'Foto prodotto',
-                        })
-                      }
-                      aria-label="Ingrandisci foto prodotto"
-                      className="w-9 h-9 rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 active:scale-95"
-                    >
-                      <img
-                        src={photoDataUrl}
-                        alt=""
-                        draggable={false}
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                  )}
+                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate shrink-0 max-w-[42%]">
+                    {modalEffectiveCategory}
+                  </span>
                 </div>
               )}
 
-              <div className="space-y-3">
-                <label className="block space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Nome prodotto *
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    maxLength={80}
-                    placeholder="Es. Biscotti, Latte, Zucchine, Pasta..."
-                    value={name}
-                    onChange={(e) => handleNameChange(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-                  />
-                  {/^integrale$/i.test(name.trim()) && (
-                    <div className="pt-1 flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                        Nome generico · specifica al volo:
-                      </span>
-                      {(
-                        [
-                          { label: 'Pasta integrale', cat: 'Dispensa' },
-                          { label: 'Riso integrale', cat: 'Dispensa' },
-                          { label: 'Pane integrale', cat: 'Dispensa' },
-                          { label: 'Farina integrale', cat: 'Dispensa' },
-                          { label: 'Biscotti integrali', cat: 'Colazione & Dolci' },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.label}
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('light');
-                            setName(opt.label);
-                            setCategory(opt.cat);
-                            setCategoryManuallyPicked(true);
-                            setCategoryAutoDetected(false);
-                          }}
-                          className="min-h-[30px] px-2.5 py-1 rounded-xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-500/25 active:scale-95 transition-transform"
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </label>
-
-                {inShoppingList && (
-                  <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/25 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-emerald-900 dark:text-emerald-100">
-                        {isModalLooseWeighable ? (
-                          <Scale className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        ) : (
-                          <ShoppingBasket className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        )}
-                        <span>
-                          {isModalLooseWeighable
-                            ? modalIsLiquid
-                              ? 'Quanti litri per questa spesa'
-                              : 'Quanti kili per questa spesa'
-                            : 'Quantità per questa spesa'}
-                        </span>
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {activeListEstimateText && (
-                          <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
-                            {activeListEstimateText}
-                          </span>
-                        )}
-                        {isModalLooseWeighable &&
-                          (listLooseWeightInput.trim() ||
-                            listLoosePiecesInput.trim() ||
-                            listLoosePriceInput.trim()) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setListLooseWeightInput('');
-                                setListLoosePiecesInput('');
-                                setListLoosePriceInput('');
-                              }}
-                              className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
-                            >
-                              Azzera
-                            </button>
-                          )}
-                      </div>
-                    </div>
-
-                    {isModalLooseWeighable ? (
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap gap-1.5">
-                          {looseQuickChips.map((chip) => {
-                            const chipKg = parseSmartMeasureToBaseUnit(chip);
-                            const active =
-                              chipKg !== null &&
-                              parsedLooseModalWeight !== null &&
-                              Math.abs(chipKg - parsedLooseModalWeight) < 0.005 &&
-                              !listLoosePiecesInput.trim() &&
-                              !listLoosePriceInput.trim();
-                            return (
-                              <button
-                                key={chip}
-                                type="button"
-                                onClick={() => {
-                                  triggerHaptic('selection');
-                                  setListLooseWeightInput(chip);
-                                  setListLoosePiecesInput('');
-                                  setListLoosePriceInput('');
-                                }}
-                                className={`min-h-[30px] px-2.5 py-1 rounded-xl border text-[11px] font-mono tabular-nums font-semibold active:scale-95 transition-colors ${
-                                  active
-                                    ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-400 dark:text-slate-950 dark:border-emerald-400'
-                                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-emerald-200/90 dark:border-emerald-500/35 hover:border-emerald-400'
-                                }`}
-                              >
-                                {chip}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          <label className="space-y-1">
-                            <span className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
-                              {modalIsLiquid ? 'Volume (ml / L)' : 'Peso (g / kg)'}
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="text"
-                              placeholder={`es. 500${modalSubUnit} / 1.5 ${modalMeasureUnit}`}
-                              value={listLooseWeightInput}
-                              onChange={(e) => {
-                                setListLooseWeightInput(e.target.value);
-                                if (e.target.value.trim()) {
-                                  setListLoosePiecesInput('');
-                                  setListLoosePriceInput('');
-                                }
-                              }}
-                              className="w-full min-h-[40px] sm:min-h-[34px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-emerald-300/80 dark:border-emerald-500/40 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
-                            />
-                          </label>
-                          <label className="space-y-1">
-                            <span className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
-                              Pezzi (pz)
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              placeholder="es. 3"
-                              value={listLoosePiecesInput}
-                              onChange={(e) => {
-                                setListLoosePiecesInput(e.target.value);
-                                if (e.target.value.trim()) {
-                                  setListLooseWeightInput('');
-                                  setListLoosePriceInput('');
-                                }
-                              }}
-                              className="w-full min-h-[40px] sm:min-h-[34px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
-                            />
-                          </label>
-                          <label className="space-y-1">
-                            <span className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
-                              Bilancia (€)
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              placeholder="es. 2,40"
-                              value={listLoosePriceInput}
-                              onBlur={() => {
-                                const normalized = normalizeLeadingZeroPriceText(listLoosePriceInput);
-                                if (
-                                  normalized &&
-                                  normalized !== listLoosePriceInput.trim() &&
-                                  /^0\.\d+$/.test(normalized)
-                                ) {
-                                  setListLoosePriceInput(normalized);
-                                }
-                              }}
-                              onChange={(e) => {
-                                setListLoosePriceInput(e.target.value);
-                                if (e.target.value.trim()) {
-                                  setListLooseWeightInput('');
-                                  setListLoosePiecesInput('');
-                                }
-                              }}
-                              className="w-full min-h-[40px] sm:min-h-[34px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
-                            />
-                          </label>
-                        </div>
-                        {parsedLooseModalPieces !== null && (
-                          <p className="text-[10.5px] text-emerald-800/80 dark:text-emerald-200/80">
-                            Selezionati {parsedLooseModalPieces}{' '}
-                            {parsedLooseModalPieces === 1 ? 'pezzo' : 'pezzi'}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="inline-flex items-center rounded-xl border border-emerald-300/80 dark:border-emerald-500/40 bg-white dark:bg-slate-900 p-0.5">
-                          <button
-                            type="button"
-                            disabled={parsedNormalModalQty <= 1}
-                            onClick={() => {
-                              triggerHaptic('selection');
-                              setListQtyInput(String(Math.max(1, parsedNormalModalQty - 1)));
-                            }}
-                            aria-label="Diminuisci quantità"
-                            className="w-10 h-9 inline-flex items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 disabled:opacity-30 active:scale-95"
-                          >
-                            <Minus className="w-4 h-4" />
-                          </button>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            aria-label="Quantità pezzi"
-                            value={listQtyInput}
-                            onChange={(e) => setListQtyInput(e.target.value)}
-                            onBlur={() => {
-                              setListQtyInput(String(parsedNormalModalQty));
-                            }}
-                            className="w-14 h-9 text-center text-base sm:text-sm font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('selection');
-                              setListQtyInput(String(Math.min(99, parsedNormalModalQty + 1)));
-                            }}
-                            aria-label="Aumenta quantità"
-                            className="w-10 h-9 inline-flex items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 active:scale-95"
-                          >
-                            <Plus className="w-4 h-4" />
-                          </button>
-                        </div>
-                        <span className="text-[11px] font-medium text-emerald-800/85 dark:text-emerald-200/85">
-                          {parsedNormalModalQty === 1 ? '1 pezzo / conf.' : `${parsedNormalModalQty} pezzi / conf.`}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <label className="block space-y-1">
-                  <span className="text-slate-600 dark:text-slate-400 font-medium">
-                    Note (marca, formato, dettagli...)
-                  </span>
-                  <input
-                    ref={notesInputRef}
-                    type="text"
-                    autoFocus={Boolean(editingId) && formFocusTarget === 'notes'}
-                    maxLength={240}
-                    placeholder="Es. marca Granarolo, senza lattosio..."
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
-                  />
-                </label>
-              </div>
-
-              {/* Tipo prodotto / Dove si compra */}
-              <div className="space-y-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
-                <span className="block text-slate-600 dark:text-slate-400 font-medium">
-                  Dove si compra
-                </span>
-                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Dove si compra">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNonFood(false);
-                      setNonFoodManuallyPicked(true);
-                      const nextLiquid = isLiquidGroceryProduct(name, category);
-                      setUnit((prev) =>
-                        isPieceUnit(prev) ? (nextLiquid ? '1 L' : '1 kg') : prev
-                      );
-                    }}
-                    aria-pressed={!nonFood}
-                    className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition-colors ${
-                      !nonFood
-                        ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-400 dark:text-slate-950 dark:border-emerald-400'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800'
-                    }`}
-                  >
-                    IN&apos;S · MD · CONAD
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNonFood(true);
-                      setNonFoodManuallyPicked(true);
-                      setUnit((prev) => (isDefaultMeasureUnit(prev) ? 'al pezzo' : prev));
-                      setPiecePrices((prev) => ({
-                        ins: prev.ins || measurePrices.ins,
-                        md: prev.md || measurePrices.md,
-                        conad: prev.conad || measurePrices.conad,
-                      }));
-                      window.requestAnimationFrame(() => {
-                        buyPlaceInputRef.current?.focus();
-                      });
-                    }}
-                    aria-pressed={nonFood}
-                    className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition-colors ${
-                      nonFood
-                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800'
-                    }`}
-                  >
-                    Altro negozio
-                  </button>
-                </div>
-
-                {nonFood && (
-                  <div className="space-y-2.5 pt-1">
-                    {placePricesList.length > 0 && (
-                      <div className="space-y-1.5 rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-950/30 p-2.5">
-                        <div className="text-[11px] font-semibold text-indigo-800 dark:text-indigo-200">
-                          Prezzi salvati per negozio (clicca per modificare)
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {placePricesList.map((entry, idx) => {
-                            const isActiveEditing =
-                              buyPlace.trim().toLowerCase() === entry.place.toLowerCase();
-                            const isBestSaved = idx === 0 && placePricesList.length >= 2;
-                            return (
-                              <div
-                                key={entry.place}
-                                className={`inline-flex items-center rounded-lg border text-[11px] font-semibold overflow-hidden transition-colors ${
-                                  isActiveEditing
-                                    ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-400'
-                                    : isBestSaved
-                                      ? 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40'
-                                      : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-indigo-200 dark:border-indigo-500/40'
-                                }`}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => editSavedPlacePrice(entry)}
-                                  className="px-2.5 py-1 inline-flex items-center gap-1.5"
-                                >
-                                  <span>{entry.place}</span>
-                                  <span className="font-mono tabular-nums">
-                                    {formatPriceEur(entry.price)}/
-                                    {isPieceUnit(unit)
-                                      ? 'pz'
-                                      : isLiquidGroceryProduct(name, category) || isLiquidUnit(unit)
-                                        ? 'L'
-                                        : isDefaultKgUnit(unit)
-                                          ? 'kg'
-                                          : unit}
-                                  </span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => removeSavedPlacePrice(entry.place)}
-                                  aria-label={`Rimuovi prezzo da ${entry.place}`}
-                                  className="px-1.5 py-1 border-l border-current/15 opacity-75 hover:opacity-100"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                    {(() => {
-                      const seenPlaceKeys = new Set<string>(
-                        BASE_NON_FOOD_PLACES.map((p) => p.toLowerCase())
-                      );
-                      const articleExtraPlaces: string[] = [];
-                      for (const candidate of [
-                        ...customArticlePlaces,
-                        ...placePricesList.map((pp) => pp.place),
-                      ]) {
-                        const clean = candidate.trim();
-                        const key = clean.toLowerCase();
-                        if (!clean || key === 'dove capita' || seenPlaceKeys.has(key)) continue;
-                        seenPlaceKeys.add(key);
-                        articleExtraPlaces.push(clean);
-                      }
-                      const trimmedPlace = buyPlace.trim();
-                      const activePlaceLabel = trimmedPlace || 'Dove capita';
-                      const activeHasSavedPrice = placePricesList.some(
-                        (p) => p.place.toLowerCase() === activePlaceLabel.toLowerCase()
-                      );
-                      const placeLongUnit = isPieceUnit(unit)
-                        ? 'pezzo'
-                        : isLiquidGroceryProduct(name, category) || isLiquidUnit(unit)
-                          ? 'L'
-                          : isDefaultKgUnit(unit)
-                            ? 'kg'
-                            : unit;
-                      const placeShortUnit = isPieceUnit(unit)
-                        ? 'pz'
-                        : isLiquidGroceryProduct(name, category) || isLiquidUnit(unit)
-                          ? 'L'
-                          : isDefaultKgUnit(unit)
-                            ? 'kg'
-                            : unit;
-
-                      const selectSuggestedPlace = (place: string) => {
-                        const hasTypedStoreAndPrice =
-                          Boolean(trimmedPlace) &&
-                          parseOptionalPrice(pricePlace) !== null &&
-                          trimmedPlace.toLowerCase() !== place.toLowerCase();
-                        if (hasTypedStoreAndPrice) {
-                          commitPendingPlacePrice();
-                        }
-                        const existingMatch = placePricesList.find(
-                          (p) => p.place.toLowerCase() === place.toLowerCase()
-                        );
-                        setBuyPlace(place);
-                        if (existingMatch) {
-                          setPricePlace(existingMatch.price.toFixed(2));
-                        } else if (hasTypedStoreAndPrice) {
-                          setPricePlace('');
-                        }
-                        triggerHaptic('selection');
-                      };
-
-                      const baseSuggestedMeta: Record<
-                        (typeof BASE_NON_FOOD_PLACES)[number],
-                        {
-                          displayLabel: string;
-                          inactiveCard: string;
-                          activeCard: string;
-                          inactiveBadge: string;
-                          activeBadge: string;
-                        }
-                      > = {
-                        'Mela Rossa': {
-                          displayLabel: 'Mela Rossa',
-                          inactiveCard:
-                            'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-rose-300 dark:hover:border-rose-500/50 hover:bg-rose-50/45 dark:hover:bg-rose-950/20',
-                          activeCard:
-                            'bg-rose-600 border-rose-600 text-white shadow-sm shadow-rose-600/20 dark:bg-rose-500 dark:border-rose-400 dark:text-white',
-                          inactiveBadge:
-                            'bg-rose-100/90 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300',
-                          activeBadge: 'bg-white/20 text-white',
-                        },
-                        Action: {
-                          displayLabel: 'Action',
-                          inactiveCard:
-                            'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-sky-300 dark:hover:border-sky-500/50 hover:bg-sky-50/45 dark:hover:bg-sky-950/20',
-                          activeCard:
-                            'bg-sky-600 border-sky-600 text-white shadow-sm shadow-sky-600/20 dark:bg-sky-500 dark:border-sky-400 dark:text-white',
-                          inactiveBadge:
-                            'bg-sky-100/90 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
-                          activeBadge: 'bg-white/20 text-white',
-                        },
-                        Ikea: {
-                          displayLabel: 'IKEA',
-                          inactiveCard:
-                            'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-blue-300 dark:hover:border-blue-500/50 hover:bg-blue-50/45 dark:hover:bg-blue-950/20',
-                          activeCard:
-                            'bg-blue-700 border-blue-700 text-white shadow-sm shadow-blue-700/20 dark:bg-blue-600 dark:border-blue-500 dark:text-white',
-                          inactiveBadge:
-                            'bg-amber-100 text-blue-800 border border-amber-300/60 dark:bg-amber-400/20 dark:text-amber-300 dark:border-amber-400/30',
-                          activeBadge: 'bg-amber-300 text-blue-900',
-                        },
-                      };
-
-                      return (
-                        <>
-                          <div className="space-y-1.5">
-                            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                              Negozi suggeriti
-                            </span>
-                            <div className="grid grid-cols-3 gap-2">
-                              {BASE_NON_FOOD_PLACES.map((place) => {
-                                const active = trimmedPlace.toLowerCase() === place.toLowerCase();
-                                const meta = baseSuggestedMeta[place];
-                                const savedEntry = placePricesList.find(
-                                  (p) => p.place.toLowerCase() === place.toLowerCase()
-                                );
-                                return (
-                                  <button
-                                    key={place}
-                                    type="button"
-                                    aria-pressed={active}
-                                    onClick={() => selectSuggestedPlace(place === 'Ikea' ? 'IKEA' : place)}
-                                    className={`group min-h-[56px] px-2 py-2 rounded-xl border transition-all duration-150 flex flex-col items-center justify-center gap-1 select-none active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                                      active
-                                        ? meta.activeCard
-                                        : `${meta.inactiveCard} shadow-[0_1px_2px_rgba(15,23,42,0.04)]`
-                                    }`}
-                                  >
-                                    <span
-                                      aria-hidden="true"
-                                      className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition-colors ${
-                                        active ? meta.activeBadge : meta.inactiveBadge
-                                      }`}
-                                    >
-                                      {place === 'Mela Rossa' ? (
-                                        <svg
-                                          viewBox="0 0 24 24"
-                                          fill="none"
-                                          className="w-4 h-4"
-                                          stroke="currentColor"
-                                          strokeWidth="2"
-                                          strokeLinecap="round"
-                                          strokeLinejoin="round"
-                                        >
-                                          <path d="M12 6c-1.5-2.5 1-4.5 3-4.5 0 2-1 3.5-3 4.5Z" />
-                                          <path d="M16.5 7.5c-1.8 0-3 .9-4.5.9s-2.7-.9-4.5-.9C4.7 7.5 3 10 3 13c0 4 2.5 8 5.3 8 1.3 0 2.2-.8 3.7-.8s2.4.8 3.7.8c2.8 0 5.3-4 5.3-8 0-3-1.7-5.5-4.5-5.5Z" />
-                                        </svg>
-                                      ) : place === 'Action' ? (
-                                        <span className="text-[13px] font-black tracking-tight leading-none">
-                                          A
-                                        </span>
-                                      ) : (
-                                        <span className="text-[10px] font-black tracking-tight leading-none">
-                                          IK
-                                        </span>
-                                      )}
-                                    </span>
-                                    <span className="text-[11.5px] font-semibold leading-tight whitespace-nowrap">
-                                      {meta.displayLabel}
-                                    </span>
-                                    {savedEntry && (
-                                      <span
-                                        className={`text-[10px] font-mono tabular-nums leading-none ${
-                                          active
-                                            ? 'text-white/90'
-                                            : 'text-slate-500 dark:text-slate-400'
-                                        }`}
-                                      >
-                                        {formatPriceEur(savedEntry.price)}
-                                      </span>
-                                    )}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            {articleExtraPlaces.length > 0 && (
-                              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                {articleExtraPlaces.map((place) => {
-                                  const active = trimmedPlace.toLowerCase() === place.toLowerCase();
-                                  const savedEntry = placePricesList.find(
-                                    (p) => p.place.toLowerCase() === place.toLowerCase()
-                                  );
-                                  return (
-                                    <button
-                                      key={place}
-                                      type="button"
-                                      aria-pressed={active}
-                                      onClick={() => selectSuggestedPlace(place)}
-                                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-[11.5px] font-semibold border inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.98] ${
-                                        active
-                                          ? 'bg-sky-600 text-white border-sky-600 shadow-sm shadow-sky-600/20 dark:bg-sky-500 dark:text-white dark:border-sky-400'
-                                          : 'bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 border-slate-200/90 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
-                                      }`}
-                                    >
-                                      <Store className="w-3.5 h-3.5 opacity-75 shrink-0" />
-                                      <span className="whitespace-nowrap">{place}</span>
-                                      {savedEntry && (
-                                        <span
-                                          className={`text-[10px] font-mono tabular-nums ${
-                                            active
-                                              ? 'text-white/90'
-                                              : 'text-slate-500 dark:text-slate-400'
-                                          }`}
-                                        >
-                                          {formatPriceEur(savedEntry.price)}
-                                        </span>
-                                      )}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-
-                          <input
-                            ref={buyPlaceInputRef}
-                            type="text"
-                            maxLength={40}
-                            value={buyPlace}
-                            onChange={(e) => setBuyPlace(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                const cleaned = registerCustomPlaceForArticle(buyPlace);
-                                if (cleaned) {
-                                  setBuyPlace(cleaned);
-                                }
-                                pricePlaceInputRef.current?.focus();
-                              }
-                            }}
-                            placeholder="Oppure scrivi negozio (es. Farmacia)..."
-                            className="w-full min-h-[40px] sm:min-h-0 px-3 py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
-                          />
-
-                          <div className="space-y-1">
-                            <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                              {trimmedPlace
-                                ? activeHasSavedPrice
-                                  ? `Modifica prezzo da ${trimmedPlace} (€/${placeLongUnit})`
-                                  : `Prezzo da ${trimmedPlace} (€/${placeLongUnit}) — opzionale`
-                                : `Prezzo (€/${placeLongUnit}) — opzionale`}
-                            </span>
-                            <div className="relative">
-                              <input
-                                ref={pricePlaceInputRef}
-                                type="text"
-                                inputMode="decimal"
-                                placeholder="Es. 3,50"
-                                value={pricePlace}
-                                onChange={(e) => setPricePlace(e.target.value)}
-                                onBlur={() => {
-                                  const normalized = normalizeLeadingZeroPriceText(pricePlace);
-                                  if (
-                                    normalized &&
-                                    normalized !== pricePlace.trim() &&
-                                    /^0\.\d+$/.test(normalized)
-                                  ) {
-                                    setPricePlace(normalized);
-                                  }
-                                  if (activeHasSavedPrice) {
-                                    commitPendingPlacePrice();
-                                  }
-                                }}
-                                className="w-full min-h-[42px] sm:min-h-0 px-3 py-1.5 pr-12 text-base sm:text-xs bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-500/40 rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
-                              />
-                              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-400 dark:text-slate-500">
-                                €/{placeShortUnit}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              Per salvare più negozi (es. Mela Rossa 3,50 € e Action 2,80 €), inserisci un negozio e prezzo, poi tocca l&apos;altro negozio o salva.
-                            </p>
-                          </div>
-                        </>
-                      );
-                    })()}
-                  </div>
-                )}
-              </div>
-
-              {/* Unified Supermarket Prices & Pack Matrix */}
               {(() => {
                 const modalIsLiquid =
                   !nonFood && (isLiquidGroceryProduct(name, category) || isLiquidUnit(unit));
                 const measureUnitCode = modalIsLiquid ? 'L' : 'kg';
-                const subUnitCode = modalIsLiquid ? 'ml' : 'g';
                 const isCustomLegacyUnit =
                   !nonFood && !isDefaultMeasureUnit(unit) && !isPieceUnit(unit);
 
                 const categorySelectField = (
-                  <label className="block space-y-1 min-w-0">
-                    <span className="text-slate-600 dark:text-slate-400 font-medium flex items-center justify-between gap-1.5">
+                  <label className="block space-y-0.5 min-w-0">
+                    <span className="text-[11px] text-slate-600 dark:text-slate-400 font-medium flex items-center justify-between gap-1">
                       <span className="truncate">Categoria</span>
                       {categoryAutoDetected && (
-                        <span className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-300 shrink-0">
-                          <Sparkles className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-300 shrink-0">
+                          <Sparkles className="w-2.5 h-2.5" />
                           Auto
                         </span>
                       )}
@@ -7794,7 +7127,7 @@ export function GroceryView({
                           setUnit(nextLiquid ? '1 L' : '1 kg');
                         }
                       }}
-                      className="w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 text-sm sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 truncate"
+                      className="w-full min-h-[40px] sm:min-h-[34px] px-2 py-1.5 text-sm sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 truncate"
                     >
                       {categoriesPresent.map((cat) => (
                         <option key={cat} value={cat}>
@@ -7804,88 +7137,6 @@ export function GroceryView({
                     </select>
                   </label>
                 );
-
-                if (nonFood || isCustomLegacyUnit) {
-                  const headerUnit = isPieceUnit(unit)
-                    ? 'pezzo'
-                    : modalIsLiquid || isLiquidUnit(unit)
-                      ? 'L'
-                      : isDefaultKgUnit(unit)
-                        ? 'kg'
-                        : unit;
-                  return (
-                    <>
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-slate-600 dark:text-slate-400 font-medium">
-                          <span>
-                            {nonFood
-                              ? `Confronto opzionale supermercati (€/${headerUnit})`
-                              : `Prezzi (€/${headerUnit})`}
-                          </span>
-                          {isCustomLegacyUnit && (
-                            <button
-                              type="button"
-                              onClick={() => setUnit(modalIsLiquid ? '1 L' : '1 kg')}
-                              className="text-[11px] font-semibold text-sky-600 dark:text-sky-300 hover:underline shrink-0"
-                            >
-                              Passa a €/kg · pezzo
-                            </button>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-3 gap-2">
-                          {(
-                            [
-                              {
-                                sid: 'ins' as SupermarketId,
-                                label: "IN'S (€)",
-                                ref: priceInsInputRef,
-                                labelTone: 'text-amber-700 dark:text-amber-300',
-                                borderTone:
-                                  'border-amber-300 dark:border-amber-500/35 focus:border-amber-500',
-                              },
-                              {
-                                sid: 'md' as SupermarketId,
-                                label: 'MD (€)',
-                                ref: priceMdInputRef,
-                                labelTone: 'text-sky-700 dark:text-sky-300',
-                                borderTone:
-                                  'border-sky-300 dark:border-sky-500/35 focus:border-sky-500',
-                              },
-                              {
-                                sid: 'conad' as SupermarketId,
-                                label: 'CONAD (€)',
-                                ref: priceConadInputRef,
-                                labelTone: 'text-rose-700 dark:text-rose-300',
-                                borderTone:
-                                  'border-rose-300 dark:border-rose-500/35 focus:border-rose-500',
-                              },
-                            ] as const
-                          ).map(({ sid, label, ref, labelTone, borderTone }) => (
-                            <label key={sid} className="space-y-1">
-                              <span className={`block text-[11px] font-bold ${labelTone}`}>
-                                {label}
-                              </span>
-                              <input
-                                ref={ref}
-                                type="text"
-                                inputMode="decimal"
-                                placeholder="—"
-                                value={nonFood ? piecePrices[sid] : measurePrices[sid]}
-                                onChange={(e) =>
-                                  nonFood
-                                    ? handleNonFoodStorePriceChange(sid, e.target.value)
-                                    : handleMatrixMeasureChange(sid, e.target.value)
-                                }
-                                className={`w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border rounded-xl sm:rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none ${borderTone}`}
-                              />
-                            </label>
-                          ))}
-                        </div>
-                      </div>
-                      {categorySelectField}
-                    </>
-                  );
-                }
 
                 const storesMeta: Array<{
                   sid: SupermarketId;
@@ -7936,303 +7187,963 @@ export function GroceryView({
                 );
 
                 return (
-                  <div className="space-y-3">
-                    {categorySelectField}
-
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/65 overflow-hidden">
-                      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200/80 dark:border-slate-800 bg-white/75 dark:bg-slate-900/70">
-                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
-                          <Ticket className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          <span>{isModalLooseWeighable ? 'Prezzi al kg' : 'Prezzi e confezioni'}</span>
-                        </span>
-                        <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                          {isModalLooseWeighable
-                            ? 'Prodotto sfuso (€/kg)'
-                            : modalIsLiquid
-                              ? 'Liquidi (€/L · ml/L)'
-                              : 'Peso (€/kg · g/kg)'}
-                        </span>
+                  <>
+                    {/* Row 1: Nome + Categoria */}
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-[minmax(0,1fr)_minmax(122px,40%)] sm:grid-cols-[minmax(0,1fr)_185px] gap-2 items-end">
+                        <label className="block space-y-0.5 min-w-0">
+                          <span className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">
+                            Nome prodotto *
+                          </span>
+                          <input
+                            type="text"
+                            required
+                            maxLength={80}
+                            placeholder="Es. Biscotti, Latte, Pasta..."
+                            value={name}
+                            onChange={(e) => handleNameChange(e.target.value)}
+                            className="w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                          />
+                        </label>
+                        {categorySelectField}
                       </div>
 
-                      <div className="p-2.5 space-y-1.5">
-                        {/* Column Headers */}
-                        <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
-                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                            Voce
+                      {/^integrale$/i.test(name.trim()) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            Specifica:
                           </span>
-                          {storesMeta.map(({ sid, label, pillBg }) => {
-                            const isBestCol = bestMeasureStoreIds.has(sid);
-                            return (
-                              <div
-                                key={sid}
-                                className={`flex items-center justify-center gap-1 py-1 px-1.5 rounded-lg border text-[11px] font-bold ${
-                                  isBestCol
-                                    ? 'bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/45'
-                                    : pillBg
-                                }`}
-                              >
-                                <span className="truncate">{label}</span>
-                                {isBestCol && <Check className="w-3 h-3 shrink-0" />}
-                              </div>
-                            );
-                          })}
+                          {(
+                            [
+                              { label: 'Pasta integrale', cat: 'Dispensa' },
+                              { label: 'Riso integrale', cat: 'Dispensa' },
+                              { label: 'Pane integrale', cat: 'Dispensa' },
+                              { label: 'Farina integrale', cat: 'Dispensa' },
+                              { label: 'Biscotti integrali', cat: 'Colazione & Dolci' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.label}
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('light');
+                                setName(opt.label);
+                                setCategory(opt.cat);
+                                setCategoryManuallyPicked(true);
+                                setCategoryAutoDetected(false);
+                              }}
+                              className="min-h-[28px] px-2 py-0.5 rounded-lg border border-amber-300/80 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-500/25 active:scale-95 transition-transform"
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
                         </div>
-
-                        {/* Row 1: Al kg / Al L */}
-                        <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
-                          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 leading-tight">
-                            Al {measureUnitCode}
-                            <span className="block text-[9.5px] font-normal text-slate-400">
-                              €/{measureUnitCode}
-                            </span>
-                          </span>
-                          {storesMeta.map(({ sid, label, ref, colHighlight }) => {
-                            const isAuto = autoMeasureStores[sid];
-                            return (
-                              <input
-                                key={sid}
-                                ref={ref}
-                                type="text"
-                                inputMode="decimal"
-                                placeholder="—"
-                                aria-label={`Prezzo al ${measureUnitCode} da ${label}`}
-                                value={measurePrices[sid]}
-                                onBlur={() => {
-                                  const normalized = normalizeLeadingZeroPriceText(measurePrices[sid]);
-                                  if (normalized && normalized !== measurePrices[sid].trim() && /^0\.\d+$/.test(normalized)) {
-                                    handleMatrixMeasureChange(sid, normalized);
-                                  }
-                                }}
-                                onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
-                                className={`w-full min-h-[40px] sm:min-h-[32px] px-1.5 sm:px-2 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
-                                  isAuto
-                                    ? 'border-emerald-400 dark:border-emerald-500/70 bg-emerald-50/40 dark:bg-emerald-950/30 focus:border-emerald-500'
-                                    : `border-slate-300 dark:border-slate-700 ${colHighlight}`
-                                }`}
-                              />
-                            );
-                          })}
-                        </div>
-
-                        {!isModalLooseWeighable && (
-                          <>
-                        {/* Row 2: Al pezzo */}
-                        <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
-                          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 leading-tight">
-                            Pezzo
-                            <span className="block text-[9.5px] font-normal text-slate-400">
-                              €/pz
-                            </span>
-                          </span>
-                          {storesMeta.map(({ sid, label, colHighlight }) => {
-                            const isAuto = autoPieceStores[sid];
-                            return (
-                              <input
-                                key={sid}
-                                type="text"
-                                inputMode="decimal"
-                                placeholder="—"
-                                aria-label={`Prezzo singolo pezzo da ${label}`}
-                                value={piecePrices[sid]}
-                                onBlur={() => {
-                                  const normalized = normalizeLeadingZeroPriceText(piecePrices[sid]);
-                                  if (normalized && normalized !== piecePrices[sid].trim() && /^0\.\d+$/.test(normalized)) {
-                                    handleMatrixPieceChange(sid, normalized);
-                                  }
-                                }}
-                                onChange={(e) => handleMatrixPieceChange(sid, e.target.value)}
-                                className={`w-full min-h-[40px] sm:min-h-[32px] px-1.5 sm:px-2 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
-                                  isAuto
-                                    ? 'border-sky-400 dark:border-sky-500/65 bg-sky-50/40 dark:bg-sky-950/30 focus:border-sky-500'
-                                    : `border-slate-300 dark:border-slate-700 ${colHighlight}`
-                                }`}
-                              />
-                            );
-                          })}
-                        </div>
-
-                        {/* Row 3: Peso / Volume */}
-                        <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
-                          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 leading-tight">
-                            {modalIsLiquid ? 'Vol.' : 'Peso'}
-                            <span className="block text-[9.5px] font-normal text-emerald-600/80 dark:text-emerald-400/80">
-                              {modalIsLiquid ? 'ml / L' : 'g / kg'}
-                            </span>
-                          </span>
-                          {storesMeta.map(({ sid, label }) => {
-                            const isAuto = packOriginByStore[sid] === 'auto';
-                            return (
-                              <input
-                                key={sid}
-                                type="text"
-                                inputMode="text"
-                                placeholder={modalIsLiquid ? 'ml / L' : 'g / kg'}
-                                aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${label} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
-                                value={packGramsByStore[sid]}
-                                onChange={(e) => handleMatrixGramsChange(sid, e.target.value)}
-                                className={`w-full min-h-[40px] sm:min-h-[32px] px-1.5 sm:px-2 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
-                                  isAuto
-                                    ? 'border-emerald-400 dark:border-emerald-500/70 bg-emerald-50/50 dark:bg-emerald-950/35 focus:border-emerald-500'
-                                    : 'border-emerald-200 dark:border-emerald-500/35 focus:border-emerald-500'
-                                }`}
-                              />
-                            );
-                          })}
-                        </div>
-                          </>
-                        )}
-
-                        {/* Matrix Footer */}
-                        <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800/80 text-[10.5px]">
-                          <span className="text-slate-500 dark:text-slate-400">
-                            {isModalLooseWeighable
-                              ? 'Prodotto sfuso: qui serve solo il prezzo al kg, il peso si sceglie in lista o carrello'
-                              : 'Compila 2 righe per negozio: la 3ª si calcola da sola'}
-                          </span>
-                        </div>
-                      </div>
+                      )}
                     </div>
-                  </div>
+
+                    {/* Row 2: Note + Foto inline */}
+                    <div className="space-y-1">
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handlePhotoFileChange}
+                        className="hidden"
+                      />
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-end">
+                        <label className="block space-y-0.5 min-w-0">
+                          <span className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">
+                            Note <span className="font-normal text-slate-400">(marca, dettagli)</span>
+                          </span>
+                          <input
+                            ref={notesInputRef}
+                            type="text"
+                            autoFocus={Boolean(editingId) && formFocusTarget === 'notes'}
+                            maxLength={240}
+                            placeholder="Es. Granarolo, senza lattosio..."
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            className="w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                          />
+                        </label>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {photoDataUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPhotoPreviewTarget({
+                                  name: name.trim() || 'Prodotto',
+                                  category: modalEffectiveCategory,
+                                  photoDataUrl,
+                                  subtitle: 'Anteprima foto prodotto',
+                                })
+                              }
+                              aria-label="Ingrandisci foto prodotto"
+                              title="Tocca per ingrandire"
+                              className="relative w-10 h-10 sm:w-[34px] sm:h-[34px] rounded-xl sm:rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 hover:ring-2 hover:ring-sky-500 active:scale-95 transition-all"
+                            >
+                              <img
+                                src={photoDataUrl}
+                                alt=""
+                                draggable={false}
+                                className="w-full h-full object-cover"
+                              />
+                              <span className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 rounded bg-slate-950/75 text-white flex items-center justify-center">
+                                <ZoomIn className="w-2.5 h-2.5" />
+                              </span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={photoLoading}
+                            onClick={() => photoInputRef.current?.click()}
+                            aria-label={photoDataUrl ? 'Cambia foto' : 'Aggiungi foto'}
+                            className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-xl sm:rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs inline-flex items-center gap-1.5 hover:border-sky-400 active:scale-[0.98] disabled:opacity-60"
+                          >
+                            <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                            <span>
+                              {photoLoading ? '...' : photoDataUrl ? 'Cambia' : 'Foto'}
+                            </span>
+                          </button>
+                          {photoDataUrl && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPhotoDataUrl(undefined);
+                                setPhotoError(null);
+                              }}
+                              aria-label="Rimuovi foto"
+                              title="Rimuovi foto"
+                              className="w-9 h-10 sm:w-[34px] sm:h-[34px] inline-flex items-center justify-center rounded-xl sm:rounded-lg border border-rose-200 dark:border-rose-500/35 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {photoError && (
+                        <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                          {photoError}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Quantità per questa spesa (solo se già in lista) */}
+                    {inShoppingList && (
+                      <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/25 px-2.5 py-2 space-y-2">
+                        {isModalLooseWeighable ? (
+                          <>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-900 dark:text-emerald-100">
+                                <Scale className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span>
+                                  {modalIsLiquid
+                                    ? 'Litri per questa spesa'
+                                    : 'Kili per questa spesa'}
+                                </span>
+                              </span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {activeListEstimateText && (
+                                  <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
+                                    {activeListEstimateText}
+                                  </span>
+                                )}
+                                {(listLooseWeightInput.trim() ||
+                                  listLoosePiecesInput.trim() ||
+                                  listLoosePriceInput.trim()) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setListLooseWeightInput('');
+                                      setListLoosePiecesInput('');
+                                      setListLoosePriceInput('');
+                                    }}
+                                    className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                                  >
+                                    Azzera
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {looseQuickChips.map((chip) => {
+                                const chipKg = parseSmartMeasureToBaseUnit(chip);
+                                const active =
+                                  chipKg !== null &&
+                                  parsedLooseModalWeight !== null &&
+                                  Math.abs(chipKg - parsedLooseModalWeight) < 0.005 &&
+                                  !listLoosePiecesInput.trim() &&
+                                  !listLoosePriceInput.trim();
+                                return (
+                                  <button
+                                    key={chip}
+                                    type="button"
+                                    onClick={() => {
+                                      triggerHaptic('selection');
+                                      setListLooseWeightInput(chip);
+                                      setListLoosePiecesInput('');
+                                      setListLoosePriceInput('');
+                                    }}
+                                    className={`min-h-[28px] px-2 py-0.5 rounded-lg border text-[11px] font-mono tabular-nums font-semibold active:scale-95 transition-colors ${
+                                      active
+                                        ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-400 dark:text-slate-950 dark:border-emerald-400'
+                                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-emerald-200/90 dark:border-emerald-500/35 hover:border-emerald-400'
+                                    }`}
+                                  >
+                                    {chip}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              <label className="space-y-0.5">
+                                <span className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                  {modalIsLiquid ? 'Volume (ml/L)' : 'Peso (g/kg)'}
+                                </span>
+                                <input
+                                  type="text"
+                                  inputMode="text"
+                                  placeholder={`es. 500${modalSubUnit} / 1.5 ${modalMeasureUnit}`}
+                                  value={listLooseWeightInput}
+                                  onChange={(e) => {
+                                    setListLooseWeightInput(e.target.value);
+                                    if (e.target.value.trim()) {
+                                      setListLoosePiecesInput('');
+                                      setListLoosePriceInput('');
+                                    }
+                                  }}
+                                  className="w-full min-h-[36px] sm:min-h-[32px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-emerald-300/80 dark:border-emerald-500/40 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                                />
+                              </label>
+                              <label className="space-y-0.5">
+                                <span className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                  Pezzi (pz)
+                                </span>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  placeholder="es. 3"
+                                  value={listLoosePiecesInput}
+                                  onChange={(e) => {
+                                    setListLoosePiecesInput(e.target.value);
+                                    if (e.target.value.trim()) {
+                                      setListLooseWeightInput('');
+                                      setListLoosePriceInput('');
+                                    }
+                                  }}
+                                  className="w-full min-h-[36px] sm:min-h-[32px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                                />
+                              </label>
+                              <label className="space-y-0.5">
+                                <span className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                  Bilancia (€)
+                                </span>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  placeholder="es. 2,40"
+                                  value={listLoosePriceInput}
+                                  onBlur={() => {
+                                    const normalized = normalizeLeadingZeroPriceText(listLoosePriceInput);
+                                    if (
+                                      normalized &&
+                                      normalized !== listLoosePriceInput.trim() &&
+                                      /^0\.\d+$/.test(normalized)
+                                    ) {
+                                      setListLoosePriceInput(normalized);
+                                    }
+                                  }}
+                                  onChange={(e) => {
+                                    setListLoosePriceInput(e.target.value);
+                                    if (e.target.value.trim()) {
+                                      setListLooseWeightInput('');
+                                      setListLoosePiecesInput('');
+                                    }
+                                  }}
+                                  className="w-full min-h-[36px] sm:min-h-[32px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                                />
+                              </label>
+                            </div>
+                            {parsedLooseModalPieces !== null && (
+                              <p className="text-[10.5px] text-emerald-800/80 dark:text-emerald-200/80">
+                                Selezionati {parsedLooseModalPieces}{' '}
+                                {parsedLooseModalPieces === 1 ? 'pezzo' : 'pezzi'}
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-900 dark:text-emerald-100">
+                                <ShoppingBasket className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span>Quantità</span>
+                              </span>
+                              {activeListEstimateText && (
+                                <span className="ml-2 text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
+                                  {activeListEstimateText}
+                                </span>
+                              )}
+                            </div>
+                            <div className="inline-flex items-center rounded-lg border border-emerald-300/80 dark:border-emerald-500/40 bg-white dark:bg-slate-900 p-0.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={parsedNormalModalQty <= 1}
+                                onClick={() => {
+                                  triggerHaptic('selection');
+                                  setListQtyInput(String(Math.max(1, parsedNormalModalQty - 1)));
+                                }}
+                                aria-label="Diminuisci quantità"
+                                className="w-8 h-7 inline-flex items-center justify-center rounded-md text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 disabled:opacity-30 active:scale-95"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                aria-label="Quantità pezzi"
+                                value={listQtyInput}
+                                onChange={(e) => setListQtyInput(e.target.value)}
+                                onBlur={() => {
+                                  setListQtyInput(String(parsedNormalModalQty));
+                                }}
+                                className="w-10 h-7 text-center text-sm font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  triggerHaptic('selection');
+                                  setListQtyInput(String(Math.min(99, parsedNormalModalQty + 1)));
+                                }}
+                                aria-label="Aumenta quantità"
+                                className="w-8 h-7 inline-flex items-center justify-center rounded-md text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 active:scale-95"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Tipo prodotto / Dove si compra (singola riga) */}
+                    <div className="space-y-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-2.5 py-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-slate-600 dark:text-slate-400 font-medium shrink-0">
+                          Dove
+                        </span>
+                        <div className="grid grid-cols-2 gap-1.5 flex-1" role="group" aria-label="Dove si compra">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNonFood(false);
+                              setNonFoodManuallyPicked(true);
+                              const nextLiquid = isLiquidGroceryProduct(name, category);
+                              setUnit((prev) =>
+                                isPieceUnit(prev) ? (nextLiquid ? '1 L' : '1 kg') : prev
+                              );
+                            }}
+                            aria-pressed={!nonFood}
+                            className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                              !nonFood
+                                ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-400 dark:text-slate-950 dark:border-emerald-400'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800'
+                            }`}
+                          >
+                            IN&apos;S · MD · CONAD
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNonFood(true);
+                              setNonFoodManuallyPicked(true);
+                              setUnit((prev) => (isDefaultMeasureUnit(prev) ? 'al pezzo' : prev));
+                              setPiecePrices((prev) => ({
+                                ins: prev.ins || measurePrices.ins,
+                                md: prev.md || measurePrices.md,
+                                conad: prev.conad || measurePrices.conad,
+                              }));
+                              window.requestAnimationFrame(() => {
+                                buyPlaceInputRef.current?.focus();
+                              });
+                            }}
+                            aria-pressed={nonFood}
+                            className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                              nonFood
+                                ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800'
+                            }`}
+                          >
+                            Altro negozio
+                          </button>
+                        </div>
+                      </div>
+
+                      {nonFood && (
+                        <div className="space-y-2 pt-0.5">
+                          {placePricesList.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-950/30 p-1.5">
+                              {placePricesList.map((entry, idx) => {
+                                const isActiveEditing =
+                                  buyPlace.trim().toLowerCase() === entry.place.toLowerCase();
+                                const isBestSaved = idx === 0 && placePricesList.length >= 2;
+                                return (
+                                  <div
+                                    key={entry.place}
+                                    className={`inline-flex items-center rounded-md border text-[10.5px] font-semibold overflow-hidden transition-colors ${
+                                      isActiveEditing
+                                        ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-400'
+                                        : isBestSaved
+                                          ? 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40'
+                                          : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-indigo-200 dark:border-indigo-500/40'
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => editSavedPlacePrice(entry)}
+                                      className="px-2 py-0.5 inline-flex items-center gap-1"
+                                    >
+                                      <span>{entry.place}</span>
+                                      <span className="font-mono tabular-nums">
+                                        {formatPriceEur(entry.price)}/
+                                        {isPieceUnit(unit)
+                                          ? 'pz'
+                                          : isLiquidGroceryProduct(name, category) || isLiquidUnit(unit)
+                                            ? 'L'
+                                            : isDefaultKgUnit(unit)
+                                              ? 'kg'
+                                              : unit}
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => removeSavedPlacePrice(entry.place)}
+                                      aria-label={`Rimuovi prezzo da ${entry.place}`}
+                                      className="px-1 py-0.5 border-l border-current/15 opacity-75 hover:opacity-100"
+                                    >
+                                      <X className="w-2.5 h-2.5" />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {(() => {
+                            const seenPlaceKeys = new Set<string>(
+                              BASE_NON_FOOD_PLACES.map((p) => p.toLowerCase())
+                            );
+                            const articleExtraPlaces: string[] = [];
+                            for (const candidate of [
+                              ...customArticlePlaces,
+                              ...placePricesList.map((pp) => pp.place),
+                            ]) {
+                              const clean = candidate.trim();
+                              const key = clean.toLowerCase();
+                              if (!clean || key === 'dove capita' || seenPlaceKeys.has(key)) continue;
+                              seenPlaceKeys.add(key);
+                              articleExtraPlaces.push(clean);
+                            }
+                            const trimmedPlace = buyPlace.trim();
+                            const placeShortUnit = isPieceUnit(unit)
+                              ? 'pz'
+                              : isLiquidGroceryProduct(name, category) || isLiquidUnit(unit)
+                                ? 'L'
+                                : isDefaultKgUnit(unit)
+                                  ? 'kg'
+                                  : unit;
+
+                            const selectSuggestedPlace = (place: string) => {
+                              const hasTypedStoreAndPrice =
+                                Boolean(trimmedPlace) &&
+                                parseOptionalPrice(pricePlace) !== null &&
+                                trimmedPlace.toLowerCase() !== place.toLowerCase();
+                              if (hasTypedStoreAndPrice) {
+                                commitPendingPlacePrice();
+                              }
+                              const existingMatch = placePricesList.find(
+                                (p) => p.place.toLowerCase() === place.toLowerCase()
+                              );
+                              setBuyPlace(place);
+                              if (existingMatch) {
+                                setPricePlace(existingMatch.price.toFixed(2));
+                              } else if (hasTypedStoreAndPrice) {
+                                setPricePlace('');
+                              }
+                              triggerHaptic('selection');
+                            };
+
+                            const baseSuggestedMeta: Record<
+                              (typeof BASE_NON_FOOD_PLACES)[number],
+                              {
+                                displayLabel: string;
+                                inactiveCard: string;
+                                activeCard: string;
+                                inactiveBadge: string;
+                                activeBadge: string;
+                              }
+                            > = {
+                              'Mela Rossa': {
+                                displayLabel: 'Mela Rossa',
+                                inactiveCard:
+                                  'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-rose-300 dark:hover:border-rose-500/50',
+                                activeCard:
+                                  'bg-rose-600 border-rose-600 text-white shadow-sm shadow-rose-600/20 dark:bg-rose-500 dark:border-rose-400 dark:text-white',
+                                inactiveBadge:
+                                  'bg-rose-100/90 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300',
+                                activeBadge: 'bg-white/20 text-white',
+                              },
+                              Action: {
+                                displayLabel: 'Action',
+                                inactiveCard:
+                                  'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-sky-300 dark:hover:border-sky-500/50',
+                                activeCard:
+                                  'bg-sky-600 border-sky-600 text-white shadow-sm shadow-sky-600/20 dark:bg-sky-500 dark:border-sky-400 dark:text-white',
+                                inactiveBadge:
+                                  'bg-sky-100/90 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
+                                activeBadge: 'bg-white/20 text-white',
+                              },
+                              Ikea: {
+                                displayLabel: 'IKEA',
+                                inactiveCard:
+                                  'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-blue-300 dark:hover:border-blue-500/50',
+                                activeCard:
+                                  'bg-blue-700 border-blue-700 text-white shadow-sm shadow-blue-700/20 dark:bg-blue-600 dark:border-blue-500 dark:text-white',
+                                inactiveBadge:
+                                  'bg-amber-100 text-blue-800 border border-amber-300/60 dark:bg-amber-400/20 dark:text-amber-300 dark:border-amber-400/30',
+                                activeBadge: 'bg-amber-300 text-blue-900',
+                              },
+                            };
+
+                            const activePlaceLabel = trimmedPlace || 'Dove capita';
+                            const activeHasSavedPrice = placePricesList.some(
+                              (p) => p.place.toLowerCase() === activePlaceLabel.toLowerCase()
+                            );
+
+                            return (
+                              <>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  {BASE_NON_FOOD_PLACES.map((place) => {
+                                    const active = trimmedPlace.toLowerCase() === place.toLowerCase();
+                                    const meta = baseSuggestedMeta[place];
+                                    const savedEntry = placePricesList.find(
+                                      (p) => p.place.toLowerCase() === place.toLowerCase()
+                                    );
+                                    return (
+                                      <button
+                                        key={place}
+                                        type="button"
+                                        aria-pressed={active}
+                                        onClick={() => selectSuggestedPlace(place === 'Ikea' ? 'IKEA' : place)}
+                                        className={`min-h-[36px] px-2 py-1 rounded-lg border transition-all duration-150 flex items-center justify-center gap-1.5 select-none active:scale-[0.97] ${
+                                          active
+                                            ? meta.activeCard
+                                            : meta.inactiveCard
+                                        }`}
+                                      >
+                                        <span
+                                          aria-hidden="true"
+                                          className={`w-5 h-5 rounded-md inline-flex items-center justify-center shrink-0 ${
+                                            active ? meta.activeBadge : meta.inactiveBadge
+                                          }`}
+                                        >
+                                          {place === 'Mela Rossa' ? (
+                                            <svg
+                                              viewBox="0 0 24 24"
+                                              fill="none"
+                                              className="w-3 h-3"
+                                              stroke="currentColor"
+                                              strokeWidth="2"
+                                              strokeLinecap="round"
+                                              strokeLinejoin="round"
+                                            >
+                                              <path d="M12 6c-1.5-2.5 1-4.5 3-4.5 0 2-1 3.5-3 4.5Z" />
+                                              <path d="M16.5 7.5c-1.8 0-3 .9-4.5.9s-2.7-.9-4.5-.9C4.7 7.5 3 10 3 13c0 4 2.5 8 5.3 8 1.3 0 2.2-.8 3.7-.8s2.4.8 3.7.8c2.8 0 5.3-4 5.3-8 0-3-1.7-5.5-4.5-5.5Z" />
+                                            </svg>
+                                          ) : place === 'Action' ? (
+                                            <span className="text-[11px] font-black leading-none">A</span>
+                                          ) : (
+                                            <span className="text-[8.5px] font-black leading-none">IK</span>
+                                          )}
+                                        </span>
+                                        <span className="text-[11px] font-semibold truncate">
+                                          {meta.displayLabel}
+                                        </span>
+                                        {savedEntry && (
+                                          <span
+                                            className={`text-[10px] font-mono tabular-nums shrink-0 ${
+                                              active ? 'text-white/90' : 'text-slate-500 dark:text-slate-400'
+                                            }`}
+                                          >
+                                            {formatPriceEur(savedEntry.price)}
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                {articleExtraPlaces.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {articleExtraPlaces.map((place) => {
+                                      const active = trimmedPlace.toLowerCase() === place.toLowerCase();
+                                      const savedEntry = placePricesList.find(
+                                        (p) => p.place.toLowerCase() === place.toLowerCase()
+                                      );
+                                      return (
+                                        <button
+                                          key={place}
+                                          type="button"
+                                          aria-pressed={active}
+                                          onClick={() => selectSuggestedPlace(place)}
+                                          className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1 transition-all active:scale-[0.98] ${
+                                            active
+                                              ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:border-sky-400'
+                                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                                          }`}
+                                        >
+                                          <span className="whitespace-nowrap">{place}</span>
+                                          {savedEntry && (
+                                            <span
+                                              className={`text-[10px] font-mono tabular-nums ${
+                                                active ? 'text-white/90' : 'text-slate-500 dark:text-slate-400'
+                                              }`}
+                                            >
+                                              {formatPriceEur(savedEntry.price)}
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                <div className="grid grid-cols-[minmax(0,1fr)_116px] gap-1.5 items-center">
+                                  <input
+                                    ref={buyPlaceInputRef}
+                                    type="text"
+                                    maxLength={40}
+                                    value={buyPlace}
+                                    onChange={(e) => setBuyPlace(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        const cleaned = registerCustomPlaceForArticle(buyPlace);
+                                        if (cleaned) {
+                                          setBuyPlace(cleaned);
+                                        }
+                                        pricePlaceInputRef.current?.focus();
+                                      }
+                                    }}
+                                    placeholder="Negozio (es. Farmacia)..."
+                                    className="w-full min-h-[38px] sm:min-h-[32px] px-2.5 py-1 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                                  />
+                                  <div className="relative">
+                                    <input
+                                      ref={pricePlaceInputRef}
+                                      type="text"
+                                      inputMode="decimal"
+                                      placeholder="Prezzo"
+                                      value={pricePlace}
+                                      onChange={(e) => setPricePlace(e.target.value)}
+                                      onBlur={() => {
+                                        const normalized = normalizeLeadingZeroPriceText(pricePlace);
+                                        if (
+                                          normalized &&
+                                          normalized !== pricePlace.trim() &&
+                                          /^0\.\d+$/.test(normalized)
+                                        ) {
+                                          setPricePlace(normalized);
+                                        }
+                                        if (activeHasSavedPrice) {
+                                          commitPendingPlacePrice();
+                                        }
+                                      }}
+                                      className="w-full min-h-[38px] sm:min-h-[32px] pl-2.5 pr-10 py-1 text-base sm:text-xs bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-500/40 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                                    />
+                                    <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-mono text-slate-400 dark:text-slate-500">
+                                      €/{placeShortUnit}
+                                    </span>
+                                  </div>
+                                </div>
+                              </>
+                            );
+                          })()}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Unified Supermarket Prices & Pack Matrix */}
+                    {nonFood || isCustomLegacyUnit ? (
+                      (() => {
+                        const headerUnit = isPieceUnit(unit)
+                          ? 'pezzo'
+                          : modalIsLiquid || isLiquidUnit(unit)
+                            ? 'L'
+                            : isDefaultKgUnit(unit)
+                              ? 'kg'
+                              : unit;
+                        return (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 font-medium">
+                              <span>
+                                {nonFood
+                                  ? `Confronto supermercati (€/${headerUnit})`
+                                  : `Prezzi (€/${headerUnit})`}
+                              </span>
+                              {isCustomLegacyUnit && (
+                                <button
+                                  type="button"
+                                  onClick={() => setUnit(modalIsLiquid ? '1 L' : '1 kg')}
+                                  className="text-[11px] font-semibold text-sky-600 dark:text-sky-300 hover:underline shrink-0"
+                                >
+                                  Passa a €/kg · pezzo
+                                </button>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {(
+                                [
+                                  {
+                                    sid: 'ins' as SupermarketId,
+                                    label: "IN'S (€)",
+                                    ref: priceInsInputRef,
+                                    labelTone: 'text-amber-700 dark:text-amber-300',
+                                    borderTone:
+                                      'border-amber-300 dark:border-amber-500/35 focus:border-amber-500',
+                                  },
+                                  {
+                                    sid: 'md' as SupermarketId,
+                                    label: 'MD (€)',
+                                    ref: priceMdInputRef,
+                                    labelTone: 'text-sky-700 dark:text-sky-300',
+                                    borderTone:
+                                      'border-sky-300 dark:border-sky-500/35 focus:border-sky-500',
+                                  },
+                                  {
+                                    sid: 'conad' as SupermarketId,
+                                    label: 'CONAD (€)',
+                                    ref: priceConadInputRef,
+                                    labelTone: 'text-rose-700 dark:text-rose-300',
+                                    borderTone:
+                                      'border-rose-300 dark:border-rose-500/35 focus:border-rose-500',
+                                  },
+                                ] as const
+                              ).map(({ sid, label, ref, labelTone, borderTone }) => (
+                                <label key={sid} className="space-y-0.5">
+                                  <span className={`block text-[10.5px] font-bold ${labelTone}`}>
+                                    {label}
+                                  </span>
+                                  <input
+                                    ref={ref}
+                                    type="text"
+                                    inputMode="decimal"
+                                    placeholder="—"
+                                    value={nonFood ? piecePrices[sid] : measurePrices[sid]}
+                                    onChange={(e) =>
+                                      nonFood
+                                        ? handleNonFoodStorePriceChange(sid, e.target.value)
+                                        : handleMatrixMeasureChange(sid, e.target.value)
+                                    }
+                                    className={`w-full min-h-[38px] sm:min-h-[32px] px-2 py-1 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none ${borderTone}`}
+                                  />
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()
+                    ) : (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/65 overflow-hidden">
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-slate-200/80 dark:border-slate-800 bg-white/75 dark:bg-slate-900/70">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                            <Ticket className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <span>{isModalLooseWeighable ? 'Prezzi al kg' : 'Prezzi e confezioni'}</span>
+                          </span>
+                          <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                            {isModalLooseWeighable
+                              ? 'Sfuso (€/kg)'
+                              : modalIsLiquid
+                                ? '€/L · ml/L'
+                                : '€/kg · g/kg'}
+                          </span>
+                        </div>
+
+                        <div className="p-2 space-y-1">
+                          {/* Column Headers */}
+                          <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
+                            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                              Voce
+                            </span>
+                            {storesMeta.map(({ sid, label, pillBg }) => {
+                              const isBestCol = bestMeasureStoreIds.has(sid);
+                              return (
+                                <div
+                                  key={sid}
+                                  className={`flex items-center justify-center gap-1 py-0.5 px-1.5 rounded-md border text-[10.5px] font-bold ${
+                                    isBestCol
+                                      ? 'bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/45'
+                                      : pillBg
+                                  }`}
+                                >
+                                  <span className="truncate">{label}</span>
+                                  {isBestCol && <Check className="w-3 h-3 shrink-0" />}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Row 1: Al kg / Al L */}
+                          <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
+                            <span className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200 leading-tight">
+                              Al {measureUnitCode}
+                              <span className="block text-[9px] font-normal text-slate-400">
+                                €/{measureUnitCode}
+                              </span>
+                            </span>
+                            {storesMeta.map(({ sid, label, ref, colHighlight }) => {
+                              const isAuto = autoMeasureStores[sid];
+                              return (
+                                <input
+                                  key={sid}
+                                  ref={ref}
+                                  type="text"
+                                  inputMode="decimal"
+                                  placeholder="—"
+                                  aria-label={`Prezzo al ${measureUnitCode} da ${label}`}
+                                  value={measurePrices[sid]}
+                                  onBlur={() => {
+                                    const normalized = normalizeLeadingZeroPriceText(measurePrices[sid]);
+                                    if (normalized && normalized !== measurePrices[sid].trim() && /^0\.\d+$/.test(normalized)) {
+                                      handleMatrixMeasureChange(sid, normalized);
+                                    }
+                                  }}
+                                  onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
+                                  className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
+                                    isAuto
+                                      ? 'border-emerald-400 dark:border-emerald-500/70 bg-emerald-50/40 dark:bg-emerald-950/30 focus:border-emerald-500'
+                                      : `border-slate-300 dark:border-slate-700 ${colHighlight}`
+                                  }`}
+                                />
+                              );
+                            })}
+                          </div>
+
+                          {!isModalLooseWeighable && (
+                            <>
+                              {/* Row 2: Al pezzo */}
+                              <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
+                                <span className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200 leading-tight">
+                                  Pezzo
+                                  <span className="block text-[9px] font-normal text-slate-400">
+                                    €/pz
+                                  </span>
+                                </span>
+                                {storesMeta.map(({ sid, label, colHighlight }) => {
+                                  const isAuto = autoPieceStores[sid];
+                                  return (
+                                    <input
+                                      key={sid}
+                                      type="text"
+                                      inputMode="decimal"
+                                      placeholder="—"
+                                      aria-label={`Prezzo singolo pezzo da ${label}`}
+                                      value={piecePrices[sid]}
+                                      onBlur={() => {
+                                        const normalized = normalizeLeadingZeroPriceText(piecePrices[sid]);
+                                        if (normalized && normalized !== piecePrices[sid].trim() && /^0\.\d+$/.test(normalized)) {
+                                          handleMatrixPieceChange(sid, normalized);
+                                        }
+                                      }}
+                                      onChange={(e) => handleMatrixPieceChange(sid, e.target.value)}
+                                      className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
+                                        isAuto
+                                          ? 'border-sky-400 dark:border-sky-500/65 bg-sky-50/40 dark:bg-sky-950/30 focus:border-sky-500'
+                                          : `border-slate-300 dark:border-slate-700 ${colHighlight}`
+                                      }`}
+                                    />
+                                  );
+                                })}
+                              </div>
+
+                              {/* Row 3: Peso / Volume */}
+                              <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
+                                <span className="text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 leading-tight">
+                                  {modalIsLiquid ? 'Vol.' : 'Peso'}
+                                  <span className="block text-[9px] font-normal text-emerald-600/80 dark:text-emerald-400/80">
+                                    {modalIsLiquid ? 'ml / L' : 'g / kg'}
+                                  </span>
+                                </span>
+                                {storesMeta.map(({ sid, label }) => {
+                                  const isAuto = packOriginByStore[sid] === 'auto';
+                                  return (
+                                    <input
+                                      key={sid}
+                                      type="text"
+                                      inputMode="text"
+                                      placeholder={modalIsLiquid ? 'ml / L' : 'g / kg'}
+                                      aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${label} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
+                                      value={packGramsByStore[sid]}
+                                      onChange={(e) => handleMatrixGramsChange(sid, e.target.value)}
+                                      className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
+                                        isAuto
+                                          ? 'border-emerald-400 dark:border-emerald-500/70 bg-emerald-50/50 dark:bg-emerald-950/35 focus:border-emerald-500'
+                                          : 'border-emerald-200 dark:border-emerald-500/35 focus:border-emerald-500'
+                                      }`}
+                                    />
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+
+                          <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800/80 text-[10px] text-slate-500 dark:text-slate-400">
+                            {isModalLooseWeighable
+                              ? 'Sfuso: basta il prezzo al kg; il peso si sceglie in lista'
+                              : 'Compila 2 righe per negozio: la 3ª si calcola da sola'}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 );
               })()}
-
-              <div className="space-y-1.5">
-                <span className="block text-slate-600 dark:text-slate-400 font-medium">
-                  Foto prodotto (facoltativa)
-                </span>
-                <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <div className="flex items-center gap-2 shrink-0">
-                    <div className="w-12 h-12 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center justify-center shrink-0">
-                      <GroceryProductArt
-                        name={name || 'Prodotto'}
-                        category={category}
-                        notes={notes}
-                        className="w-8 h-8"
-                      />
-                    </div>
-                    {photoDataUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPhotoPreviewTarget({
-                            name: name.trim() || 'Prodotto',
-                            category,
-                            photoDataUrl,
-                            subtitle: 'Anteprima foto prodotto',
-                          })
-                        }
-                        aria-label="Ingrandisci foto prodotto"
-                        title="Tocca per ingrandire"
-                        className="relative group/modalphoto w-14 h-14 rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 hover:ring-2 hover:ring-sky-500 active:scale-95 transition-all"
-                      >
-                        <img
-                          src={photoDataUrl}
-                          alt=""
-                          draggable={false}
-                          className="w-full h-full object-cover"
-                        />
-                        <span className="absolute bottom-1 right-1 w-5 h-5 rounded-md bg-slate-950/70 text-white flex items-center justify-center">
-                          <ZoomIn className="w-3 h-3" />
-                        </span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <input
-                      ref={photoInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={handlePhotoFileChange}
-                      className="hidden"
-                    />
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={photoLoading}
-                        onClick={() => photoInputRef.current?.click()}
-                        className="min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-xs inline-flex items-center gap-1.5 hover:border-sky-400 active:scale-[0.98] disabled:opacity-60"
-                      >
-                        <Camera className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                        <span>
-                          {photoLoading
-                            ? 'Ottimizzazione...'
-                            : photoDataUrl
-                              ? 'Cambia foto'
-                              : 'Aggiungi foto'}
-                        </span>
-                      </button>
-
-                      {photoDataUrl && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPhotoDataUrl(undefined);
-                            setPhotoError(null);
-                          }}
-                          className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-xl text-rose-600 dark:text-rose-400 font-semibold text-xs hover:bg-rose-50 dark:hover:bg-rose-500/15"
-                        >
-                          Rimuovi
-                        </button>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {photoError ? (
-                        <span className="text-rose-600 dark:text-rose-400 font-medium">
-                          {photoError}
-                        </span>
-                      ) : photoDataUrl ? (
-                        'Foto allegata (tocca la foto per vederla grande)'
-                      ) : (
-                        'Scatta o carica una foto di riferimento senza sostituire l’icona'
-                      )}
-                    </p>
-                  </div>
-                </div>
-              </div>
 
               <button
                 type="button"
                 role="switch"
                 aria-checked={inShoppingList}
                 onClick={() => setInShoppingList((prev) => !prev)}
-                className={`w-full flex items-center justify-between gap-3 min-h-[56px] px-3.5 py-2.5 rounded-2xl border text-left transition-colors active:scale-[0.99] ${
+                className={`w-full flex items-center justify-between gap-2.5 min-h-[44px] px-3 py-1.5 rounded-xl border text-left transition-colors active:scale-[0.99] ${
                   inShoppingList
                     ? 'bg-emerald-50/80 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/35'
                     : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:bg-slate-100/80 dark:hover:bg-slate-900'
                 }`}
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <span
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                       inShoppingList
                         ? 'bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-950'
                         : 'bg-slate-200/80 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                     }`}
                   >
-                    <ShoppingBasket className="w-4 h-4" />
+                    <ShoppingBasket className="w-3.5 h-3.5" />
                   </span>
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                       Includi nella lista da comprare
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {inShoppingList
-                        ? 'Appare subito tra gli articoli da prendere'
-                        : 'Salvato solo nel catalogo prezzi'}
-                    </div>
                   </div>
                 </div>
                 <span
                   aria-hidden="true"
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                  className={`relative inline-flex h-5 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors ${
                     inShoppingList
                       ? 'bg-emerald-600 dark:bg-emerald-400'
                       : 'bg-slate-300 dark:bg-slate-700'
                   }`}
                 >
                   <span
-                    className={`h-5 w-5 rounded-full bg-white dark:bg-slate-950 shadow-xs transition-transform ${
+                    className={`h-4 w-4 rounded-full bg-white dark:bg-slate-950 shadow-xs transition-transform ${
                       inShoppingList ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
