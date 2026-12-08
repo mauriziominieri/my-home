@@ -47,7 +47,6 @@ import {
   clearSimulatedFirestoreOps,
   connectGmailAccount,
   db,
-  dismissFirestoreQuotaExceeded,
   dismissSimulatedFlushResult,
   FIREBASE_PROJECT_ID,
   FIRESTORE_DATABASE_ID,
@@ -916,7 +915,27 @@ const PUBLIC_GROCERY_CACHE_KEY = 'myhome_spesa_cache_public';
 const PUBLIC_GROCERY_LIST_CACHE_KEY = 'myhome_spesa_list_cache_public';
 const PUBLIC_OWNER_UID_CACHE_KEY = 'myhome_public_owner_uid_cache_v1';
 const SPESA_EDITOR_SESSION_HINT_KEY = 'myhome_spesa_editor_session_hint_v1';
+const QUOTA_BANNER_DISMISSED_KEY = 'myhome_quota_banner_dismissed_v1';
+const FALLBACK_BANNER_DISMISSED_KEY = 'myhome_fallback_banner_dismissed_v1';
 const MAX_FAST_GROCERY_CACHE_CHARS = 350_000;
+
+function readDismissedBannerFlag(key: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function persistDismissedBannerFlag(key: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, '1');
+  } catch {
+    // ignore localStorage quota errors
+  }
+}
 
 function readCachedPublicOwnerUid(): string | null {
   if (typeof window === 'undefined') return null;
@@ -1432,6 +1451,10 @@ export default function App() {
   const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState(() =>
     isFirestoreQuotaExceededActive()
   );
+  const [quotaBannerDismissed, setQuotaBannerDismissed] = useState<boolean>(() =>
+    readDismissedBannerFlag(QUOTA_BANNER_DISMISSED_KEY)
+  );
+  const showQuotaBanner = firestoreQuotaExceeded && !quotaBannerDismissed;
   const [activeNav, setActiveNav] = useState<NavSection>(() => resolveInitialNavSection());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -1585,6 +1608,10 @@ export default function App() {
   const [homeArticlesServerSynced, setHomeArticlesServerSynced] = useState(false);
   const [readingsLoading, setReadingsLoading] = useState(true);
   const [firestoreFallbackNotice, setFirestoreFallbackNotice] = useState<string | null>(null);
+  const [fallbackBannerDismissed, setFallbackBannerDismissed] = useState<boolean>(() =>
+    readDismissedBannerFlag(FALLBACK_BANNER_DISMISSED_KEY)
+  );
+  const showFallbackBanner = Boolean(firestoreFallbackNotice) && !fallbackBannerDismissed;
   const [migratingDb, setMigratingDb] = useState(false);
   const [migrationProgress, setMigrationProgress] = useState<string | null>(null);
   const [migrationDismissed, setMigrationDismissed] = useState(false);
@@ -10384,7 +10411,7 @@ export default function App() {
           simulatedOps.length > 0 ||
           flushState.flushing ||
           flushState.lastResult ||
-          firestoreQuotaExceeded ||
+          showQuotaBanner ||
           (hasWhatsappBotAlert && activeNav !== 'promemoria')) && (
           <div className="sticky top-[calc(3.25rem+env(safe-area-inset-top))] md:top-[calc(3.5rem+env(safe-area-inset-top))] z-30 shadow-xs">
             {hasWhatsappBotAlert && activeNav !== 'promemoria' && (
@@ -10639,7 +10666,7 @@ export default function App() {
               </div>
             )}
 
-            {firestoreQuotaExceeded && (
+            {showQuotaBanner && (
               <div
                 role="alert"
                 className="px-4 sm:px-6 py-2.5 bg-amber-50/95 border-b border-amber-300 text-amber-950 dark:bg-amber-950/95 backdrop-blur-sm dark:border-amber-500/50 text-xs dark:text-amber-100 flex flex-wrap items-center justify-between gap-2.5 shadow-md"
@@ -10672,7 +10699,10 @@ export default function App() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => dismissFirestoreQuotaExceeded()}
+                  onClick={() => {
+                    setQuotaBannerDismissed(true);
+                    persistDismissedBannerFlag(QUOTA_BANNER_DISMISSED_KEY);
+                  }}
                   className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center text-amber-700 hover:text-amber-950 dark:text-amber-200/80 dark:hover:text-amber-100 p-1 rounded shrink-0"
                   aria-label="Chiudi avviso quota Firestore"
                 >
@@ -10722,10 +10752,24 @@ export default function App() {
           </div>
         )}
 
-        {firestoreFallbackNotice && (
-          <div className="px-5 py-2 bg-amber-50 border-b border-amber-200 text-amber-900 dark:bg-amber-500/10 dark:border-amber-500/30 text-xs dark:text-amber-200 flex items-center gap-2">
-            <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
-            <span>{firestoreFallbackNotice}</span>
+        {showFallbackBanner && (
+          <div className="px-4 sm:px-5 py-2 bg-amber-50 border-b border-amber-200 text-amber-900 dark:bg-amber-500/10 dark:border-amber-500/30 text-xs dark:text-amber-200 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
+              <span>{firestoreFallbackNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFallbackBannerDismissed(true);
+                persistDismissedBannerFlag(FALLBACK_BANNER_DISMISSED_KEY);
+                setFirestoreFallbackNotice(null);
+              }}
+              className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center text-amber-700 hover:text-amber-950 dark:text-amber-200/80 dark:hover:text-amber-100 p-1 rounded shrink-0"
+              aria-label="Chiudi avviso connessione Firestore"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 

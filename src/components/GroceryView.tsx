@@ -494,15 +494,15 @@ const SUPERMARKET_META: Record<
   },
   conad: {
     label: 'CONAD',
-    colorClass: 'text-rose-700 dark:text-rose-300',
+    colorClass: 'text-orange-700 dark:text-orange-300',
     badgeClass:
-      'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35',
+      'bg-orange-50 dark:bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-500/35',
     cardBorderActiveClass:
-      'border-rose-500 dark:border-rose-400 ring-2 ring-rose-500/25 dark:ring-rose-400/25',
+      'border-orange-500 dark:border-orange-400 ring-2 ring-orange-500/25 dark:ring-orange-400/25',
     cardTintActiveClass:
-      'bg-gradient-to-b from-rose-50/95 to-rose-100/60 dark:from-rose-900/40 dark:to-rose-950/55',
+      'bg-gradient-to-b from-orange-50/95 to-orange-100/60 dark:from-orange-900/40 dark:to-orange-950/55',
     bannerAccentClass:
-      'border-rose-300 dark:border-rose-500/45 bg-rose-50/60 dark:bg-rose-950/20',
+      'border-orange-300 dark:border-orange-500/45 bg-orange-50/60 dark:bg-orange-950/20',
   },
 };
 
@@ -1069,6 +1069,8 @@ export function GroceryView({
   const customStoreInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const pendingCustomStoreFocusRef = useRef<string | null>(null);
   const pendingSupermarketFocusRef = useRef<SupermarketId | null>(null);
+  const formOpenedAtRef = useRef<number>(0);
+  const sawPointerDownInFormRef = useRef<boolean>(false);
   const priceInsInputRef = useRef<HTMLInputElement | null>(null);
   const priceMdInputRef = useRef<HTMLInputElement | null>(null);
   const priceConadInputRef = useRef<HTMLInputElement | null>(null);
@@ -2157,6 +2159,8 @@ export function GroceryView({
 
   function openNewForm() {
     resetForm();
+    formOpenedAtRef.current = Date.now();
+    sawPointerDownInFormRef.current = false;
     setFormFocusTarget('none');
     setFormPlayEnterAnim(true);
     setShowForm(true);
@@ -2164,26 +2168,22 @@ export function GroceryView({
 
   function openNewFormWithPrefill(prefillName: string, quickId?: string) {
     resetForm();
+    formOpenedAtRef.current = Date.now();
+    sawPointerDownInFormRef.current = false;
     const quickSource = quickId
       ? localListRef.current.quickItems.find((q) => q.id === quickId)
       : undefined;
     if (quickId) setPromotingQuickId(quickId);
     const cleaned = formatGroceryProductName(prefillName);
-    const guessedCat = cleaned ? inferGroceryCategory(cleaned) : null;
-    const inferredNf = cleaned ? inferNonFoodDefaults(cleaned) : { nonFood: false, defaultPlace: 'Dove capita' };
-    const isNonFoodTarget =
-      Boolean(quickSource?.nonFood) || inferredNf.nonFood || guessedCat === 'Casa & Altro';
     if (cleaned) {
       handleNameChange(cleaned);
     }
-    let hasPrefilledCustomPlace = false;
     if (quickSource?.nonFood) {
       setNonFood(true);
       setLoose(false);
       setVisibleNonFoodSupermarkets([]);
       const qPlace = quickSource.buyPlace ? formatCustomPlaceName(quickSource.buyPlace) : '';
       if (qPlace && qPlace.toLowerCase() !== 'dove capita') {
-        hasPrefilledCustomPlace = true;
         setCustomStoreRows([
           {
             place: qPlace,
@@ -2207,16 +2207,14 @@ export function GroceryView({
         setListLoosePriceInput(quickWeighed.toFixed(2));
       }
     }
-    const hasInferredPlace =
-      hasPrefilledCustomPlace ||
-      (isNonFoodTarget &&
-        Boolean(inferredNf.defaultPlace && inferredNf.defaultPlace !== 'Dove capita'));
-    setFormFocusTarget(isNonFoodTarget ? (hasInferredPlace ? 'price' : 'notes') : 'price');
+    setFormFocusTarget('none');
     setFormPlayEnterAnim(true);
     setShowForm(true);
   }
 
   function openEditForm(item: GroceryProduct, _options?: { focusMissingPrice?: boolean }) {
+    formOpenedAtRef.current = Date.now();
+    sawPointerDownInFormRef.current = false;
     const normalizedCat = normalizeGroceryCategory(item.category);
     const hasSupermarketPrices =
       item.priceIns !== null || item.priceMd !== null || item.priceConad !== null;
@@ -2956,6 +2954,17 @@ export function GroceryView({
             return Math.min(99, Math.round(num * 1000) / 1000);
           })()
         : null;
+      const hasExplicitLooseChange =
+        isLooseTarget &&
+        (parsedListWeighedPrice !== null ||
+          parsedListPieceCount !== null ||
+          (parsedListWeight !== null &&
+            parsedListWeight > 0 &&
+            Math.abs(parsedListWeight - 1) >= 0.0005));
+      const effectiveInShoppingList =
+        inShoppingList ||
+        hasExplicitLooseChange ||
+        (!isLooseTarget && parsedNormalQty !== null && parsedNormalQty > 1);
 
       const applyListQtyForId = (
         targetId: string,
@@ -2976,7 +2985,7 @@ export function GroceryView({
           delete nextWeighed[dropQuickId];
         }
 
-        if (inShoppingList) {
+        if (effectiveInShoppingList) {
           if (isLooseTarget) {
             if (parsedListWeighedPrice !== null) {
               nextWeighed[targetId] = parsedListWeighedPrice;
@@ -3036,9 +3045,9 @@ export function GroceryView({
           previewMeta.pieceCounts[editingId] !== prevPieceCount ||
           previewMeta.weighedPrices[editingId] !== prevWeighed;
 
-        if (inShoppingList !== wasLocallyInList || listMetaChanged) {
-          if (inShoppingList !== wasLocallyInList) {
-            if (inShoppingList) {
+        if (effectiveInShoppingList !== wasLocallyInList || listMetaChanged) {
+          if (effectiveInShoppingList !== wasLocallyInList) {
+            if (effectiveInShoppingList) {
               recordLocalEvent('added', [nextCatalogPayload.name]);
               removeFromRecentRemoved((r) => r.productId !== editingId);
             } else {
@@ -3064,7 +3073,7 @@ export function GroceryView({
           }
           updateLocalList((prev) => {
             const stats =
-              inShoppingList !== wasLocallyInList && !inShoppingList
+              effectiveInShoppingList !== wasLocallyInList && !effectiveInShoppingList
                 ? incrementBoughtStats(prev, [editingId])
                 : undefined;
             const updatedMeta = applyListQtyForId(
@@ -3075,8 +3084,8 @@ export function GroceryView({
             );
             return {
               ids:
-                inShoppingList !== wasLocallyInList
-                  ? inShoppingList
+                effectiveInShoppingList !== wasLocallyInList
+                  ? effectiveInShoppingList
                     ? [...prev.ids, editingId]
                     : prev.ids.filter((id) => id !== editingId)
                   : prev.ids,
@@ -3092,7 +3101,7 @@ export function GroceryView({
       } else {
         const newId = await onAddProduct(nextCatalogPayload);
         if (typeof newId === 'string' && newId) {
-          if (inShoppingList) {
+          if (effectiveInShoppingList) {
             sessionAddedIdsRef.current.add(newId);
             recordLocalEvent('added', [nextCatalogPayload.name]);
           }
@@ -3105,14 +3114,14 @@ export function GroceryView({
               promotingQuickId
             );
             return {
-              ids: inShoppingList ? [...prev.ids, newId] : prev.ids,
+              ids: effectiveInShoppingList ? [...prev.ids, newId] : prev.ids,
               quickItems: promotingQuickId
                 ? prev.quickItems.filter((q) => q.id !== promotingQuickId)
                 : prev.quickItems,
               quantities: updatedMeta.quantities,
               pieceCounts: updatedMeta.pieceCounts,
               weighedPrices: updatedMeta.weighedPrices,
-              ...(inShoppingList ? incrementTouchedStats(prev, [newId]) : {}),
+              ...(effectiveInShoppingList ? incrementTouchedStats(prev, [newId]) : {}),
             };
           });
         } else if (promotingQuickId) {
@@ -5227,7 +5236,7 @@ export function GroceryView({
               total: basketSummary.conadTotal,
               count: basketSummary.conadCount,
               vouchers: voucherSummary.conad,
-              defaultBorder: 'border-rose-200 dark:border-rose-500/30 hover:border-rose-400 dark:hover:border-rose-400/60',
+              defaultBorder: 'border-orange-200 dark:border-orange-500/30 hover:border-orange-400 dark:hover:border-orange-400/60',
             },
             {
               id: 'md' as SupermarketId,
@@ -6640,8 +6649,8 @@ export function GroceryView({
                   currentSort={sort}
                   onSort={(k) => setSort((prev) => toggleSort(prev, k, 'asc'))}
                   align="right"
-                  className={`px-3 py-2.5 font-medium text-right text-rose-700 dark:text-rose-300 ${
-                    bestStoreFilter === 'conad' ? 'bg-rose-50/70 dark:bg-rose-950/30' : ''
+                  className={`px-3 py-2.5 font-medium text-right text-orange-700 dark:text-orange-300 ${
+                    bestStoreFilter === 'conad' ? 'bg-orange-50/70 dark:bg-orange-950/30' : ''
                   }`}
                 >
                   CONAD
@@ -7295,7 +7304,7 @@ export function GroceryView({
             s.compareVal !== null && s.compareVal > 0
         );
         const minModalCompareVal =
-          validCompareAll.length >= 2
+          validCompareAll.length >= 1
             ? Math.min(...validCompareAll.map((s) => s.compareVal))
             : null;
         const bestModalRowKeys = new Set(
@@ -7336,6 +7345,27 @@ export function GroceryView({
           <form
             ref={formSheetRef}
             onSubmit={handleSubmit}
+            onPointerDownCapture={() => {
+              sawPointerDownInFormRef.current = true;
+            }}
+            onClickCapture={(e) => {
+              if (!sawPointerDownInFormRef.current && Date.now() - formOpenedAtRef.current < 450) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}
+            onFocusCapture={(e) => {
+              if (
+                !sawPointerDownInFormRef.current &&
+                formFocusTarget === 'none' &&
+                Date.now() - formOpenedAtRef.current < 450
+              ) {
+                const target = e.target as HTMLElement | null;
+                if (target && typeof target.blur === 'function') {
+                  target.blur();
+                }
+              }
+            }}
             onAnimationEnd={(e) => {
               if (e.target === e.currentTarget) {
                 setFormPlayEnterAnim(false);
@@ -7528,7 +7558,7 @@ export function GroceryView({
                     label: "IN'S",
                     ref: priceInsInputRef,
                     pillBg:
-                      'bg-amber-100/80 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-300/70 dark:border-amber-500/35',
+                      'bg-amber-200 dark:bg-amber-400 text-amber-950 dark:text-stone-950 border-amber-400 dark:border-amber-300',
                     colHighlight: 'focus:border-amber-500',
                   },
                   {
@@ -7536,15 +7566,15 @@ export function GroceryView({
                     label: 'CONAD',
                     ref: priceConadInputRef,
                     pillBg:
-                      'bg-rose-100/80 dark:bg-rose-500/15 text-rose-800 dark:text-rose-200 border-rose-300/70 dark:border-rose-500/35',
-                    colHighlight: 'focus:border-rose-500',
+                      'bg-orange-200 dark:bg-orange-500 text-orange-950 dark:text-stone-950 border-orange-400 dark:border-orange-300',
+                    colHighlight: 'focus:border-orange-500',
                   },
                   {
                     sid: 'md',
                     label: 'MD',
                     ref: priceMdInputRef,
                     pillBg:
-                      'bg-sky-100/80 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-300/70 dark:border-sky-500/35',
+                      'bg-sky-200 dark:bg-sky-600 text-sky-950 dark:text-white border-sky-400 dark:border-sky-400/90',
                     colHighlight: 'focus:border-sky-500',
                   },
                 ];
@@ -7689,171 +7719,6 @@ export function GroceryView({
                       />
                     </label>
 
-                    {/* Quantità per questa spesa (solo se già in lista) */}
-                    {inShoppingList && (
-                      <div className="w-full flex items-center justify-between gap-2.5 min-h-[46px] px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/65">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-7 h-7 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center shrink-0">
-                            <ShoppingBasket className="w-3.5 h-3.5" />
-                          </span>
-                          <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
-                            Quantità
-                          </span>
-                        </div>
-
-                        {isModalLooseWeighable ? (
-                          (() => {
-                            const defaultLooseLabel = modalIsLiquid ? '1 L' : '1 kg';
-                            const effectiveKg = parsedLooseModalWeight ?? 1;
-                            const canStepDown = effectiveKg > 0.255;
-                            const displayValue =
-                              looseStepperDraft !== null
-                                ? looseStepperDraft
-                                : listLooseWeightInput.trim()
-                                  ? listLooseWeightInput
-                                  : listLoosePiecesInput.trim()
-                                    ? `${listLoosePiecesInput.trim()} pz`
-                                    : listLoosePriceInput.trim()
-                                      ? `${listLoosePriceInput.trim()} €`
-                                      : defaultLooseLabel;
-                            return (
-                              <div className="inline-flex items-center rounded-xl border border-emerald-500/40 dark:border-emerald-500/35 bg-emerald-50/85 dark:bg-emerald-950/45 shadow-[0_1px_2px_rgba(16,185,129,0.1)] p-0.5 shrink-0">
-                                <button
-                                  type="button"
-                                  disabled={!canStepDown}
-                                  onClick={() => {
-                                    triggerHaptic('selection');
-                                    const nextKg =
-                                      effectiveKg > 1.005
-                                        ? Math.max(1, Math.round((effectiveKg - 0.5) * 100) / 100)
-                                        : effectiveKg > 0.505
-                                          ? 0.5
-                                          : 0.25;
-                                    setListLooseWeightInput(
-                                      formatWeightInputFromKg(nextKg, modalIsLiquid)
-                                    );
-                                    setListLoosePiecesInput('');
-                                    setListLoosePriceInput('');
-                                    setLooseStepperDraft(null);
-                                  }}
-                                  aria-label="Diminuisci quantità"
-                                  className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 disabled:opacity-35 active:scale-95 transition-all"
-                                >
-                                  <Minus className="w-3.5 h-3.5" />
-                                </button>
-                                <input
-                                  type="text"
-                                  inputMode="text"
-                                  aria-label="Quantità in kg o grammi"
-                                  value={displayValue}
-                                  onFocus={(e) => {
-                                    const startVal =
-                                      listLooseWeightInput.trim() || defaultLooseLabel;
-                                    setLooseStepperDraft(startVal);
-                                    window.requestAnimationFrame(() => {
-                                      e.target.select();
-                                    });
-                                  }}
-                                  onChange={(e) => {
-                                    const nextVal = e.target.value;
-                                    setLooseStepperDraft(nextVal);
-                                    const parsed = parseSmartMeasureToBaseUnit(nextVal);
-                                    if (parsed !== null && parsed > 0) {
-                                      setListLooseWeightInput(
-                                        formatWeightInputFromKg(parsed, modalIsLiquid)
-                                      );
-                                      setListLoosePiecesInput('');
-                                      setListLoosePriceInput('');
-                                    }
-                                  }}
-                                  onBlur={() => {
-                                    const raw = (looseStepperDraft ?? '').trim();
-                                    setLooseStepperDraft(null);
-                                    if (!raw) return;
-                                    const parsed = parseSmartMeasureToBaseUnit(raw);
-                                    if (parsed !== null && parsed > 0) {
-                                      if (
-                                        !listLooseWeightInput.trim() &&
-                                        Math.abs(parsed - 1) < 0.0005
-                                      ) {
-                                        return;
-                                      }
-                                      setListLooseWeightInput(
-                                        formatWeightInputFromKg(parsed, modalIsLiquid)
-                                      );
-                                      setListLoosePiecesInput('');
-                                      setListLoosePriceInput('');
-                                    }
-                                  }}
-                                  className="w-[74px] h-8 sm:h-7 px-1 text-center text-base sm:text-xs font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-white focus:outline-none"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    triggerHaptic('selection');
-                                    const nextKg =
-                                      effectiveKg < 0.495
-                                        ? 0.5
-                                        : effectiveKg < 0.995
-                                          ? 1
-                                          : Math.min(20, Math.round((effectiveKg + 0.5) * 100) / 100);
-                                    setListLooseWeightInput(
-                                      formatWeightInputFromKg(nextKg, modalIsLiquid)
-                                    );
-                                    setListLoosePiecesInput('');
-                                    setListLoosePriceInput('');
-                                    setLooseStepperDraft(null);
-                                  }}
-                                  aria-label="Aumenta quantità"
-                                  className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 active:scale-95 transition-all"
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            );
-                          })()
-                        ) : (
-                          <div className="inline-flex items-center rounded-xl border border-emerald-500/40 dark:border-emerald-500/35 bg-emerald-50/85 dark:bg-emerald-950/45 shadow-[0_1px_2px_rgba(16,185,129,0.1)] p-0.5 shrink-0">
-                            <button
-                              type="button"
-                              disabled={parsedNormalModalQty <= 1}
-                              onClick={() => {
-                                triggerHaptic('selection');
-                                setListQtyInput(String(Math.max(1, parsedNormalModalQty - 1)));
-                              }}
-                              aria-label="Diminuisci quantità"
-                              className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 disabled:opacity-35 active:scale-95 transition-all"
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              aria-label="Quantità pezzi"
-                              value={listQtyInput}
-                              onChange={(e) => setListQtyInput(e.target.value)}
-                              onBlur={() => {
-                                setListQtyInput(String(parsedNormalModalQty));
-                              }}
-                              className="w-11 h-8 sm:h-7 text-center text-base sm:text-xs font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-white focus:outline-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                triggerHaptic('selection');
-                                setListQtyInput(String(Math.min(99, parsedNormalModalQty + 1)));
-                              }}
-                              aria-label="Aumenta quantità"
-                              className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 active:scale-95 transition-all"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-
                     {!nonFood && !modalIsLiquid && modalIsProduce && (
                       <button
                         type="button"
@@ -7897,6 +7762,168 @@ export function GroceryView({
                       </button>
                     )}
 
+                    {/* Quantità (sempre visibile: peso se da pesare, pezzi altrimenti) */}
+                    <div className="w-full flex items-center justify-between gap-2.5 min-h-[46px] px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/65">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 h-7 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center shrink-0">
+                          <ShoppingBasket className="w-3.5 h-3.5" />
+                        </span>
+                        <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
+                          Quantità
+                        </span>
+                      </div>
+
+                      {isModalLooseWeighable ? (
+                        (() => {
+                          const defaultLooseLabel = modalIsLiquid ? '1 L' : '1 kg';
+                          const effectiveKg = parsedLooseModalWeight ?? 1;
+                          const canStepDown = effectiveKg > 0.255;
+                          const displayValue =
+                            looseStepperDraft !== null
+                              ? looseStepperDraft
+                              : listLooseWeightInput.trim()
+                                ? listLooseWeightInput
+                                : listLoosePiecesInput.trim()
+                                  ? `${listLoosePiecesInput.trim()} pz`
+                                  : listLoosePriceInput.trim()
+                                    ? `${listLoosePriceInput.trim()} €`
+                                    : defaultLooseLabel;
+                          return (
+                            <div className="inline-flex items-center rounded-xl border border-emerald-500/40 dark:border-emerald-500/35 bg-emerald-50/85 dark:bg-emerald-950/45 shadow-[0_1px_2px_rgba(16,185,129,0.1)] p-0.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={!canStepDown}
+                                onClick={() => {
+                                  triggerHaptic('selection');
+                                  const nextKg =
+                                    effectiveKg > 1.005
+                                      ? Math.max(1, Math.round((effectiveKg - 0.5) * 100) / 100)
+                                      : effectiveKg > 0.505
+                                        ? 0.5
+                                        : 0.25;
+                                  setListLooseWeightInput(
+                                    formatWeightInputFromKg(nextKg, modalIsLiquid)
+                                  );
+                                  setListLoosePiecesInput('');
+                                  setListLoosePriceInput('');
+                                  setLooseStepperDraft(null);
+                                }}
+                                aria-label="Diminuisci quantità"
+                                className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 disabled:opacity-35 active:scale-95 transition-all"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <input
+                                type="text"
+                                inputMode="text"
+                                aria-label="Quantità in kg o grammi"
+                                value={displayValue}
+                                onFocus={(e) => {
+                                  const startVal =
+                                    listLooseWeightInput.trim() || defaultLooseLabel;
+                                  setLooseStepperDraft(startVal);
+                                  window.requestAnimationFrame(() => {
+                                    e.target.select();
+                                  });
+                                }}
+                                onChange={(e) => {
+                                  const nextVal = e.target.value;
+                                  setLooseStepperDraft(nextVal);
+                                  const parsed = parseSmartMeasureToBaseUnit(nextVal);
+                                  if (parsed !== null && parsed > 0) {
+                                    setListLooseWeightInput(
+                                      formatWeightInputFromKg(parsed, modalIsLiquid)
+                                    );
+                                    setListLoosePiecesInput('');
+                                    setListLoosePriceInput('');
+                                  }
+                                }}
+                                onBlur={() => {
+                                  const raw = (looseStepperDraft ?? '').trim();
+                                  setLooseStepperDraft(null);
+                                  if (!raw) return;
+                                  const parsed = parseSmartMeasureToBaseUnit(raw);
+                                  if (parsed !== null && parsed > 0) {
+                                    if (
+                                      !listLooseWeightInput.trim() &&
+                                      Math.abs(parsed - 1) < 0.0005
+                                    ) {
+                                      return;
+                                    }
+                                    setListLooseWeightInput(
+                                      formatWeightInputFromKg(parsed, modalIsLiquid)
+                                    );
+                                    setListLoosePiecesInput('');
+                                    setListLoosePriceInput('');
+                                  }
+                                }}
+                                className="w-[74px] h-8 sm:h-7 px-1 text-center text-base sm:text-xs font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-white focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  triggerHaptic('selection');
+                                  const nextKg =
+                                    effectiveKg < 0.495
+                                      ? 0.5
+                                      : effectiveKg < 0.995
+                                        ? 1
+                                        : Math.min(20, Math.round((effectiveKg + 0.5) * 100) / 100);
+                                  setListLooseWeightInput(
+                                    formatWeightInputFromKg(nextKg, modalIsLiquid)
+                                  );
+                                  setListLoosePiecesInput('');
+                                  setListLoosePriceInput('');
+                                  setLooseStepperDraft(null);
+                                }}
+                                aria-label="Aumenta quantità"
+                                className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 active:scale-95 transition-all"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <div className="inline-flex items-center rounded-xl border border-emerald-500/40 dark:border-emerald-500/35 bg-emerald-50/85 dark:bg-emerald-950/45 shadow-[0_1px_2px_rgba(16,185,129,0.1)] p-0.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={parsedNormalModalQty <= 1}
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              setListQtyInput(String(Math.max(1, parsedNormalModalQty - 1)));
+                            }}
+                            aria-label="Diminuisci quantità"
+                            className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 disabled:opacity-35 active:scale-95 transition-all"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            aria-label="Quantità pezzi"
+                            value={listQtyInput}
+                            onChange={(e) => setListQtyInput(e.target.value)}
+                            onBlur={() => {
+                              setListQtyInput(String(parsedNormalModalQty));
+                            }}
+                            className="w-11 h-8 sm:h-7 text-center text-base sm:text-xs font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-white focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              setListQtyInput(String(Math.min(99, parsedNormalModalQty + 1)));
+                            }}
+                            aria-label="Aumenta quantità"
+                            className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 active:scale-95 transition-all"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
                     {/* Unified Transposed Supermarket-Rows Price Matrix + Inline Add Store */}
                     {(() => {
                       const isSimpleSingleCol = nonFood || isCustomLegacyUnit;
@@ -7937,10 +7964,29 @@ export function GroceryView({
                       const customStoreToneMap = buildCustomStoreToneMap(
                         sortedCustomStoreRows.map((r) => r.place)
                       );
+                      const hasBestModalRow = bestModalRowKeys.size > 0;
+                      const bestRowWrapClass =
+                        'bg-emerald-50/90 border-emerald-400/75 ring-1 ring-emerald-500/20 shadow-[0_4px_14px_-4px_rgba(16,185,129,0.22)] dark:bg-emerald-950/60 dark:border-emerald-400/45 dark:ring-1 dark:ring-emerald-400/20 dark:shadow-[0_6px_18px_-4px_rgba(16,185,129,0.22)]';
+                      const dimmedRowWrapClass =
+                        'border-transparent opacity-40 saturate-50 hover:opacity-80 hover:saturate-100 focus-within:opacity-100 focus-within:saturate-100';
+                      const bestPillGlowClass =
+                        'shadow-[0_2px_8px_rgba(0,0,0,0.20)] ring-1 ring-black/10 dark:ring-white/35';
+                      const bestInputStateClass =
+                        'bg-white dark:bg-stone-950/70 border-emerald-400/75 dark:border-emerald-400/45 text-slate-950 dark:text-white font-bold shadow-2xs';
+                      const defaultInputStateClass =
+                        'bg-white dark:bg-spesa-card border-slate-300 dark:border-spesa-border-strong text-slate-900 dark:text-stone-100';
+                      const bestSummarySuffix =
+                        isSimpleSingleCol
+                          ? headerUnit === 'pezzo'
+                            ? '/pz'
+                            : `/${headerUnit}`
+                          : modalIsLiquid
+                            ? '/L'
+                            : '/kg';
 
                       return (
-                        <div className="rounded-xl border border-slate-200 dark:border-spesa-border bg-slate-50/75 dark:bg-spesa-canvas/65 overflow-hidden">
-                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-slate-200/80 dark:border-spesa-border bg-white/75 dark:bg-spesa-card/70">
+                        <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
+                          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200/80 dark:border-spesa-border bg-white/80 dark:bg-spesa-card/75">
                             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100">
                               <Ticket className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                               <span>
@@ -7961,19 +8007,26 @@ export function GroceryView({
                                   Passa a €/kg · pezzo
                                 </button>
                               )}
-                              {!isSimpleSingleCol && (
-                                <span className="text-[10px] font-medium text-slate-500 dark:text-stone-400">
-                                  {isModalLooseWeighable
-                                    ? 'Sfuso (€/kg)'
-                                    : modalIsLiquid
-                                      ? '€/L · ml/L'
-                                      : '€/kg · g/kg'}
+                              {minModalCompareVal !== null ? (
+                                <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
+                                  Min {formatPriceEur(minModalCompareVal)}
+                                  {bestSummarySuffix}
                                 </span>
+                              ) : (
+                                !isSimpleSingleCol && (
+                                  <span className="text-[10px] font-medium text-slate-500 dark:text-stone-400">
+                                    {isModalLooseWeighable
+                                      ? 'Sfuso (€/kg)'
+                                      : modalIsLiquid
+                                        ? '€/L · ml/L'
+                                        : '€/kg · g/kg'}
+                                  </span>
+                                )
                               )}
                             </div>
                           </div>
 
-                          <div className="p-1.5 space-y-1">
+                          <div className="p-2 space-y-1">
                             {isSimpleSingleCol ? (
                               <>
                                 {/* 2-column Header: Negozio | Prezzo */}
@@ -7990,25 +8043,30 @@ export function GroceryView({
 
                                 {visibleStoresMeta.map(({ sid, label, ref, pillBg, colHighlight }) => {
                                   const isBestRow = bestModalRowKeys.has(`super:${sid}`);
+                                  const isDimmedRow = hasBestModalRow && !isBestRow;
                                   const val = nonFood ? piecePrices[sid] : measurePrices[sid];
                                   return (
                                     <div
                                       key={sid}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-all ${
                                         isBestRow
-                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
-                                          : 'border-transparent'
+                                          ? bestRowWrapClass
+                                          : isDimmedRow
+                                            ? dimmedRowWrapClass
+                                            : 'border-transparent'
                                       }`}
                                     >
                                       <div
                                         className={`min-h-[36px] sm:min-h-[30px] ${
-                                          nonFood ? 'pl-2 pr-1' : 'px-2'
-                                        } py-1 rounded-lg border flex items-center justify-between gap-1.5 min-w-0 ${pillBg}`}
+                                          nonFood ? 'pl-2.5 pr-1' : 'px-2.5'
+                                        } py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${pillBg} ${
+                                          isBestRow ? bestPillGlowClass : ''
+                                        }`}
                                       >
                                         <span className="text-[11px] font-bold truncate">{label}</span>
                                         <span className="flex items-center gap-0.5 shrink-0">
                                           {isBestRow && (
-                                            <Check className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                            <Check className="w-3.5 h-3.5 shrink-0 text-current" strokeWidth={2.5} />
                                           )}
                                           {nonFood && (
                                             <button
@@ -8048,10 +8106,8 @@ export function GroceryView({
                                             ? handleMatrixPieceChange(sid, e.target.value)
                                             : handleMatrixMeasureChange(sid, e.target.value)
                                         }
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${
-                                          isBestRow
-                                            ? 'border-emerald-400/80 dark:border-emerald-500/50'
-                                            : 'border-slate-300 dark:border-spesa-border-strong'
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${
+                                          isBestRow ? bestInputStateClass : defaultInputStateClass
                                         } ${colHighlight}`}
                                       />
                                     </div>
@@ -8062,6 +8118,7 @@ export function GroceryView({
                                   const isBestRow = bestModalRowKeys.has(
                                     `custom:${row.place.toLowerCase()}`
                                   );
+                                  const isDimmedRow = hasBestModalRow && !isBestRow;
                                   const rowTone =
                                     customStoreToneMap[row.place.trim().toLowerCase()] ??
                                     getCustomStoreTone(row.place);
@@ -8069,21 +8126,25 @@ export function GroceryView({
                                   return (
                                     <div
                                       key={row.place}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-all ${
                                         isBestRow
-                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
-                                          : 'border-transparent'
+                                          ? bestRowWrapClass
+                                          : isDimmedRow
+                                            ? dimmedRowWrapClass
+                                            : 'border-transparent'
                                       }`}
                                     >
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${rowTone.pillClass}`}
+                                        className={`min-h-[36px] sm:min-h-[30px] pl-2.5 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${rowTone.pillClass} ${
+                                          isBestRow ? bestPillGlowClass : ''
+                                        }`}
                                       >
                                         <span className="text-[11px] font-bold truncate" title={row.place}>
                                           {row.place}
                                         </span>
                                         <span className="flex items-center gap-0.5 shrink-0">
                                           {isBestRow && (
-                                            <Check className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                            <Check className="w-3 h-3 shrink-0 text-current" strokeWidth={2.5} />
                                           )}
                                           <button
                                             type="button"
@@ -8123,10 +8184,8 @@ export function GroceryView({
                                             ? handleCustomPieceChange(row.place, e.target.value)
                                             : handleCustomMeasureChange(row.place, e.target.value)
                                         }
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${
-                                          isBestRow
-                                            ? 'border-emerald-400/80 dark:border-emerald-500/50'
-                                            : 'border-slate-300 dark:border-spesa-border-strong'
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${
+                                          isBestRow ? bestInputStateClass : defaultInputStateClass
                                         }`}
                                       />
                                     </div>
@@ -8147,21 +8206,26 @@ export function GroceryView({
 
                                 {storesMeta.map(({ sid, label, ref, pillBg, colHighlight }) => {
                                   const isBestRow = bestModalRowKeys.has(`super:${sid}`);
+                                  const isDimmedRow = hasBestModalRow && !isBestRow;
                                   return (
                                     <div
                                       key={sid}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-all ${
                                         isBestRow
-                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
-                                          : 'border-transparent'
+                                          ? bestRowWrapClass
+                                          : isDimmedRow
+                                            ? dimmedRowWrapClass
+                                            : 'border-transparent'
                                       }`}
                                     >
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] px-2 py-1 rounded-lg border flex items-center justify-between gap-1.5 min-w-0 ${pillBg}`}
+                                        className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${pillBg} ${
+                                          isBestRow ? bestPillGlowClass : ''
+                                        }`}
                                       >
                                         <span className="text-[11px] font-bold truncate">{label}</span>
                                         {isBestRow && (
-                                          <Check className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                          <Check className="w-3.5 h-3.5 shrink-0 text-current" strokeWidth={2.5} />
                                         )}
                                       </div>
                                       <input
@@ -8182,10 +8246,8 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${
-                                          isBestRow
-                                            ? 'border-emerald-400/80 dark:border-emerald-500/50'
-                                            : 'border-slate-300 dark:border-spesa-border-strong'
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${
+                                          isBestRow ? bestInputStateClass : defaultInputStateClass
                                         } ${colHighlight}`}
                                       />
                                     </div>
@@ -8196,27 +8258,32 @@ export function GroceryView({
                                   const isBestRow = bestModalRowKeys.has(
                                     `custom:${row.place.toLowerCase()}`
                                   );
+                                  const isDimmedRow = hasBestModalRow && !isBestRow;
                                   const rowTone =
                                     customStoreToneMap[row.place.trim().toLowerCase()] ??
                                     getCustomStoreTone(row.place);
                                   return (
                                     <div
                                       key={row.place}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-all ${
                                         isBestRow
-                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
-                                          : 'border-transparent'
+                                          ? bestRowWrapClass
+                                          : isDimmedRow
+                                            ? dimmedRowWrapClass
+                                            : 'border-transparent'
                                       }`}
                                     >
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${rowTone.pillClass}`}
+                                        className={`min-h-[36px] sm:min-h-[30px] pl-2.5 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${rowTone.pillClass} ${
+                                          isBestRow ? bestPillGlowClass : ''
+                                        }`}
                                       >
                                         <span className="text-[11px] font-bold truncate" title={row.place}>
                                           {row.place}
                                         </span>
                                         <span className="flex items-center gap-0.5 shrink-0">
                                           {isBestRow && (
-                                            <Check className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                            <Check className="w-3 h-3 shrink-0 text-current" strokeWidth={2.5} />
                                           )}
                                           <button
                                             type="button"
@@ -8248,10 +8315,8 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleCustomMeasureChange(row.place, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${
-                                          isBestRow
-                                            ? 'border-emerald-400/80 dark:border-emerald-500/50'
-                                            : 'border-slate-300 dark:border-spesa-border-strong'
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${
+                                          isBestRow ? bestInputStateClass : defaultInputStateClass
                                         }`}
                                       />
                                     </div>
@@ -8261,7 +8326,7 @@ export function GroceryView({
                             ) : (
                               <>
                                 {/* 4-column Header: Negozio | Al kg/L | Pezzo | Peso/Vol. */}
-                                <div className="grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1.5 items-center px-1.5 py-0.5">
+                                <div className="grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center px-1.5 py-0.5">
                                   <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-stone-500">
                                     Negozio
                                   </span>
@@ -8279,26 +8344,31 @@ export function GroceryView({
                                 {/* Base supermarket rows (IN'S, CONAD, MD) */}
                                 {storesMeta.map(({ sid, label, ref, pillBg, colHighlight }) => {
                                   const isBestRow = bestModalRowKeys.has(`super:${sid}`);
+                                  const isDimmedRow = hasBestModalRow && !isBestRow;
                                   const rowInputBorderClass = isBestRow
-                                    ? 'border-emerald-400/80 dark:border-emerald-500/50'
-                                    : 'border-slate-300 dark:border-spesa-border-strong';
+                                    ? bestInputStateClass
+                                    : defaultInputStateClass;
                                   return (
                                     <div
                                       key={sid}
-                                      className={`grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1.5 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                      className={`grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center px-1.5 py-1 rounded-xl border transition-all ${
                                         isBestRow
-                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
-                                          : 'border-transparent'
+                                          ? bestRowWrapClass
+                                          : isDimmedRow
+                                            ? dimmedRowWrapClass
+                                            : 'border-transparent'
                                       }`}
                                     >
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] px-2 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${pillBg}`}
+                                        className={`min-h-[36px] sm:min-h-[30px] px-2 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${pillBg} ${
+                                          isBestRow ? bestPillGlowClass : ''
+                                        }`}
                                       >
                                         <span className="text-[11px] font-bold truncate">
                                           {label}
                                         </span>
                                         {isBestRow && (
-                                          <Check className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                          <Check className="w-3 h-3 shrink-0 text-current" strokeWidth={2.5} />
                                         )}
                                       </div>
 
@@ -8320,7 +8390,7 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
                                       />
 
                                       <input
@@ -8340,7 +8410,7 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleMatrixPieceChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
                                       />
 
                                       <input
@@ -8350,7 +8420,7 @@ export function GroceryView({
                                         aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${label} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
                                         value={packGramsByStore[sid]}
                                         onChange={(e) => handleMatrixGramsChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-[11px] sm:placeholder:text-xs placeholder:tracking-tight placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
                                       />
                                     </div>
                                   );
@@ -8361,23 +8431,28 @@ export function GroceryView({
                                   const isBestRow = bestModalRowKeys.has(
                                     `custom:${row.place.toLowerCase()}`
                                   );
+                                  const isDimmedRow = hasBestModalRow && !isBestRow;
                                   const rowTone =
                                     customStoreToneMap[row.place.trim().toLowerCase()] ??
                                     getCustomStoreTone(row.place);
                                   const rowInputBorderClass = isBestRow
-                                    ? 'border-emerald-400/80 dark:border-emerald-500/50'
-                                    : 'border-slate-300 dark:border-spesa-border-strong';
+                                    ? bestInputStateClass
+                                    : defaultInputStateClass;
                                   return (
                                     <div
                                       key={row.place}
-                                      className={`grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1.5 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                      className={`grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center px-1.5 py-1 rounded-xl border transition-all ${
                                         isBestRow
-                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
-                                          : 'border-transparent'
+                                          ? bestRowWrapClass
+                                          : isDimmedRow
+                                            ? dimmedRowWrapClass
+                                            : 'border-transparent'
                                       }`}
                                     >
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-0.5 py-1 rounded-lg border flex items-center justify-between gap-0.5 min-w-0 ${rowTone.pillClass}`}
+                                        className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-0.5 py-1 rounded-lg border flex items-center justify-between gap-0.5 min-w-0 ${rowTone.pillClass} ${
+                                          isBestRow ? bestPillGlowClass : ''
+                                        }`}
                                       >
                                         <span
                                           className="text-[11px] font-bold truncate"
@@ -8387,7 +8462,7 @@ export function GroceryView({
                                         </span>
                                         <span className="flex items-center shrink-0">
                                           {isBestRow && (
-                                            <Check className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                            <Check className="w-3 h-3 shrink-0 text-current" strokeWidth={2.5} />
                                           )}
                                           <button
                                             type="button"
@@ -8420,7 +8495,7 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleCustomMeasureChange(row.place, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
                                       />
 
                                       <input
@@ -8440,7 +8515,7 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleCustomPieceChange(row.place, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
                                       />
 
                                       <input
@@ -8450,7 +8525,7 @@ export function GroceryView({
                                         aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${row.place} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
                                         value={row.packGrams}
                                         onChange={(e) => handleCustomGramsChange(row.place, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-[11px] sm:placeholder:text-xs placeholder:tracking-tight placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
                                       />
                                     </div>
                                   );
@@ -8460,7 +8535,7 @@ export function GroceryView({
 
                             {/* Inline Add Store */}
                             {!addingStoreOpen ? (
-                              <div className="pt-1">
+                              <div className="pt-1.5 mt-1 border-t border-slate-200/70 dark:border-white/[0.06]">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -8474,9 +8549,9 @@ export function GroceryView({
                                       }
                                     });
                                   }}
-                                  className="group w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-white/90 dark:bg-spesa-card/85 hover:bg-white dark:hover:bg-spesa-card hover:border-slate-300 dark:hover:border-spesa-border-strong shadow-[0_1px_2px_rgba(15,23,42,0.04)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-stone-200 hover:text-slate-950 dark:hover:text-white transition-all duration-150 active:scale-[0.985]"
+                                  className="group w-full min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-dashed border-slate-300/90 dark:border-spesa-border-strong/80 bg-white/50 dark:bg-white/[0.03] hover:bg-white dark:hover:bg-white/[0.06] hover:border-slate-400 dark:hover:border-stone-400/70 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-950 dark:hover:text-white transition-all duration-150 active:scale-[0.985]"
                                 >
-                                  <Plus className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 transition-transform duration-150 group-hover:scale-110" />
+                                  <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 transition-transform duration-150 group-hover:scale-110" />
                                   <span>Aggiungi negozio</span>
                                 </button>
                               </div>
@@ -8515,14 +8590,16 @@ export function GroceryView({
                                         superSid === 'ins'
                                           ? 'bg-amber-50/75 dark:bg-amber-950/25 border-amber-200/90 dark:border-amber-500/35 hover:border-amber-400 dark:hover:border-amber-400/70 text-amber-950 dark:text-amber-100'
                                           : superSid === 'conad'
-                                            ? 'bg-rose-50/75 dark:bg-rose-950/25 border-rose-200/90 dark:border-rose-500/35 hover:border-rose-400 dark:hover:border-rose-400/70 text-rose-950 dark:text-rose-100'
+                                            ? 'bg-orange-50/75 dark:bg-orange-950/25 border-orange-200/90 dark:border-orange-500/35 hover:border-orange-400 dark:hover:border-orange-400/70 text-orange-950 dark:text-orange-100'
                                             : superSid === 'md'
                                               ? 'bg-sky-50/75 dark:bg-sky-950/25 border-sky-200/90 dark:border-sky-500/35 hover:border-sky-400 dark:hover:border-sky-400/70 text-sky-950 dark:text-sky-100'
                                               : lowSug === 'action'
                                                 ? 'bg-indigo-50/75 dark:bg-indigo-950/25 border-indigo-200/90 dark:border-indigo-500/35 hover:border-indigo-400 dark:hover:border-indigo-400/70 text-indigo-950 dark:text-indigo-100'
                                                 : lowSug === 'ikea'
                                                   ? 'bg-blue-50/75 dark:bg-blue-950/25 border-blue-200/90 dark:border-blue-500/35 hover:border-blue-400 dark:hover:border-blue-400/70 text-blue-950 dark:text-blue-100'
-                                                  : 'bg-teal-50/75 dark:bg-teal-950/25 border-teal-200/90 dark:border-teal-500/35 hover:border-teal-400 dark:hover:border-teal-400/70 text-teal-950 dark:text-teal-100';
+                                                  : lowSug === 'mela rossa'
+                                                    ? 'bg-red-50/75 dark:bg-red-950/25 border-red-200/90 dark:border-red-500/35 hover:border-red-400 dark:hover:border-red-400/70 text-red-950 dark:text-red-100'
+                                                    : 'bg-teal-50/75 dark:bg-teal-950/25 border-teal-200/90 dark:border-teal-500/35 hover:border-teal-400 dark:hover:border-teal-400/70 text-teal-950 dark:text-teal-100';
 
                                       return (
                                         <button

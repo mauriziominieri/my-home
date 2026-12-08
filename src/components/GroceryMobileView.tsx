@@ -1229,7 +1229,7 @@ export function GroceryMobileView({
       if (bestStoreFilter === 'md') {
         return 'bg-gradient-to-br from-sky-500 to-sky-600 text-white border-sky-600/40 shadow-[0_2px_8px_-2px_rgba(14,165,233,0.5)]';
       }
-      return 'bg-gradient-to-br from-rose-500 to-rose-600 text-white border-rose-600/40 shadow-[0_2px_8px_-2px_rgba(244,63,94,0.5)]';
+      return 'bg-gradient-to-br from-orange-500 to-orange-600 text-white border-orange-600/40 shadow-[0_2px_8px_-2px_rgba(249,115,22,0.5)]';
     }
 
     if (isStoreMode) {
@@ -1249,7 +1249,7 @@ export function GroceryMobileView({
         return 'bg-gradient-to-br from-sky-500/22 to-sky-400/10 dark:from-sky-400/28 dark:to-sky-500/12 text-sky-800 dark:text-sky-200 border-sky-400/35 dark:border-sky-400/30';
       }
       if (singleStore === 'conad') {
-        return 'bg-gradient-to-br from-rose-500/22 to-rose-400/10 dark:from-rose-400/28 dark:to-rose-500/12 text-rose-800 dark:text-rose-200 border-rose-400/35 dark:border-rose-400/30';
+        return 'bg-gradient-to-br from-orange-500/22 to-orange-400/10 dark:from-orange-400/28 dark:to-orange-500/12 text-orange-800 dark:text-orange-200 border-orange-400/35 dark:border-orange-400/30';
       }
       return 'bg-gradient-to-br from-emerald-500/20 to-emerald-400/10 dark:from-emerald-400/25 dark:to-emerald-500/10 text-emerald-800 dark:text-emerald-200 border-emerald-400/35 dark:border-emerald-400/30';
     }
@@ -1261,7 +1261,7 @@ export function GroceryMobileView({
       return 'bg-sky-50/75 dark:bg-spesa-subtle/70 text-sky-700/85 dark:text-sky-300/85 border-sky-200/80 dark:border-spesa-border-strong/80';
     }
     if (singleStore === 'conad') {
-      return 'bg-rose-50/75 dark:bg-spesa-subtle/70 text-rose-700/85 dark:text-rose-300/85 border-rose-200/80 dark:border-spesa-border-strong/80';
+      return 'bg-orange-50/75 dark:bg-spesa-subtle/70 text-orange-700/85 dark:text-orange-300/85 border-orange-200/80 dark:border-spesa-border-strong/80';
     }
     return 'bg-slate-100/80 dark:bg-spesa-subtle/70 text-slate-500 dark:text-stone-400 border-slate-200/80 dark:border-spesa-border-strong/80';
   }
@@ -1387,10 +1387,10 @@ export function GroceryMobileView({
       if (mode === 'grid') {
         return (
           <div className="flex items-center justify-center gap-1.5 max-w-full pt-0.5">
-            <span className="text-[13.5px] font-sans tabular-nums font-bold tracking-tight text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+            <span className="text-[12px] font-sans tabular-nums font-bold tracking-tight text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
               {formatPriceEur(weighedPrice)}
             </span>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-100/85 dark:bg-emerald-500/20 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-100/85 dark:bg-emerald-500/20 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
               pesato
             </span>
           </div>
@@ -1437,10 +1437,10 @@ export function GroceryMobileView({
             <div className="flex flex-col items-center justify-center gap-0.5 max-w-full pt-0.5">
               {best.minPrice !== null && (
                 <div className="flex items-baseline justify-center gap-0.5 max-w-full">
-                  <span className="text-[13px] font-sans tabular-nums font-bold tracking-tight text-slate-700 dark:text-stone-200 whitespace-nowrap">
+                  <span className="text-[11.5px] font-sans tabular-nums font-bold tracking-tight text-slate-700 dark:text-stone-200 whitespace-nowrap">
                     {formatPriceEur(best.minPrice)}
                   </span>
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 whitespace-nowrap">
+                  <span className="text-[10px] font-semibold text-slate-500 dark:text-stone-400 whitespace-nowrap">
                     {unitSuffix}
                   </span>
                 </div>
@@ -1540,13 +1540,13 @@ export function GroceryMobileView({
       if (mode === 'grid') {
         if (!isHighlighted) {
           return (
-            <div className="flex items-baseline justify-center gap-0.5 max-w-full pt-0.5">
+            <div className="flex items-baseline justify-center gap-0.5 max-w-full">
               <span
-                className={`text-[13px] font-sans tabular-nums font-bold tracking-tight whitespace-nowrap ${priceColorClass}`}
+                className={`text-[11.5px] font-sans tabular-nums font-bold tracking-tight whitespace-nowrap ${priceColorClass}`}
               >
                 {formatPriceEur(best.minPrice)}
               </span>
-              <span className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 whitespace-nowrap">
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-stone-400 whitespace-nowrap">
                 {unitSuffix}
               </span>
             </div>
@@ -1558,7 +1558,7 @@ export function GroceryMobileView({
             <div className="flex items-center justify-center max-w-full pt-0.5">
               <span
                 title={`Prezzo al ${liquidItem ? 'litro' : 'kg'} (prezzo singolo pezzo non impostato)`}
-                className={`inline-flex items-center px-2 py-0.5 rounded-lg border border-dashed font-sans tabular-nums text-[11.5px] font-semibold tracking-tight whitespace-nowrap ${refUnitBadgeClass}`}
+                className={`inline-flex items-center px-2 py-0.5 rounded-lg border border-dashed font-sans tabular-nums text-[11px] font-semibold tracking-tight whitespace-nowrap ${refUnitBadgeClass}`}
               >
                 {formatPriceEur(lineTotalPrice)}
                 {refPerUnitTag}
@@ -1570,7 +1570,7 @@ export function GroceryMobileView({
         return (
           <div className="flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 max-w-full pt-0.5">
             <span
-              className={`text-[13px] font-sans tabular-nums font-bold tracking-tight whitespace-nowrap shrink-0 ${priceColorClass}`}
+              className={`text-[12px] font-sans tabular-nums font-bold tracking-tight whitespace-nowrap shrink-0 ${priceColorClass}`}
             >
               {formatPriceEur(lineTotalPrice)}
             </span>
@@ -3176,8 +3176,8 @@ export function GroceryMobileView({
               title: storeMeta.conad.label,
               subtitle: `Prezzi e offerte ${storeMeta.conad.label}`,
               activeCard:
-                'bg-rose-50/90 dark:bg-rose-950/35 border-rose-400 dark:border-rose-500/60 ring-1 ring-rose-500/25',
-              checkColor: 'text-rose-600 dark:text-rose-400',
+                'bg-orange-50/90 dark:bg-orange-950/35 border-orange-400 dark:border-orange-500/60 ring-1 ring-orange-500/25',
+              checkColor: 'text-orange-600 dark:text-orange-400',
             },
             {
               id: 'md' as const,
@@ -3415,14 +3415,14 @@ export function GroceryMobileView({
             className="w-14 h-14 shrink-0"
           />
 
-          <div className="-mt-1 w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-50 line-clamp-2 break-words">
+          <div className="-mt-1 w-full text-[13.5px] font-bold leading-[1.2] text-slate-900 dark:text-stone-50 line-clamp-2 break-words">
             {item.name}
           </div>
 
           {best.minPrice !== null ? (
             <div className="mt-0.5 flex items-baseline justify-center gap-0.5 max-w-full">
               <span
-                className={`text-[12.5px] font-sans tabular-nums font-bold tracking-tight whitespace-nowrap ${
+                className={`text-[12px] font-sans tabular-nums font-bold tracking-tight whitespace-nowrap ${
                   isStoreMode && isBestHere
                     ? storeMeta[bestStoreFilter].colorClass
                     : isStoreMode
@@ -3432,7 +3432,7 @@ export function GroceryMobileView({
               >
                 {formatPriceEur(best.minPrice)}
               </span>
-              <span className="text-[10.5px] font-semibold text-slate-500 dark:text-stone-400 whitespace-nowrap">
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-stone-400 whitespace-nowrap">
                 {unitSuffix}
               </span>
             </div>
@@ -3491,10 +3491,10 @@ export function GroceryMobileView({
         className={`relative overflow-hidden ${
           isHighlighted
             ? 'min-h-[126px]'
-            : 'min-h-[124px] [content-visibility:auto] [contain-intrinsic-size:1px_124px]'
+            : 'min-h-[114px] [content-visibility:auto] [contain-intrinsic-size:1px_114px]'
         } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted, isRecentBgAdded)} px-2 ${
           hasMultiCornerTag ? 'pt-9' : 'pt-7'
-        } pb-2.5 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
+        } pb-2.5 flex flex-col items-center justify-start text-center active:scale-[0.96] transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
           isRecentBgAdded ? 'animate-haptic-pop' : ''
         } ${getHapticCardClass(cardKey)}`}
       >
@@ -3555,16 +3555,16 @@ export function GroceryMobileView({
           name={item.name}
           category={item.category}
           notes={item.notes}
-          className="w-10 h-10"
+          className="w-12 h-12 shrink-0"
           muted={!isHighlighted}
         />
 
-        <div className="w-full mt-1.5 space-y-1">
+        <div className="w-full mt-0.5 space-y-1">
           <div
-            className={`text-[12.5px] leading-tight line-clamp-2 break-words ${
+            className={`text-[13.5px] leading-[1.2] line-clamp-2 break-words ${
               isHighlighted
                 ? 'font-bold text-slate-900 dark:text-stone-50'
-                : 'font-medium text-slate-600 dark:text-stone-300'
+                : 'font-semibold text-slate-800 dark:text-stone-100'
             }`}
           >
             {item.name}
@@ -3982,7 +3982,7 @@ export function GroceryMobileView({
                   : bestStoreFilter === 'md'
                     ? 'border-sky-300/85 dark:border-sky-500/40 bg-sky-50/90 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200'
                     : bestStoreFilter === 'conad'
-                      ? 'border-rose-300/85 dark:border-rose-500/40 bg-rose-50/90 dark:bg-rose-500/15 text-rose-800 dark:text-rose-200'
+                      ? 'border-orange-300/85 dark:border-orange-500/40 bg-orange-50/90 dark:bg-orange-500/15 text-orange-800 dark:text-orange-200'
                       : 'border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
               }`}
             >
@@ -4791,7 +4791,7 @@ export function GroceryMobileView({
                           tempDashed
                         />
 
-                        <div className="-mt-1 w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-50 line-clamp-2 break-words">
+                        <div className="-mt-1 w-full text-[13.5px] font-bold leading-[1.2] text-slate-900 dark:text-stone-50 line-clamp-2 break-words">
                           {qItem.name}
                         </div>
 

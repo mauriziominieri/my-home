@@ -2,7 +2,7 @@ import React, { useId } from 'react';
 import { Store } from 'lucide-react';
 import { SupermarketId } from '../types/home';
 
-export type CustomStoreBrand = 'action' | 'ikea';
+export type CustomStoreBrand = 'action' | 'ikea' | 'melarossa';
 
 export interface CustomStoreTone {
   pillClass: string;
@@ -15,7 +15,7 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
   {
     // 0: Indigo (Action)
     pillClass:
-      'bg-indigo-100/80 dark:bg-indigo-500/15 text-indigo-800 dark:text-indigo-200 border-indigo-300/70 dark:border-indigo-500/35',
+      'bg-indigo-200 dark:bg-indigo-600 text-indigo-950 dark:text-white border-indigo-400 dark:border-indigo-400/90',
     badgeClass:
       'bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-200 border-indigo-200 dark:border-indigo-500/35',
     cornerHighlightedClass:
@@ -26,7 +26,7 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
   {
     // 1: Fuchsia (IKEA)
     pillClass:
-      'bg-fuchsia-100/80 dark:bg-fuchsia-500/15 text-fuchsia-800 dark:text-fuchsia-200 border-fuchsia-300/70 dark:border-fuchsia-500/35',
+      'bg-fuchsia-200 dark:bg-fuchsia-600 text-fuchsia-950 dark:text-white border-fuchsia-400 dark:border-fuchsia-400/90',
     badgeClass:
       'bg-fuchsia-50 dark:bg-fuchsia-500/20 text-fuchsia-700 dark:text-fuchsia-200 border-fuchsia-200 dark:border-fuchsia-500/35',
     cornerHighlightedClass:
@@ -35,9 +35,20 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
       'bg-fuchsia-50/75 dark:bg-spesa-subtle/75 text-fuchsia-700/90 dark:text-fuchsia-200/85 border-fuchsia-200/80 dark:border-spesa-border-strong/80',
   },
   {
-    // 2: Teal (Mela Rossa / others)
+    // 2: Red (Mela Rossa)
     pillClass:
-      'bg-teal-100/80 dark:bg-teal-500/15 text-teal-800 dark:text-teal-200 border-teal-300/70 dark:border-teal-500/35',
+      'bg-red-200 dark:bg-red-600 text-red-950 dark:text-white border-red-400 dark:border-red-400/90',
+    badgeClass:
+      'bg-red-50 dark:bg-red-500/20 text-red-700 dark:text-red-200 border-red-200 dark:border-red-500/35',
+    cornerHighlightedClass:
+      'bg-red-500/15 dark:bg-red-400/20 text-red-800 dark:text-red-200 border-red-400/35 dark:border-red-400/30',
+    cornerMutedClass:
+      'bg-red-50/75 dark:bg-spesa-subtle/75 text-red-700/90 dark:text-red-200/85 border-red-200/80 dark:border-spesa-border-strong/80',
+  },
+  {
+    // 3: Teal (others)
+    pillClass:
+      'bg-teal-200 dark:bg-teal-600 text-teal-950 dark:text-white border-teal-400 dark:border-teal-400/90',
     badgeClass:
       'bg-teal-50 dark:bg-teal-500/20 text-teal-700 dark:text-teal-200 border-teal-200 dark:border-teal-500/35',
     cornerHighlightedClass:
@@ -46,20 +57,9 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
       'bg-teal-50/75 dark:bg-spesa-subtle/75 text-teal-700/90 dark:text-teal-200/85 border-teal-200/80 dark:border-spesa-border-strong/80',
   },
   {
-    // 3: Orange
-    pillClass:
-      'bg-orange-100/80 dark:bg-orange-500/15 text-orange-800 dark:text-orange-200 border-orange-300/70 dark:border-orange-500/35',
-    badgeClass:
-      'bg-orange-50 dark:bg-orange-500/20 text-orange-700 dark:text-orange-200 border-orange-200 dark:border-orange-500/35',
-    cornerHighlightedClass:
-      'bg-orange-500/15 dark:bg-orange-400/20 text-orange-800 dark:text-orange-200 border-orange-400/35 dark:border-orange-400/30',
-    cornerMutedClass:
-      'bg-orange-50/75 dark:bg-spesa-subtle/75 text-orange-700/90 dark:text-orange-200/85 border-orange-200/80 dark:border-spesa-border-strong/80',
-  },
-  {
     // 4: Violet
     pillClass:
-      'bg-violet-100/80 dark:bg-violet-500/15 text-violet-800 dark:text-violet-200 border-violet-300/70 dark:border-violet-500/35',
+      'bg-violet-200 dark:bg-violet-600 text-violet-950 dark:text-white border-violet-400 dark:border-violet-400/90',
     badgeClass:
       'bg-violet-50 dark:bg-violet-500/20 text-violet-700 dark:text-violet-200 border-violet-200 dark:border-violet-500/35',
     cornerHighlightedClass:
@@ -70,7 +70,7 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
   {
     // 5: Cyan
     pillClass:
-      'bg-cyan-100/80 dark:bg-cyan-500/15 text-cyan-800 dark:text-cyan-200 border-cyan-300/70 dark:border-cyan-500/35',
+      'bg-cyan-200 dark:bg-cyan-500 text-cyan-950 dark:text-stone-950 border-cyan-400 dark:border-cyan-300',
     badgeClass:
       'bg-cyan-50 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-200 border-cyan-200 dark:border-cyan-500/35',
     cornerHighlightedClass:
@@ -81,7 +81,7 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
   {
     // 6: Pink
     pillClass:
-      'bg-pink-100/80 dark:bg-pink-500/15 text-pink-800 dark:text-pink-200 border-pink-300/70 dark:border-pink-500/35',
+      'bg-pink-200 dark:bg-pink-600 text-pink-950 dark:text-white border-pink-400 dark:border-pink-400/90',
     badgeClass:
       'bg-pink-50 dark:bg-pink-500/20 text-pink-700 dark:text-pink-200 border-pink-200 dark:border-pink-500/35',
     cornerHighlightedClass:
@@ -137,6 +137,9 @@ export function resolveCustomStoreBrand(placeName?: string | null): CustomStoreB
   }
   if (normalized === 'ikea' || normalized.startsWith('ikea ')) {
     return 'ikea';
+  }
+  if (normalized === 'mela rossa' || normalized.startsWith('mela rossa ')) {
+    return 'melarossa';
   }
   return null;
 }
@@ -215,6 +218,54 @@ export function CustomStoreLogo({
           clipRule="evenodd"
           d="M36.8 10.2H42.1L45.4 20.9L45.8 21.8H40.6L40.4 20.9L39.9 19.6H37.3L36.8 20.9L36.6 21.8H34.0L34.4 20.9L36.8 10.2ZM38.7 13.6L37.8 17.0H39.5L38.7 13.6Z"
           fill="#0058A3"
+        />
+      </svg>
+    );
+  }
+
+  if (brand === 'melarossa') {
+    return (
+      <svg
+        viewBox="0 0 40 40"
+        className={`${className} shrink-0 select-none`}
+        aria-hidden="true"
+      >
+        <rect
+          x="1.2"
+          y="1.2"
+          width="37.6"
+          height="37.6"
+          rx="8.5"
+          fill="#FFF5F5"
+          stroke="#FECACA"
+          strokeWidth="1"
+        />
+        {/* Stem */}
+        <path
+          d="M20.2 12.2C20.2 9.4 21.3 7.6 22.8 6.8"
+          stroke="#78350F"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          fill="none"
+        />
+        {/* Leaf */}
+        <path
+          d="M20.5 10.6C21.8 7.6 25.4 6.5 28.4 7.7C27.2 10.7 23.7 11.9 20.5 10.6Z"
+          fill="#16A34A"
+        />
+        {/* Glossy red apple body */}
+        <path
+          d="M20 13.6C17.4 11.4 12.2 11.6 9.8 15.8C7.6 19.8 9.2 27.6 13.5 31.8C15.5 33.7 17.8 33.6 20 32.3C22.2 33.6 24.5 33.7 26.5 31.8C30.8 27.6 32.4 19.8 30.2 15.8C27.8 11.6 22.6 11.4 20 13.6Z"
+          fill="#DC2626"
+        />
+        {/* Subtle left highlight */}
+        <path
+          d="M13.3 16.5C11.9 18.2 11.8 21.3 12.6 23.7"
+          stroke="#FCA5A5"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          fill="none"
+          opacity="0.75"
         />
       </svg>
     );
