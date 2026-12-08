@@ -114,6 +114,31 @@ export function normalizeHexColor(raw: unknown, fallback: string): string {
   return fallback;
 }
 
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = normalizeHexColor(hex, '#23211e');
+  return [
+    parseInt(clean.slice(1, 3), 16),
+    parseInt(clean.slice(3, 5), 16),
+    parseInt(clean.slice(5, 7), 16),
+  ];
+}
+
+function mixHexColors(hexA: string, hexB: string, weightB: number): string {
+  const t = Math.max(0, Math.min(1, weightB));
+  const [r1, g1, b1] = parseHexRgb(hexA);
+  const [r2, g2, b2] = parseHexRgb(hexB);
+  const toHex = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+  return `#${toHex(r1 + (r2 - r1) * t)}${toHex(g1 + (g2 - g1) * t)}${toHex(b1 + (b2 - b1) * t)}`;
+}
+
+function relativeLuminance(hex: string): number {
+  const [r, g, b] = parseHexRgb(hex).map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 function sanitizeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_APP_SETTINGS };
   const obj = raw as Partial<AppSettings>;
@@ -253,8 +278,61 @@ export function applyThemeToDocument(
     root.style.colorScheme = 'light';
   }
   root.setAttribute('data-accent', accentPalette);
-  const activeBg = theme === 'dark' ? darkBgColor : lightBgColor;
+  const activeBg = normalizeHexColor(
+    theme === 'dark' ? darkBgColor : lightBgColor,
+    theme === 'dark' ? DEFAULT_DARK_BG_COLOR : DEFAULT_LIGHT_BG_COLOR
+  );
   root.style.setProperty('--surface-canvas', activeBg);
+
+  if (theme === 'dark') {
+    const lum = relativeLuminance(activeBg);
+    const surfaceBase = lum > 0.35 ? mixHexColors(activeBg, '#111113', 0.78) : activeBg;
+
+    root.style.setProperty('--surface-card-light', '#ffffff');
+    root.style.setProperty('--adaptive-slate-950', mixHexColors(surfaceBase, '#000000', 0.16));
+    root.style.setProperty('--adaptive-slate-900', mixHexColors(surfaceBase, '#ffffff', 0.08));
+    root.style.setProperty('--adaptive-slate-800', mixHexColors(surfaceBase, '#ffffff', 0.16));
+    root.style.setProperty('--adaptive-slate-700', mixHexColors(surfaceBase, '#ffffff', 0.26));
+    root.style.setProperty('--adaptive-slate-600', mixHexColors(surfaceBase, '#ffffff', 0.40));
+    root.style.setProperty('--adaptive-slate-500', mixHexColors(surfaceBase, '#d4d4d8', 0.64));
+    root.style.setProperty('--adaptive-slate-400', mixHexColors(surfaceBase, '#e4e4e7', 0.76));
+    root.style.setProperty('--adaptive-slate-300', mixHexColors(surfaceBase, '#f4f4f5', 0.85));
+    root.style.setProperty('--adaptive-slate-200', mixHexColors(surfaceBase, '#fafafa', 0.91));
+    root.style.setProperty('--adaptive-slate-100', mixHexColors(surfaceBase, '#ffffff', 0.95));
+    root.style.setProperty('--adaptive-slate-50', mixHexColors(surfaceBase, '#ffffff', 0.98));
+
+    root.style.setProperty('--adaptive-spesa-canvas', surfaceBase);
+    root.style.setProperty('--adaptive-spesa-card', mixHexColors(surfaceBase, '#ffffff', 0.095));
+    root.style.setProperty('--adaptive-spesa-subtle', mixHexColors(surfaceBase, '#ffffff', 0.145));
+    root.style.setProperty('--adaptive-spesa-control', mixHexColors(surfaceBase, '#ffffff', 0.205));
+    root.style.setProperty('--adaptive-spesa-strong', mixHexColors(surfaceBase, '#ffffff', 0.275));
+    root.style.setProperty('--adaptive-spesa-border', mixHexColors(surfaceBase, '#ffffff', 0.165));
+    root.style.setProperty(
+      '--adaptive-spesa-border-strong',
+      mixHexColors(surfaceBase, '#ffffff', 0.24)
+    );
+    root.style.setProperty(
+      '--adaptive-spesa-border-focus',
+      mixHexColors(surfaceBase, '#ffffff', 0.32)
+    );
+  } else {
+    const lum = relativeLuminance(activeBg);
+    const lightBase = lum < 0.45 ? mixHexColors(activeBg, '#ffffff', 0.86) : activeBg;
+
+    root.style.setProperty('--surface-card-light', mixHexColors(lightBase, '#ffffff', 0.8));
+    root.style.setProperty('--adaptive-slate-50', mixHexColors(lightBase, '#000000', 0.035));
+    root.style.setProperty('--adaptive-slate-100', mixHexColors(lightBase, '#000000', 0.075));
+    root.style.setProperty('--adaptive-slate-200', mixHexColors(lightBase, '#000000', 0.13));
+    root.style.setProperty('--adaptive-slate-300', mixHexColors(lightBase, '#000000', 0.22));
+    root.style.setProperty('--adaptive-slate-400', mixHexColors(lightBase, '#18181b', 0.48));
+    root.style.setProperty('--adaptive-slate-500', mixHexColors(lightBase, '#18181b', 0.62));
+    root.style.setProperty('--adaptive-slate-600', mixHexColors(lightBase, '#18181b', 0.74));
+    root.style.setProperty('--adaptive-slate-700', mixHexColors(lightBase, '#18181b', 0.84));
+    root.style.setProperty('--adaptive-slate-800', mixHexColors(lightBase, '#18181b', 0.90));
+    root.style.setProperty('--adaptive-slate-900', mixHexColors(lightBase, '#09090b', 0.94));
+    root.style.setProperty('--adaptive-slate-950', mixHexColors(lightBase, '#09090b', 0.97));
+  }
+
   if (document.body) {
     document.body.style.backgroundColor = activeBg;
   }

@@ -1093,22 +1093,26 @@ export function GroceryMobileView({
     isRecentAdded = false
   ): string {
     if (!isInList) {
-      return 'border border-slate-200/90 dark:border-spesa-border bg-slate-50/75 dark:bg-spesa-card/35 hover:border-sky-400/75 dark:hover:border-sky-500/50';
+      return 'border border-slate-200/95 dark:border-spesa-border-strong/85 bg-white dark:bg-spesa-card/95 shadow-[0_4px_12px_-3px_rgba(15,23,42,0.09),0_1px_3px_0_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.52),0_1px_3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.09)] hover:border-sky-400/75 dark:hover:border-sky-500/50';
     }
     if (bestStoreFilter === 'all') {
       return isRecentAdded
-        ? 'border-2 border-emerald-600 dark:border-emerald-300 bg-emerald-100/90 dark:bg-emerald-900/50 shadow-md shadow-emerald-500/25'
-        : 'border border-emerald-400/80 dark:border-emerald-400/50 bg-emerald-500/12 dark:bg-emerald-500/20';
+        ? 'border-2 border-emerald-600 dark:border-emerald-300 bg-emerald-100/95 dark:bg-emerald-900/60 shadow-[0_8px_20px_-4px_rgba(16,185,129,0.32),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_10px_24px_-4px_rgba(16,185,129,0.35),inset_0_1px_0_rgba(167,243,208,0.2)]'
+        : 'border border-emerald-400/80 dark:border-emerald-400/55 bg-gradient-to-b from-emerald-50/95 to-emerald-100/55 dark:from-emerald-900/45 dark:to-emerald-950/60 shadow-[0_5px_14px_-3px_rgba(16,185,129,0.16),0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.82)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(167,243,208,0.15)]';
     }
     const isBestHere = getBestSupermarkets(item).bestIds.includes(bestStoreFilter);
     if (isBestHere) {
-      return `${isRecentAdded ? 'border-2 shadow-md shadow-emerald-500/25' : 'border'} ${
-        storeMeta[bestStoreFilter].cardBorderActiveClass
-      } ${storeMeta[bestStoreFilter].cardTintActiveClass}`;
+      return `${
+        isRecentAdded
+          ? 'border-2 shadow-[0_8px_20px_-4px_rgba(16,185,129,0.28),inset_0_1px_0_rgba(255,255,255,0.65)]'
+          : 'border shadow-[0_5px_14px_-3px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.12)]'
+      } ${storeMeta[bestStoreFilter].cardBorderActiveClass} ${
+        storeMeta[bestStoreFilter].cardTintActiveClass
+      }`;
     }
     return isRecentAdded
-      ? 'border-2 border-emerald-500 dark:border-emerald-400 bg-emerald-50/90 dark:bg-emerald-950/45 shadow-md shadow-emerald-500/20'
-      : 'border border-slate-300/80 dark:border-spesa-border-strong/80 bg-white/75 dark:bg-spesa-card/55 opacity-60';
+      ? 'border-2 border-emerald-500 dark:border-emerald-400 bg-emerald-50/95 dark:bg-emerald-950/50 shadow-[0_8px_20px_-4px_rgba(16,185,129,0.26)]'
+      : 'border border-slate-200/90 dark:border-spesa-border bg-white/90 dark:bg-spesa-card/80 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.07)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.42)] opacity-70';
   }
 
   function getStoreToneClass(
@@ -1574,64 +1578,71 @@ export function GroceryMobileView({
             e.stopPropagation();
             closeMobileSearch();
           }}
-          className={`flex-1 min-h-0 w-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default transition-opacity duration-200 bg-stone-950/15 dark:bg-spesa-canvas/35 ${
+          className={`absolute inset-0 w-full h-full appearance-none border-0 p-0 m-0 touch-none select-none !cursor-default transition-opacity duration-200 bg-stone-950/22 dark:bg-black/48 backdrop-blur-[2.5px] ${
             isClosingSearch ? 'pointer-events-none opacity-0' : 'pointer-events-auto opacity-100'
           }`}
         />
       )}
 
-      <div
-        ref={searchSheetRef}
-        className={`touch-manipulation ${
-          searchOpen
-            ? `${
-                isClosingSearch ? 'pointer-events-none' : 'pointer-events-auto'
-              } w-full max-w-lg mx-auto overflow-hidden ${
-                layoutMode === 'grid' && smartSearch.hasQuery
-                  ? 'max-h-[min(320px,50%)] group-data-[kb=1]/portal:max-h-[min(256px,54%)]'
-                  : 'max-h-[min(275px,42%)] group-data-[kb=1]/portal:max-h-[min(220px,46%)]'
-              } min-h-0 flex flex-col bg-white/95 dark:bg-spesa-card/95 backdrop-blur-2xl backdrop-saturate-150 border-t sm:border-x border-slate-200/80 dark:border-white/[0.12] rounded-t-3xl shadow-[0_-14px_36px_-8px_rgba(15,23,42,0.2)] dark:shadow-[0_-14px_36px_-8px_rgba(0,0,0,0.85)] ${
-                !isDragging && !isClosingSearch && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
-              }`
-            : 'pointer-events-none px-4 pt-1 pb-[max(0.85rem,env(safe-area-inset-bottom))]'
-        }`}
-        style={{
-          transform: searchOpen
-            ? dragOffsetY > 0
-              ? `translate3d(0, ${dragOffsetY}px, 0)`
-              : 'translate3d(0, 0, 0)'
-            : undefined,
-          transition: isDragging ? 'none' : 'transform 210ms cubic-bezier(0.32, 0.72, 0, 1)',
-        }}
-      >
-        {/* Compact Floating Smart Search Sheet Above Input when Open (Background "Da comprare" Stays Visible Above) */}
-        {searchOpen && (
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            {/* Ultra-Compact Swipe-Down Pill + Feedback */}
-            <div
-              onTouchStart={(e) => handleSwipeStart(e, false)}
-              onTouchMove={(e) => handleSwipeMove(e, false)}
-              onTouchEnd={handleSwipeEnd}
-              className="pt-2 pb-1.5 px-3 select-none touch-none shrink-0"
-            >
-              <div className="w-8 h-1 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto" />
-              {sheetNotice && (
-                <div className="mt-1.5 flex items-center justify-center gap-1 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300 min-w-0">
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{sheetNotice}</span>
-                </div>
-              )}
-            </div>
-
-            {/* Scrollable Smart Matches Only When Typing */}
-            {smartSearch.hasQuery && (
+      {(() => {
+        const hasSearchSheetPanel = smartSearch.hasQuery || Boolean(sheetNotice);
+        return (
+          <div
+            ref={searchSheetRef}
+            className={`relative z-10 touch-manipulation ${
+              searchOpen
+                ? `${
+                    isClosingSearch ? 'pointer-events-none' : 'pointer-events-auto'
+                  } w-full max-w-lg mx-auto px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:pb-2 ${
+                    hasSearchSheetPanel
+                      ? layoutMode === 'grid' && smartSearch.hasQuery
+                        ? 'max-h-[min(410px,64%)] group-data-[kb=1]/portal:max-h-[min(320px,68%)]'
+                        : 'max-h-[min(365px,58%)] group-data-[kb=1]/portal:max-h-[min(295px,62%)]'
+                      : ''
+                  } min-h-0 flex flex-col justify-end`
+                : 'pointer-events-none px-4 pt-5 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-stone-950/[0.08] via-stone-950/[0.025] to-transparent dark:from-black/45 dark:via-black/14 dark:to-transparent'
+            }`}
+            style={{
+              transform: searchOpen
+                ? dragOffsetY > 0
+                  ? `translate3d(0, ${dragOffsetY}px, 0)`
+                  : 'translate3d(0, 0, 0)'
+                : undefined,
+              transition: isDragging ? 'none' : 'transform 210ms cubic-bezier(0.32, 0.72, 0, 1)',
+            }}
+          >
+            {/* Floating Frosted Glass Results Card (only rendered when typing or showing notice) */}
+            {searchOpen && hasSearchSheetPanel && (
               <div
-                ref={resultsScrollRef}
-                onTouchStart={(e) => handleSwipeStart(e, true)}
-                onTouchMove={(e) => handleSwipeMove(e, true)}
-                onTouchEnd={handleSwipeEnd}
-                className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-1.5 space-y-1.5"
+                className={`mb-2.5 flex-1 min-h-0 flex flex-col overflow-hidden rounded-3xl bg-white/90 dark:bg-spesa-card/90 backdrop-blur-2xl backdrop-saturate-[185%] border border-white/95 dark:border-white/[0.18] ring-1 ring-slate-900/[0.06] dark:ring-black/35 shadow-[0_14px_40px_-8px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_18px_44px_-8px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.14)] ${
+                  !isDragging && !isClosingSearch && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
+                }`}
               >
+                {/* Swipe-Down Pill + Feedback */}
+                <div
+                  onTouchStart={(e) => handleSwipeStart(e, false)}
+                  onTouchMove={(e) => handleSwipeMove(e, false)}
+                  onTouchEnd={handleSwipeEnd}
+                  className="pt-2 pb-1.5 px-3 select-none touch-none shrink-0"
+                >
+                  <div className="w-8 h-1 rounded-full bg-slate-300/90 dark:bg-white/25 mx-auto" />
+                  {sheetNotice && (
+                    <div className="mt-1.5 flex items-center justify-center gap-1 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300 min-w-0">
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{sheetNotice}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Scrollable Smart Matches Only When Typing */}
+                {smartSearch.hasQuery && (
+                  <div
+                    ref={resultsScrollRef}
+                    onTouchStart={(e) => handleSwipeStart(e, true)}
+                    onTouchMove={(e) => handleSwipeMove(e, true)}
+                    onTouchEnd={handleSwipeEnd}
+                    className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-1.5 pb-2.5 space-y-1.5"
+                  >
                 {layoutMode === 'grid' ? (
                   (smartSearch.unifiedGridEntries.length > 0 || smartSearch.customNewName) ? (
                     <div className="grid grid-cols-2 min-[380px]:grid-cols-3 gap-2.5">
@@ -1655,7 +1666,7 @@ export function GroceryMobileView({
                                 showSheetNotice(`${item.name} tolto dalla lista`);
                                 keepSearchKeyboardFocus();
                               }}
-                              className={`relative overflow-hidden min-h-[116px] px-2 pt-3.5 pb-2.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border-[1.5px] border-dashed border-emerald-500/75 dark:border-emerald-400/60 flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(searchKey)}`}
+                              className={`relative overflow-hidden min-h-[116px] px-2 pt-3.5 pb-2.5 rounded-2xl bg-gradient-to-b from-emerald-50/95 to-emerald-100/55 dark:from-emerald-900/45 dark:to-emerald-950/60 border-[1.5px] border-dashed border-emerald-500/75 dark:border-emerald-400/60 shadow-[0_3px_10px_-3px_rgba(16,185,129,0.16),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(167,243,208,0.14)] flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(searchKey)}`}
                             >
                               {renderHoldProgressBar(searchKey)}
                               <GroceryProductArt
@@ -1704,8 +1715,8 @@ export function GroceryMobileView({
                               key={entry.key}
                               className={`relative overflow-hidden min-h-[116px] rounded-2xl border transition-all ${
                                 product.inShoppingList
-                                  ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/40'
-                                  : 'bg-white dark:bg-spesa-card/65 border-slate-200 dark:border-spesa-border-strong/90'
+                                  ? 'bg-gradient-to-b from-emerald-50/95 to-emerald-100/55 dark:from-emerald-900/45 dark:to-emerald-950/60 border-emerald-400/80 dark:border-emerald-500/45 shadow-[0_3px_10px_-3px_rgba(16,185,129,0.16),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(167,243,208,0.14)]'
+                                  : 'bg-white dark:bg-spesa-subtle/85 border-slate-200/95 dark:border-spesa-border-strong/90 shadow-[0_3px_10px_-3px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)]'
                               } ${getHapticCardClass(searchKey)}`}
                             >
                               {renderHoldProgressBar(searchKey)}
@@ -1840,7 +1851,7 @@ export function GroceryMobileView({
                               }
                               keepSearchKeyboardFocus();
                             }}
-                            className={`relative overflow-hidden min-h-[116px] px-2 pt-3.5 pb-2.5 rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-subtle/65 flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(sugKey)}`}
+                            className={`relative overflow-hidden min-h-[116px] px-2 pt-3.5 pb-2.5 rounded-2xl border border-slate-200/95 dark:border-spesa-border-strong/85 bg-white dark:bg-spesa-subtle/80 shadow-[0_3px_10px_-3px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_4px_12px_-3px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.96] transition-transform select-none [-webkit-touch-callout:none] ${getHapticCardClass(sugKey)}`}
                           >
                             {renderHoldProgressBar(sugKey)}
                             <Sparkles
@@ -2004,8 +2015,8 @@ export function GroceryMobileView({
                         hasCornerTag ? 'pt-6 pb-2' : 'py-2'
                       } rounded-2xl border flex items-center gap-2.5 transition-all ${
                         product.inShoppingList
-                          ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/40'
-                          : 'bg-slate-50/80 dark:bg-spesa-card/45 border-slate-200 dark:border-spesa-border'
+                          ? 'bg-emerald-50/95 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-500/45 shadow-xs'
+                          : 'bg-white dark:bg-spesa-subtle/75 border-slate-200/95 dark:border-spesa-border-strong/80 shadow-xs'
                       } ${getHapticCardClass(searchKey)}`}
                     >
                       {renderHoldProgressBar(searchKey)}
@@ -2196,8 +2207,8 @@ export function GroceryMobileView({
                               hasCornerTag ? 'pt-6 pb-2' : 'py-2'
                             } rounded-2xl border flex items-center gap-2.5 transition-all ${
                               product.inShoppingList
-                                ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-emerald-500/40'
-                                : 'bg-slate-50/80 dark:bg-spesa-card/45 border-slate-200 dark:border-spesa-border'
+                                ? 'bg-emerald-50/95 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-500/45 shadow-xs'
+                                : 'bg-white dark:bg-spesa-subtle/75 border-slate-200/95 dark:border-spesa-border-strong/80 shadow-xs'
                             } ${getHapticCardClass(searchKey)}`}
                           >
                             {renderHoldProgressBar(searchKey)}
@@ -2345,7 +2356,7 @@ export function GroceryMobileView({
           </div>
         )}
 
-        {/* Always-Mounted Search Input Bar (Floating Glass Capsule when idle, Docked Slim Above Keyboard when open) */}
+        {/* Always-Mounted Modern Liquid Glass Search Capsule */}
         <div
           ref={idleSearchFormRef}
           role="search"
@@ -2359,18 +2370,22 @@ export function GroceryMobileView({
           onTouchEnd={() => {
             if (searchOpen) handleSwipeEnd();
           }}
-          className={`relative z-10 pointer-events-auto ${
+          className={`relative z-10 pointer-events-auto shrink-0 rounded-full backdrop-blur-2xl backdrop-saturate-[190%] transition-all pl-2.5 pr-2 py-1.5 ${
             searchOpen
-              ? 'mx-3 mt-0.5 mb-[max(0.5rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:mb-1.5 rounded-full bg-slate-100/90 dark:bg-spesa-subtle/90 backdrop-blur-xl border border-slate-200/90 dark:border-white/[0.14] focus-within:border-emerald-500/65 dark:focus-within:border-emerald-400/65 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.1)] pl-3.5 pr-1.5 py-1 transition-colors'
-              : 'max-w-lg mx-auto rounded-full bg-white/75 dark:bg-stone-900/72 backdrop-blur-2xl backdrop-saturate-150 border border-white/85 dark:border-white/[0.14] ring-1 ring-slate-900/[0.06] dark:ring-white/[0.06] shadow-[0_12px_32px_-6px_rgba(15,23,42,0.18),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_34px_-6px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.08)] pl-4 pr-2 py-1 cursor-text touch-manipulation active:scale-[0.985] transition-transform'
+              ? 'w-full bg-gradient-to-b from-white/92 via-white/82 to-white/78 dark:from-spesa-strong/82 dark:via-spesa-subtle/78 dark:to-spesa-card/88 border border-white dark:border-white/[0.26] ring-2 ring-emerald-500/35 dark:ring-emerald-400/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.26),0_4px_14px_-2px_rgba(16,185,129,0.16),inset_0_1.5px_0_rgba(255,255,255,0.98)] dark:shadow-[0_18px_40px_-6px_rgba(0,0,0,0.82),0_4px_14px_-2px_rgba(16,185,129,0.18),inset_0_1.5px_0_rgba(255,255,255,0.22)]'
+              : 'max-w-lg mx-auto bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] cursor-text touch-manipulation active:scale-[0.985]'
           }`}
         >
           <div className="flex items-center gap-2.5">
             <span
-              className="shrink-0 inline-flex items-center justify-center text-slate-500 dark:text-stone-300 transition-colors"
+              className={`w-8 h-8 rounded-full shrink-0 inline-flex items-center justify-center border transition-colors ${
+                searchOpen
+                  ? 'bg-emerald-500/18 dark:bg-emerald-400/22 border-emerald-500/30 dark:border-emerald-300/30 text-emerald-700 dark:text-emerald-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]'
+                  : 'bg-brand-500/14 dark:bg-brand-400/20 border-brand-500/25 dark:border-brand-300/25 text-brand-700 dark:text-brand-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]'
+              }`}
               aria-hidden="true"
             >
-              <Search className="w-[18px] h-[18px]" strokeWidth={2.2} />
+              <Search className="w-[16px] h-[16px]" strokeWidth={2.3} />
             </span>
             <input
               ref={searchInputRef}
@@ -2393,7 +2408,7 @@ export function GroceryMobileView({
                 setMobileQuery(e.target.value);
               }}
               placeholder="Cerca o aggiungi prodotto..."
-              className="flex-1 min-w-0 min-h-[42px] bg-transparent text-[15.5px] text-slate-900 dark:text-stone-100 placeholder:text-slate-500/90 dark:placeholder:text-stone-300/80 font-medium focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+              className="flex-1 min-w-0 min-h-[38px] bg-transparent text-[15.5px] text-slate-900 dark:text-stone-50 placeholder:text-slate-600/85 dark:placeholder:text-stone-200/80 font-medium focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
             />
             {mobileQuery && (
               <button
@@ -2408,7 +2423,7 @@ export function GroceryMobileView({
                   }
                   searchInputRef.current?.focus({ preventScroll: true });
                 }}
-                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 rounded-full shrink-0"
+                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-stone-300 dark:hover:text-white rounded-full shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2420,14 +2435,16 @@ export function GroceryMobileView({
                   e.stopPropagation();
                   closeMobileSearch();
                 }}
-                className="min-h-[38px] px-3.5 rounded-full bg-white/85 dark:bg-white/[0.1] border border-slate-200/80 dark:border-white/[0.1] text-[13px] font-semibold text-slate-700 dark:text-stone-200 hover:text-slate-900 dark:hover:text-white shrink-0"
+                className="min-h-[36px] px-3.5 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.14] border border-slate-300/60 dark:border-white/[0.16] text-[13px] font-semibold text-slate-800 dark:text-stone-100 hover:text-slate-950 dark:hover:text-white shrink-0 active:scale-95 transition-transform"
               >
                 Chiudi
               </button>
             )}
           </div>
         </div>
-      </div>
+          </div>
+        );
+      })()}
     </div>
   );
 
@@ -4508,8 +4525,8 @@ export function GroceryMobileView({
                           readOnly ? 'cursor-default' : 'active:scale-[0.96] cursor-pointer'
                         } ${
                           isRecentBgAdded
-                            ? 'border-2 border-emerald-600 dark:border-emerald-300 bg-emerald-100/95 dark:bg-emerald-900/55 shadow-md shadow-emerald-500/25 animate-haptic-pop'
-                            : 'border-[1.5px] border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30'
+                            ? 'border-2 border-emerald-600 dark:border-emerald-300 bg-emerald-100/95 dark:bg-emerald-900/60 shadow-[0_8px_20px_-4px_rgba(16,185,129,0.32),inset_0_1px_0_rgba(255,255,255,0.6)] animate-haptic-pop'
+                            : 'border-[1.5px] border-emerald-500/85 dark:border-emerald-400/70 bg-gradient-to-b from-emerald-50/95 to-emerald-100/55 dark:from-emerald-900/45 dark:to-emerald-950/60 shadow-[0_5px_14px_-3px_rgba(16,185,129,0.16),0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.82)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(167,243,208,0.15)]'
                         } ${getHapticCardClass(cardKey)}`}
                       >
                         {renderHoldProgressBar(cardKey)}
@@ -4574,8 +4591,8 @@ export function GroceryMobileView({
                         data-tobuy-name={toBuyNameKey}
                         className={`relative overflow-hidden min-h-[64px] rounded-2xl border-dashed px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 transition-all duration-300 ${
                           isRecentBgAdded
-                            ? 'border-2 border-emerald-600 dark:border-emerald-300 bg-emerald-100/95 dark:bg-emerald-900/55 shadow-md shadow-emerald-500/25 animate-haptic-pop'
-                            : 'border-[1.5px] border-emerald-500/85 dark:border-emerald-400/70 bg-emerald-50/70 dark:bg-emerald-950/30'
+                            ? 'border-2 border-emerald-600 dark:border-emerald-300 bg-emerald-100/95 dark:bg-emerald-900/60 shadow-[0_8px_20px_-4px_rgba(16,185,129,0.32),inset_0_1px_0_rgba(255,255,255,0.6)] animate-haptic-pop'
+                            : 'border-[1.5px] border-emerald-500/85 dark:border-emerald-400/70 bg-gradient-to-b from-emerald-50/95 to-emerald-100/55 dark:from-emerald-900/45 dark:to-emerald-950/60 shadow-[0_5px_14px_-3px_rgba(16,185,129,0.16),inset_0_1px_0_rgba(255,255,255,0.8)] dark:shadow-[0_6px_16px_-4px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(167,243,208,0.14)]'
                         } ${getHapticCardClass(rowKey)}`}
                       >
                         {renderHoldProgressBar(rowKey)}

@@ -92,6 +92,10 @@ import {
 } from '../utils/grocerySmartSearch';
 import { triggerHaptic } from '../utils/haptics';
 import {
+  attachOverlayVisualViewportSync,
+  scheduleKeyboardScrollIntoView,
+} from '../utils/mobileKeyboardScroll';
+import {
   EnableSpesaPushResult,
   formatSpesaEventSummary,
   getOrCreateSpesaDeviceId,
@@ -471,7 +475,8 @@ const SUPERMARKET_META: Record<
       'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/35',
     cardBorderActiveClass:
       'border-amber-500 dark:border-amber-400 ring-2 ring-amber-500/25 dark:ring-amber-400/25',
-    cardTintActiveClass: 'bg-amber-50/70 dark:bg-amber-950/30',
+    cardTintActiveClass:
+      'bg-gradient-to-b from-amber-50/95 to-amber-100/60 dark:from-amber-900/40 dark:to-amber-950/55',
     bannerAccentClass:
       'border-amber-300 dark:border-amber-500/45 bg-amber-50/60 dark:bg-amber-950/20',
   },
@@ -482,7 +487,8 @@ const SUPERMARKET_META: Record<
       'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/35',
     cardBorderActiveClass:
       'border-sky-500 dark:border-sky-400 ring-2 ring-sky-500/25 dark:ring-sky-400/25',
-    cardTintActiveClass: 'bg-sky-50/70 dark:bg-sky-950/30',
+    cardTintActiveClass:
+      'bg-gradient-to-b from-sky-50/95 to-sky-100/60 dark:from-sky-900/40 dark:to-sky-950/55',
     bannerAccentClass:
       'border-sky-300 dark:border-sky-500/45 bg-sky-50/60 dark:bg-sky-950/20',
   },
@@ -493,7 +499,8 @@ const SUPERMARKET_META: Record<
       'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/35',
     cardBorderActiveClass:
       'border-rose-500 dark:border-rose-400 ring-2 ring-rose-500/25 dark:ring-rose-400/25',
-    cardTintActiveClass: 'bg-rose-50/70 dark:bg-rose-950/30',
+    cardTintActiveClass:
+      'bg-gradient-to-b from-rose-50/95 to-rose-100/60 dark:from-rose-900/40 dark:to-rose-950/55',
     bannerAccentClass:
       'border-rose-300 dark:border-rose-500/45 bg-rose-50/60 dark:bg-rose-950/20',
   },
@@ -814,7 +821,7 @@ export function GroceryView({
   const [excludeNonFoodInList, setExcludeNonFoodInList] = useState(false);
   const [bestStoreFilter, setBestStoreFilter] = useState<'all' | SupermarketId>('all');
   const [priceFilter, setPriceFilter] = useState<GroceryPriceFilterMode>('all');
-  const [formFocusTarget, setFormFocusTarget] = useState<'notes' | 'price' | 'place'>('notes');
+  const [formFocusTarget, setFormFocusTarget] = useState<'none' | 'notes' | 'price' | 'place'>('none');
 
   type SortKey = 'name' | 'category' | 'ins' | 'md' | 'conad' | 'saving';
   const [sort, setSort] = useState<SortState<SortKey>>(() => {
@@ -1103,6 +1110,8 @@ export function GroceryView({
   const [formDragOffsetY, setFormDragOffsetY] = useState(0);
   const [formIsDragging, setFormIsDragging] = useState(false);
   const [formPlayEnterAnim, setFormPlayEnterAnim] = useState(false);
+  const formBackdropRef = useRef<HTMLDivElement | null>(null);
+  const formSheetRef = useRef<HTMLFormElement | null>(null);
   const formBodyRef = useRef<HTMLDivElement | null>(null);
   const formTouchStartYRef = useRef<number | null>(null);
   const formTouchStartTimeRef = useRef<number>(0);
@@ -1761,6 +1770,7 @@ export function GroceryView({
     setNewStoreName('');
     pendingCustomStoreFocusRef.current = null;
     pendingSupermarketFocusRef.current = null;
+    setFormFocusTarget('none');
     setNotes('');
     setPhotoDataUrl(undefined);
     setPhotoLoading(false);
@@ -1781,6 +1791,17 @@ export function GroceryView({
   }
 
   useEffect(() => {
+    if (!showForm || readOnly) return;
+    const backdropEl = formBackdropRef.current;
+    const sheetEl = formSheetRef.current;
+    if (!backdropEl || !sheetEl) return;
+    return attachOverlayVisualViewportSync(backdropEl, sheetEl, {
+      mobileBreakpoint: 'sm',
+      expandWhenKeyboardOpen: true,
+    });
+  }, [showForm, readOnly]);
+
+  useEffect(() => {
     const targetPlace = pendingCustomStoreFocusRef.current;
     if (!targetPlace) return;
     const el = customStoreInputRefs.current[targetPlace.toLowerCase()];
@@ -1789,7 +1810,7 @@ export function GroceryView({
     try {
       el.focus({ preventScroll: true });
       el.select();
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      scheduleKeyboardScrollIntoView(el);
     } catch {
       // ignore
     }
@@ -1809,14 +1830,14 @@ export function GroceryView({
     try {
       el.focus({ preventScroll: true });
       el.select();
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      scheduleKeyboardScrollIntoView(el);
     } catch {
       // ignore
     }
   }, [visibleNonFoodSupermarkets]);
 
   useEffect(() => {
-    if (!showForm || readOnly) return;
+    if (!showForm || readOnly || formFocusTarget === 'none') return;
     if (!editingId && formFocusTarget !== 'place' && formFocusTarget !== 'price') return;
     const focusTargetField = () => {
       if (formFocusTarget === 'place' || (formFocusTarget === 'price' && nonFood)) {
@@ -1851,7 +1872,7 @@ export function GroceryView({
             if (chosenRow.selectOnFocus) {
               chosenRow.el.select();
             }
-            chosenRow.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            scheduleKeyboardScrollIntoView(chosenRow.el);
           } catch {
             // ignore
           }
@@ -1877,7 +1898,7 @@ export function GroceryView({
         if (targetRef) {
           try {
             targetRef.focus({ preventScroll: true });
-            targetRef.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            scheduleKeyboardScrollIntoView(targetRef);
           } catch {
             // ignore
           }
@@ -1891,7 +1912,7 @@ export function GroceryView({
         el.focus({ preventScroll: true });
         const len = el.value.length;
         el.setSelectionRange(len, len);
-        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        scheduleKeyboardScrollIntoView(el);
       } catch {
         // ignore
       }
@@ -1903,7 +1924,7 @@ export function GroceryView({
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(timerId);
     };
-    // Focus only when opening edit modal for an item
+    // Focus only when explicitly requested
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showForm, editingId, readOnly, formFocusTarget]);
 
@@ -2122,7 +2143,7 @@ export function GroceryView({
 
   function openNewForm() {
     resetForm();
-    setFormFocusTarget('notes');
+    setFormFocusTarget('none');
     setFormPlayEnterAnim(true);
     setShowForm(true);
   }
@@ -2181,7 +2202,7 @@ export function GroceryView({
     setShowForm(true);
   }
 
-  function openEditForm(item: GroceryProduct, options?: { focusMissingPrice?: boolean }) {
+  function openEditForm(item: GroceryProduct, _options?: { focusMissingPrice?: boolean }) {
     const normalizedCat = normalizeGroceryCategory(item.category);
     const hasSupermarketPrices =
       item.priceIns !== null || item.priceMd !== null || item.priceConad !== null;
@@ -2338,8 +2359,6 @@ export function GroceryView({
     setNewStoreName('');
     pendingCustomStoreFocusRef.current = null;
     pendingSupermarketFocusRef.current = null;
-    const hasAnySavedNonFoodStore =
-      sortedLoadedCustomRows.length > 0 || initialVisibleNonFoodSupermarkets.length > 0;
     setNotes(item.notes || '');
     setPhotoDataUrl(item.photoDataUrl);
     setPhotoLoading(false);
@@ -2347,11 +2366,7 @@ export function GroceryView({
     if (photoInputRef.current) {
       photoInputRef.current.value = '';
     }
-    if (defaultNonFood) {
-      setFormFocusTarget(hasAnySavedNonFoodStore ? 'price' : 'notes');
-    } else {
-      setFormFocusTarget(options?.focusMissingPrice ? 'price' : 'notes');
-    }
+    setFormFocusTarget('none');
     setFormPlayEnterAnim(true);
     setShowForm(true);
   }
@@ -2397,9 +2412,10 @@ export function GroceryView({
       if (nonFood && !visibleNonFoodSupermarkets.includes(sid)) {
         pendingSupermarketFocusRef.current = sid;
         setVisibleNonFoodSupermarkets((prev) => sortSupermarketIds([...prev, sid]));
-      } else {
-        ref.current?.focus();
-        ref.current?.select();
+      } else if (ref.current) {
+        ref.current.focus({ preventScroll: true });
+        ref.current.select();
+        scheduleKeyboardScrollIntoView(ref.current);
       }
     };
 
@@ -2422,8 +2438,11 @@ export function GroceryView({
       setAddingStoreOpen(false);
       setNewStoreName('');
       const existingEl = customStoreInputRefs.current[existing.place.toLowerCase()];
-      existingEl?.focus();
-      existingEl?.select();
+      if (existingEl) {
+        existingEl.focus({ preventScroll: true });
+        existingEl.select();
+        scheduleKeyboardScrollIntoView(existingEl);
+      }
       return;
     }
 
@@ -7271,6 +7290,7 @@ export function GroceryView({
 
         const formModalNode = (
         <div
+          ref={formBackdropRef}
           onPointerDown={(e) => {
             formBackdropPressRef.current = e.target === e.currentTarget;
           }}
@@ -7288,6 +7308,7 @@ export function GroceryView({
           className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 safe-sheet-backdrop animate-sheet-backdrop-in"
         >
           <form
+            ref={formSheetRef}
             onSubmit={handleSubmit}
             onAnimationEnd={(e) => {
               if (e.target === e.currentTarget) {
@@ -7388,7 +7409,7 @@ export function GroceryView({
               onTouchMove={(e) => handleFormSwipeMove(e, true)}
               onTouchEnd={handleFormSwipeEnd}
               onTouchCancel={handleFormSwipeEnd}
-              className="p-3 sm:p-4 overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y"
+              className="flex-1 min-h-0 p-3 sm:p-4 pb-5 overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y"
             >
               {!editingId && promotingQuickId && (
                 <div className="rounded-xl border border-sky-200 dark:border-sky-500/35 bg-sky-50/90 dark:bg-sky-950/35 px-3 py-1.5 text-[11px] leading-snug text-sky-900 dark:text-sky-100">
@@ -7623,7 +7644,6 @@ export function GroceryView({
                       <input
                         ref={notesInputRef}
                         type="text"
-                        autoFocus={Boolean(editingId) && formFocusTarget === 'notes'}
                         maxLength={240}
                         placeholder=""
                         aria-label="Note"
@@ -8377,7 +8397,11 @@ export function GroceryView({
                                     triggerHaptic('selection');
                                     setAddingStoreOpen(true);
                                     window.requestAnimationFrame(() => {
-                                      newStoreInputRef.current?.focus({ preventScroll: true });
+                                      const input = newStoreInputRef.current;
+                                      if (input) {
+                                        input.focus({ preventScroll: true });
+                                        scheduleKeyboardScrollIntoView(input);
+                                      }
                                     });
                                   }}
                                   className="group w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-white/90 dark:bg-spesa-card/85 hover:bg-white dark:hover:bg-spesa-card hover:border-slate-300 dark:hover:border-spesa-border-strong shadow-[0_1px_2px_rgba(15,23,42,0.04)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-stone-200 hover:text-slate-950 dark:hover:text-white transition-all duration-150 active:scale-[0.985]"

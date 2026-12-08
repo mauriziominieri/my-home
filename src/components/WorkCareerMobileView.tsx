@@ -246,11 +246,11 @@ const barTooltipCursor = {
 };
 
 const tooltipContentStyle: React.CSSProperties = {
-  backgroundColor: 'rgba(15, 23, 42, 0.96)',
-  border: '1px solid rgba(51, 65, 85, 0.9)',
+  backgroundColor: 'var(--chart-tooltip-bg)',
+  border: '1px solid var(--chart-tooltip-border)',
   borderRadius: '10px',
   fontSize: '12px',
-  color: '#f8fafc',
+  color: 'var(--chart-tooltip-text)',
 };
 
 function formatEur(val: number | null | undefined, decimals = 0): string {

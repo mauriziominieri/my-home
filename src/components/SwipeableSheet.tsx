@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { triggerHaptic } from '../utils/haptics';
+import { attachOverlayVisualViewportSync } from '../utils/mobileKeyboardScroll';
 
 export type SwipeMobileBreakpoint = 'sm' | 'md' | 'always';
 
@@ -282,13 +283,6 @@ export const SwipeableSheet: React.FC<SwipeableSheetProps> = ({
     disabledRef.current = disabled;
   }, [disabled]);
 
-  const isMobileSheetWidth = () => {
-    if (typeof window === 'undefined') return false;
-    if (mobileBreakpoint === 'sm') return window.innerWidth < 640;
-    if (mobileBreakpoint === 'md') return window.innerWidth < 768;
-    return true;
-  };
-
   useEffect(() => {
     const sheetEl = sheetRef.current;
     const backdropEl = backdropRef.current;
@@ -307,56 +301,10 @@ export const SwipeableSheet: React.FC<SwipeableSheetProps> = ({
     const sheetEl = sheetRef.current;
     if (!backdropEl || !sheetEl || typeof window === 'undefined') return;
 
-    let rafId: number | null = null;
-    const syncVisualViewport = () => {
-      rafId = null;
-      const vv = window.visualViewport;
-      if (!isMobileSheetWidth()) {
-        backdropEl.style.top = '';
-        backdropEl.style.height = '';
-        backdropEl.style.bottom = '';
-        sheetEl.style.maxHeight = '';
-        return;
-      }
-
-      if (vv) {
-        const vvTop = Math.max(0, Math.round(vv.offsetTop));
-        const vvHeight = Math.max(240, Math.round(vv.height));
-        backdropEl.style.top = `${vvTop}px`;
-        backdropEl.style.height = `${vvHeight}px`;
-        backdropEl.style.bottom = 'auto';
-        sheetEl.style.maxHeight = `${Math.max(220, Math.round(vvHeight * 0.94))}px`;
-      } else {
-        backdropEl.style.top = '';
-        backdropEl.style.height = '';
-        backdropEl.style.bottom = '';
-        sheetEl.style.maxHeight = '';
-      }
-    };
-
-    const scheduleSync = () => {
-      if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(syncVisualViewport);
-    };
-
-    syncVisualViewport();
-    const vv = window.visualViewport;
-    vv?.addEventListener('resize', scheduleSync);
-    vv?.addEventListener('scroll', scheduleSync);
-    window.addEventListener('resize', scheduleSync);
-
-    return () => {
-      if (rafId !== null) {
-        window.cancelAnimationFrame(rafId);
-      }
-      vv?.removeEventListener('resize', scheduleSync);
-      vv?.removeEventListener('scroll', scheduleSync);
-      window.removeEventListener('resize', scheduleSync);
-      backdropEl.style.top = '';
-      backdropEl.style.height = '';
-      backdropEl.style.bottom = '';
-      sheetEl.style.maxHeight = '';
-    };
+    return attachOverlayVisualViewportSync(backdropEl, sheetEl, {
+      mobileBreakpoint,
+      expandWhenKeyboardOpen: true,
+    });
   }, [mobileBreakpoint]);
 
   const handleBackdropClick = () => {

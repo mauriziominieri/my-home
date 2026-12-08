@@ -17,15 +17,27 @@
   --color-brand-900: var(--brand-900);
   --color-brand-950: var(--brand-950);
 
-  /* Grigio caldo dedicato alla pagina Spesa */
-  --color-spesa-canvas: #23211e;
-  --color-spesa-card: #2d2a26;
-  --color-spesa-subtle: #36322d;
-  --color-spesa-control: #46413b;
-  --color-spesa-strong: #575049;
-  --color-spesa-border: #3d3832;
-  --color-spesa-border-strong: #4d4740;
-  --color-spesa-border-focus: #605950;
+  --color-slate-50: var(--adaptive-slate-50);
+  --color-slate-100: var(--adaptive-slate-100);
+  --color-slate-200: var(--adaptive-slate-200);
+  --color-slate-300: var(--adaptive-slate-300);
+  --color-slate-400: var(--adaptive-slate-400);
+  --color-slate-500: var(--adaptive-slate-500);
+  --color-slate-600: var(--adaptive-slate-600);
+  --color-slate-700: var(--adaptive-slate-700);
+  --color-slate-800: var(--adaptive-slate-800);
+  --color-slate-900: var(--adaptive-slate-900);
+  --color-slate-950: var(--adaptive-slate-950);
+
+  /* Superfici adattive dedicate alla pagina Spesa */
+  --color-spesa-canvas: var(--adaptive-spesa-canvas);
+  --color-spesa-card: var(--adaptive-spesa-card);
+  --color-spesa-subtle: var(--adaptive-spesa-subtle);
+  --color-spesa-control: var(--adaptive-spesa-control);
+  --color-spesa-strong: var(--adaptive-spesa-strong);
+  --color-spesa-border: var(--adaptive-spesa-border);
+  --color-spesa-border-strong: var(--adaptive-spesa-border-strong);
+  --color-spesa-border-focus: var(--adaptive-spesa-border-focus);
 }
 
 :root,
@@ -101,20 +113,86 @@
 
 :root {
   --surface-canvas: #f5f5f4;
-  --chart-grid: #e2e8f0;
-  --chart-tick: #64748b;
-  --chart-tooltip-bg: #ffffff;
-  --chart-tooltip-border: #cbd5e1;
-  --chart-tooltip-text: #0f172a;
+  --surface-card-light: #fcfcfb;
+  --adaptive-slate-50: #ececeb;
+  --adaptive-slate-100: #e3e3e2;
+  --adaptive-slate-200: #d5d5d4;
+  --adaptive-slate-300: #bfbfbe;
+  --adaptive-slate-400: #8b8b8d;
+  --adaptive-slate-500: #6c6c6e;
+  --adaptive-slate-600: #525254;
+  --adaptive-slate-700: #3b3b3d;
+  --adaptive-slate-800: #2e2e30;
+  --adaptive-slate-900: #171718;
+  --adaptive-slate-950: #101012;
+  --adaptive-spesa-canvas: #23211e;
+  --adaptive-spesa-card: #383633;
+  --adaptive-spesa-subtle: #43413e;
+  --adaptive-spesa-control: #504e4b;
+  --adaptive-spesa-strong: #5f5d5b;
+  --adaptive-spesa-border: #474542;
+  --adaptive-spesa-border-strong: #585654;
+  --adaptive-spesa-border-focus: #696765;
+  --chart-grid: var(--adaptive-slate-200);
+  --chart-tick: var(--adaptive-slate-500);
+  --chart-tooltip-bg: var(--surface-card-light);
+  --chart-tooltip-border: var(--adaptive-slate-300);
+  --chart-tooltip-text: var(--adaptive-slate-900);
 }
 
 .dark {
   --surface-canvas: #23211e;
-  --chart-grid: #1e293b;
-  --chart-tick: #94a3b8;
-  --chart-tooltip-bg: #0f172a;
-  --chart-tooltip-border: #334155;
-  --chart-tooltip-text: #f8fafc;
+  --adaptive-slate-50: #f9f9f9;
+  --adaptive-slate-100: #f2f2f2;
+  --adaptive-slate-200: #e5e4e4;
+  --adaptive-slate-300: #d3d2d3;
+  --adaptive-slate-400: #b1b0b1;
+  --adaptive-slate-500: #908f91;
+  --adaptive-slate-600: #7b7a78;
+  --adaptive-slate-700: #5c5b59;
+  --adaptive-slate-800: #464542;
+  --adaptive-slate-900: #353330;
+  --adaptive-slate-950: #1d1c19;
+  --adaptive-spesa-canvas: #23211e;
+  --adaptive-spesa-card: #383633;
+  --adaptive-spesa-subtle: #43413e;
+  --adaptive-spesa-control: #504e4b;
+  --adaptive-spesa-strong: #5f5d5b;
+  --adaptive-spesa-border: #474542;
+  --adaptive-spesa-border-strong: #585654;
+  --adaptive-spesa-border-focus: #696765;
+  --chart-grid: var(--adaptive-slate-800);
+  --chart-tick: var(--adaptive-slate-400);
+  --chart-tooltip-bg: var(--adaptive-slate-900);
+  --chart-tooltip-border: var(--adaptive-slate-700);
+  --chart-tooltip-text: var(--adaptive-slate-50);
+}
+
+@layer utilities {
+  :where(html:not(.dark)) .bg-white:where([class*="dark:bg-slate-"], [class*="dark:bg-spesa-"], [class*="dark:bg-white/"], [class*="border-slate-"], [class*="border-stone-"]):where(:not(:hover), :not([class*="hover:bg-"])) {
+    background-color: var(--surface-card-light);
+  }
+  :where(html:not(.dark)) .bg-white\/95:where([class*="dark:bg-"], [class*="border-"]):where(:not(:hover), :not([class*="hover:bg-"])) {
+    background-color: color-mix(in srgb, var(--surface-card-light) 95%, transparent);
+  }
+  :where(html:not(.dark)) .bg-white\/90:where([class*="dark:bg-"], [class*="border-"]):where(:not(:hover), :not([class*="hover:bg-"])) {
+    background-color: color-mix(in srgb, var(--surface-card-light) 90%, transparent);
+  }
+  :where(html:not(.dark)) .bg-white\/85:where([class*="dark:bg-"], [class*="border-"]):where(:not(:hover), :not([class*="hover:bg-"])) {
+    background-color: color-mix(in srgb, var(--surface-card-light) 85%, transparent);
+  }
+  :where(html:not(.dark)) .bg-white\/80:where([class*="dark:bg-"], [class*="border-"]):where(:not(:hover), :not([class*="hover:bg-"])) {
+    background-color: color-mix(in srgb, var(--surface-card-light) 80%, transparent);
+  }
+  :where(html:not(.dark)) .bg-white\/75:where([class*="dark:bg-"], [class*="border-"]):where(:not(:hover), :not([class*="hover:bg-"])) {
+    background-color: color-mix(in srgb, var(--surface-card-light) 75%, transparent);
+  }
+  :where(html:not(.dark)) .bg-white\/70:where([class*="dark:bg-"], [class*="border-"]):where(:not(:hover), :not([class*="hover:bg-"])) {
+    background-color: color-mix(in srgb, var(--surface-card-light) 70%, transparent);
+  }
+  :where(html:not(.dark)) .hover\:bg-white:hover:where([class*="dark:bg-"], [class*="border-"]) {
+    background-color: var(--surface-card-light);
+  }
 }
 
 @layer base {

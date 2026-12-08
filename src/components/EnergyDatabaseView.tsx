@@ -81,6 +81,7 @@ import {
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { attachSwipeDownDismiss, SwipeableSheet } from './SwipeableSheet';
+import { attachOverlayVisualViewportSync } from '../utils/mobileKeyboardScroll';
 import { useReorderableSections } from '../hooks/useReorderableSections';
 
 const ROOM_LABELS: Record<RoomId, string> = {
@@ -342,8 +343,9 @@ export function EnergyDatabaseView({
 
   useEffect(() => {
     const panelEl = selectedDayPanelRef.current;
+    const backdropEl = selectedDayBackdropRef.current;
     if (!selectedDayIso || !panelEl) return;
-    return attachSwipeDownDismiss(panelEl, selectedDayBackdropRef.current, {
+    const detachSwipe = attachSwipeDownDismiss(panelEl, backdropEl, {
       mobileBreakpoint: 'md',
       onDismiss: () => {
         setSelectedDayIso(null);
@@ -352,6 +354,16 @@ export function EnergyDatabaseView({
         setEditingLogId(null);
       },
     });
+    const detachVv = backdropEl
+      ? attachOverlayVisualViewportSync(backdropEl, panelEl, {
+          mobileBreakpoint: 'md',
+          expandWhenKeyboardOpen: false,
+        })
+      : undefined;
+    return () => {
+      detachSwipe();
+      detachVv?.();
+    };
   }, [selectedDayIso]);
 
   function openNewInlineForm(iso: string) {

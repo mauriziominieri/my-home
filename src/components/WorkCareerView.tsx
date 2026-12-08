@@ -1684,11 +1684,11 @@ export function WorkCareerView({
 
   // Tooltip shared styles
   const tooltipContentStyle: React.CSSProperties = {
-    backgroundColor: 'rgba(15, 23, 42, 0.96)',
-    border: '1px solid rgba(51, 65, 85, 0.9)',
+    backgroundColor: 'var(--chart-tooltip-bg)',
+    border: '1px solid var(--chart-tooltip-border)',
     borderRadius: '10px',
     fontSize: '12px',
-    color: '#f8fafc',
+    color: 'var(--chart-tooltip-text)',
   };
   const barTooltipCursor = {
     fill: 'rgba(56, 189, 248, 0.08)',

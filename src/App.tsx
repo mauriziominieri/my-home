@@ -137,6 +137,7 @@ import {
   repairTariBillsFromVault,
   repairWaterBillsFromVault,
 } from './utils/waterBillRepair';
+import { installGlobalMobileKeyboardScroll } from './utils/mobileKeyboardScroll';
 
 function normalizeResearchStatus(raw: unknown): ProductResearchStatus {
   if (raw === 'da_acquistare' || raw === 'acquistato' || raw === 'da_valutare') {
@@ -9789,6 +9790,10 @@ export default function App() {
     appSettings.lightBgColor,
   ]);
 
+  useEffect(() => {
+    return installGlobalMobileKeyboardScroll();
+  }, []);
+
   if (!authReady && !canRenderInstantSpesaShell && !canRenderInstantHomeShell) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--surface-canvas)]">
@@ -10621,7 +10626,7 @@ export default function App() {
               : ''
           } ${
             appSettings.compactDensity ? 'px-2.5 sm:px-4 py-3' : 'px-3 sm:px-5 py-4 sm:py-5'
-          }`}
+          } pb-[calc(1rem+var(--mobile-kb-clearance,0px))]`}
         >
           {activeNav === 'home' && (
             <HomeBaseView
