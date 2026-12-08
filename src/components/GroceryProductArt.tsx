@@ -894,6 +894,7 @@ function computeGroceryArtKey(
   }
 
   switch (category) {
+    case 'Frigo':
     case 'Frigo & Surgelati':
     case 'Latticini & Uova':
       return 'cheese';
@@ -909,8 +910,11 @@ function computeGroceryArtKey(
       return 'salt';
     case 'Frutta & Verdura':
       return 'greens';
+    case 'Colazione':
     case 'Colazione & Dolci':
       return 'cookie';
+    case 'Dolci':
+      return 'chocolate';
     case 'Bevande':
     case 'Bevande & Acqua':
       return 'juice';

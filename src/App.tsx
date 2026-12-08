@@ -27,7 +27,6 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
-  Menu,
   MessageCircle,
   Receipt,
   RefreshCw,
@@ -9601,27 +9600,44 @@ export default function App() {
             onClick={() => setMobileMenuOpen(false)}
           />
           <div
-            className={`relative w-64 max-w-[80vw] h-full flex flex-col border-r z-[96] ${
+            className={`relative w-72 max-w-[82vw] h-full flex flex-col border-r rounded-r-3xl shadow-2xl backdrop-blur-xl z-[96] ${
               isSpesaTheme
-                ? 'bg-white dark:bg-spesa-card border-stone-200 dark:border-spesa-border'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                ? 'bg-white/95 dark:bg-spesa-card/95 border-stone-200/80 dark:border-white/[0.08]'
+                : 'bg-white/95 dark:bg-slate-900/95 border-slate-200/80 dark:border-slate-800'
             }`}
           >
             <div
-              className={`min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 flex items-center justify-between border-b ${
+              className={`min-h-[calc(3.25rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 flex items-center justify-between border-b ${
                 isSpesaTheme
-                  ? 'border-stone-200 dark:border-spesa-border'
-                  : 'border-slate-200 dark:border-slate-800'
+                  ? 'border-stone-200/70 dark:border-white/[0.08]'
+                  : 'border-slate-200/70 dark:border-slate-800'
               }`}
             >
-              <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">my-home</span>
+              <div className="inline-flex items-center gap-2">
+                <span
+                  className={`w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 ${
+                    isSpesaTheme
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-brand-500/15 text-brand-600 dark:text-brand-400'
+                  }`}
+                >
+                  <Home className="w-3.5 h-3.5" strokeWidth={2.2} />
+                </span>
+                <span className="font-bold tracking-tight text-slate-900 dark:text-slate-100 text-[15px]">
+                  my-home
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Chiudi menu"
-                className="min-w-[44px] min-h-[44px] -mr-2 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className={`w-9 h-9 inline-flex items-center justify-center rounded-xl border transition-colors active:scale-95 ${
+                  isSpesaTheme
+                    ? 'bg-stone-100/85 dark:bg-white/[0.06] border-stone-200/75 dark:border-white/[0.08] text-slate-600 dark:text-stone-300'
+                    : 'bg-slate-100/85 dark:bg-slate-800/80 border-slate-200/75 dark:border-slate-700/75 text-slate-600 dark:text-slate-300'
+                }`}
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
             <nav className="flex-1 p-3 pb-2 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -9721,26 +9737,67 @@ export default function App() {
         }`}
       >
         <header
-          className={`min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] border-b px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30 ${
+          className={`min-h-[calc(3.25rem+env(safe-area-inset-top))] md:min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] border-b px-3.5 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-xl transition-colors ${
             isSpesaTheme
-              ? 'bg-white/[0.97] dark:bg-spesa-card/[0.97] border-stone-200 dark:border-spesa-border'
-              : 'bg-white/[0.97] dark:bg-slate-900/[0.97] border-slate-200 dark:border-slate-800'
+              ? 'bg-white/85 dark:bg-spesa-canvas/85 border-stone-200/75 dark:border-white/[0.08]'
+              : 'bg-white/85 dark:bg-slate-900/85 border-slate-200/75 dark:border-slate-800/80'
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Apri menu"
-              className="md:hidden min-w-[44px] min-h-[44px] -ml-2 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-xl"
+              className="md:hidden min-w-[44px] min-h-[44px] -ml-1 inline-flex items-center justify-center rounded-xl active:scale-95 transition-transform"
             >
-              <Menu className="w-5 h-5" />
+              <span
+                className={`relative w-10 h-10 rounded-xl border inline-flex items-center justify-center transition-colors ${
+                  isSpesaTheme
+                    ? 'bg-stone-100/85 dark:bg-white/[0.06] border-stone-200/80 dark:border-white/[0.1] text-slate-800 dark:text-stone-100'
+                    : 'bg-slate-100/85 dark:bg-slate-800/80 border-slate-200/80 dark:border-slate-700/80 text-slate-800 dark:text-slate-100'
+                }`}
+              >
+                <svg className="w-[18px] h-[18px]" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M3.5 6H16.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                  <path d="M3.5 10H12.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                  <path d="M3.5 14H15" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                </svg>
+                {(dueRemindersToday.length > 0 || hasWhatsappBotAlert) && (
+                  <span
+                    className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ${
+                      isSpesaTheme
+                        ? 'ring-stone-100 dark:ring-spesa-canvas'
+                        : 'ring-white dark:ring-slate-900'
+                    } ${hasWhatsappBotAlert ? 'bg-rose-500' : 'bg-amber-500'}`}
+                  />
+                )}
+              </span>
             </button>
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 truncate">
-              <span className="hidden sm:inline">mauriziominieri.github.io</span>
-              <span className="hidden sm:inline">/</span>
-              <span className="hidden sm:inline">my-home</span>
-              <span className="hidden sm:inline">/</span>
+
+            <button
+              type="button"
+              onClick={() => navigateToSection('panoramica')}
+              className="md:hidden inline-flex items-center gap-2 min-h-[40px] px-1 rounded-xl active:scale-95 transition-transform min-w-0"
+            >
+              <span
+                className={`w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 ${
+                  isSpesaTheme
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-brand-500/15 text-brand-600 dark:text-brand-400'
+                }`}
+              >
+                <Home className="w-3.5 h-3.5" strokeWidth={2.2} />
+              </span>
+              <span className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-stone-100 truncate">
+                my-home
+              </span>
+            </button>
+
+            <div className="hidden md:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 truncate">
+              <span>mauriziominieri.github.io</span>
+              <span>/</span>
+              <span>my-home</span>
+              <span>/</span>
               <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                 {currentNavLabel}
               </span>
@@ -9795,7 +9852,7 @@ export default function App() {
           flushState.lastResult ||
           firestoreQuotaExceeded ||
           (hasWhatsappBotAlert && activeNav !== 'promemoria')) && (
-          <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 shadow-xs">
+          <div className="sticky top-[calc(3.25rem+env(safe-area-inset-top))] md:top-[calc(3.5rem+env(safe-area-inset-top))] z-30 shadow-xs">
             {hasWhatsappBotAlert && activeNav !== 'promemoria' && (
               <div className="px-4 sm:px-6 py-1.5 sm:py-2 bg-rose-100/95 border-b border-rose-300 dark:border-rose-500/45 text-xs text-rose-950 dark:bg-rose-950/95 backdrop-blur-md dark:text-rose-100 flex items-center justify-between gap-2 sm:gap-3 flex-nowrap transition-colors">
                 <div className="flex items-center gap-2 min-w-0 flex-1">

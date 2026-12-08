@@ -39,6 +39,7 @@ import { GroceryPlacePrice, GroceryProduct, SupermarketId } from '../types/home'
 import {
   calculateMealVoucherBreakdown,
   CartGroceryItem,
+  compareGroceryCategories,
   findBestPackKgForPrice,
   formatCustomUnit,
   formatPackWeightLabel,
@@ -839,7 +840,7 @@ export function GroceryView({
       case 'name':
         return compareSortValues(a.name, b.name, sort.dir);
       case 'category': {
-        const catDiff = compareSortValues(a.category, b.category, sort.dir);
+        const catDiff = compareGroceryCategories(a.category, b.category, sort.dir);
         return catDiff !== 0 ? catDiff : compareSortValues(a.name, b.name, 'asc');
       }
       case 'ins': {
@@ -3380,16 +3381,17 @@ export function GroceryView({
     const q = searchQuery.trim().toLowerCase();
     return visibleQuickItemsUnfiltered
       .filter((item) => {
-        if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
+        const normCat = normalizeGroceryCategory(item.category, item.name);
+        if (selectedCategory !== 'all' && normCat !== selectedCategory) return false;
         if (!q) return true;
         return (
           item.name.toLowerCase().includes(q) ||
-          item.category.toLowerCase().includes(q)
+          normCat.toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
         if (sort.key === 'category') {
-          const catDiff = compareSortValues(a.category, b.category, sort.dir);
+          const catDiff = compareGroceryCategories(a.category, b.category, sort.dir);
           return catDiff !== 0 ? catDiff : compareSortValues(a.name, b.name, 'asc');
         }
         if (sort.key === 'name') {
@@ -4144,15 +4146,7 @@ export function GroceryView({
     };
   }, [basketSource, shoppingListItems.length, activeQuantities, activeWeighedPrices]);
 
-  const categoriesPresent = useMemo(() => {
-    const set = new Set<string>(GROCERY_CATEGORIES);
-    for (const p of effectiveProducts) {
-      if (p.category) set.add(normalizeGroceryCategory(p.category));
-    }
-    return Array.from(set).sort((a, b) =>
-      a.localeCompare(b, 'it', { sensitivity: 'base' })
-    );
-  }, [effectiveProducts]);
+  const categoriesPresent = useMemo(() => [...GROCERY_CATEGORIES], []);
 
   const noPricesCount = useMemo(
     () =>
@@ -4293,7 +4287,7 @@ export function GroceryView({
       .filter((p) => {
         if (onlyShoppingList && !p.inShoppingList) return false;
         if (excludeNonFoodInList && isItemExcludedByAlimentiFilter(p)) return false;
-        if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
+        if (selectedCategory !== 'all' && normalizeGroceryCategory(p.category, p.name) !== selectedCategory) return false;
         if (priceFilter === 'no_prices') {
           if (p.nonFood || p.priceIns !== null || p.priceMd !== null || p.priceConad !== null) return false;
         } else if (priceFilter === 'missing_any') {
@@ -4986,43 +4980,20 @@ export function GroceryView({
 
             {desktopVoucherDetailsOpen && (
               <div className="pt-2.5 border-t border-slate-200/75 dark:border-spesa-border-strong/45 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-semibold text-slate-700 dark:text-stone-200">
-                      Buoni da {voucherUnitText} € ·{' '}
-                      {bestStoreFilter === 'all'
-                        ? 'Prezzi migliori'
-                        : `Da ${SUPERMARKET_META[bestStoreFilter].label}`}
-                    </span>
-                    {activeVoucherBreakdown.efficiency === 'optimal' && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-[10px] font-bold uppercase tracking-wide">
-                        Ottimale
+                {(bestStoreFilter !== 'all' || activeVoucherBreakdown.nonFoodTotalEur > 0) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    {bestStoreFilter !== 'all' && (
+                      <span className="font-semibold text-slate-700 dark:text-stone-200">
+                        Da {SUPERMARKET_META[bestStoreFilter].label}
                       </span>
                     )}
-                    {activeVoucherBreakdown.efficiency === 'okay' && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px] font-bold uppercase tracking-wide">
-                        {activeVoucherBreakdown.vouchersUsed === 0 ? 'Sotto 1 buono' : 'Discreto'}
-                      </span>
-                    )}
-                    {activeVoucherBreakdown.efficiency === 'suboptimal' && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 text-[10px] font-bold uppercase tracking-wide">
-                        Non ottimale
-                      </span>
-                    )}
-                    {activeVoucherBreakdown.efficiency === 'over_limit' && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px] font-bold uppercase tracking-wide">
-                        Oltre 8 buoni
+                    {activeVoucherBreakdown.nonFoodTotalEur > 0 && (
+                      <span className="text-[10px] font-sans tabular-nums text-slate-500 dark:text-stone-400">
+                        Non alimentari: {formatPriceEur(activeVoucherBreakdown.nonFoodTotalEur)}
                       </span>
                     )}
                   </div>
-                  <span className="text-[10px] font-sans tabular-nums text-slate-500 dark:text-stone-400">
-                    Solo comprati · alimenti · max {MEAL_VOUCHER_MAX_COUNT}
-                    {mealVoucherSourceLabel ? ` · ${mealVoucherSourceLabel}` : ''}
-                    {activeVoucherBreakdown.nonFoodTotalEur > 0
-                      ? ` · Non alimentari: ${formatPriceEur(activeVoucherBreakdown.nonFoodTotalEur)}`
-                      : ''}
-                  </span>
-                </div>
+                )}
 
                 <div className="grid grid-cols-3 gap-2 text-center font-sans tabular-nums">
                   <div className="rounded-xl bg-white/80 dark:bg-spesa-card/70 border border-slate-200/70 dark:border-spesa-border-strong/70 px-2 py-1.5">
@@ -5134,25 +5105,13 @@ export function GroceryView({
                     )}
                   </div>
 
-                  {(activeVoucherBreakdown.estimated1KgCount > 0 ||
-                    activeVoucherBreakdown.unpricedFoodCount > 0) && (
-                    <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-stone-400">
-                      {activeVoucherBreakdown.estimated1KgCount > 0 && (
-                        <span>
-                          {activeVoucherBreakdown.estimated1KgCount}{' '}
-                          {activeVoucherBreakdown.estimated1KgCount === 1
-                            ? 'a peso/volume escluso (inserisci peso o € nel carrello)'
-                            : 'a peso/volume esclusi (inserisci peso o € nel carrello)'}
-                        </span>
-                      )}
-                      {activeVoucherBreakdown.unpricedFoodCount > 0 && (
-                        <span>
-                          · {activeVoucherBreakdown.unpricedFoodCount}{' '}
-                          {activeVoucherBreakdown.unpricedFoodCount === 1
-                            ? 'alimento senza prezzo'
-                            : 'alimenti senza prezzo'}
-                        </span>
-                      )}
+                  {activeVoucherBreakdown.unpricedFoodCount > 0 && (
+                    <div className="text-slate-500 dark:text-stone-400">
+                      {`${activeVoucherBreakdown.unpricedFoodCount} ${
+                        activeVoucherBreakdown.unpricedFoodCount === 1
+                          ? 'alimento senza prezzo'
+                          : 'alimenti senza prezzo'
+                      }`}
                     </div>
                   )}
                 </div>
@@ -6104,7 +6063,7 @@ export function GroceryView({
                   { key: 'ins', label: "Prezzo IN'S", defaultDir: 'asc', ascLabel: 'Dal più economico', descLabel: 'Dal più caro' },
                   { key: 'md', label: 'Prezzo MD', defaultDir: 'asc', ascLabel: 'Dal più economico', descLabel: 'Dal più caro' },
                   { key: 'conad', label: 'Prezzo CONAD', defaultDir: 'asc', ascLabel: 'Dal più economico', descLabel: 'Dal più caro' },
-                  { key: 'category', label: 'Categoria', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+                  { key: 'category', label: 'Categoria', defaultDir: 'asc', ascLabel: 'Ordine', descLabel: 'Inverso' },
                 ] satisfies SplitSortOption<SortKey>[]
               }
               onChangeKey={(key, defaultDir) => setSort({ key, dir: defaultDir })}
@@ -7264,7 +7223,7 @@ export function GroceryView({
                               { label: 'Riso integrale', cat: 'Dispensa' },
                               { label: 'Pane integrale', cat: 'Dispensa' },
                               { label: 'Farina integrale', cat: 'Dispensa' },
-                              { label: 'Biscotti integrali', cat: 'Colazione & Dolci' },
+                              { label: 'Biscotti integrali', cat: 'Colazione' },
                             ] as const
                           ).map((opt) => (
                             <button

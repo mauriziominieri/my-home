@@ -21,7 +21,7 @@ import { CarProfile } from '../types/home';
 export type CarInspectPartId = 'gpl' | 'battery' | 'engine' | 'wheels' | 'lights';
 type HoverPartId = CarInspectPartId | 'hood' | 'hatch';
 
-interface Panda3DViewerProps {
+export interface Panda3DViewerProps {
   plate: string;
   brand: string;
   model: string;

@@ -597,38 +597,233 @@ function sanitizeGroceryPhotoDataUrl(raw?: string): string | undefined {
 }
 
 export const GROCERY_CATEGORIES = [
-  'Bevande',
-  'Casa & Altro',
-  'Colazione & Dolci',
-  'Dispensa',
-  'Frigo & Surgelati',
   'Frutta & Verdura',
+  'Frigo',
+  'Colazione',
+  'Dispensa',
+  'Dolci',
+  'Surgelati',
+  'Casa & Altro',
 ] as const;
 
-export function normalizeGroceryCategory(raw?: string | null): string {
+const LEGACY_FROZEN_HINT_RE =
+  /\b(?:surgelat\w*|congelat\w*|freezer|spinac\w*|fagiolin\w*|edamame|ghiacciol\w*|bastoncini|sofficin\w*|minestrone|patatine\s+surgelate|pizza\s+surgelata|gelat[oi]|sorbett\w*|ghiaccio|platessa|merluzzo|misto\s+scoglio)\b/;
+
+const LEGACY_BAKING_SWEETS_HINT_RE =
+  /\b(?:lievit\w*|zucchero\s+a\s+velo|cacao\w*|amido\w*|maizena|fecola|frumina|vanigli\w*|vanillina|gocce\s+di\s+cioccolato|farina\s+di\s+cocco|pan\s+di\s+spagna|colla\s+di\s+pesce|agar|cioccolat\w*|torta|torte|dolc[ei]|muffin|cupcake|krapfen|bombolon\w*|panettone|pandoro|colomba|torron\w*|panfort\w*|cannol\w*|sfogliatell\w*|bigne|profiterol\w*|tiramisu|panna\s+cotta|budin\w*|mousse|caramell\w*|gomme\s+da\s+masticare|chewing\s*gum|pavesin\w*|savoiard\w*)\b/;
+
+const LEGACY_BREAKFAST_DRINK_HINT_RE =
+  /\b(?:latte|succo|succhi|spremut\w*|the|te|caffe|orzo|camomilla|tisana|matcha)\b/;
+
+const LEGACY_MILK_NOT_CHEESE_RE =
+  /\b(?:fiordilatte|fior\s+di\s+latte|cioccolato\s+al\s+latte|fiocchi\s+di\s+latte|fetta\s+al\s+latte|latte\s+detergente)\b/;
+
+export function getGroceryCategoryRank(category?: string | null): number {
+  const norm = normalizeGroceryCategory(category);
+  const idx = (GROCERY_CATEGORIES as ReadonlyArray<string>).indexOf(norm);
+  return idx >= 0 ? idx : GROCERY_CATEGORIES.length - 1;
+}
+
+export function compareGroceryCategories(
+  a?: string | null,
+  b?: string | null,
+  dir: 'asc' | 'desc' = 'asc'
+): number {
+  const catA = normalizeGroceryCategory(a);
+  const catB = normalizeGroceryCategory(b);
+  const rankA = getGroceryCategoryRank(catA);
+  const rankB = getGroceryCategoryRank(catB);
+  if (rankA !== rankB) {
+    return dir === 'desc' ? rankB - rankA : rankA - rankB;
+  }
+  const cmp = catA.localeCompare(catB, 'it', { sensitivity: 'base' });
+  return dir === 'desc' ? -cmp : cmp;
+}
+
+export function normalizeGroceryCategory(
+  raw?: string | null,
+  itemName?: string | null
+): string {
   const cleaned = (raw || '').trim();
-  if (!cleaned) return 'Dispensa';
+  const foldedName = foldItalianForUnit(itemName);
+  const foldedRaw = foldItalianForUnit(cleaned);
+  const combined = [foldedRaw, foldedName].filter(Boolean).join(' ');
+
+  if (!cleaned) {
+    if (foldedName) {
+      if (LEGACY_FROZEN_HINT_RE.test(foldedName)) return 'Surgelati';
+      if (LEGACY_BAKING_SWEETS_HINT_RE.test(foldedName)) return 'Dolci';
+    }
+    return 'Dispensa';
+  }
   const low = cleaned.toLowerCase();
-  if (low === 'bevande' || low === 'bevande & acqua') return 'Bevande';
-  if (low === 'casa & altro' || low === 'altro') return 'Casa & Altro';
-  if (low === 'colazione & dolci') return 'Colazione & Dolci';
+
+  if (low === 'frutta & verdura' || low === 'frutta e verdura' || low === 'frutta' || low === 'verdura' || low === 'ortaggi' || low === 'erbe' || low === 'erbe aromatiche' || low === 'insalata' || low === 'funghi') {
+    if (
+      foldedName &&
+      /\b(?:spinac\w*|fagiolin\w*)\b/.test(foldedName) &&
+      !/\bfresch\w*\b/.test(foldedName)
+    ) {
+      return 'Surgelati';
+    }
+    return 'Frutta & Verdura';
+  }
+
+  if (
+    low === 'frigo' ||
+    low === 'carne & pesce' ||
+    low === 'carne' ||
+    low === 'pesce' ||
+    low === 'salumi' ||
+    low === 'affettati' ||
+    low === 'formaggi' ||
+    low === 'gastronomia' ||
+    low === 'yogurt' ||
+    low === 'yougurt'
+  ) {
+    return 'Frigo';
+  }
+
+  if (
+    low === 'colazione' ||
+    low === 'biscotti' ||
+    low === 'bisotti' ||
+    low === 'fette biscottate' ||
+    low === 'marmellate' ||
+    low === 'marmellata' ||
+    low === 'cereali' ||
+    low === 'merendine' ||
+    low === 'caffe' ||
+    low === 'caffè' ||
+    low === 'te' ||
+    low === 'tè'
+  ) {
+    return 'Colazione';
+  }
+
+  if (low === 'pomodoro' || low === 'pomodori') {
+    if (
+      foldedName &&
+      /\b(?:fresch\w*|ciliegin\w*|datterin\w*|ramat\w*|san\s+marzano|pachino|insalatar\w*|cuore\s+di\s+bue|grappol\w*)\b/.test(
+        foldedName
+      ) &&
+      !/\b(?:passat\w*|polp\w*|pelat\w*|concentrat\w*|sals\w*|sug[oi]|barattol\w*|bottigli\w*|lattin\w*|tubett\w*|secc\w*)\b/.test(
+        foldedName
+      )
+    ) {
+      return 'Frutta & Verdura';
+    }
+    return 'Dispensa';
+  }
+
   if (
     low === 'dispensa' ||
     low === 'condimenti & dispensa' ||
-    low === 'pasta, riso & pane'
+    low === 'condimenti' ||
+    low === 'pasta, riso & pane' ||
+    low === 'pasta' ||
+    low === 'riso' ||
+    low === 'legumi' ||
+    low === 'pane' ||
+    low === 'panetteria' ||
+    low === 'sughi' ||
+    low === 'conserve' ||
+    low === 'scatolame' ||
+    low === 'uova' ||
+    low === 'olio' ||
+    low === 'spezie' ||
+    low === 'snack' ||
+    low === 'snack salati'
   ) {
+    if (
+      foldedName &&
+      /\b(?:amido\s+di\s+mais|maizena|fecola|frumina|lievit\w*|zucchero\s+a\s+velo|cacao\w*|vanillin\w*)\b/.test(
+        foldedName
+      )
+    ) {
+      return 'Dolci';
+    }
     return 'Dispensa';
   }
-  if (
-    low === 'frigo & surgelati' ||
-    low === 'carne & pesce' ||
-    low === 'latticini & uova' ||
-    low === 'surgelati'
-  ) {
-    return 'Frigo & Surgelati';
+
+  if (low === 'dolci' || low === 'pasticceria' || low === 'cioccolato' || low === 'caramelle') {
+    return 'Dolci';
   }
-  if (low === 'frutta & verdura') return 'Frutta & Verdura';
-  return cleaned;
+
+  if (low === 'surgelati' || low === 'gelati') {
+    return 'Surgelati';
+  }
+
+  if (
+    low === 'casa & altro' ||
+    low === 'casa' ||
+    low === 'altro' ||
+    low === 'pulizia' ||
+    low === 'igiene' ||
+    low === 'cura casa' ||
+    low === 'cura persona' ||
+    low === 'animali' ||
+    low === 'non food' ||
+    low === 'non alimentare' ||
+    low === 'ferramenta' ||
+    low === 'cancelleria'
+  ) {
+    return 'Casa & Altro';
+  }
+
+  // Legacy combined categories migrated cleanly into the 7 canonical categories
+  if (low === 'frigo & surgelati' || low === 'latticini & uova' || low === 'latticini') {
+    if (foldedName) {
+      if (/\buov[oa]\b|\btuorl[oi]\b/.test(foldedName)) return 'Dispensa';
+      if (/\blatte\b/.test(foldedName) && !LEGACY_MILK_NOT_CHEESE_RE.test(foldedName)) {
+        return 'Colazione';
+      }
+      if (LEGACY_FROZEN_HINT_RE.test(foldedName)) return 'Surgelati';
+    }
+    return 'Frigo';
+  }
+
+  if (low === 'colazione & dolci') {
+    if (
+      foldedName &&
+      LEGACY_BAKING_SWEETS_HINT_RE.test(foldedName) &&
+      !/\b(?:biscott\w*|gocciole|abbracci|oro\s+saiwa|tarallucc|macine|pan\s+di\s+stelle|fette\s+biscottate|marmellat\w*|confettur\w*)\b/.test(
+        foldedName
+      )
+    ) {
+      return 'Dolci';
+    }
+    return 'Colazione';
+  }
+
+  if (low === 'bevande' || low === 'bevande & acqua') {
+    if (
+      foldedName &&
+      LEGACY_BREAKFAST_DRINK_HINT_RE.test(foldedName) &&
+      !/\b(?:birr\w*|vin[oi]|aperitiv\w*|liquor\w*|spritz|acqua)\b/.test(foldedName)
+    ) {
+      return 'Colazione';
+    }
+    return 'Dispensa';
+  }
+
+  // Fallback for any other unknown legacy category string: map strictly to one of the 7 canonical categories
+  if (LEGACY_FROZEN_HINT_RE.test(combined)) return 'Surgelati';
+  if (LEGACY_BAKING_SWEETS_HINT_RE.test(combined)) return 'Dolci';
+  if (/\b(?:biscott\w*|bisott\w*|fette\s+biscottat\w*|marmellat\w*|cereal\w*|latte|caffe|the|succo|cornett\w*|brioch\w*|merendin\w*)\b/.test(combined)) {
+    return 'Colazione';
+  }
+  if (/\b(?:salum\w*|you?gurt|formagg\w*|latticin\w*|affettat\w*|carne|pesce|pollo|prosciutt\w*|mozzarell\w*|ricott\w*|burro|panna)\b/.test(combined)) {
+    return 'Frigo';
+  }
+  if (/\b(?:frutt\w*|verdur\w*|ortagg\w*|erbe|basilic\w*|rosmarin\w*|mele|pere|banan\w*|insalat\w*|carot\w*|cipoll\w*|patat\w*|zucchin\w*|limon\w*|aranc\w*)\b/.test(combined)) {
+    return 'Frutta & Verdura';
+  }
+  if (/\b(?:casa|detersiv\w*|sapon\w*|shampo\w*|igien\w*|puliz\w*|carta|spugn\w*|sacchett\w*|pila|pile|lampadin\w*|animal\w*)\b/.test(combined)) {
+    return 'Casa & Altro';
+  }
+
+  return 'Dispensa';
 }
 
 export function isNonFoodGroceryItem(
@@ -725,7 +920,8 @@ export function isLiquidGroceryProduct(
   name?: string | null,
   category?: string | null
 ): boolean {
-  if (normalizeGroceryCategory(category) === 'Bevande') {
+  const rawCat = (category || '').trim().toLowerCase();
+  if (rawCat === 'bevande' || rawCat === 'bevande & acqua') {
     return true;
   }
   const t = foldItalianForUnit(name);
@@ -1012,8 +1208,9 @@ export function isWeighableLooseItem(
     DEFAULT_LOOSE_PRODUCE_RE.test(foldedName) &&
     !PACKAGED_PRODUCE_RE.test(foldedName) &&
     !FLAVOR_PRODUCE_RE.test(foldedName) &&
-    normCat !== 'Colazione & Dolci' &&
-    normCat !== 'Bevande'
+    normCat !== 'Colazione' &&
+    normCat !== 'Dolci' &&
+    normCat !== 'Surgelati'
   );
 }
 
@@ -1288,7 +1485,7 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
   return {
     id: article.id,
     name: article.name,
-    category: normalizeGroceryCategory(article.brand),
+    category: normalizeGroceryCategory(article.brand, article.name),
     unit,
     ...(packKg ? { packKg } : {}),
     ...(parsedPackKgByStore ? { packKgByStore: parsedPackKgByStore } : {}),
@@ -1378,7 +1575,7 @@ export function groceryProductToArticlePayload(
 
   return {
     name: item.name.trim().slice(0, 80),
-    brand: normalizeGroceryCategory(item.category).slice(0, 60),
+    brand: normalizeGroceryCategory(item.category, item.name).slice(0, 60),
     model: unitStr,
     category: 'altro',
     room: SYSTEM_ROOM_GROCERY,
@@ -1483,7 +1680,8 @@ export function sanitizeCartGroceryItems(raw: unknown): CartGroceryItem[] {
         ? sanitizeQuickGroceryItems([obj.quickItem])[0]
         : undefined;
     const category = normalizeGroceryCategory(
-      typeof obj.category === 'string' ? obj.category : cleanQuick?.category
+      typeof obj.category === 'string' ? obj.category : cleanQuick?.category,
+      name
     ).slice(0, 60);
     const unit =
       typeof obj.unit === 'string' && obj.unit.trim()
@@ -1674,7 +1872,8 @@ export function sanitizeQuickGroceryItems(raw: unknown): QuickGroceryItem[] {
     if (!id || !name || seen.has(id)) continue;
     seen.add(id);
     const category = normalizeGroceryCategory(
-      typeof obj.category === 'string' ? obj.category : undefined
+      typeof obj.category === 'string' ? obj.category : undefined,
+      name
     ).slice(0, 60);
     const unit =
       typeof obj.unit === 'string' && obj.unit.trim() ? obj.unit.trim().slice(0, 40) : undefined;

@@ -14,6 +14,7 @@ import {
   LayoutGrid,
   List,
   Minus,
+  MoreVertical,
   Pencil,
   Plus,
   RotateCcw,
@@ -22,14 +23,17 @@ import {
   Settings,
   ShoppingCart,
   Sparkles,
+  Store,
   Tag,
   Ticket,
+  Trash2,
   Utensils,
   X,
 } from 'lucide-react';
 import { GroceryProduct, SupermarketId } from '../types/home';
 import {
   CartGroceryItem,
+  compareGroceryCategories,
   formatPackWeightLabel,
   getEffectiveCheckoutUnitPrice,
   getGroceryPlacePrices,
@@ -68,14 +72,14 @@ import {
 } from './GroceryView';
 import { GroceryProductArt } from './GroceryProductArt';
 import { compareSortValues, SortState } from './SortableHeader';
+import { SupermarketLogo } from './SupermarketLogo';
 import { SwipeableSheet } from './SwipeableSheet';
 
 type MobileGroceryLayoutMode = 'grid' | 'list';
 type GrocerySortKey = 'name' | 'category' | 'ins' | 'md' | 'conad' | 'saving';
 
 const MOBILE_LAYOUT_STORAGE_KEY = 'myhome_grocery_mobile_layout_v1';
-const MOBILE_GROUPED_STORAGE_KEY = 'myhome_grocery_mobile_grouped_v3';
-const STORE_SEGMENTS: ReadonlyArray<'all' | SupermarketId> = ['all', 'ins', 'md', 'conad'];
+const MOBILE_GROUPED_STORAGE_KEY = 'myhome_grocery_mobile_grouped_v4';
 
 interface StoreMetaInfo {
   label: string;
@@ -204,7 +208,7 @@ const MOBILE_SORT_CRITERIA: Array<{
   { key: 'ins', shortLabel: "IN'S €", label: "Prezzo IN'S", defaultDir: 'asc', ascLabel: 'Crescente', descLabel: 'Decrescente' },
   { key: 'md', shortLabel: 'MD €', label: 'Prezzo MD', defaultDir: 'asc', ascLabel: 'Crescente', descLabel: 'Decrescente' },
   { key: 'conad', shortLabel: 'CONAD €', label: 'Prezzo CONAD', defaultDir: 'asc', ascLabel: 'Crescente', descLabel: 'Decrescente' },
-  { key: 'category', shortLabel: 'Categoria', label: 'Categoria', defaultDir: 'asc', ascLabel: 'A → Z', descLabel: 'Z → A' },
+  { key: 'category', shortLabel: 'Categoria', label: 'Categoria', defaultDir: 'asc', ascLabel: 'Ordine', descLabel: 'Inverso' },
 ];
 
 function readStoredLayoutMode(): MobileGroceryLayoutMode {
@@ -218,12 +222,12 @@ function readStoredLayoutMode(): MobileGroceryLayoutMode {
 }
 
 function readStoredGroupedMode(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined') return true;
   try {
     const raw = window.localStorage.getItem(MOBILE_GROUPED_STORAGE_KEY);
-    return raw === 'true';
+    return raw !== 'false';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -297,13 +301,15 @@ export function GroceryMobileView({
   );
   const [groupByCategory, setGroupByCategory] = useState<boolean>(() => readStoredGroupedMode());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [storePickerOpen, setStorePickerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [isClosingSearch, setIsClosingSearch] = useState(false);
-  const [recentListExpanded, setRecentListExpanded] = useState(true);
+  const [recentListExpanded, setRecentListExpanded] = useState(false);
   const [notInListExpanded, setNotInListExpanded] = useState(false);
   const [voucherDetailsOpen, setVoucherDetailsOpen] = useState(false);
   const [cartListOpen, setCartListOpen] = useState(false);
   const [confirmClearCart, setConfirmClearCart] = useState(false);
+  const [expandedCartMenuId, setExpandedCartMenuId] = useState<string | null>(null);
   useEffect(() => {
     if (!confirmClearCart) return;
     const timer = window.setTimeout(() => setConfirmClearCart(false), 3500);
@@ -313,8 +319,10 @@ export function GroceryMobileView({
     if ((cartItems?.length ?? 0) === 0) {
       setCartListOpen(false);
       setConfirmClearCart(false);
+      setExpandedCartMenuId(null);
     } else if (!cartListOpen) {
       setConfirmClearCart(false);
+      setExpandedCartMenuId(null);
     }
   }, [cartListOpen, cartItems?.length]);
   const productsById = useMemo(
@@ -325,9 +333,6 @@ export function GroceryMobileView({
   const [sheetNotice, setSheetNotice] = useState<string | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const [dragSliderPos, setDragSliderPos] = useState<number | null>(null);
-  const [isSlidingStore, setIsSlidingStore] = useState(false);
-  const [storeDetentPulse, setStoreDetentPulse] = useState(false);
 
   const searchPortalRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -342,15 +347,6 @@ export function GroceryMobileView({
   const idleSearchFormRef = useRef<HTMLDivElement | null>(null);
   const idleTapStartRef = useRef<{ x: number; y: number } | null>(null);
   const lastTouchActivateRef = useRef<number>(0);
-  const storeTrackRef = useRef<HTMLDivElement | null>(null);
-  const storeDragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    moved: boolean;
-    lastIdx: number;
-  } | null>(null);
-  const storePointerHandledAtRef = useRef<number>(0);
-  const storeDetentTimerRef = useRef<number | null>(null);
   const resultsScrollRef = useRef<HTMLDivElement | null>(null);
   const touchStartYRef = useRef<number | null>(null);
   const touchStartTimeRef = useRef<number>(0);
@@ -383,9 +379,6 @@ export function GroceryMobileView({
       clearLongPress();
       if (popResetTimerRef.current !== null) {
         window.clearTimeout(popResetTimerRef.current);
-      }
-      if (storeDetentTimerRef.current !== null) {
-        window.clearTimeout(storeDetentTimerRef.current);
       }
       if (closeAnimTimerRef.current !== null) {
         window.clearTimeout(closeAnimTimerRef.current);
@@ -766,7 +759,7 @@ export function GroceryMobileView({
   const groupProductsByCategory = (list: GroceryProduct[]) => {
     const map = new Map<string, GroceryProduct[]>();
     for (const item of list) {
-      const cat = item.category || 'Casa & Altro';
+      const cat = normalizeGroceryCategory(item.category, item.name);
       const bucket = map.get(cat);
       if (bucket) {
         bucket.push(item);
@@ -774,10 +767,9 @@ export function GroceryMobileView({
         map.set(cat, [item]);
       }
     }
-    return Array.from(map.entries()).sort(([catA], [catB]) => {
-      const cmp = catA.localeCompare(catB, 'it', { sensitivity: 'base' });
-      return categoryGroupDesc ? -cmp : cmp;
-    });
+    return Array.from(map.entries()).sort(([catA], [catB]) =>
+      compareGroceryCategories(catA, catB, categoryGroupDesc ? 'desc' : 'asc')
+    );
   };
 
   type ToBuyEntry =
@@ -795,10 +787,14 @@ export function GroceryMobileView({
 
     const nameA = a.kind === 'catalog' ? a.product.name : a.quickItem.name;
     const nameB = b.kind === 'catalog' ? b.product.name : b.quickItem.name;
-    const catA =
-      (a.kind === 'catalog' ? a.product.category : a.quickItem.category) || 'Casa & Altro';
-    const catB =
-      (b.kind === 'catalog' ? b.product.category : b.quickItem.category) || 'Casa & Altro';
+    const catA = normalizeGroceryCategory(
+      a.kind === 'catalog' ? a.product.category : a.quickItem.category,
+      nameA
+    );
+    const catB = normalizeGroceryCategory(
+      b.kind === 'catalog' ? b.product.category : b.quickItem.category,
+      nameB
+    );
 
     if (sort.key === 'saving') {
       const bestA = a.kind === 'catalog' ? getBestSupermarkets(a.product) : null;
@@ -835,7 +831,7 @@ export function GroceryMobileView({
       case 'name':
         return compareSortValues(nameA, nameB, sort.dir);
       case 'category': {
-        const catDiff = compareSortValues(catA, catB, sort.dir);
+        const catDiff = compareGroceryCategories(catA, catB, sort.dir);
         return catDiff !== 0 ? catDiff : compareSortValues(nameA, nameB, 'asc');
       }
       case 'ins': {
@@ -877,27 +873,17 @@ export function GroceryMobileView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleQuickItems, inListProducts, sort, bestStoreFilter]);
 
-  const toBuyHasSharedCategory = useMemo(() => {
-    const seen = new Set<string>();
-    for (const entry of sortedToBuyEntries) {
-      const cat =
-        (entry.kind === 'catalog' ? entry.product.category : entry.quickItem.category) ||
-        'Casa & Altro';
-      if (seen.has(cat)) return true;
-      seen.add(cat);
-    }
-    return false;
-  }, [sortedToBuyEntries]);
-
-  const shouldGroupInList = isGroupedActive && toBuyHasSharedCategory;
+  const shouldGroupInList = isGroupedActive;
 
   const groupedToBuyEntries = useMemo(() => {
     if (!shouldGroupInList) return [] as Array<[string, ToBuyEntry[]]>;
     const map = new Map<string, ToBuyEntry[]>();
     for (const entry of sortedToBuyEntries) {
-      const cat =
-        (entry.kind === 'catalog' ? entry.product.category : entry.quickItem.category) ||
-        'Casa & Altro';
+      const entryName = entry.kind === 'catalog' ? entry.product.name : entry.quickItem.name;
+      const cat = normalizeGroceryCategory(
+        entry.kind === 'catalog' ? entry.product.category : entry.quickItem.category,
+        entryName
+      );
       const bucket = map.get(cat);
       if (bucket) {
         bucket.push(entry);
@@ -905,10 +891,9 @@ export function GroceryMobileView({
         map.set(cat, [entry]);
       }
     }
-    return Array.from(map.entries()).sort(([catA], [catB]) => {
-      const cmp = catA.localeCompare(catB, 'it', { sensitivity: 'base' });
-      return categoryGroupDesc ? -cmp : cmp;
-    });
+    return Array.from(map.entries()).sort(([catA], [catB]) =>
+      compareGroceryCategories(catA, catB, categoryGroupDesc ? 'desc' : 'asc')
+    );
   }, [shouldGroupInList, sortedToBuyEntries, categoryGroupDesc]);
 
   const groupedNotInListProducts = useMemo(
@@ -1207,7 +1192,7 @@ export function GroceryMobileView({
     return (
       <span
         className={`pointer-events-none absolute top-0 left-0 ${
-          reserveRightBadge ? 'max-w-[calc(100%-46px)]' : 'max-w-[calc(100%-6px)]'
+          reserveRightBadge ? 'max-w-[calc(100%-40px)]' : 'max-w-[calc(100%-6px)]'
         } truncate rounded-br-xl border-b border-r leading-none font-bold uppercase transition-colors ${
           isCompactTie
             ? 'px-1.5 py-1 text-[9.5px] tracking-normal'
@@ -1521,107 +1506,6 @@ export function GroceryMobileView({
 
   const activeSortCriterion =
     MOBILE_SORT_CRITERIA.find((c) => c.key === sort.key) ?? MOBILE_SORT_CRITERIA[0];
-
-  const activeStoreIndex = Math.max(0, STORE_SEGMENTS.indexOf(bestStoreFilter));
-  const displaySliderPos = dragSliderPos !== null ? dragSliderPos : activeStoreIndex;
-  const highlightedSliderIdx = Math.min(3, Math.max(0, Math.round(displaySliderPos)));
-
-  function getSliderPillClass(idx: number): string {
-    if (idx === 1) {
-      return 'bg-amber-500 dark:bg-amber-500 shadow-[0_4px_14px_-2px_rgba(245,158,11,0.55)]';
-    }
-    if (idx === 2) {
-      return 'bg-sky-600 dark:bg-sky-500 shadow-[0_4px_14px_-2px_rgba(14,165,233,0.55)]';
-    }
-    if (idx === 3) {
-      return 'bg-rose-600 dark:bg-rose-500 shadow-[0_4px_14px_-2px_rgba(244,63,94,0.55)]';
-    }
-    return 'bg-emerald-600 dark:bg-emerald-500 shadow-[0_4px_14px_-2px_rgba(16,185,129,0.55)]';
-  }
-
-  function computeStoreFraction(clientX: number): { frac: number; idx: number } {
-    const rect = storeTrackRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0) {
-      return { frac: activeStoreIndex, idx: activeStoreIndex };
-    }
-    const rel = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const frac = Math.max(0, Math.min(3, rel * 4 - 0.5));
-    const idx = Math.max(0, Math.min(3, Math.floor(rel * 4)));
-    return { frac, idx };
-  }
-
-  function pulseStoreDetent() {
-    setStoreDetentPulse(true);
-    if (storeDetentTimerRef.current !== null) {
-      window.clearTimeout(storeDetentTimerRef.current);
-    }
-    storeDetentTimerRef.current = window.setTimeout(() => {
-      setStoreDetentPulse(false);
-      storeDetentTimerRef.current = null;
-    }, 110);
-  }
-
-  function handleStorePointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore if synthetic
-    }
-    storeDragRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      moved: false,
-      lastIdx: activeStoreIndex,
-    };
-  }
-
-  function handleStorePointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    const drag = storeDragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    const dx = Math.abs(e.clientX - drag.startX);
-    if (!drag.moved && dx < 6) return;
-
-    if (!drag.moved) {
-      drag.moved = true;
-      setIsSlidingStore(true);
-    }
-
-    const { frac, idx } = computeStoreFraction(e.clientX);
-    setDragSliderPos(frac);
-    if (idx !== drag.lastIdx) {
-      drag.lastIdx = idx;
-      triggerHaptic('selection');
-      pulseStoreDetent();
-      onSelectSupermarket(STORE_SEGMENTS[idx], true);
-    }
-  }
-
-  function finishStorePointer(e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) {
-    const drag = storeDragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // ignore
-    }
-
-    if (!cancelled && drag.moved) {
-      storePointerHandledAtRef.current = Date.now();
-      const { idx } = computeStoreFraction(e.clientX);
-      if (idx !== drag.lastIdx) {
-        triggerHaptic('selection');
-        pulseStoreDetent();
-        onSelectSupermarket(STORE_SEGMENTS[idx], true);
-      }
-    }
-
-    storeDragRef.current = null;
-    setIsSlidingStore(false);
-    setDragSliderPos(null);
-  }
 
   const searchBarPortalNode = (
     <div
@@ -2541,69 +2425,6 @@ export function GroceryMobileView({
             )}
           </div>
         </div>
-
-        {/* Fixed Swipeable Supermarket Filter Bar Directly Below Search Bar */}
-        {!searchOpen && (
-          <div
-            ref={storeTrackRef}
-            onPointerDown={handleStorePointerDown}
-            onPointerMove={handleStorePointerMove}
-            onPointerUp={(e) => finishStorePointer(e, false)}
-            onPointerCancel={(e) => finishStorePointer(e, true)}
-            role="group"
-            aria-label="Seleziona supermercato toccando o scorrendo il dito"
-            className="max-w-lg mx-auto mt-1.5 relative grid grid-cols-4 p-1 rounded-2xl bg-slate-200/80 dark:bg-spesa-subtle/90 border border-slate-300/70 dark:border-spesa-border-strong/80 touch-none select-none overflow-hidden"
-          >
-            {/* Animated Sliding Selection Pill */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-1 left-1 right-1"
-            >
-              <div
-                style={{
-                  width: '25%',
-                  transform: `translate3d(${displaySliderPos * 100}%, 0, 0) scale(${
-                    storeDetentPulse ? 1.07 : isSlidingStore ? 1.03 : 1
-                  })`,
-                }}
-                className={`h-full rounded-xl ${getSliderPillClass(highlightedSliderIdx)} ${
-                  isSlidingStore
-                    ? 'transition-[transform,background-color] duration-100 ease-out'
-                    : 'transition-all duration-200 ease-out'
-                }`}
-              />
-            </div>
-
-            {STORE_SEGMENTS.map((segId, idx) => {
-              const isActive = highlightedSliderIdx === idx;
-              const isPressed = bestStoreFilter === segId;
-              const label = segId === 'all' ? 'Tutti' : storeMeta[segId].label;
-              const inactiveColor =
-                segId === 'all'
-                  ? 'text-slate-700 dark:text-stone-200'
-                  : storeMeta[segId].colorClass;
-              return (
-                <button
-                  key={segId}
-                  type="button"
-                  aria-pressed={isPressed}
-                  onClick={() => {
-                    if (Date.now() - storePointerHandledAtRef.current < 350) return;
-                    triggerHaptic('selection');
-                    pulseStoreDetent();
-                    onSelectSupermarket(segId, true);
-                  }}
-                  className={`relative z-10 min-h-[44px] rounded-xl px-1.5 text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap inline-flex items-center justify-center gap-1 transition-all duration-150 ${
-                    isActive ? 'text-white scale-[1.03]' : `${inactiveColor} opacity-85`
-                  }`}
-                >
-                  {segId === 'all' && <Award className="w-4 h-4 shrink-0" />}
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
     </div>
   );
@@ -2630,7 +2451,7 @@ export function GroceryMobileView({
           </h3>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {(hasActiveFilters || excludeNonFoodInList || isGroupedActive) && (
+          {(hasActiveFilters || excludeNonFoodInList || !groupByCategory) && (
             <button
               type="button"
               onClick={() => {
@@ -2639,10 +2460,10 @@ export function GroceryMobileView({
                 if (excludeNonFoodInList) {
                   onToggleExcludeNonFoodInList();
                 }
-                if (groupByCategory) {
-                  setGroupByCategory(false);
+                if (!groupByCategory) {
+                  setGroupByCategory(true);
                   try {
-                    window.localStorage.setItem(MOBILE_GROUPED_STORAGE_KEY, 'false');
+                    window.localStorage.setItem(MOBILE_GROUPED_STORAGE_KEY, 'true');
                   } catch {
                     // ignore
                   }
@@ -3102,6 +2923,113 @@ export function GroceryMobileView({
     </SwipeableSheet>
   ) : null;
 
+  const storePickerPortalNode = storePickerOpen ? (
+    <SwipeableSheet
+      onDismiss={() => setStorePickerOpen(false)}
+      mobileBreakpoint="always"
+      backdropClassName="md:hidden fixed inset-0 z-[75] bg-stone-950/50 backdrop-blur-[2px] flex items-end justify-center animate-sheet-backdrop-in"
+      sheetClassName="w-full max-w-lg rounded-t-3xl bg-white dark:bg-spesa-card border-t border-slate-200 dark:border-spesa-border-strong px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[82vh] flex flex-col animate-sheet-slide-up"
+      ariaLabel="Scegli supermercato"
+    >
+      <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-spesa-strong mx-auto mb-2 shrink-0" />
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Store className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <h3 className="text-base font-bold text-slate-900 dark:text-stone-100 truncate">
+            Scegli supermercato
+          </h3>
+        </div>
+        <button
+          type="button"
+          onClick={() => setStorePickerOpen(false)}
+          className="min-h-[44px] px-3.5 rounded-xl text-[13px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white shrink-0"
+        >
+          Chiudi
+        </button>
+      </div>
+
+      <div className="overflow-y-auto overscroll-contain py-3 space-y-2">
+        {(
+          [
+            {
+              id: 'all' as const,
+              title: 'Tutti i supermercati',
+              subtitle: 'Confronta i prezzi migliori',
+              activeCard:
+                'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-400 dark:border-emerald-500/60 ring-1 ring-emerald-500/25',
+              checkColor: 'text-emerald-600 dark:text-emerald-400',
+            },
+            {
+              id: 'ins' as const,
+              title: storeMeta.ins.label,
+              subtitle: `Prezzi e offerte ${storeMeta.ins.label}`,
+              activeCard:
+                'bg-amber-50/90 dark:bg-amber-950/35 border-amber-400 dark:border-amber-500/60 ring-1 ring-amber-500/25',
+              checkColor: 'text-amber-600 dark:text-amber-400',
+            },
+            {
+              id: 'md' as const,
+              title: storeMeta.md.label,
+              subtitle: `Prezzi e offerte ${storeMeta.md.label}`,
+              activeCard:
+                'bg-sky-50/90 dark:bg-sky-950/35 border-sky-400 dark:border-sky-500/60 ring-1 ring-sky-500/25',
+              checkColor: 'text-sky-600 dark:text-sky-400',
+            },
+            {
+              id: 'conad' as const,
+              title: storeMeta.conad.label,
+              subtitle: `Prezzi e offerte ${storeMeta.conad.label}`,
+              activeCard:
+                'bg-rose-50/90 dark:bg-rose-950/35 border-rose-400 dark:border-rose-500/60 ring-1 ring-rose-500/25',
+              checkColor: 'text-rose-600 dark:text-rose-400',
+            },
+          ] as const
+        ).map((opt) => {
+          const active = bestStoreFilter === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => {
+                triggerHaptic('selection');
+                onSelectSupermarket(opt.id, true);
+                setStorePickerOpen(false);
+              }}
+              className={`w-full min-h-[64px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-all active:scale-[0.985] ${
+                active
+                  ? opt.activeCard
+                  : 'bg-slate-50/85 dark:bg-spesa-canvas/60 border-slate-200/80 dark:border-spesa-border hover:border-slate-300 dark:hover:border-spesa-border-strong'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                {opt.id === 'all' ? (
+                  <span className="w-10 h-10 rounded-xl inline-flex items-center justify-center shrink-0 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                    <Award className="w-5 h-5" />
+                  </span>
+                ) : (
+                  <SupermarketLogo store={opt.id} className="w-10 h-10 shrink-0" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="text-[14.5px] font-bold text-slate-900 dark:text-stone-100">
+                    {opt.title}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-stone-400 mt-0.5 leading-snug">
+                    {opt.subtitle}
+                  </div>
+                </div>
+              </div>
+
+              {active && (
+                <Check className={`w-5 h-5 shrink-0 ${opt.checkColor}`} strokeWidth={2.5} />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </SwipeableSheet>
+  ) : null;
+
   const renderCategoryGroupHeader = (category: string, count: number, highlighted: boolean) => {
     return (
       <div className="flex items-center gap-2 pt-1 pb-0.5 px-0.5">
@@ -3230,38 +3158,59 @@ export function GroceryMobileView({
               }
             }
           }}
-          className={`relative overflow-hidden min-h-[118px] rounded-2xl ${getCardStoreVisualClass(
+          className={`relative overflow-hidden min-h-[120px] rounded-2xl ${getCardStoreVisualClass(
             item,
             isHighlighted,
             isRecentBgAdded
-          )} px-2 pt-6 pb-2 flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.96] transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
+          )} px-2 pt-7 pb-2.5 flex flex-col items-center justify-start text-center active:scale-[0.96] transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
             isRecentBgAdded ? 'animate-haptic-pop' : ''
           } ${getHapticCardClass(cardKey)}`}
         >
           {renderHoldProgressBar(cardKey)}
-          {renderGridStoreCornerTag(item, isHighlighted, Boolean(miniQtyLabel))}
-          {miniQtyLabel && (
-            <span
-              className={`pointer-events-none absolute top-0 right-0 rounded-bl-xl border-b border-l px-1.5 py-1 text-[10px] font-mono tabular-nums font-bold leading-none ${
-                isHighlightQty
-                  ? 'border-emerald-400/70 dark:border-emerald-500/45 bg-emerald-100/95 dark:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200'
-                  : 'border-slate-200/80 dark:border-spesa-border-strong/70 bg-white/80 dark:bg-spesa-card/75 text-slate-600 dark:text-stone-300'
-              }`}
+          {renderGridStoreCornerTag(item, isHighlighted, !readOnly)}
+          {!readOnly && (
+            <button
+              type="button"
+              data-no-longpress="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                onOpenEditForm(item, isMissingPriceFilter ? { focusMissingPrice: true } : undefined);
+              }}
+              aria-label={`Modifica ${item.name}`}
+              title={`Modifica ${item.name}`}
+              className="group/edit absolute top-0 right-0 z-10 w-8 h-8 inline-flex items-center justify-center rounded-bl-xl border-b border-l border-emerald-300/60 dark:border-emerald-500/30 bg-white/75 dark:bg-emerald-950/55 text-emerald-700/75 dark:text-emerald-300/80 hover:text-emerald-800 dark:hover:text-emerald-200 hover:bg-white dark:hover:bg-emerald-900/70 active:scale-90 transition-colors touch-manipulation"
             >
-              {miniQtyLabel}
-            </span>
+              <Pencil
+                className="w-3.5 h-3.5 transition-transform group-hover/edit:scale-110"
+                strokeWidth={2}
+              />
+            </button>
           )}
 
           <GroceryProductArt
             name={item.name}
             category={item.category}
             notes={item.notes}
-            className="w-14 h-14"
+            className="w-14 h-14 shrink-0"
           />
 
-          <div className="w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-50 line-clamp-2 break-words">
+          <div className="-mt-1 w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-50 line-clamp-2 break-words">
             {item.name}
           </div>
+
+          {miniQtyLabel && (
+            <div
+              className={`mt-1.5 inline-flex items-center justify-center rounded-full px-2.5 py-[2px] text-[11px] font-mono tabular-nums font-bold leading-tight ${
+                isHighlightQty
+                  ? 'bg-emerald-600/12 dark:bg-emerald-400/18 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-slate-900/5 dark:bg-white/10 text-slate-600 dark:text-stone-300'
+              }`}
+            >
+              {miniQtyLabel}
+            </div>
+          )}
         </div>
       );
     }
@@ -3306,7 +3255,31 @@ export function GroceryMobileView({
         } ${getHapticCardClass(cardKey)}`}
       >
         {renderHoldProgressBar(cardKey)}
-        {renderGridStoreCornerTag(item, isHighlighted, false)}
+        {renderGridStoreCornerTag(item, isHighlighted, !readOnly)}
+        {!readOnly && (
+          <button
+            type="button"
+            data-no-longpress="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              triggerHaptic('light');
+              onOpenEditForm(item, isMissingPriceFilter ? { focusMissingPrice: true } : undefined);
+            }}
+            aria-label={`Modifica ${item.name}`}
+            title={`Modifica ${item.name}`}
+            className={`group/edit absolute top-0 right-0 z-10 w-8 h-8 inline-flex items-center justify-center rounded-bl-xl border-b border-l transition-colors active:scale-90 touch-manipulation ${
+              isHighlighted
+                ? 'border-emerald-300/60 dark:border-emerald-500/30 bg-white/75 dark:bg-emerald-950/55 text-emerald-700/75 dark:text-emerald-300/80 hover:text-emerald-800 dark:hover:text-emerald-200 hover:bg-white dark:hover:bg-emerald-900/70'
+                : 'border-slate-200/75 dark:border-spesa-border-strong/65 bg-slate-50/85 dark:bg-spesa-card/75 text-slate-400 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-white dark:hover:bg-spesa-card'
+            }`}
+          >
+            <Pencil
+              className="w-3.5 h-3.5 transition-transform group-hover/edit:scale-110"
+              strokeWidth={2}
+            />
+          </button>
+        )}
         {item.photoDataUrl && (
           <button
             type="button"
@@ -3737,46 +3710,67 @@ export function GroceryMobileView({
       className={`md:hidden space-y-3 ${
         searchOpen
           ? 'pb-[70dvh]'
-          : 'pb-[calc(9.5rem+env(safe-area-inset-bottom))]'
+          : 'pb-[calc(5.75rem+env(safe-area-inset-bottom))]'
       }`}
     >
-      {/* Clean Native Mobile Header: Title + Impostazioni Spesa button */}
+      {/* Clean Native Mobile Header: Title + Store Switcher + Impostazioni */}
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100">
             Spesa
           </h1>
 
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setSettingsOpen(true);
-            }}
-            aria-label="Impostazioni Spesa"
-            className="relative min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 text-[13px] font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 active:scale-[0.97] transition-transform"
-          >
-            <Settings className="w-4 h-4 text-slate-600 dark:text-stone-300 shrink-0" />
-            <span>Impostazioni</span>
-            {activeSettingsFilterCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[11px] font-bold tabular-nums leading-none">
-                {activeSettingsFilterCount}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setStorePickerOpen(true);
+              }}
+              aria-label={`Supermercato selezionato: ${
+                bestStoreFilter === 'all' ? 'Tutti' : storeMeta[bestStoreFilter].label
+              }. Tocca per cambiare`}
+              className={`min-h-[44px] px-3 rounded-xl border text-[13px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all ${
+                bestStoreFilter === 'ins'
+                  ? 'border-amber-300/85 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                  : bestStoreFilter === 'md'
+                    ? 'border-sky-300/85 dark:border-sky-500/40 bg-sky-50/90 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200'
+                    : bestStoreFilter === 'conad'
+                      ? 'border-rose-300/85 dark:border-rose-500/40 bg-rose-50/90 dark:bg-rose-500/15 text-rose-800 dark:text-rose-200'
+                      : 'border-emerald-300/80 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+              }`}
+            >
+              {bestStoreFilter === 'all' ? (
+                <Award className="w-4 h-4 shrink-0" />
+              ) : (
+                <SupermarketLogo store={bestStoreFilter} className="w-5 h-5" />
+              )}
+              <span className="uppercase tracking-wide">
+                {bestStoreFilter === 'all' ? 'Tutti' : storeMeta[bestStoreFilter].label}
               </span>
-            )}
-            {!pushSubscribedHere && onOpenSyncModal && activeSettingsFilterCount === 0 && (
-              <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-            )}
-          </button>
-        </div>
+              <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+            </button>
 
-        <div className="text-[13px] text-slate-500 dark:text-stone-400 flex items-center flex-wrap gap-x-1.5 gap-y-1 tabular-nums">
-          <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-            {totalShoppingListCount} da prendere
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>{totalCatalogCount} in catalogo</span>
-          <span aria-hidden="true">·</span>
-          <span>{readOnly ? 'Solo lettura' : 'Sync live'}</span>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setSettingsOpen(true);
+              }}
+              aria-label="Impostazioni Spesa"
+              className="relative w-11 h-11 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-100 inline-flex items-center justify-center shrink-0 active:scale-[0.97] transition-transform"
+            >
+              <Settings className="w-[18px] h-[18px] text-slate-600 dark:text-stone-300 shrink-0" />
+              {activeSettingsFilterCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 dark:bg-emerald-500 text-white dark:text-stone-950 text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
+                  {activeSettingsFilterCount}
+                </span>
+              )}
+              {!pushSubscribedHere && onOpenSyncModal && activeSettingsFilterCount === 0 && (
+                <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-400" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -3905,39 +3899,6 @@ export function GroceryMobileView({
                   : voucherUnitVal.toFixed(2);
                 return (
                 <div className="px-3.5 pb-3 pt-2.5 border-t border-slate-200/70 dark:border-spesa-border-strong/40 space-y-2.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {bestStoreFilter !== 'all' && (
-                        <span className="rounded-md bg-slate-100 dark:bg-spesa-subtle px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-slate-700 dark:text-stone-200">
-                          {storeMeta[bestStoreFilter].label}
-                        </span>
-                      )}
-                      {activeVoucherBreakdown.efficiency === 'optimal' && (
-                        <span className="rounded-md bg-emerald-100/95 dark:bg-emerald-500/20 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-200">
-                          Ottimale
-                        </span>
-                      )}
-                      {activeVoucherBreakdown.efficiency === 'okay' && (
-                        <span className="rounded-md bg-amber-100/90 dark:bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-200">
-                          {activeVoucherBreakdown.vouchersUsed === 0 ? 'Sotto 1 buono' : 'Discreto'}
-                        </span>
-                      )}
-                      {activeVoucherBreakdown.efficiency === 'suboptimal' && (
-                        <span className="rounded-md bg-rose-100/95 dark:bg-rose-500/20 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-rose-800 dark:text-rose-200">
-                          Non ottimale
-                        </span>
-                      )}
-                      {activeVoucherBreakdown.efficiency === 'over_limit' && (
-                        <span className="rounded-md bg-amber-100/95 dark:bg-amber-500/25 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-200">
-                          Oltre 8 buoni
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[11px] text-slate-500 dark:text-stone-400">
-                      Buoni da {voucherUnitText} € · max {MEAL_VOUCHER_MAX_COUNT}
-                      {mealVoucherSourceLabel ? ` · ${mealVoucherSourceLabel}` : ''}
-                    </span>
-                  </div>
 
                   <div className="grid grid-cols-3 gap-1.5 text-center font-sans tabular-nums">
                     <div className="rounded-xl bg-white/80 dark:bg-spesa-card/70 border border-slate-200/70 dark:border-spesa-border-strong/70 px-1.5 py-2 flex flex-col justify-center">
@@ -4050,24 +4011,13 @@ export function GroceryMobileView({
                         {formatPriceEur(activeVoucherBreakdown.nonFoodTotalEur)}
                       </p>
                     )}
-                    {(activeVoucherBreakdown.estimated1KgCount > 0 ||
-                      activeVoucherBreakdown.unpricedFoodCount > 0) && (
+                    {activeVoucherBreakdown.unpricedFoodCount > 0 && (
                       <p className="text-[10px] text-slate-500 dark:text-stone-400 leading-snug">
-                        {activeVoucherBreakdown.estimated1KgCount > 0 &&
-                          `${activeVoucherBreakdown.estimated1KgCount} ${
-                            activeVoucherBreakdown.estimated1KgCount === 1
-                              ? 'a peso/volume escluso (tocca Peso / € qui sotto)'
-                              : 'a peso/volume esclusi (tocca Peso / € qui sotto)'
-                          }`}
-                        {activeVoucherBreakdown.estimated1KgCount > 0 &&
-                          activeVoucherBreakdown.unpricedFoodCount > 0 &&
-                          ' · '}
-                        {activeVoucherBreakdown.unpricedFoodCount > 0 &&
-                          `${activeVoucherBreakdown.unpricedFoodCount} ${
-                            activeVoucherBreakdown.unpricedFoodCount === 1
-                              ? 'alimento senza prezzo'
-                              : 'alimenti senza prezzo'
-                          }`}
+                        {`${activeVoucherBreakdown.unpricedFoodCount} ${
+                          activeVoucherBreakdown.unpricedFoodCount === 1
+                            ? 'alimento senza prezzo'
+                            : 'alimenti senza prezzo'
+                        }`}
                       </p>
                     )}
                   </div>
@@ -4076,30 +4026,72 @@ export function GroceryMobileView({
               })()}
 
               {(cartItems?.length ?? 0) > 0 && (
-                <div className="border-t border-emerald-200/75 dark:border-emerald-500/20 bg-white/55 dark:bg-spesa-canvas/35 px-3.5 py-2 space-y-2">
-                  <button
-                    type="button"
-                    aria-expanded={cartListOpen}
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setCartListOpen((v) => !v);
-                    }}
-                    className="w-full min-h-[44px] py-1 flex items-center justify-between gap-2 text-left"
-                  >
-                    <span className="min-w-0 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-200">
-                      <ShoppingCart className="w-4 h-4 shrink-0" />
-                      <span className="truncate">Nel carrello ({cartItems!.length})</span>
-                    </span>
-                    <ChevronDown
-                      className={`w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0 transition-transform duration-200 ${
-                        cartListOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
+                <div className="border-t border-emerald-200/75 dark:border-emerald-500/20 bg-white/55 dark:bg-spesa-canvas/35 px-3 py-1.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      aria-expanded={cartListOpen}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setCartListOpen((v) => !v);
+                      }}
+                      className="flex-1 min-w-0 min-h-[38px] py-0.5 flex items-center gap-2 text-left"
+                    >
+                      <ShoppingCart className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-200 truncate">
+                        Nel carrello ({cartItems!.length})
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0 transition-transform duration-200 ${
+                          cartListOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {cartListOpen && !readOnly && onClearCart && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {confirmClearCart ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('light');
+                                setConfirmClearCart(false);
+                              }}
+                              className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-stone-300 bg-slate-100 dark:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong active:scale-95"
+                            >
+                              Annulla
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('medium');
+                                setConfirmClearCart(false);
+                                onClearCart();
+                              }}
+                              className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold text-white bg-rose-600 dark:bg-rose-500 active:scale-95"
+                            >
+                              Conferma?
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              setConfirmClearCart(true);
+                            }}
+                            className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-50/90 dark:bg-rose-500/15 border border-rose-200/80 dark:border-rose-500/30 active:scale-95"
+                          >
+                            Svuota carrello
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
                   {cartListOpen && (
-                    <>
-                    <div className="space-y-1 max-h-56 overflow-y-auto overscroll-contain pr-0.5">
+                    <div className="rounded-xl border border-slate-200/85 dark:border-spesa-border bg-white/90 dark:bg-spesa-card/85 divide-y divide-slate-200/70 dark:divide-white/[0.07] max-h-60 overflow-y-auto overscroll-contain">
                       {[...(cartItems ?? [])]
                         .sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }))
                         .map((cartItem) => {
@@ -4196,45 +4188,66 @@ export function GroceryMobileView({
                                 : null;
 
                         const cartRowKey = `cart-item-${cartItem.id}`;
+                        const openCartItemEdit = () => {
+                          if (readOnly) return;
+                          triggerHaptic('light');
+                          if (liveProd) {
+                            onOpenEditForm(liveProd);
+                          } else {
+                            onOpenNewFormWithPrefill(cartItem.name);
+                          }
+                        };
+
+                        const isCartMenuExpanded = expandedCartMenuId === cartItem.id;
 
                         return (
                           <div
                             key={cartItem.id}
-                            {...makeLongPressHandlers(cartRowKey, () => {
-                              if (liveProd) {
-                                onOpenEditForm(liveProd);
-                              } else {
-                                onOpenNewFormWithPrefill(cartItem.name);
+                            role={readOnly ? undefined : 'button'}
+                            tabIndex={readOnly ? undefined : 0}
+                            {...makeLongPressHandlers(cartRowKey, openCartItemEdit)}
+                            onClick={() => {
+                              if (consumeLongPressSuppressClick()) return;
+                              if (isCartMenuExpanded) {
+                                setExpandedCartMenuId(null);
+                                return;
                               }
-                            })}
-                            className={`relative overflow-hidden flex flex-col gap-2 rounded-2xl bg-white dark:bg-spesa-card/90 border border-slate-200/85 dark:border-spesa-border px-3 py-2.5 transition-all duration-200 touch-manipulation select-none [-webkit-touch-callout:none] ${
-                              readOnly ? '' : 'cursor-pointer'
+                              openCartItemEdit();
+                            }}
+                            onKeyDown={(e) => {
+                              if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
+                                e.preventDefault();
+                                openCartItemEdit();
+                              }
+                            }}
+                            className={`relative overflow-hidden flex items-center justify-between gap-2 px-2.5 py-2 transition-colors touch-manipulation select-none [-webkit-touch-callout:none] ${
+                              readOnly ? '' : 'cursor-pointer active:bg-slate-100/70 dark:active:bg-white/[0.04]'
                             } ${getHapticCardClass(cartRowKey)}`}
                           >
                             {renderHoldProgressBar(cartRowKey)}
-                            <div className="min-w-0">
-                              <div className="text-[14px] font-semibold leading-snug text-slate-900 dark:text-stone-100 break-words">
+                            <div className="flex-1 min-w-0">
+                              <div className="text-[13.5px] font-semibold leading-tight text-slate-900 dark:text-stone-100 line-clamp-2 break-words">
                                 {cartItem.name}
                               </div>
                               {(!isFood || hasTempUnitPrice || qtyBadge || (needsWeightControl && cartItem.weighedPrice !== undefined)) && (
-                                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap text-[10.5px] font-medium leading-none">
                                   {!isFood && (
-                                    <span className="px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-200 text-[10.5px] font-semibold">
+                                    <span className="text-indigo-600 dark:text-indigo-300">
                                       No buono
                                     </span>
                                   )}
                                   {hasTempUnitPrice && (
-                                    <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10.5px] font-semibold">
-                                      In offerta · {formatPriceEur(cartItem.tempUnitPrice!)}
+                                    <span className="text-amber-700 dark:text-amber-300 tabular-nums">
+                                      Offerta {formatPriceEur(cartItem.tempUnitPrice!)}
                                     </span>
                                   )}
                                   {needsWeightControl && cartItem.weighedPrice !== undefined && (
-                                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-[10.5px] font-semibold">
+                                    <span className="text-emerald-700 dark:text-emerald-300">
                                       Pesato
                                     </span>
                                   )}
                                   {qtyBadge && (
-                                    <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300 font-mono text-[11px] font-semibold">
+                                    <span className="font-mono tabular-nums text-slate-500 dark:text-stone-400">
                                       {qtyBadge}
                                     </span>
                                   )}
@@ -4242,15 +4255,70 @@ export function GroceryMobileView({
                               )}
                             </div>
 
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                            {isCartMenuExpanded && !readOnly ? (
+                              <div
+                                data-no-longpress="true"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => e.stopPropagation()}
+                                className="flex items-center gap-1 shrink-0"
+                              >
+                                {onReturnCartItemToList && (
+                                  <button
+                                    type="button"
+                                    data-no-longpress="true"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      triggerHaptic('light');
+                                      setExpandedCartMenuId(null);
+                                      onReturnCartItemToList(cartItem.id);
+                                    }}
+                                    aria-label={`Rimetti ${cartItem.name} in Da comprare`}
+                                    className="h-8 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 text-sky-700 dark:text-sky-300 bg-sky-50/90 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-500/30 active:scale-95 whitespace-nowrap"
+                                  >
+                                    <RotateCcw className="w-3 h-3 shrink-0" />
+                                    <span>Rimetti in lista</span>
+                                  </button>
+                                )}
+                                {onRemoveFromCart && (
+                                  <button
+                                    type="button"
+                                    data-no-longpress="true"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      triggerHaptic('light');
+                                      setExpandedCartMenuId(null);
+                                      onRemoveFromCart(cartItem.id);
+                                    }}
+                                    aria-label={`Togli ${cartItem.name} dal carrello`}
+                                    className="h-8 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 text-rose-700 dark:text-rose-300 bg-rose-50/90 dark:bg-rose-500/15 border border-rose-200/80 dark:border-rose-500/30 active:scale-95 whitespace-nowrap"
+                                  >
+                                    <Trash2 className="w-3 h-3 shrink-0" />
+                                    <span>Togli</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  data-no-longpress="true"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setExpandedCartMenuId(null);
+                                  }}
+                                  aria-label="Chiudi azioni"
+                                  className="w-7 h-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:text-stone-400 dark:hover:text-stone-200 active:scale-90"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1 shrink-0">
                                 {needsWeightControl ? (
                                   <button
                                     type="button"
                                     data-no-longpress="true"
                                     onPointerDown={(e) => e.stopPropagation()}
                                     disabled={readOnly}
-                                    onClick={() => {
+                                    onClick={(e) => {
+                                      e.stopPropagation();
                                       triggerHaptic('selection');
                                       onOpenWeighModal?.({
                                         kind: 'cart',
@@ -4258,8 +4326,8 @@ export function GroceryMobileView({
                                         catalogProduct: liveProd,
                                       });
                                     }}
-                                    className={`min-h-[40px] px-3 py-1 rounded-xl font-sans tabular-nums text-xs font-bold inline-flex items-center gap-1.5 border whitespace-nowrap active:scale-95 ${
-                                      cartItem.weighedPrice !== undefined
+                                    className={`h-8 px-2.5 rounded-lg font-sans tabular-nums text-xs font-bold inline-flex items-center gap-1 border whitespace-nowrap active:scale-95 ${
+                                      cartItem.weighedPrice !== undefined || (lineEur !== null && !needsWeighHint)
                                         ? 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
                                         : needsWeighHint
                                           ? 'bg-amber-50 dark:bg-amber-500/15 border-dashed border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200'
@@ -4277,13 +4345,15 @@ export function GroceryMobileView({
                                       <div
                                         data-no-longpress="true"
                                         onPointerDown={(e) => e.stopPropagation()}
-                                        className="inline-flex items-center rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-50/90 dark:bg-spesa-subtle/80 text-xs font-mono tabular-nums overflow-hidden shrink-0"
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="inline-flex items-center rounded-lg border border-slate-200 dark:border-spesa-border-strong bg-slate-50/90 dark:bg-spesa-subtle/80 text-[11.5px] font-mono tabular-nums overflow-hidden shrink-0"
                                       >
                                         <button
                                           type="button"
                                           data-no-longpress="true"
                                           disabled={effectivePieceQty <= 1}
-                                          onClick={() => {
+                                          onClick={(e) => {
+                                            e.stopPropagation();
                                             triggerHaptic('selection');
                                             onSetCartItemQuantity(
                                               cartItem.id,
@@ -4291,24 +4361,25 @@ export function GroceryMobileView({
                                             );
                                           }}
                                           aria-label={`Diminuisci quantità ${cartItem.name}`}
-                                          className="w-9 h-10 inline-flex items-center justify-center text-slate-600 dark:text-stone-300 disabled:opacity-30 active:bg-slate-200/70"
+                                          className="w-7 h-8 inline-flex items-center justify-center text-slate-600 dark:text-stone-300 disabled:opacity-30 active:bg-slate-200/70"
                                         >
-                                          <Minus className="w-3.5 h-3.5" />
+                                          <Minus className="w-3 h-3" />
                                         </button>
-                                        <span className="px-2 font-bold text-slate-700 dark:text-stone-200">
+                                        <span className="px-1 font-bold text-slate-700 dark:text-stone-200">
                                           ×{String(effectivePieceQty)}
                                         </span>
                                         <button
                                           type="button"
                                           data-no-longpress="true"
-                                          onClick={() => {
+                                          onClick={(e) => {
+                                            e.stopPropagation();
                                             triggerHaptic('selection');
                                             onSetCartItemQuantity(cartItem.id, effectivePieceQty + 1);
                                           }}
                                           aria-label={`Aumenta quantità ${cartItem.name}`}
-                                          className="w-9 h-10 inline-flex items-center justify-center text-slate-600 dark:text-stone-300 active:bg-slate-200/70"
+                                          className="w-7 h-8 inline-flex items-center justify-center text-slate-600 dark:text-stone-300 active:bg-slate-200/70"
                                         >
-                                          <Plus className="w-3.5 h-3.5" />
+                                          <Plus className="w-3 h-3" />
                                         </button>
                                       </div>
                                     )}
@@ -4317,7 +4388,8 @@ export function GroceryMobileView({
                                         type="button"
                                         data-no-longpress="true"
                                         onPointerDown={(e) => e.stopPropagation()}
-                                        onClick={() => {
+                                        onClick={(e) => {
+                                          e.stopPropagation();
                                           triggerHaptic('selection');
                                           onOpenWeighModal({
                                             kind: 'cart',
@@ -4326,109 +4398,48 @@ export function GroceryMobileView({
                                           });
                                         }}
                                         aria-label={`Modifica prezzo in offerta per ${cartItem.name}`}
-                                        className={`min-h-[40px] px-3 py-1 rounded-xl font-sans tabular-nums text-xs font-bold border whitespace-nowrap active:scale-95 transition-colors ${
+                                        className={`h-8 px-2 rounded-lg font-sans tabular-nums text-[11.5px] font-bold border whitespace-nowrap active:scale-95 transition-colors ${
                                           hasTempUnitPrice
                                             ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200'
-                                            : cartItem.weighedPrice !== undefined
-                                              ? 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
-                                              : lineEur === null
-                                                ? 'bg-amber-50 dark:bg-amber-500/15 border-dashed border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200'
-                                                : 'bg-slate-50 dark:bg-spesa-subtle border-slate-200 dark:border-spesa-border-strong text-slate-800 dark:text-stone-200 hover:bg-sky-50 dark:hover:bg-sky-950/40'
+                                            : lineEur === null
+                                              ? 'bg-amber-50 dark:bg-amber-500/15 border-dashed border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200'
+                                              : 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-200/70 dark:hover:bg-emerald-500/30'
                                         }`}
                                       >
                                         {lineEur !== null ? formatPriceEur(lineEur) : '€'}
                                       </button>
                                     ) : (
                                       lineEur !== null && (
-                                        <span className="min-h-[40px] px-3 py-1 rounded-xl font-sans tabular-nums text-xs font-bold inline-flex items-center whitespace-nowrap bg-slate-50 dark:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong text-slate-800 dark:text-stone-200">
+                                        <span className="h-8 px-2 rounded-lg font-sans tabular-nums text-[11.5px] font-bold inline-flex items-center whitespace-nowrap bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200">
                                           {formatPriceEur(lineEur)}
                                         </span>
                                       )
                                     )}
                                   </>
                                 )}
-                              </div>
 
-                              {!readOnly && (onReturnCartItemToList || onRemoveFromCart) && (
-                                <div className="flex items-center gap-1 shrink-0 -mr-1">
-                                  {onReturnCartItemToList && (
-                                    <button
-                                      type="button"
-                                      data-no-longpress="true"
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onClick={() => {
-                                        triggerHaptic('light');
-                                        onReturnCartItemToList(cartItem.id);
-                                      }}
-                                      aria-label={`Rimetti ${cartItem.name} in Da comprare`}
-                                      className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-stone-400 hover:text-sky-600 active:bg-sky-500/10"
-                                    >
-                                      <RotateCcw className="w-4 h-4" />
-                                    </button>
-                                  )}
-                                  {onRemoveFromCart && (
-                                    <button
-                                      type="button"
-                                      data-no-longpress="true"
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onClick={() => {
-                                        triggerHaptic('light');
-                                        onRemoveFromCart(cartItem.id);
-                                      }}
-                                      aria-label={`Togli ${cartItem.name} dal carrello`}
-                                      className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 active:bg-rose-500/10"
-                                    >
-                                      <X className="w-4 h-4" />
-                                    </button>
-                                  )}
-                                </div>
-                              )}
-                            </div>
+                                {!readOnly && (onReturnCartItemToList || onRemoveFromCart) && (
+                                  <button
+                                    type="button"
+                                    data-no-longpress="true"
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      triggerHaptic('selection');
+                                      setExpandedCartMenuId(cartItem.id);
+                                    }}
+                                    aria-label={`Azioni per ${cartItem.name}`}
+                                    className="w-7 h-8 inline-flex items-center justify-center rounded-lg text-slate-400 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] active:scale-90"
+                                  >
+                                    <MoreVertical className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
                     </div>
-                    {!readOnly && onClearCart && (
-                      <div className="pt-1.5 flex items-center justify-end gap-2">
-                        {confirmClearCart ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                triggerHaptic('light');
-                                setConfirmClearCart(false);
-                              }}
-                              className="min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-stone-300 bg-slate-100 dark:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong active:scale-95"
-                            >
-                              Annulla
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                triggerHaptic('medium');
-                                setConfirmClearCart(false);
-                                onClearCart();
-                              }}
-                              className="min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-rose-600 dark:bg-rose-500 active:scale-95"
-                            >
-                              Conferma svuota?
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('light');
-                              setConfirmClearCart(true);
-                            }}
-                            className="min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50/90 dark:bg-rose-500/15 border border-rose-200/80 dark:border-rose-500/30 active:scale-95"
-                          >
-                            Svuota carrello
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    </>
                   )}
                 </div>
               )}
@@ -4491,7 +4502,7 @@ export function GroceryMobileView({
                             }
                           }
                         }}
-                        className={`relative overflow-hidden min-h-[118px] rounded-2xl border-dashed px-2 pt-5 pb-2 flex flex-col items-center justify-center gap-1.5 text-center transition-all duration-300 select-none [-webkit-touch-callout:none] ${
+                        className={`relative overflow-hidden min-h-[120px] rounded-2xl border-dashed px-2 pt-7 pb-2.5 flex flex-col items-center justify-start text-center transition-all duration-300 select-none [-webkit-touch-callout:none] ${
                           readOnly ? 'cursor-default' : 'active:scale-[0.96] cursor-pointer'
                         } ${
                           isRecentBgAdded
@@ -4506,22 +4517,43 @@ export function GroceryMobileView({
                         >
                           Temp
                         </span>
-                        {qMiniQtyLabel && (
-                          <span className="pointer-events-none absolute top-0 right-0 rounded-bl-xl border-b border-l border-emerald-400/70 dark:border-emerald-500/45 bg-emerald-100/95 dark:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 px-2 py-1 text-[10.5px] font-mono tabular-nums font-bold leading-none">
-                            {qMiniQtyLabel}
-                          </span>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            data-no-longpress="true"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerHaptic('light');
+                              onOpenNewFormWithPrefill(qItem.name, qItem.id);
+                            }}
+                            aria-label={`Modifica ${qItem.name}`}
+                            title={`Modifica ${qItem.name}`}
+                            className="group/edit absolute top-0 right-0 z-10 w-8 h-8 inline-flex items-center justify-center rounded-bl-xl border-b border-l border-emerald-300/70 dark:border-emerald-500/35 bg-white/75 dark:bg-emerald-950/55 text-emerald-700/80 dark:text-emerald-300/85 hover:text-emerald-800 dark:hover:text-emerald-200 hover:bg-white dark:hover:bg-emerald-900/70 active:scale-90 transition-colors touch-manipulation"
+                          >
+                            <Pencil
+                              className="w-3.5 h-3.5 transition-transform group-hover/edit:scale-110"
+                              strokeWidth={2}
+                            />
+                          </button>
                         )}
 
                         <GroceryProductArt
                           name={qItem.name}
                           category={qItem.category}
-                          className="w-14 h-14"
+                          className="w-14 h-14 shrink-0"
                           tempDashed
                         />
 
-                        <div className="w-full text-[13px] font-bold leading-tight text-slate-900 dark:text-stone-50 line-clamp-2">
+                        <div className="-mt-1 w-full text-[12.5px] font-bold leading-tight text-slate-900 dark:text-stone-50 line-clamp-2 break-words">
                           {qItem.name}
                         </div>
+
+                        {qMiniQtyLabel && (
+                          <div className="mt-1.5 inline-flex items-center justify-center rounded-full px-2.5 py-[2px] text-[11px] font-mono tabular-nums font-bold leading-tight bg-emerald-600/12 dark:bg-emerald-400/18 text-emerald-800 dark:text-emerald-200">
+                            {qMiniQtyLabel}
+                          </div>
+                        )}
                       </div>
                     );
                   };
@@ -4842,6 +4874,10 @@ export function GroceryMobileView({
       </div>
 
       {typeof document !== 'undefined' ? createPortal(searchBarPortalNode, document.body) : searchBarPortalNode}
+      {storePickerPortalNode &&
+        (typeof document !== 'undefined'
+          ? createPortal(storePickerPortalNode, document.body)
+          : storePickerPortalNode)}
       {settingsPortalNode &&
         (typeof document !== 'undefined'
           ? createPortal(settingsPortalNode, document.body)

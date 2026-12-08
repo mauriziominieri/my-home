@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -72,10 +72,7 @@ import { DocumentPreviewModal, DocumentPreviewTarget } from './DocumentPreviewMo
 import { ShareSheetModal } from './ShareSheetModal';
 import { SwipeableSheet } from './SwipeableSheet';
 import { CarMobileView } from './CarMobileView';
-
-const Panda3DViewerLazy = lazy(() =>
-  import('./Panda3DViewer').then((m) => ({ default: m.Panda3DViewer }))
-);
+import { Panda3DViewerSafe } from './Panda3DViewerSafe';
 
 interface CarViewProps {
   profile: CarProfile;
@@ -1349,24 +1346,18 @@ export function CarView({
               Modello 3D Interattivo
             </div>
                   {!isMobileViewport && (
-                    <Suspense
-                      fallback={
-                        <div className="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300">
-                          Caricamento modello 3D Fiat Panda...
-                        </div>
-                      }
-                    >
-                      <Panda3DViewerLazy
-                        plate={formattedPlate}
-                        brand={profile.brand}
-                        model={profile.model}
-                        fuelType={profile.fuelType}
-                        lpgTankLiters={profile.lpgTankLiters}
-                        currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
-                        profile={profile}
-                        batteryReminderCapacity={batteryReminderCapacity}
-                      />
-                    </Suspense>
+                    <Panda3DViewerSafe
+                      fallbackClassName="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300"
+                      fallbackHeightClass="h-[380px] sm:h-[460px]"
+                      plate={formattedPlate}
+                      brand={profile.brand}
+                      model={profile.model}
+                      fuelType={profile.fuelType}
+                      lpgTankLiters={profile.lpgTankLiters}
+                      currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
+                      profile={profile}
+                      batteryReminderCapacity={batteryReminderCapacity}
+                    />
                   )}
           </section>
 
@@ -1684,24 +1675,18 @@ export function CarView({
                 Modello 3D Interattivo
               </div>
               {!isMobileViewport && (
-                <Suspense
-                  fallback={
-                    <div className="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300">
-                      Caricamento modello 3D Fiat Panda...
-                    </div>
-                  }
-                >
-                  <Panda3DViewerLazy
-                    plate={formattedPlate}
-                    brand={profile.brand}
-                    model={profile.model}
-                    fuelType={profile.fuelType}
-                    lpgTankLiters={profile.lpgTankLiters}
-                    currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
-                    profile={profile}
-                    batteryReminderCapacity={batteryReminderCapacity}
-                  />
-                </Suspense>
+                <Panda3DViewerSafe
+                  fallbackClassName="h-[380px] sm:h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 flex items-center justify-center text-xs text-slate-300"
+                  fallbackHeightClass="h-[380px] sm:h-[460px]"
+                  plate={formattedPlate}
+                  brand={profile.brand}
+                  model={profile.model}
+                  fuelType={profile.fuelType}
+                  lpgTankLiters={profile.lpgTankLiters}
+                  currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
+                  profile={profile}
+                  batteryReminderCapacity={batteryReminderCapacity}
+                />
               )}
             </section>
           )}

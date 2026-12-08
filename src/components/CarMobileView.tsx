@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -62,10 +62,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { SplitSortControl, SplitSortDirection, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
-
-const Panda3DViewerLazy = lazy(() =>
-  import('./Panda3DViewer').then((m) => ({ default: m.Panda3DViewer }))
-);
+import { Panda3DViewerSafe } from './Panda3DViewerSafe';
 
 export type CarMobileTabId =
   | 'panoramica'
@@ -1448,24 +1445,16 @@ export function CarMobileView({
             </button>
             {show3DModel && isMobileViewport && (
               <div className="px-2 pb-2">
-                <Suspense
-                  fallback={
-                    <div className="h-[340px] rounded-xl bg-slate-900 flex items-center justify-center text-xs text-slate-300">
-                      Caricamento modello 3D Fiat Panda...
-                    </div>
-                  }
-                >
-                  <Panda3DViewerLazy
-                    plate={formattedPlate}
-                    brand={profile.brand}
-                    model={profile.model}
-                    fuelType={profile.fuelType}
-                    lpgTankLiters={profile.lpgTankLiters}
-                    currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
-                    profile={profile}
-                    batteryReminderCapacity={batteryReminderCapacity}
-                  />
-                </Suspense>
+                <Panda3DViewerSafe
+                  plate={formattedPlate}
+                  brand={profile.brand}
+                  model={profile.model}
+                  fuelType={profile.fuelType}
+                  lpgTankLiters={profile.lpgTankLiters}
+                  currentKm={totals.displayKm > 0 ? totals.displayKm : profile.currentKm}
+                  profile={profile}
+                  batteryReminderCapacity={batteryReminderCapacity}
+                />
               </div>
             )}
           </section>

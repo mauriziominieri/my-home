@@ -975,70 +975,87 @@ export function inferGroceryCategory(rawName: string): string | null {
     return 'Casa & Altro';
   }
 
+  // 1. Surgelati (spinaci, fagiolini, frozen foods, ice cream)
   if (
-    /\b(farina\s+di\s+cocco|burro\s+d[i\s]+arachid[ie]|gocce\s+di\s+cioccolato|pan\s+di\s+spagna|gomm[ae]\s+da\s+masticare|chewing\s*gum|caffe(?:\s+\w+)*\s+moka|moka\s+caffe)\b/.test(
+    /\b(surgelat\w*|congelat\w*|freezer|spinac\w*|fagiolin\w*|edamame|ghiacciol\w*|bastoncini|sofficin\w*|minestrone|patatine\s+surgelate|pizza\s+surgelata|piselli\s+surgelati|platessa|merluzzo|misto\s+scoglio|ghiaccio|sorbett\w*)\b/.test(
+      t
+    ) ||
+    /\b(gelato|gelati)\b/.test(t)
+  ) {
+    return 'Surgelati';
+  }
+
+  // 2. Refrigerated specific exceptions & fresh pasta before Dispensa/Dolci
+  if (/\b(pasta\s+(?:sfoglia|frolla|brise\w*)|kinder\s+(?:fetta\s+al\s+latte|pingui))\b/.test(t)) {
+    return 'Frigo';
+  }
+
+  // 3. Dolci (lievito, zucchero a velo, cacao, amido di mais, pasticceria, cioccolato)
+  if (
+    /\b(lievit\w*|zucchero\s+a\s+velo|cacao\w*|amido(?:\s+di\s+mais)?|maizena|fecola|frumina|cremor\s+tartaro|vaniglia|vanillina|gocce\s+di\s+cioccolato|farina\s+di\s+cocco|pan\s+di\s+spagna|colla\s+di\s+pesce|agar|cioccolat\w*|torta|torte|dolce|dolci|muffin|cupcake|krapfen|bombolon\w*|panettone|pandoro|colomba|torron\w*|panfort\w*|chiacchier\w*|sfogliatell\w*|cannol\w*|baba|bigne|profiterol|eclair|mering\w*|pastier\w*|maritozz\w*|strudel|tiramisu|panna\s+cotta|budin\w*|mousse|caramell\w*|gomm[ae]\s+da\s+masticare|chewing\s*gum|pavesin\w*|savoiard\w*|duplo|kinder\s+(?:bueno|delice)|pocket\s+coffee)\b/.test(
+      t
+    ) &&
+    !/\b(biscott\w*|gocciole|abbracci|pan\s+di\s+stelle|oro\s+ciok|fette\s+biscottate|cornett\w*|croissant|brioche|merendin\w*|flaut\w*|crostatin\w*|plumcake|togo|mikado|ringo|oreo|grisb\w*)\b/.test(
       t
     )
   ) {
-    return 'Colazione & Dolci';
+    return 'Dolci';
   }
-  if (/\b(pasta\s+(?:sfoglia|frolla|brise\w*))\b/.test(t)) {
-    return 'Frigo & Surgelati';
-  }
+
+  // 4. Colazione (fette biscottate, biscotti, latte, marmellate, cereali, caffè, tè, succhi)
   if (
-    /\b(pan\s*grattato|pangrattato|pane\s+grattugiato|orzo\s+perlato|(?:tonno|sgombro|salmone|acciughe|sardine)\s+(?:in\s+scatola|sott\s*olio|all\s*olio|al\s+naturale|rio\s+mare|nostromo))\b/.test(
+    /\b(fette\s+biscottate|biscott\w*|gocciole|abbracci|oro\s+saiwa|oro\s+ciok|petit|digestive|togo|mikado|baiocch\w*|ringo|oreo|grisb\w*|ritornell\w*|tarallucc\w*|gallett[io]\s+(?:mulino|biscott)|molinett\w*|campagnol\w*|misura|macine|pan\s+di\s+stelle|brioche|cornett\w*|croissant|merendin\w*|flaut\w*|saccottin\w*|buondi|fiesta|kinder\s+brioss|crostatin\w*|plumcake|cereali|muesli|granola|porridge|pancake|waffle|fiocchi\s+d\s*avena|marmellat\w*|confettur\w*|miele|nutella|crema\s+spalmabile|crema\s+di\s+pistacchio|burro\s+d[i\s]+arachid[ie]|wafer|loacker|caffe|orzo\s+solubile|camomilla|tisana|matcha|te\s+verde|the\s+freddo|te\s+freddo|estathe|succo|succhi|spremut\w*|nettare|barrett\w*|zucchero(?:\s+di\s+canna)?)\b/.test(
       t
-    )
+    ) ||
+    (/\blatte\b/.test(t) &&
+      !/\b(fiordilatte|fior\s+di\s+latte|fiocchi\s+di\s+latte|cioccolato\s+al\s+latte|crema\s+al\s+latte|latte\s+detergente)\b/.test(
+        t
+      ))
+  ) {
+    return 'Colazione';
+  }
+
+  // 5. Dispensa explicit exceptions (uova, tonno in scatola, pangrattato, orzo perlato, bevande da tavola)
+  if (
+    /\b(uov[oa]|tuorl[oi]|pan\s*grattato|pangrattato|pane\s+grattugiato|orzo\s+perlato|tonno(?:\s+(?:in\s+scatola|sott\s*olio|all\s*olio|al\s+naturale|rio\s+mare|nostromo))?|(?:sgombro|salmone|acciughe|sardine)\s+(?:in\s+scatola|sott\s*olio|all\s*olio|al\s+naturale|rio\s+mare|nostromo)|acqua(?:\s+(?:naturale|frizzante|tonica))?|birr\w*|vin[io]|prosecco|spumante|franciacorta|lambrusco|barolo|chianti|champagne|cola|coca|aranciata|gassosa|tonica|limonata|chinotto|cedrata|ginger|bibit\w*|aperitiv\w*|spritz|analcolico|energy\s*drink|kombucha|sidro|sake|limoncello|grappa|amaro|liquor\w*|cognac|brandy|vermouth|gin|rum|vodka|whisky|integrator\w*)\b/.test(
+      t
+    ) &&
+    !/\b(tonno\s+fresco|trancio\s+di\s+tonno)\b/.test(t)
   ) {
     return 'Dispensa';
   }
+
+  // 6. Frigo (salumi, latticini, yogurt, formaggi, carne, pesce fresco, pasta fresca)
   if (
-    /\b(latte\s+(?:di\s+soia|d\s*avena|di\s+avena|di\s+mandorla|di\s+riso|di\s+cocco|vegetale)|bevanda\s+vegetale|succo|succhi|spremut\w*|frullat\w*|centrifugat\w*|estratt\w*|nettare|the\s+freddo|te\s+freddo|acqua|birr\w*|vin[io]|prosecco|spumante|franciacorta|lambrusco|barolo|chianti|champagne|cola|coca|aranciata|gassosa|tonica|limonata|chinotto|cedrata|ginger|bibit\w*|aperitiv\w*|spritz|analcolico|energy\s*drink|kombucha|sidro|sake|limoncello|grappa|amaro|liquor\w*|cognac|brandy|vermouth|gin|rum|vodka|whisky|integrator\w*)\b/.test(
+    /(yogurt|yougurt|yoghurt|yogurth|skyr|kefir|burro|ghee|margarina|strutto|formagg|parmigian|grana|pecorin|mozzarell|fiordilatte|fior\s+di\s+latte|burrata|stracciatell|ricotta|mascarpone|philadelphia|spalmabile|crescenza|stracchino|robiola|squacquerone|taleggio|caciotta|caciocavallo|toma|montasio|primo\s+sale|brie|camembert|roquefort|scamorza|provola|provolone|sottilett|cheddar|panna|besciamella|gorgonzola|feta|asiago|emmental|fontina|tofu|tempeh|seitan|hummus|tortell|raviol|gnocch)/.test(
       t
     )
   ) {
-    return 'Bevande';
+    return 'Frigo';
   }
-  if (/\b(fagiolin\w*|edamame|fiori\s+di\s+zucca)\b/.test(t) && !/\bsurgelat/.test(t)) {
+  if (
+    /(carne|pollo|petto|coscia|fesa|tacchino|manzo|vitello|maiale|suino|agnello|abbacchio|coniglio|anatra|oca\b|quaglia|faraona|cervo|cinghiale|ossobuco|arista|lonza|braciol|costat|costin|filetto|spezzatino|trippa|fegato|bistecca|macinato|hamburger|burger|svizzera|salsicc|wurstel|arrosticin|spiedin|polpett|cotolett|salum|affettat|prosciutto|salame|soppressata|speck|bresaola|pancetta|mortadella|bacon|guanciale|coppa|culatello|nduja|porchetta|lardo|cotechino|zampone|pesce|tonno\s+fresco|trancio\s+di\s+tonno|salmone|pesce\s+spada|pescespada|nasello|sogliola|rombo|cernia|dentice|triglia|triglie|orata|branzino|spigola|gamber|scampi|mazzancoll|calamar|seppi|polpo|cozz|vongol|ostric|capesant|aragost|astic|granch|scoglio|acciug|alici|sgombro|surimi|trota|baccala|bottarga|caviale|panzerott|suppli|arancin|tramezzin|toast\b)/.test(
+      t
+    )
+  ) {
+    return 'Frigo';
+  }
+
+  // 7. Frutta & Verdura (mele, pere, banane, basilico, rosmarino, frutta, verdura, erbe, funghi)
+  if (/\b(fiori\s+di\s+zucca)\b/.test(t)) {
     return 'Frutta & Verdura';
   }
   if (
-    /\b(surgelat\w*|ghiacciol\w*|bastoncini|sofficin\w*|minestrone|patatine\s+surgelate|ghiaccio)\b/.test(
-      t
-    )
-  ) {
-    return 'Frigo & Surgelati';
-  }
-  if (
-    /(biscott|gocciole|abbracci|oro\s+saiwa|oro\s+ciok|petit|digestive|togo|mikado|pavesin|savoiard|baiocch|ringo|oreo|grisb|ritornell|tarallucc|gallett[io]|molinett|campagnol|misura|macine|pan\s+di\s+stelle|fette\s+biscottate|brioche|cornett|croissant|merendin|flaut|saccottin|buondi|fiesta|duplo|bueno|pocket\s+coffee|crostatin|cereali|muesli|granola|porridge|pancake|waffle|fiocchi\s+d\s*avena|cioccolat|pralin|cacao|nutella|crema\s+spalmabile|crema\s+di\s+pistacchio|marmellat|confettur|miele|sciroppo|zucchero|vanillina|vaniglia|lievito|agar|colla\s+di\s+pesce|caffe|orzo\s+solubile|camomilla|tisana|matcha|te\s+verde|granella|mandorle|nocciole|noci|pinoli|pistacchi|anacardi|goji|torta|torte|dolce|dolci|plumcake|muffin|krapfen|bombolon|panettone|pandoro|colomba|torron|panfort|chiacchier|sfogliatell|cannol|baba|bigne|profiterol|eclair|mering|pastier|maritozz|strudel|tiramisu|panna\s+cotta|budin|mousse|wafer|loacker|caramell|barrett|gelato|gelati)/.test(
-      t
-    )
-  ) {
-    return 'Colazione & Dolci';
-  }
-  if (
-    /(latte|uov|tuorl|yogurt|yougurt|yoghurt|yogurth|skyr|kefir|burro|ghee|margarina|strutto|formagg|parmigian|grana|pecorin|mozzarell|fiordilatte|fior\s+di\s+latte|burrata|stracciatell|ricotta|mascarpone|philadelphia|spalmabile|crescenza|stracchino|robiola|squacquerone|taleggio|caciotta|caciocavallo|toma|montasio|primo\s+sale|brie|camembert|scamorza|provola|provolone|sottilett|cheddar|panna|besciamella|gorgonzola|roquefort|feta|asiago|emmental|fontina|tofu|tempeh|seitan|hummus)/.test(
-      t
-    )
-  ) {
-    return 'Frigo & Surgelati';
-  }
-  if (
-    /(carne|pollo|petto|coscia|fesa|tacchino|manzo|vitello|maiale|suino|agnello|abbacchio|coniglio|anatra|oca\b|quaglia|faraona|cervo|cinghiale|ossobuco|arista|lonza|braciol|costat|costin|filetto|spezzatino|trippa|fegato|bistecca|macinato|hamburger|burger|svizzera|salsicc|wurstel|arrosticin|spiedin|polpett|cotolett|prosciutto|salame|soppressata|speck|bresaola|pancetta|mortadella|bacon|guanciale|coppa|culatello|nduja|porchetta|lardo|cotechino|zampone|pesce|tonno|salmone|pesce\s+spada|pescespada|merluzzo|nasello|platessa|sogliola|rombo|cernia|dentice|triglia|triglie|orata|branzino|spigola|gamber|scampi|mazzancoll|calamar|seppi|polpo|cozz|vongol|ostric|capesant|aragost|astic|granch|scoglio|acciug|alici|sgombro|surimi|trota|baccala|bottarga|caviale|panzerott|suppli|arancin|tramezzin|toast\b)/.test(
-      t
-    )
-  ) {
-    return 'Frigo & Surgelati';
-  }
-  if (
-    /(\bmela\b|\bmele\b|mela\s+cotogna|banan|aranc|mandarin|limon|\blime\b|pompelm|bergamott|kumquat|\bpera\b|\bpere\b|pesca|pesche|nettarin|albicocc|cilieg|fragol|lampon|mirtill|more|ribes|uva|kiwi|ananas|anguria|melone|avocado|mango|papaya|maracuja|passion\s+fruit|litchi|cocco|melagran|fich|cachi|nespol|marroni\b|castagn|frutta|verdur|insalat|misticanza|lattuga|rucola|valeriana|radicchio|indivia|scarola|cicoria|catalogna|borragine|crescione|cardi\b|spinac|biet|cime\s+di\s+rapa|friarielli|agretti|zucchin|melanzan|peperon|pomodor|carot|patat|cipoll|aglio|scalogn|porr|cavol|broccol|verza|pak\s+choi|finocchi|\bsedano\b|zucca|asparag|fungh|porcin|finferl|cardoncell|tartuf|carciof|basilico|salvia|rosmarino|prezzemolo|menta|timo|coriandolo|cetriol|ravanell|daikon|barbabietol|zenzero|topinambur|fave\b)/.test(
+    /(\bmela\b|\bmele\b|mela\s+cotogna|banan|aranc|mandarin|limon|\blime\b|pompelm|bergamott|kumquat|\bpera\b|\bpere\b|pesca|pesche|nettarin|albicocc|cilieg|fragol|lampon|mirtill|more|ribes|uva|kiwi|ananas|anguria|melone|avocado|mango|papaya|maracuja|passion\s+fruit|litchi|cocco|melagran|fich|cachi|nespol|marroni\b|castagn|frutta|verdur|insalat|misticanza|lattuga|rucola|valeriana|radicchio|indivia|scarola|cicoria|catalogna|borragine|crescione|cardi\b|biet|cime\s+di\s+rapa|friarielli|agretti|zucchin|melanzan|peperon|pomodor|carot|patat|cipoll|aglio|scalogn|porr|cavol|broccol|verza|pak\s+choi|finocchi|\bsedano\b|zucca|asparag|fungh|porcin|finferl|cardoncell|tartuf|carciof|basilico|salvia|rosmarino|prezzemolo|menta|timo|coriandolo|cetriol|ravanell|daikon|barbabietol|zenzero|topinambur|fave\b)/.test(
       t
     )
   ) {
     return 'Frutta & Verdura';
   }
+
+  // 8. Dispensa (pasta, sughi, legumi, tonno, uova, pane, riso, condimenti, snack salati, frutta secca)
   if (
-    /(pasta|pastina|spaghett|penne|pennett|fusill|rigaton|farfall|maccheron|tortell|raviol|gnocch|lasagn|cannellon|tagliatell|tagliolin|fettuccin|pappardell|tonnarell|bucatini|linguin|trofie|orecchiett|mezze\s+maniche|mezzemaniche|sedani|sedanin|paccher|calamarat|casarecc|strozzapret|cavatell|malloreddus|ditalin|conchigl|pipe\s+rigate|pipett|gomit|eliche|tortiglion|cavatapp|tubett|lumach|lumacon|chiocciol|stellin|risoni|tempestin|quadrucc|corallin|chiffer|capellin|vermicell|ziti|gramign|maltagliat|pizzoccher|bigoli|\bpici\b|bavett|trenett|mafaldin|scialatiell|riso|risotto|carnaroli|arborio|basmati|jasmin|venere|farro|quinoa|bulgur|miglio|grano\s+saraceno|polenta|cous\s*cous|tapioca|semolino|pane|panin|baguette|ciabatta|bauletto|pancarr|focaccia|schiacciat|pizza|pinsa|piadina|grissini|cracker|ritz|tuc|crostini|taralli|friselle|saltimbocca|fette|gallette|patatine|chips|popcorn|doritos|salatini|olio|aceto|glassa|sale|pepe|spezie|paprika|curry|curcuma|cannella|noce\s+moscata|zafferano|anice|cardamomo|ginepro|origano|farina|amido|frumina|fecola|maizena|bicarbonato|cremor\s+tartaro|passata|pelati|polpa|sugo|pesto|ragu|ceci|cicerchie|lupini|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|sesamo|maionese|ketchup|senape|salsa|tahina|dado|brodo|insalatissime|olive|capperi|sottaceti|tonno\s+in\s+scatola|sgombro|acciughe|senza\s+glutine)/.test(
+    /(pasta|pastina|spaghett|penne|pennett|fusill|rigaton|farfall|maccheron|lasagn|cannellon|tagliatell|tagliolin|fettuccin|pappardell|tonnarell|bucatini|linguin|trofie|orecchiett|mezze\s+maniche|mezzemaniche|sedani|sedanin|paccher|calamarat|casarecc|strozzapret|cavatell|malloreddus|ditalin|conchigl|pipe\s+rigate|pipett|gomit|eliche|tortiglion|cavatapp|tubett|lumach|lumacon|chiocciol|stellin|risoni|tempestin|quadrucc|corallin|chiffer|capellin|vermicell|ziti|gramign|maltagliat|pizzoccher|bigoli|\bpici\b|bavett|trenett|mafaldin|scialatiell|riso|risotto|carnaroli|arborio|basmati|jasmin|venere|farro|quinoa|bulgur|miglio|grano\s+saraceno|polenta|cous\s*cous|tapioca|semolino|pane|panin|baguette|ciabatta|bauletto|pancarr|focaccia|schiacciat|pizza|pinsa|piadina|grissini|cracker|ritz|tuc|crostini|taralli|friselle|saltimbocca|fette|gallette|patatine|chips|popcorn|doritos|salatini|olio|aceto|glassa|sale|pepe|spezie|paprika|curry|curcuma|cannella|noce\s+moscata|zafferano|anice|cardamomo|ginepro|origano|farina|bicarbonato|passata|pelati|polpa|sugo|sughi|pesto|ragu|ceci|cicerchie|lupini|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|sesamo|maionese|ketchup|senape|salsa|tahina|dado|brodo|insalatissime|olive|capperi|sottaceti|mandorle|nocciole|noci|pinoli|pistacchi|anacardi|goji|senza\s+glutine)/.test(
       t
     )
   ) {
@@ -1253,12 +1270,247 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Croccantini cane', category: 'Casa & Altro', keywords: 'cibo cani animali pet', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Lettiera gatto', category: 'Casa & Altro', keywords: 'sabbia gatti animali pet', nonFood: true, buyPlace: 'Dove capita' },
 
-  // Dispensa, Pasta (tutti i formati), Riso, Panetteria, Condimenti, Scatolame & Snack salati
+  // Frutta & Verdura (comune, esotica, erbe & funghi)
+  { name: 'Mele', category: 'Frutta & Verdura', keywords: 'frutta mela' },
+  { name: 'Mele Golden', category: 'Frutta & Verdura', keywords: 'frutta mela gialle' },
+  { name: 'Mele Fuji', category: 'Frutta & Verdura', keywords: 'frutta mela rosse' },
+  { name: 'Pere', category: 'Frutta & Verdura', keywords: 'frutta pera abate williams' },
+  { name: 'Banane', category: 'Frutta & Verdura', keywords: 'frutta banana' },
+  { name: 'Arance', category: 'Frutta & Verdura', keywords: 'frutta agrumi tarocco' },
+  { name: 'Mandarini', category: 'Frutta & Verdura', keywords: 'frutta clementine agrumi' },
+  { name: 'Limoni', category: 'Frutta & Verdura', keywords: 'frutta agrumi lime' },
+  { name: 'Pompelmi', category: 'Frutta & Verdura', keywords: 'frutta agrumi rosa' },
+  { name: 'Pesche', category: 'Frutta & Verdura', keywords: 'frutta pesca nettarine' },
+  { name: 'Pesche noci', category: 'Frutta & Verdura', keywords: 'frutta nettarine pesca' },
+  { name: 'Albicocche', category: 'Frutta & Verdura', keywords: 'frutta estiva' },
+  { name: 'Prugne', category: 'Frutta & Verdura', keywords: 'susine frutta' },
+  { name: 'Ciliegie', category: 'Frutta & Verdura', keywords: 'frutta amarene' },
+  { name: 'Fragole', category: 'Frutta & Verdura', keywords: 'frutta' },
+  { name: 'Mirtilli', category: 'Frutta & Verdura', keywords: 'frutti di bosco frutta' },
+  { name: 'Lamponi', category: 'Frutta & Verdura', keywords: 'frutti di bosco frutta' },
+  { name: 'Uva', category: 'Frutta & Verdura', keywords: 'bianca nera frutta' },
+  { name: 'Kiwi', category: 'Frutta & Verdura', keywords: 'frutta' },
+  { name: 'Ananas', category: 'Frutta & Verdura', keywords: 'frutta esotica' },
+  { name: 'Avocado', category: 'Frutta & Verdura', keywords: 'frutta esotica guacamole' },
+  { name: 'Mango', category: 'Frutta & Verdura', keywords: 'frutta esotica tropicale' },
+  { name: 'Papaya', category: 'Frutta & Verdura', keywords: 'frutta esotica tropicale' },
+  { name: 'Cocco', category: 'Frutta & Verdura', keywords: 'frutta esotica' },
+  { name: 'Melagrana', category: 'Frutta & Verdura', keywords: 'melograno frutta' },
+  { name: 'Fichi', category: 'Frutta & Verdura', keywords: 'frutta fico' },
+  { name: 'Cachi', category: 'Frutta & Verdura', keywords: 'kaki frutta' },
+  { name: 'Melone', category: 'Frutta & Verdura', keywords: 'cantalupo retato frutta' },
+  { name: 'Anguria', category: 'Frutta & Verdura', keywords: 'cocomero frutta estiva' },
+  { name: 'Insalata', category: 'Frutta & Verdura', keywords: 'lattuga rucola' },
+  { name: 'Rucola', category: 'Frutta & Verdura', keywords: 'insalata verdura' },
+  { name: 'Valeriana', category: 'Frutta & Verdura', keywords: 'songino insalata verdura' },
+  { name: 'Radicchio', category: 'Frutta & Verdura', keywords: 'treviso insalata verdura' },
+  { name: 'Bietole', category: 'Frutta & Verdura', keywords: 'erbette verdura' },
+  { name: 'Cime di rapa', category: 'Frutta & Verdura', keywords: 'orecchiette verdura' },
+  { name: 'Pomodori', category: 'Frutta & Verdura', keywords: 'insalata cuore di bue san marzano' },
+  { name: 'Pomodorini', category: 'Frutta & Verdura', keywords: 'ciliegino datterino pachino' },
+  { name: 'Zucchine', category: 'Frutta & Verdura', keywords: 'verdura' },
+  { name: 'Cetrioli', category: 'Frutta & Verdura', keywords: 'verdura insalata' },
+  { name: 'Melanzane', category: 'Frutta & Verdura', keywords: 'verdura parmigiana' },
+  { name: 'Peperoni', category: 'Frutta & Verdura', keywords: 'rossi gialli verdura' },
+  { name: 'Peperoncini', category: 'Frutta & Verdura', keywords: 'piccante spezia verdura' },
+  { name: 'Patate', category: 'Frutta & Verdura', keywords: 'verdura' },
+  { name: 'Patate dolci', category: 'Frutta & Verdura', keywords: 'americana batata verdura' },
+  { name: 'Carote', category: 'Frutta & Verdura', keywords: 'verdura' },
+  { name: 'Sedano', category: 'Frutta & Verdura', keywords: 'coste gambo soffritto verdura' },
+  { name: 'Sedano rapa', category: 'Frutta & Verdura', keywords: 'radice sedano verdura' },
+  { name: 'Finocchi', category: 'Frutta & Verdura', keywords: 'finocchio verdura' },
+  { name: 'Carciofi', category: 'Frutta & Verdura', keywords: 'carciofo romanesco verdura' },
+  { name: 'Asparagi', category: 'Frutta & Verdura', keywords: 'asparago verdura' },
+  { name: 'Broccoli', category: 'Frutta & Verdura', keywords: 'verdura' },
+  { name: 'Cavolfiore', category: 'Frutta & Verdura', keywords: 'cavolo verdura' },
+  { name: 'Verza', category: 'Frutta & Verdura', keywords: 'cavolo cappuccio nero verdura' },
+  { name: 'Cavolo nero', category: 'Frutta & Verdura', keywords: 'ribollita verdura' },
+  { name: 'Zucca', category: 'Frutta & Verdura', keywords: 'delica mantovana verdura' },
+  { name: 'Ravanelli', category: 'Frutta & Verdura', keywords: 'insalata verdura' },
+  { name: 'Barbabietole', category: 'Frutta & Verdura', keywords: 'rapa rossa verdura' },
+  { name: 'Cipolle', category: 'Frutta & Verdura', keywords: 'dorate rosse bianche verdura soffritto' },
+  { name: 'Cipolle dorate', category: 'Frutta & Verdura', keywords: 'cipolla gialla soffritto verdura' },
+  { name: 'Cipolle rosse', category: 'Frutta & Verdura', keywords: 'cipolla tropea insalata verdura' },
+  { name: 'Cipolline', category: 'Frutta & Verdura', keywords: 'borettane cipolla agrodolce verdura' },
+  { name: 'Cipollotti', category: 'Frutta & Verdura', keywords: 'cipollotto freschi verdura' },
+  { name: 'Erba cipollina', category: 'Frutta & Verdura', keywords: 'erbe aromatiche fresco' },
+  { name: 'Scalogno', category: 'Frutta & Verdura', keywords: 'cipolla soffritto verdura' },
+  { name: 'Porri', category: 'Frutta & Verdura', keywords: 'porro cipolla zuppa verdura' },
+  { name: 'Aglio', category: 'Frutta & Verdura', keywords: 'verdura' },
+  { name: 'Zenzero', category: 'Frutta & Verdura', keywords: 'radice fresco bio spezia' },
+  { name: 'Funghi champignon', category: 'Frutta & Verdura', keywords: 'funghi prataioli verdura' },
+  { name: 'Funghi porcini', category: 'Frutta & Verdura', keywords: 'funghi secchi freschi risotto' },
+  { name: 'Funghi finferli', category: 'Frutta & Verdura', keywords: 'gallinacci funghi' },
+  { name: 'Basilico', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
+  { name: 'Prezzemolo', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
+  { name: 'Rosmarino', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
+  { name: 'Salvia', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
+  { name: 'Timo', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
+  { name: 'Menta', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
+  { name: 'Fave', category: 'Frutta & Verdura', keywords: 'legumi fresche' },
+  { name: 'Bergamotto', category: 'Frutta & Verdura', keywords: 'agrumi frutta calabria' },
+  { name: 'Lime', category: 'Frutta & Verdura', keywords: 'agrumi cocktail frutta' },
+  { name: 'Mela cotogna', category: 'Frutta & Verdura', keywords: 'frutta confettura' },
+  { name: 'Maracuja', category: 'Frutta & Verdura', keywords: 'frutto della passione esotica' },
+  { name: 'Litchi', category: 'Frutta & Verdura', keywords: 'frutta esotica' },
+  { name: 'Funghi cardoncelli', category: 'Frutta & Verdura', keywords: 'funghi pugliesi' },
+  { name: 'Fiori di zucca', category: 'Frutta & Verdura', keywords: 'fiori zucchine verdura' },
+  { name: 'Cardi', category: 'Frutta & Verdura', keywords: 'verdura invernale' },
+  { name: 'Borragine', category: 'Frutta & Verdura', keywords: 'erbette ripieno verdura' },
+  { name: 'Crescione', category: 'Frutta & Verdura', keywords: 'insalata verdura' },
+
+  // Frigo (Salumi, Latticini, Formaggi, Yogurt, Pasta fresca, Carne, Pesce fresco)
+  { name: 'Burro', category: 'Frigo', keywords: 'latticini cucina' },
+  { name: 'Ricotta', category: 'Frigo', keywords: 'fresca formaggio latticini' },
+  { name: 'Fiocchi di latte', category: 'Frigo', keywords: 'jocca formaggio proteico' },
+  { name: 'Mozzarella', category: 'Frigo', keywords: 'fior di latte formaggio' },
+  { name: 'Mozzarella di bufala', category: 'Frigo', keywords: 'campana dop formaggio' },
+  { name: 'Burrata', category: 'Frigo', keywords: 'pugliese fresca formaggio' },
+  { name: 'Stracciatella', category: 'Frigo', keywords: 'pugliese fresca formaggio' },
+  { name: 'Parmigiano Reggiano', category: 'Frigo', keywords: 'grana formaggio' },
+  { name: 'Grana Padano', category: 'Frigo', keywords: 'parmigiano formaggio' },
+  { name: 'Pecorino Romano', category: 'Frigo', keywords: 'carbonara formaggio' },
+  { name: 'Gorgonzola', category: 'Frigo', keywords: 'dolce piccante formaggio' },
+  { name: 'Taleggio', category: 'Frigo', keywords: 'formaggio molle dop' },
+  { name: 'Asiago', category: 'Frigo', keywords: 'formaggio fresco stagionato' },
+  { name: 'Robiola', category: 'Frigo', keywords: 'osella formaggio spalmabile' },
+  { name: 'Stracchino', category: 'Frigo', keywords: 'crescenza formaggio fresco' },
+  { name: 'Philadelphia', category: 'Frigo', keywords: 'formaggio spalmabile' },
+  { name: 'Mascarpone', category: 'Frigo', keywords: 'tiramisu formaggio crema' },
+  { name: 'Scamorza', category: 'Frigo', keywords: 'affumicata dolce formaggio' },
+  { name: 'Provolone', category: 'Frigo', keywords: 'provola formaggio' },
+  { name: 'Brie', category: 'Frigo', keywords: 'formaggio francese' },
+  { name: 'Feta', category: 'Frigo', keywords: 'formaggio greco insalata' },
+  { name: 'Sottilette', category: 'Frigo', keywords: 'formaggio toast' },
+  { name: 'Panna da cucina', category: 'Frigo', keywords: 'chef condimento' },
+  { name: 'Panna fresca', category: 'Frigo', keywords: 'dolci montare' },
+  { name: 'Besciamella', category: 'Frigo', keywords: 'lasagne condimento' },
+  { name: 'Yogurt greco', category: 'Frigo', keywords: 'colazione bianco fage latticini' },
+  { name: 'Yogurt', category: 'Frigo', keywords: 'frutta bianco latticini' },
+  { name: 'Kefir', category: 'Frigo', keywords: 'yogurt probiotico latticini' },
+  { name: 'Tofu', category: 'Frigo', keywords: 'soia vegano proteine vegetali bio' },
+  { name: 'Tempeh', category: 'Frigo', keywords: 'soia vegano proteine vegetali' },
+  { name: 'Seitan', category: 'Frigo', keywords: 'vegano proteine vegetali' },
+  { name: 'Hummus', category: 'Frigo', keywords: 'ceci crema tahina etnico' },
+  { name: 'Pasta sfoglia', category: 'Frigo', keywords: 'rotonda rettangolare torte' },
+  { name: 'Tortellini', category: 'Frigo', keywords: 'pasta fresca ripiena' },
+  { name: 'Ravioli', category: 'Frigo', keywords: 'pasta fresca ricotta spinaci' },
+  { name: 'Gnocchi', category: 'Frigo', keywords: 'patate pasta fresca' },
+  { name: 'Kinder Fetta al Latte', category: 'Frigo', keywords: 'merendina fresca frigo' },
+  { name: 'Kinder Pinguì', category: 'Frigo', keywords: 'merendina fresca frigo cioccolato' },
+  { name: 'Prosciutto cotto', category: 'Frigo', keywords: 'affettato salumi' },
+  { name: 'Prosciutto crudo', category: 'Frigo', keywords: 'parma san daniele affettato salumi' },
+  { name: 'Salame', category: 'Frigo', keywords: 'milano ungherese affettato salumi' },
+  { name: 'Speck', category: 'Frigo', keywords: 'affettato salumi' },
+  { name: 'Bresaola', category: 'Frigo', keywords: 'valtellina affettato salumi' },
+  { name: 'Mortadella', category: 'Frigo', keywords: 'bologna pistacchio affettato salumi' },
+  { name: 'Pancetta a cubetti', category: 'Frigo', keywords: 'affumicata dolce carbonara affettati salumi' },
+  { name: 'Guanciale', category: 'Frigo', keywords: 'carbonara amatriciana salumi' },
+  { name: 'Petto di pollo', category: 'Frigo', keywords: 'carne macelleria' },
+  { name: 'Fesa di tacchino', category: 'Frigo', keywords: 'affettato pollo carne salumi' },
+  { name: 'Carne macinata', category: 'Frigo', keywords: 'ragu manzo polpette' },
+  { name: 'Bistecca di manzo', category: 'Frigo', keywords: 'costata filetto carne' },
+  { name: 'Arista di maiale', category: 'Frigo', keywords: 'lonza arrosto carne' },
+  { name: 'Hamburger', category: 'Frigo', keywords: 'carne svizzera burger' },
+  { name: 'Salsiccia', category: 'Frigo', keywords: 'carne maiale luganega' },
+  { name: 'Wurstel', category: 'Frigo', keywords: 'carne' },
+  { name: 'Arrosticini', category: 'Frigo', keywords: 'carne spiedini griglia' },
+  { name: 'Salmone affumicato', category: 'Frigo', keywords: 'pesce norvegese' },
+  { name: 'Salmone fresco', category: 'Frigo', keywords: 'filetto trancio pesce' },
+  { name: 'Orata', category: 'Frigo', keywords: 'pesce fresco' },
+  { name: 'Branzino', category: 'Frigo', keywords: 'spigola pesce fresco' },
+  { name: 'Gamberi', category: 'Frigo', keywords: 'code mazzancolle scampi crostacei pesce' },
+  { name: 'Calamari', category: 'Frigo', keywords: 'seppie polpo pesce' },
+  { name: 'Cozze', category: 'Frigo', keywords: 'vongole molluschi frutti di mare' },
+  { name: 'Coppa', category: 'Frigo', keywords: 'piacentina affettati salumi' },
+  { name: 'Culatello', category: 'Frigo', keywords: 'zibello prosciutto affettati salumi' },
+  { name: 'Nduja', category: 'Frigo', keywords: 'calabrese piccante spalmabile salumi' },
+  { name: 'Soppressata', category: 'Frigo', keywords: 'salame calabrese salumi' },
+  { name: 'Cotechino', category: 'Frigo', keywords: 'lenticchie salumi natale' },
+  { name: 'Porchetta', category: 'Frigo', keywords: 'affettati arrosto salumi' },
+  { name: 'Lardo', category: 'Frigo', keywords: 'colonnata salumi' },
+  { name: 'Caciocavallo', category: 'Frigo', keywords: 'silano formaggio scamorza' },
+  { name: 'Squacquerone', category: 'Frigo', keywords: 'piadina romagna formaggio spalmabile' },
+  { name: 'Toma', category: 'Frigo', keywords: 'piemontese formaggio' },
+  { name: 'Montasio', category: 'Frigo', keywords: 'dop formaggio' },
+  { name: 'Primo sale', category: 'Frigo', keywords: 'formaggio fresco leggero' },
+  { name: 'Camembert', category: 'Frigo', keywords: 'brie formaggio francese' },
+  { name: 'Roquefort', category: 'Frigo', keywords: 'erborinato formaggio francese' },
+  { name: 'Spiedini', category: 'Frigo', keywords: 'carne griglia arrosticini' },
+  { name: 'Spezzatino', category: 'Frigo', keywords: 'manzo vitello carne' },
+  { name: 'Costine', category: 'Frigo', keywords: 'maiale griglia carne' },
+  { name: 'Trippa', category: 'Frigo', keywords: 'carne bovina' },
+  { name: 'Fegato', category: 'Frigo', keywords: 'carne' },
+  { name: 'Sogliola', category: 'Frigo', keywords: 'filetti pesce fresco' },
+  { name: 'Pesce spada', category: 'Frigo', keywords: 'trancio tranci pesce fresco' },
+  { name: 'Trota', category: 'Frigo', keywords: 'salmonata filetti pesce fresco' },
+  { name: 'Baccalà', category: 'Frigo', keywords: 'stoccafisso merluzzo pesce' },
+  { name: 'Polpo', category: 'Frigo', keywords: 'insalata pesce molluschi' },
+  { name: 'Vongole', category: 'Frigo', keywords: 'spaghetti molluschi frutti di mare' },
+
+  // Colazione (Fette biscottate, Biscotti, Latte, Marmellate, Caffè, Tè, Cereali, Merendine, Succhi)
+  { name: 'Latte', category: 'Colazione', keywords: 'fresco parzialmente scremato intero colazione' },
+  { name: 'Latte senza lattosio', category: 'Colazione', keywords: 'zymil alta digeribilita' },
+  { name: 'Latte di soia', category: 'Colazione', keywords: 'bevanda vegetale alpro' },
+  { name: "Latte d'avena", category: 'Colazione', keywords: 'bevanda vegetale oatly alpro' },
+  { name: 'Latte di mandorla', category: 'Colazione', keywords: 'bevanda vegetale' },
+  { name: 'Latte di riso', category: 'Colazione', keywords: 'bevanda vegetale' },
+  { name: 'Latte di cocco', category: 'Colazione', keywords: 'bevanda vegetale' },
+  { name: 'Succo di frutta', category: 'Colazione', keywords: 'arancia pera pesca ace' },
+  { name: 'Succo alla pesca', category: 'Colazione', keywords: 'succo frutta pesca' },
+  { name: 'Succo di mela', category: 'Colazione', keywords: 'succo frutta mele' },
+  { name: "Succo d'arancia", category: 'Colazione', keywords: 'spremuta colazione' },
+  { name: 'Tè freddo', category: 'Colazione', keywords: 'pesca limone estathe' },
+  { name: 'Caffè macinato', category: 'Colazione', keywords: 'moka lavazza illy' },
+  { name: 'Capsule caffè', category: 'Colazione', keywords: 'nespresso cialde' },
+  { name: 'Tè verde', category: 'Colazione', keywords: 'matcha infuso' },
+  { name: 'Matcha', category: 'Colazione', keywords: 'te verde polvere giapponese' },
+  { name: 'Camomilla', category: 'Colazione', keywords: 'tisana infuso' },
+  { name: 'Biscotti', category: 'Colazione', keywords: 'frollini colazione' },
+  { name: 'Gocciole', category: 'Colazione', keywords: 'biscotti pavesi cioccolato' },
+  { name: 'Abbracci', category: 'Colazione', keywords: 'biscotti mulino bianco' },
+  { name: 'Pan di Stelle', category: 'Colazione', keywords: 'biscotti cacao stelle' },
+  { name: 'Macine', category: 'Colazione', keywords: 'biscotti mulino bianco panna' },
+  { name: 'Ritornelli', category: 'Colazione', keywords: 'biscotti mulino bianco' },
+  { name: 'Tarallucci', category: 'Colazione', keywords: 'biscotti mulino bianco' },
+  { name: 'Galletti', category: 'Colazione', keywords: 'biscotti mulino bianco' },
+  { name: 'Baiocchi', category: 'Colazione', keywords: 'biscotti nocciola mulino bianco' },
+  { name: 'Oro Saiwa', category: 'Colazione', keywords: 'biscotti secchi petit colazione' },
+  { name: 'Oro Ciok', category: 'Colazione', keywords: 'biscotti cioccolato saiwa' },
+  { name: 'Togo', category: 'Colazione', keywords: 'biscotti bastoncini cioccolato pavesi' },
+  { name: 'Mikado', category: 'Colazione', keywords: 'biscotti bastoncini cioccolato' },
+  { name: 'Ringo', category: 'Colazione', keywords: 'biscotti sandwich pavesi' },
+  { name: 'Oreo', category: 'Colazione', keywords: 'biscotti cacao crema' },
+  { name: 'Grisbì', category: 'Colazione', keywords: 'biscotti ripieni cioccolato' },
+  { name: 'Wafer', category: 'Colazione', keywords: 'loacker nocciola vaniglia biscotti' },
+  { name: 'Fette biscottate', category: 'Colazione', keywords: 'colazione classiche integrali' },
+  { name: 'Cornetti', category: 'Colazione', keywords: 'brioche colazione mulino bianco' },
+  { name: 'Plumcake', category: 'Colazione', keywords: 'yogurt merendine mulino bianco colazione' },
+  { name: 'Crostatine', category: 'Colazione', keywords: 'albicocca cioccolato merendine' },
+  { name: 'Flauti', category: 'Colazione', keywords: 'merendine latte cioccolato mulino bianco' },
+  { name: 'Buondì', category: 'Colazione', keywords: 'brioche motta colazione' },
+  { name: 'Fiesta', category: 'Colazione', keywords: 'merendina ferrero arancia cacao' },
+  { name: 'Kinder Brioss', category: 'Colazione', keywords: 'merendina colazione ferrero' },
+  { name: 'Cereali', category: 'Colazione', keywords: 'corn flakes muesli granola colazione' },
+  { name: 'Muesli', category: 'Colazione', keywords: 'avena cereali colazione' },
+  { name: "Fiocchi d'avena", category: 'Colazione', keywords: 'porridge colazione' },
+  { name: 'Marmellata', category: 'Colazione', keywords: 'confettura fragole albicocche' },
+  { name: 'Miele', category: 'Colazione', keywords: 'millefiori acacia' },
+  { name: 'Nutella', category: 'Colazione', keywords: 'crema nocciole spalmabile' },
+  { name: 'Crema di pistacchio', category: 'Colazione', keywords: 'spalmabile dolce' },
+  { name: "Burro d'arachidi", category: 'Colazione', keywords: 'crema spalmabile proteico' },
+  { name: 'Zucchero', category: 'Colazione', keywords: 'bianco semolato colazione' },
+  { name: 'Zucchero di canna', category: 'Colazione', keywords: 'colazione' },
+  { name: 'Barrette ai cereali', category: 'Colazione', keywords: 'snack proteiche colazione' },
+
+  // Dispensa (Pasta, Sughi, Legumi, Tonno, Uova, Riso, Pane, Condimenti, Snack salati, Bibite da tavola)
+  { name: 'Uova', category: 'Dispensa', keywords: 'fresche gallina dispensa' },
   { name: 'Pane', category: 'Dispensa', keywords: 'fresco pagnotta rosetta ciabatta' },
   { name: 'Pan grattato', category: 'Dispensa', keywords: 'pangrattato pane grattugiato impanatura' },
   { name: 'Pancarrè', category: 'Dispensa', keywords: 'pane cassetta tramezzini bauletto' },
   { name: 'Piadina', category: 'Dispensa', keywords: 'sfogliata romagnola pane wrap' },
   { name: 'Focaccia', category: 'Dispensa', keywords: 'pane forno' },
+  { name: 'Baguette', category: 'Dispensa', keywords: 'pane francese forno' },
   { name: 'Friselle', category: 'Dispensa', keywords: 'pugliesi pane biscottato' },
   { name: 'Grissini', category: 'Dispensa', keywords: 'pane snack torinesi' },
   { name: 'Taralli', category: 'Dispensa', keywords: 'pugliesi snack forno' },
@@ -1342,17 +1594,21 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Noce moscata', category: 'Dispensa', keywords: 'spezie besciamella' },
   { name: 'Zafferano', category: 'Dispensa', keywords: 'spezie risotto bustine' },
   { name: 'Origano', category: 'Dispensa', keywords: 'erbe aromatiche pizza' },
+  { name: 'Anice stellato', category: 'Dispensa', keywords: 'spezie dolci vin brule' },
+  { name: 'Cardamomo', category: 'Dispensa', keywords: 'spezie orientali' },
+  { name: 'Bacche di ginepro', category: 'Dispensa', keywords: 'spezie arrosto' },
   { name: 'Farina 00', category: 'Dispensa', keywords: 'cucina dolci pizza' },
   { name: 'Farina manitoba', category: 'Dispensa', keywords: 'lievitati pizza pane' },
   { name: 'Farina integrale', category: 'Dispensa', keywords: 'cucina pane' },
   { name: 'Farina di ceci', category: 'Dispensa', keywords: 'farinata legumi' },
-  { name: 'Amido di mais', category: 'Dispensa', keywords: 'maizena frumina dolci' },
   { name: 'Tonno in scatola', category: 'Dispensa', keywords: 'rio mare pesce' },
   { name: 'Sgombro', category: 'Dispensa', keywords: 'filetti pesce scatola' },
   { name: 'Acciughe', category: 'Dispensa', keywords: 'alici sottolio pesce' },
   { name: 'Fagioli borlotti', category: 'Dispensa', keywords: 'legumi scatola' },
   { name: 'Fagioli cannellini', category: 'Dispensa', keywords: 'legumi scatola' },
   { name: 'Ceci', category: 'Dispensa', keywords: 'legumi scatola' },
+  { name: 'Cicerchie', category: 'Dispensa', keywords: 'legumi zuppa' },
+  { name: 'Lupini', category: 'Dispensa', keywords: 'legumi snack' },
   { name: 'Lenticchie', category: 'Dispensa', keywords: 'legumi zuppa' },
   { name: 'Mais dolce', category: 'Dispensa', keywords: 'insalata scatola' },
   { name: 'Patatine', category: 'Dispensa', keywords: 'chips san carlo lays snack aperitivo' },
@@ -1368,307 +1624,72 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Senape', category: 'Dispensa', keywords: 'salsa digione' },
   { name: 'Salsa barbecue', category: 'Dispensa', keywords: 'bbq grigliata' },
   { name: 'Dado da brodo', category: 'Dispensa', keywords: 'cucina knorr brodo' },
+  { name: 'Mandorle', category: 'Dispensa', keywords: 'frutta secca' },
+  { name: 'Noci', category: 'Dispensa', keywords: 'frutta secca' },
+  { name: 'Nocciole', category: 'Dispensa', keywords: 'frutta secca' },
+  { name: 'Pistacchi', category: 'Dispensa', keywords: 'frutta secca aperitivo' },
+  { name: 'Anacardi', category: 'Dispensa', keywords: 'frutta secca' },
+  { name: 'Pinoli', category: 'Dispensa', keywords: 'pesto frutta secca' },
+  { name: 'Bacche di goji', category: 'Dispensa', keywords: 'superfood bio frutta secca' },
+  { name: 'Semi di chia', category: 'Dispensa', keywords: 'superfood bio' },
+  { name: 'Acqua naturale', category: 'Dispensa', keywords: 'bottiglie cassa bevande' },
+  { name: 'Acqua frizzante', category: 'Dispensa', keywords: 'bottiglie gassata cassa bevande' },
+  { name: 'Coca-Cola', category: 'Dispensa', keywords: 'bibita cola bevande' },
+  { name: 'Aranciata', category: 'Dispensa', keywords: 'fanta bibita bevande' },
+  { name: 'Limonata', category: 'Dispensa', keywords: 'bibita limonsoda bevande' },
+  { name: 'Chinotto', category: 'Dispensa', keywords: 'bibita lurisia bevande' },
+  { name: 'Acqua tonica', category: 'Dispensa', keywords: 'schweppes gin cocktail bevande' },
+  { name: 'Energy drink', category: 'Dispensa', keywords: 'red bull monster gatorade bevande' },
+  { name: 'Birra', category: 'Dispensa', keywords: 'bottiglia lattina ichnusa peroni bevande' },
+  { name: 'Birra artigianale', category: 'Dispensa', keywords: 'ipa lager birra bevande' },
+  { name: 'Vino rosso', category: 'Dispensa', keywords: 'bottiglia chianti barolo bevande' },
+  { name: 'Vino bianco', category: 'Dispensa', keywords: 'bottiglia chardonnay pinot bevande' },
+  { name: 'Prosecco', category: 'Dispensa', keywords: 'spumante valdobbiadene bevande' },
+  { name: 'Aperitivo', category: 'Dispensa', keywords: 'spritz aperol campari crodino bevande' },
+  { name: 'Limoncello', category: 'Dispensa', keywords: 'liquore digestivo bevande' },
+  { name: 'Amaro', category: 'Dispensa', keywords: 'digestivo liquore montenegro averna bevande' },
 
-  // Frigo & Surgelati (Latticini, Formaggi, Pasta fresca, Carne, Salumi, Pesce, Surgelati)
-  { name: 'Latte', category: 'Frigo & Surgelati', keywords: 'fresco parzialmente scremato intero' },
-  { name: 'Latte senza lattosio', category: 'Frigo & Surgelati', keywords: 'zymil alta digeribilita' },
-  { name: 'Uova', category: 'Frigo & Surgelati', keywords: 'fresche gallina' },
-  { name: 'Burro', category: 'Frigo & Surgelati', keywords: 'latticini cucina' },
-  { name: 'Ricotta', category: 'Frigo & Surgelati', keywords: 'fresca formaggio latticini' },
-  { name: 'Fiocchi di latte', category: 'Frigo & Surgelati', keywords: 'jocca formaggio proteico' },
-  { name: 'Mozzarella', category: 'Frigo & Surgelati', keywords: 'fior di latte formaggio' },
-  { name: 'Mozzarella di bufala', category: 'Frigo & Surgelati', keywords: 'campana dop formaggio' },
-  { name: 'Burrata', category: 'Frigo & Surgelati', keywords: 'pugliese fresca formaggio' },
-  { name: 'Stracciatella', category: 'Frigo & Surgelati', keywords: 'pugliese fresca formaggio' },
-  { name: 'Parmigiano Reggiano', category: 'Frigo & Surgelati', keywords: 'grana formaggio' },
-  { name: 'Grana Padano', category: 'Frigo & Surgelati', keywords: 'parmigiano formaggio' },
-  { name: 'Pecorino Romano', category: 'Frigo & Surgelati', keywords: 'carbonara formaggio' },
-  { name: 'Gorgonzola', category: 'Frigo & Surgelati', keywords: 'dolce piccante formaggio' },
-  { name: 'Taleggio', category: 'Frigo & Surgelati', keywords: 'formaggio molle dop' },
-  { name: 'Asiago', category: 'Frigo & Surgelati', keywords: 'formaggio fresco stagionato' },
-  { name: 'Robiola', category: 'Frigo & Surgelati', keywords: 'osella formaggio spalmabile' },
-  { name: 'Stracchino', category: 'Frigo & Surgelati', keywords: 'crescenza formaggio fresco' },
-  { name: 'Philadelphia', category: 'Frigo & Surgelati', keywords: 'formaggio spalmabile' },
-  { name: 'Mascarpone', category: 'Frigo & Surgelati', keywords: 'tiramisu formaggio crema' },
-  { name: 'Scamorza', category: 'Frigo & Surgelati', keywords: 'affumicata dolce formaggio' },
-  { name: 'Provolone', category: 'Frigo & Surgelati', keywords: 'provola formaggio' },
-  { name: 'Brie', category: 'Frigo & Surgelati', keywords: 'formaggio francese' },
-  { name: 'Feta', category: 'Frigo & Surgelati', keywords: 'formaggio greco insalata' },
-  { name: 'Sottilette', category: 'Frigo & Surgelati', keywords: 'formaggio toast' },
-  { name: 'Panna da cucina', category: 'Frigo & Surgelati', keywords: 'chef condimento' },
-  { name: 'Panna fresca', category: 'Frigo & Surgelati', keywords: 'dolci montare' },
-  { name: 'Besciamella', category: 'Frigo & Surgelati', keywords: 'lasagne condimento' },
-  { name: 'Yogurt greco', category: 'Frigo & Surgelati', keywords: 'colazione bianco fage' },
-  { name: 'Yogurt', category: 'Frigo & Surgelati', keywords: 'frutta bianco' },
-  { name: 'Kefir', category: 'Frigo & Surgelati', keywords: 'yogurt probiotico' },
-  { name: 'Tofu', category: 'Frigo & Surgelati', keywords: 'soia vegano proteine vegetali bio' },
-  { name: 'Tempeh', category: 'Frigo & Surgelati', keywords: 'soia vegano proteine vegetali' },
-  { name: 'Seitan', category: 'Frigo & Surgelati', keywords: 'vegano proteine vegetali' },
-  { name: 'Hummus', category: 'Frigo & Surgelati', keywords: 'ceci crema tahina etnico' },
-  { name: 'Pasta sfoglia', category: 'Frigo & Surgelati', keywords: 'rotonda rettangolare torte' },
-  { name: 'Tortellini', category: 'Frigo & Surgelati', keywords: 'pasta fresca ripiena' },
-  { name: 'Ravioli', category: 'Frigo & Surgelati', keywords: 'pasta fresca ricotta spinaci' },
-  { name: 'Gnocchi', category: 'Frigo & Surgelati', keywords: 'patate pasta fresca' },
-  { name: 'Prosciutto cotto', category: 'Frigo & Surgelati', keywords: 'affettato salumi' },
-  { name: 'Prosciutto crudo', category: 'Frigo & Surgelati', keywords: 'parma san daniele affettato salumi' },
-  { name: 'Salame', category: 'Frigo & Surgelati', keywords: 'milano ungherese affettato salumi' },
-  { name: 'Speck', category: 'Frigo & Surgelati', keywords: 'affettato salumi' },
-  { name: 'Bresaola', category: 'Frigo & Surgelati', keywords: 'valtellina affettato salumi' },
-  { name: 'Mortadella', category: 'Frigo & Surgelati', keywords: 'bologna pistacchio affettato salumi' },
-  { name: 'Pancetta a cubetti', category: 'Frigo & Surgelati', keywords: 'affumicata dolce carbonara affettati' },
-  { name: 'Guanciale', category: 'Frigo & Surgelati', keywords: 'carbonara amatriciana salumi' },
-  { name: 'Petto di pollo', category: 'Frigo & Surgelati', keywords: 'carne macelleria' },
-  { name: 'Fesa di tacchino', category: 'Frigo & Surgelati', keywords: 'affettato pollo carne' },
-  { name: 'Carne macinata', category: 'Frigo & Surgelati', keywords: 'ragu manzo polpette' },
-  { name: 'Bistecca di manzo', category: 'Frigo & Surgelati', keywords: 'costata filetto carne' },
-  { name: 'Arista di maiale', category: 'Frigo & Surgelati', keywords: 'lonza arrosto carne' },
-  { name: 'Hamburger', category: 'Frigo & Surgelati', keywords: 'carne svizzera burger' },
-  { name: 'Salsiccia', category: 'Frigo & Surgelati', keywords: 'carne maiale luganega' },
-  { name: 'Wurstel', category: 'Frigo & Surgelati', keywords: 'carne' },
-  { name: 'Arrosticini', category: 'Frigo & Surgelati', keywords: 'carne spiedini griglia' },
-  { name: 'Salmone affumicato', category: 'Frigo & Surgelati', keywords: 'pesce norvegese' },
-  { name: 'Salmone fresco', category: 'Frigo & Surgelati', keywords: 'filetto trancio pesce' },
-  { name: 'Orata', category: 'Frigo & Surgelati', keywords: 'pesce fresco' },
-  { name: 'Branzino', category: 'Frigo & Surgelati', keywords: 'spigola pesce fresco' },
-  { name: 'Merluzzo', category: 'Frigo & Surgelati', keywords: 'filetti pesce surgelato' },
-  { name: 'Gamberi', category: 'Frigo & Surgelati', keywords: 'code mazzancolle scampi crostacei pesce' },
-  { name: 'Calamari', category: 'Frigo & Surgelati', keywords: 'seppie polpo pesce' },
-  { name: 'Cozze', category: 'Frigo & Surgelati', keywords: 'vongole molluschi frutti di mare' },
-  { name: 'Misto scoglio', category: 'Frigo & Surgelati', keywords: 'frutti di mare surgelato spaghetti' },
-  { name: 'Edamame', category: 'Frigo & Surgelati', keywords: 'soia fagioli surgelati poke' },
-  { name: 'Piselli surgelati', category: 'Frigo & Surgelati', keywords: 'freezer verdure' },
-  { name: 'Spinaci surgelati', category: 'Frigo & Surgelati', keywords: 'freezer verdure' },
-  { name: 'Minestrone surgelato', category: 'Frigo & Surgelati', keywords: 'zuppa verdure freezer' },
-  { name: 'Patatine surgelate', category: 'Frigo & Surgelati', keywords: 'forno fritte freezer' },
-  { name: 'Pizza surgelata', category: 'Frigo & Surgelati', keywords: 'margherita diavola freezer' },
-  { name: 'Bastoncini di pesce', category: 'Frigo & Surgelati', keywords: 'findus surgelati' },
-  { name: 'Sofficini', category: 'Frigo & Surgelati', keywords: 'findus surgelati' },
-  { name: 'Gelato', category: 'Frigo & Surgelati', keywords: 'vaschetta coni algida magnum surgelati' },
-  { name: 'Ghiaccioli', category: 'Frigo & Surgelati', keywords: 'estivi surgelati' },
+  // Dolci (Lievito, Zucchero a velo, Cacao, Amido di mais, Pasticceria, Cioccolato, Caramelle)
+  { name: 'Lievito per dolci', category: 'Dolci', keywords: 'paneangeli torte dolci' },
+  { name: 'Zucchero a velo', category: 'Dolci', keywords: 'torte pasticceria dolci' },
+  { name: 'Cacao amaro', category: 'Dolci', keywords: 'polvere dolci tiramisu' },
+  { name: 'Amido di mais', category: 'Dolci', keywords: 'maizena frumina dolci torte' },
+  { name: 'Fecola di patate', category: 'Dolci', keywords: 'amido torte dolci pasticceria' },
+  { name: 'Vanillina', category: 'Dolci', keywords: 'aroma torte dolci paneangeli' },
+  { name: 'Vaniglia', category: 'Dolci', keywords: 'bacca estratto dolci' },
+  { name: 'Gocce di cioccolato', category: 'Dolci', keywords: 'biscotti torte dolci pasticceria' },
+  { name: 'Colla di pesce', category: 'Dolci', keywords: 'gelatina fogli dolci panna cotta torte' },
+  { name: 'Pan di Spagna', category: 'Dolci', keywords: 'torta base dolci' },
+  { name: 'Pavesini', category: 'Dolci', keywords: 'biscotti tiramisu pavesi dolci' },
+  { name: 'Savoiardi', category: 'Dolci', keywords: 'biscotti tiramisu dolci' },
+  { name: 'Cioccolato fondente', category: 'Dolci', keywords: 'tavoletta dolci lindt' },
+  { name: 'Cioccolato al latte', category: 'Dolci', keywords: 'tavoletta dolci' },
+  { name: 'Kinder Delice', category: 'Dolci', keywords: 'merendina cacao ferrero dolci' },
+  { name: 'Kinder Bueno', category: 'Dolci', keywords: 'snack wafer nocciola cioccolato' },
+  { name: 'Duplo', category: 'Dolci', keywords: 'snack cioccolato ferrero' },
+  { name: 'Pocket Coffee', category: 'Dolci', keywords: 'cioccolatini caffe ferrero' },
+  { name: 'Muffin', category: 'Dolci', keywords: 'dolci colazione cioccolato' },
+  { name: 'Panettone', category: 'Dolci', keywords: 'pandoro colomba natale dolci' },
+  { name: 'Pandoro', category: 'Dolci', keywords: 'panettone natale dolci' },
+  { name: 'Gomme da masticare', category: 'Dolci', keywords: 'chewing gum vigorsol brooklyn menta caramelle' },
+  { name: 'Caramelle', category: 'Dolci', keywords: 'gommose mentine liquirizia' },
 
-  // Colazione, Biscotti, Merendine & Dolci
-  { name: 'Caffè macinato', category: 'Colazione & Dolci', keywords: 'moka lavazza illy' },
-  { name: 'Capsule caffè', category: 'Colazione & Dolci', keywords: 'nespresso cialde' },
-  { name: 'Tè verde', category: 'Colazione & Dolci', keywords: 'matcha infuso' },
-  { name: 'Matcha', category: 'Colazione & Dolci', keywords: 'te verde polvere giapponese' },
-  { name: 'Camomilla', category: 'Colazione & Dolci', keywords: 'tisana infuso' },
-  { name: 'Biscotti', category: 'Colazione & Dolci', keywords: 'frollini colazione' },
-  { name: 'Gocciole', category: 'Colazione & Dolci', keywords: 'biscotti pavesi cioccolato' },
-  { name: 'Abbracci', category: 'Colazione & Dolci', keywords: 'biscotti mulino bianco' },
-  { name: 'Pan di Stelle', category: 'Colazione & Dolci', keywords: 'biscotti cacao stelle' },
-  { name: 'Macine', category: 'Colazione & Dolci', keywords: 'biscotti mulino bianco panna' },
-  { name: 'Ritornelli', category: 'Colazione & Dolci', keywords: 'biscotti mulino bianco' },
-  { name: 'Tarallucci', category: 'Colazione & Dolci', keywords: 'biscotti mulino bianco' },
-  { name: 'Galletti', category: 'Colazione & Dolci', keywords: 'biscotti mulino bianco' },
-  { name: 'Baiocchi', category: 'Colazione & Dolci', keywords: 'biscotti nocciola mulino bianco' },
-  { name: 'Oro Saiwa', category: 'Colazione & Dolci', keywords: 'biscotti secchi petit colazione' },
-  { name: 'Oro Ciok', category: 'Colazione & Dolci', keywords: 'biscotti cioccolato saiwa' },
-  { name: 'Togo', category: 'Colazione & Dolci', keywords: 'biscotti bastoncini cioccolato pavesi' },
-  { name: 'Mikado', category: 'Colazione & Dolci', keywords: 'biscotti bastoncini cioccolato' },
-  { name: 'Pavesini', category: 'Colazione & Dolci', keywords: 'biscotti secchi tiramisu pavesi' },
-  { name: 'Savoiardi', category: 'Colazione & Dolci', keywords: 'biscotti tiramisu' },
-  { name: 'Ringo', category: 'Colazione & Dolci', keywords: 'biscotti sandwich pavesi' },
-  { name: 'Oreo', category: 'Colazione & Dolci', keywords: 'biscotti cacao crema' },
-  { name: 'Grisbì', category: 'Colazione & Dolci', keywords: 'biscotti ripieni cioccolato' },
-  { name: 'Wafer', category: 'Colazione & Dolci', keywords: 'loacker nocciola vaniglia biscotti' },
-  { name: 'Fette biscottate', category: 'Colazione & Dolci', keywords: 'colazione classiche integrali' },
-  { name: 'Cornetti', category: 'Colazione & Dolci', keywords: 'brioche colazione mulino bianco' },
-  { name: 'Plumcake', category: 'Colazione & Dolci', keywords: 'yogurt merendine mulino bianco colazione' },
-  { name: 'Crostatine', category: 'Colazione & Dolci', keywords: 'albicocca cioccolato merendine' },
-  { name: 'Flauti', category: 'Colazione & Dolci', keywords: 'merendine latte cioccolato mulino bianco' },
-  { name: 'Buondì', category: 'Colazione & Dolci', keywords: 'brioche motta colazione' },
-  { name: 'Fiesta', category: 'Colazione & Dolci', keywords: 'merendina ferrero arancia cacao' },
-  { name: 'Kinder Brioss', category: 'Colazione & Dolci', keywords: 'merendina colazione ferrero' },
-  { name: 'Kinder Delice', category: 'Colazione & Dolci', keywords: 'merendina cacao ferrero' },
-  { name: 'Kinder Fetta al Latte', category: 'Colazione & Dolci', keywords: 'merendina fresca frigo' },
-  { name: 'Kinder Pinguì', category: 'Colazione & Dolci', keywords: 'merendina fresca frigo cioccolato' },
-  { name: 'Kinder Bueno', category: 'Colazione & Dolci', keywords: 'snack wafer nocciola cioccolato' },
-  { name: 'Duplo', category: 'Colazione & Dolci', keywords: 'snack cioccolato ferrero' },
-  { name: 'Pocket Coffee', category: 'Colazione & Dolci', keywords: 'cioccolatini caffe ferrero' },
-  { name: 'Cereali', category: 'Colazione & Dolci', keywords: 'corn flakes muesli granola colazione' },
-  { name: 'Muesli', category: 'Colazione & Dolci', keywords: 'avena cereali colazione' },
-  { name: 'Fiocchi d\'avena', category: 'Colazione & Dolci', keywords: 'porridge colazione' },
-  { name: 'Marmellata', category: 'Colazione & Dolci', keywords: 'confettura fragole albicocche' },
-  { name: 'Miele', category: 'Colazione & Dolci', keywords: 'millefiori acacia' },
-  { name: 'Nutella', category: 'Colazione & Dolci', keywords: 'crema nocciole spalmabile' },
-  { name: 'Crema di pistacchio', category: 'Colazione & Dolci', keywords: 'spalmabile dolce' },
-  { name: 'Burro d\'arachidi', category: 'Colazione & Dolci', keywords: 'crema spalmabile proteico' },
-  { name: 'Cioccolato fondente', category: 'Colazione & Dolci', keywords: 'tavoletta dolci lindt' },
-  { name: 'Cioccolato al latte', category: 'Colazione & Dolci', keywords: 'tavoletta dolci' },
-  { name: 'Cacao amaro', category: 'Colazione & Dolci', keywords: 'polvere dolci tiramisu' },
-  { name: 'Zucchero', category: 'Colazione & Dolci', keywords: 'bianco canna velo' },
-  { name: 'Zucchero di canna', category: 'Colazione & Dolci', keywords: 'colazione dolci' },
-  { name: 'Lievito per dolci', category: 'Colazione & Dolci', keywords: 'paneangeli torte' },
-  { name: 'Colla di pesce', category: 'Colazione & Dolci', keywords: 'gelatina fogli dolci panna cotta torte' },
-  { name: 'Pan di Spagna', category: 'Colazione & Dolci', keywords: 'torta base dolci' },
-  { name: 'Gomme da masticare', category: 'Colazione & Dolci', keywords: 'chewing gum vigorsol brooklyn menta caramelle' },
-  { name: 'Caramelle', category: 'Colazione & Dolci', keywords: 'gommose mentine liquirizia' },
-  { name: 'Barrette ai cereali', category: 'Colazione & Dolci', keywords: 'snack proteiche colazione' },
-  { name: 'Mandorle', category: 'Colazione & Dolci', keywords: 'frutta secca' },
-  { name: 'Noci', category: 'Colazione & Dolci', keywords: 'frutta secca' },
-  { name: 'Nocciole', category: 'Colazione & Dolci', keywords: 'frutta secca' },
-  { name: 'Pistacchi', category: 'Colazione & Dolci', keywords: 'frutta secca aperitivo' },
-  { name: 'Anacardi', category: 'Colazione & Dolci', keywords: 'frutta secca' },
-  { name: 'Pinoli', category: 'Colazione & Dolci', keywords: 'pesto frutta secca' },
-  { name: 'Bacche di goji', category: 'Colazione & Dolci', keywords: 'superfood bio frutta secca' },
-  { name: 'Semi di chia', category: 'Colazione & Dolci', keywords: 'superfood bio' },
-
-  // Frutta & Verdura (comune, esotica, erbe & funghi)
-  { name: 'Mele', category: 'Frutta & Verdura', keywords: 'frutta mela' },
-  { name: 'Mele Golden', category: 'Frutta & Verdura', keywords: 'frutta mela gialle' },
-  { name: 'Mele Fuji', category: 'Frutta & Verdura', keywords: 'frutta mela rosse' },
-  { name: 'Pere', category: 'Frutta & Verdura', keywords: 'frutta pera abate williams' },
-  { name: 'Banane', category: 'Frutta & Verdura', keywords: 'frutta banana' },
-  { name: 'Arance', category: 'Frutta & Verdura', keywords: 'frutta agrumi tarocco' },
-  { name: 'Mandarini', category: 'Frutta & Verdura', keywords: 'frutta clementine agrumi' },
-  { name: 'Limoni', category: 'Frutta & Verdura', keywords: 'frutta agrumi lime' },
-  { name: 'Pompelmi', category: 'Frutta & Verdura', keywords: 'frutta agrumi rosa' },
-  { name: 'Pesche', category: 'Frutta & Verdura', keywords: 'frutta pesca nettarine' },
-  { name: 'Pesche noci', category: 'Frutta & Verdura', keywords: 'frutta nettarine pesca' },
-  { name: 'Albicocche', category: 'Frutta & Verdura', keywords: 'frutta estiva' },
-  { name: 'Prugne', category: 'Frutta & Verdura', keywords: 'susine frutta' },
-  { name: 'Ciliegie', category: 'Frutta & Verdura', keywords: 'frutta amarene' },
-  { name: 'Fragole', category: 'Frutta & Verdura', keywords: 'frutta' },
-  { name: 'Mirtilli', category: 'Frutta & Verdura', keywords: 'frutti di bosco frutta' },
-  { name: 'Lamponi', category: 'Frutta & Verdura', keywords: 'frutti di bosco frutta' },
-  { name: 'Uva', category: 'Frutta & Verdura', keywords: 'bianca nera frutta' },
-  { name: 'Kiwi', category: 'Frutta & Verdura', keywords: 'frutta' },
-  { name: 'Ananas', category: 'Frutta & Verdura', keywords: 'frutta esotica' },
-  { name: 'Avocado', category: 'Frutta & Verdura', keywords: 'frutta esotica guacamole' },
-  { name: 'Mango', category: 'Frutta & Verdura', keywords: 'frutta esotica tropicale' },
-  { name: 'Papaya', category: 'Frutta & Verdura', keywords: 'frutta esotica tropicale' },
-  { name: 'Cocco', category: 'Frutta & Verdura', keywords: 'frutta esotica' },
-  { name: 'Melagrana', category: 'Frutta & Verdura', keywords: 'melograno frutta' },
-  { name: 'Fichi', category: 'Frutta & Verdura', keywords: 'frutta fico' },
-  { name: 'Cachi', category: 'Frutta & Verdura', keywords: 'kaki frutta' },
-  { name: 'Melone', category: 'Frutta & Verdura', keywords: 'cantalupo retato frutta' },
-  { name: 'Anguria', category: 'Frutta & Verdura', keywords: 'cocomero frutta estiva' },
-  { name: 'Insalata', category: 'Frutta & Verdura', keywords: 'lattuga rucola' },
-  { name: 'Rucola', category: 'Frutta & Verdura', keywords: 'insalata verdura' },
-  { name: 'Valeriana', category: 'Frutta & Verdura', keywords: 'songino insalata verdura' },
-  { name: 'Radicchio', category: 'Frutta & Verdura', keywords: 'treviso insalata verdura' },
-  { name: 'Spinaci', category: 'Frutta & Verdura', keywords: 'foglia verdura' },
-  { name: 'Bietole', category: 'Frutta & Verdura', keywords: 'erbette verdura' },
-  { name: 'Cime di rapa', category: 'Frutta & Verdura', keywords: 'orecchiette verdura' },
-  { name: 'Pomodori', category: 'Frutta & Verdura', keywords: 'insalata cuore di bue san marzano' },
-  { name: 'Pomodorini', category: 'Frutta & Verdura', keywords: 'ciliegino datterino pachino' },
-  { name: 'Zucchine', category: 'Frutta & Verdura', keywords: 'verdura' },
-  { name: 'Cetrioli', category: 'Frutta & Verdura', keywords: 'verdura insalata' },
-  { name: 'Melanzane', category: 'Frutta & Verdura', keywords: 'verdura parmigiana' },
-  { name: 'Peperoni', category: 'Frutta & Verdura', keywords: 'rossi gialli verdura' },
-  { name: 'Peperoncini', category: 'Frutta & Verdura', keywords: 'piccante spezia verdura' },
-  { name: 'Patate', category: 'Frutta & Verdura', keywords: 'verdura' },
-  { name: 'Patate dolci', category: 'Frutta & Verdura', keywords: 'americana batata verdura' },
-  { name: 'Carote', category: 'Frutta & Verdura', keywords: 'verdura' },
-  { name: 'Sedano', category: 'Frutta & Verdura', keywords: 'coste gambo soffritto verdura' },
-  { name: 'Sedano rapa', category: 'Frutta & Verdura', keywords: 'radice sedano verdura' },
-  { name: 'Finocchi', category: 'Frutta & Verdura', keywords: 'finocchio verdura' },
-  { name: 'Carciofi', category: 'Frutta & Verdura', keywords: 'carciofo romanesco verdura' },
-  { name: 'Asparagi', category: 'Frutta & Verdura', keywords: 'asparago verdura' },
-  { name: 'Broccoli', category: 'Frutta & Verdura', keywords: 'verdura' },
-  { name: 'Cavolfiore', category: 'Frutta & Verdura', keywords: 'cavolo verdura' },
-  { name: 'Verza', category: 'Frutta & Verdura', keywords: 'cavolo cappuccio nero verdura' },
-  { name: 'Cavolo nero', category: 'Frutta & Verdura', keywords: 'ribollita verdura' },
-  { name: 'Zucca', category: 'Frutta & Verdura', keywords: 'delica mantovana verdura' },
-  { name: 'Ravanelli', category: 'Frutta & Verdura', keywords: 'insalata verdura' },
-  { name: 'Barbabietole', category: 'Frutta & Verdura', keywords: 'rapa rossa verdura' },
-  { name: 'Cipolle', category: 'Frutta & Verdura', keywords: 'dorate rosse bianche verdura soffritto' },
-  { name: 'Cipolle dorate', category: 'Frutta & Verdura', keywords: 'cipolla gialla soffritto verdura' },
-  { name: 'Cipolle rosse', category: 'Frutta & Verdura', keywords: 'cipolla tropea insalata verdura' },
-  { name: 'Cipolline', category: 'Frutta & Verdura', keywords: 'borettane cipolla agrodolce verdura' },
-  { name: 'Cipollotti', category: 'Frutta & Verdura', keywords: 'cipollotto freschi verdura' },
-  { name: 'Erba cipollina', category: 'Frutta & Verdura', keywords: 'erbe aromatiche fresco' },
-  { name: 'Scalogno', category: 'Frutta & Verdura', keywords: 'cipolla soffritto verdura' },
-  { name: 'Porri', category: 'Frutta & Verdura', keywords: 'porro cipolla zuppa verdura' },
-  { name: 'Aglio', category: 'Frutta & Verdura', keywords: 'verdura' },
-  { name: 'Zenzero', category: 'Frutta & Verdura', keywords: 'radice fresco bio spezia' },
-  { name: 'Funghi champignon', category: 'Frutta & Verdura', keywords: 'funghi prataioli verdura' },
-  { name: 'Funghi porcini', category: 'Frutta & Verdura', keywords: 'funghi secchi freschi risotto' },
-  { name: 'Funghi finferli', category: 'Frutta & Verdura', keywords: 'gallinacci funghi' },
-  { name: 'Fagiolini', category: 'Frutta & Verdura', keywords: 'cornetti verdura' },
-  { name: 'Basilico', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
-  { name: 'Prezzemolo', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
-  { name: 'Rosmarino', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
-  { name: 'Salvia', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
-  { name: 'Timo', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
-  { name: 'Menta', category: 'Frutta & Verdura', keywords: 'fresco erbe aromatiche' },
-
-  // Bevande (Acque, Vegetali, Succhi, Bibite, Birre, Vini & Liquori)
-  { name: 'Acqua naturale', category: 'Bevande', keywords: 'bottiglie cassa' },
-  { name: 'Acqua frizzante', category: 'Bevande', keywords: 'bottiglie gassata cassa' },
-  { name: 'Latte di soia', category: 'Bevande', keywords: 'bevanda vegetale alpro' },
-  { name: 'Latte d\'avena', category: 'Bevande', keywords: 'bevanda vegetale oatly alpro' },
-  { name: 'Latte di mandorla', category: 'Bevande', keywords: 'bevanda vegetale' },
-  { name: 'Latte di riso', category: 'Bevande', keywords: 'bevanda vegetale' },
-  { name: 'Latte di cocco', category: 'Bevande', keywords: 'bevanda vegetale' },
-  { name: 'Succo di frutta', category: 'Bevande', keywords: 'arancia pera pesca ace' },
-  { name: 'Succo alla pesca', category: 'Bevande', keywords: 'succo frutta pesca' },
-  { name: 'Succo di mela', category: 'Bevande', keywords: 'succo frutta mele' },
-  { name: 'Succo d\'arancia', category: 'Bevande', keywords: 'spremuta colazione' },
-  { name: 'Coca-Cola', category: 'Bevande', keywords: 'bibita cola' },
-  { name: 'Aranciata', category: 'Bevande', keywords: 'fanta bibita' },
-  { name: 'Limonata', category: 'Bevande', keywords: 'bibita limonsoda' },
-  { name: 'Chinotto', category: 'Bevande', keywords: 'bibita lurisia' },
-  { name: 'Acqua tonica', category: 'Bevande', keywords: 'schweppes gin cocktail' },
-  { name: 'Energy drink', category: 'Bevande', keywords: 'red bull monster gatorade' },
-  { name: 'Birra', category: 'Bevande', keywords: 'bottiglia lattina ichnusa peroni' },
-  { name: 'Birra artigianale', category: 'Bevande', keywords: 'ipa lager birra' },
-  { name: 'Vino rosso', category: 'Bevande', keywords: 'bottiglia chianti barolo' },
-  { name: 'Vino bianco', category: 'Bevande', keywords: 'bottiglia chardonnay pinot' },
-  { name: 'Prosecco', category: 'Bevande', keywords: 'spumante valdobbiadene' },
-  { name: 'Aperitivo', category: 'Bevande', keywords: 'spritz aperol campari crodino' },
-  { name: 'Limoncello', category: 'Bevande', keywords: 'liquore digestivo' },
-  { name: 'Amaro', category: 'Bevande', keywords: 'digestivo liquore montenegro averna' },
-  { name: 'Tè freddo', category: 'Bevande', keywords: 'pesca limone estathe' },
-
-  // Salumi, Formaggi, Carni, Pesce & Specialità Rare
-  { name: 'Coppa', category: 'Frigo & Surgelati', keywords: 'piacentina affettati salumi' },
-  { name: 'Culatello', category: 'Frigo & Surgelati', keywords: 'zibello prosciutto affettati salumi' },
-  { name: 'Nduja', category: 'Frigo & Surgelati', keywords: 'calabrese piccante spalmabile salumi' },
-  { name: 'Soppressata', category: 'Frigo & Surgelati', keywords: 'salame calabrese salumi' },
-  { name: 'Cotechino', category: 'Frigo & Surgelati', keywords: 'lenticchie salumi natale' },
-  { name: 'Porchetta', category: 'Frigo & Surgelati', keywords: 'affettati arrosto salumi' },
-  { name: 'Lardo', category: 'Frigo & Surgelati', keywords: 'colonnata salumi' },
-  { name: 'Caciocavallo', category: 'Frigo & Surgelati', keywords: 'silano formaggio scamorza' },
-  { name: 'Squacquerone', category: 'Frigo & Surgelati', keywords: 'piadina romagna formaggio spalmabile' },
-  { name: 'Toma', category: 'Frigo & Surgelati', keywords: 'piemontese formaggio' },
-  { name: 'Montasio', category: 'Frigo & Surgelati', keywords: 'dop formaggio' },
-  { name: 'Primo sale', category: 'Frigo & Surgelati', keywords: 'formaggio fresco leggero' },
-  { name: 'Camembert', category: 'Frigo & Surgelati', keywords: 'brie formaggio francese' },
-  { name: 'Roquefort', category: 'Frigo & Surgelati', keywords: 'erborinato formaggio francese' },
-  { name: 'Spiedini', category: 'Frigo & Surgelati', keywords: 'carne griglia arrosticini' },
-  { name: 'Spezzatino', category: 'Frigo & Surgelati', keywords: 'manzo vitello carne' },
-  { name: 'Costine', category: 'Frigo & Surgelati', keywords: 'maiale griglia carne' },
-  { name: 'Trippa', category: 'Frigo & Surgelati', keywords: 'carne bovina' },
-  { name: 'Fegato', category: 'Frigo & Surgelati', keywords: 'carne' },
-  { name: 'Sogliola', category: 'Frigo & Surgelati', keywords: 'filetti pesce fresco' },
-  { name: 'Platessa', category: 'Frigo & Surgelati', keywords: 'filetti pesce surgelato' },
-  { name: 'Pesce spada', category: 'Frigo & Surgelati', keywords: 'trancio tranci pesce fresco surgelato' },
-  { name: 'Trota', category: 'Frigo & Surgelati', keywords: 'salmonata filetti pesce fresco' },
-  { name: 'Baccalà', category: 'Frigo & Surgelati', keywords: 'stoccafisso merluzzo pesce' },
-  { name: 'Polpo', category: 'Frigo & Surgelati', keywords: 'insalata pesce molluschi' },
-  { name: 'Vongole', category: 'Frigo & Surgelati', keywords: 'spaghetti molluschi frutti di mare' },
-  { name: 'Cicerchie', category: 'Dispensa', keywords: 'legumi zuppa' },
-  { name: 'Fave', category: 'Frutta & Verdura', keywords: 'legumi fresche' },
-  { name: 'Lupini', category: 'Dispensa', keywords: 'legumi snack' },
-  { name: 'Bergamotto', category: 'Frutta & Verdura', keywords: 'agrumi frutta calabria' },
-  { name: 'Lime', category: 'Frutta & Verdura', keywords: 'agrumi cocktail frutta' },
-  { name: 'Mela cotogna', category: 'Frutta & Verdura', keywords: 'frutta confettura' },
-  { name: 'Maracuja', category: 'Frutta & Verdura', keywords: 'frutto della passione esotica' },
-  { name: 'Litchi', category: 'Frutta & Verdura', keywords: 'frutta esotica' },
-  { name: 'Funghi cardoncelli', category: 'Frutta & Verdura', keywords: 'funghi pugliesi' },
-  { name: 'Fiori di zucca', category: 'Frutta & Verdura', keywords: 'fiori zucchine verdura' },
-  { name: 'Cardi', category: 'Frutta & Verdura', keywords: 'verdura invernale' },
-  { name: 'Borragine', category: 'Frutta & Verdura', keywords: 'erbette ripieno verdura' },
-  { name: 'Crescione', category: 'Frutta & Verdura', keywords: 'insalata verdura' },
-  { name: 'Anice stellato', category: 'Dispensa', keywords: 'spezie dolci vin brule' },
-  { name: 'Cardamomo', category: 'Dispensa', keywords: 'spezie orientali' },
-  { name: 'Bacche di ginepro', category: 'Dispensa', keywords: 'spezie arrosto' },
-  { name: 'Vaniglia', category: 'Colazione & Dolci', keywords: 'bacca estratto dolci' },
-  { name: 'Muffin', category: 'Colazione & Dolci', keywords: 'dolci colazione cioccolato' },
-  { name: 'Panettone', category: 'Colazione & Dolci', keywords: 'pandoro colomba natale dolci' },
-  { name: 'Pandoro', category: 'Colazione & Dolci', keywords: 'panettone natale dolci' },
-  { name: 'Baguette', category: 'Dispensa', keywords: 'pane francese forno' },
+  // Surgelati (Spinaci, Fagiolini, Verdure/Piatti surgelati, Gelati)
+  { name: 'Spinaci', category: 'Surgelati', keywords: 'foglia cubetti freezer surgelati verdura' },
+  { name: 'Spinaci surgelati', category: 'Surgelati', keywords: 'freezer verdure' },
+  { name: 'Fagiolini', category: 'Surgelati', keywords: 'cornetti fini freezer surgelati verdura' },
+  { name: 'Piselli surgelati', category: 'Surgelati', keywords: 'freezer verdure' },
+  { name: 'Minestrone surgelato', category: 'Surgelati', keywords: 'zuppa verdure freezer' },
+  { name: 'Edamame', category: 'Surgelati', keywords: 'soia fagioli surgelati poke' },
+  { name: 'Patatine surgelate', category: 'Surgelati', keywords: 'forno fritte freezer' },
+  { name: 'Pizza surgelata', category: 'Surgelati', keywords: 'margherita diavola freezer' },
+  { name: 'Merluzzo', category: 'Surgelati', keywords: 'filetti pesce surgelato' },
+  { name: 'Platessa', category: 'Surgelati', keywords: 'filetti pesce surgelato' },
+  { name: 'Misto scoglio', category: 'Surgelati', keywords: 'frutti di mare surgelato spaghetti' },
+  { name: 'Bastoncini di pesce', category: 'Surgelati', keywords: 'findus surgelati' },
+  { name: 'Sofficini', category: 'Surgelati', keywords: 'findus surgelati' },
+  { name: 'Gelato', category: 'Surgelati', keywords: 'vaschetta coni algida magnum surgelati' },
+  { name: 'Ghiaccioli', category: 'Surgelati', keywords: 'estivi surgelati' },
 ];
 
 function damerauLevenshtein(a: string, b: string): number {
