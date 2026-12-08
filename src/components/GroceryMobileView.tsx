@@ -1266,6 +1266,33 @@ export function GroceryMobileView({
     return 'bg-slate-100/80 dark:bg-spesa-subtle/70 text-slate-500 dark:text-stone-400 border-slate-200/80 dark:border-spesa-border-strong/80';
   }
 
+  const getGridCornerStoreLabels = (item: GroceryProduct): string[] => {
+    const best = getBestSupermarkets(item);
+    const namedBuyPlace =
+      item.buyPlace?.trim() &&
+      item.buyPlace.trim().toLowerCase() !== 'dove capita'
+        ? item.buyPlace.trim()
+        : null;
+    if (best.minPrice === null && !namedBuyPlace) return [];
+
+    if (
+      bestStoreFilter !== 'all' &&
+      best.bestIds.length > 0 &&
+      best.bestIds.includes(bestStoreFilter)
+    ) {
+      return [storeMeta[bestStoreFilter].label];
+    }
+
+    if (best.bestIds.length > 0 || best.winningPlaceLabels.length > 0) {
+      return [
+        ...best.bestIds.map((id) => storeMeta[id].label),
+        ...best.winningPlaceLabels,
+      ];
+    }
+
+    return namedBuyPlace ? [namedBuyPlace] : [];
+  };
+
   const renderGridStoreCornerTag = (
     item: GroceryProduct,
     isHighlighted: boolean,
@@ -1277,19 +1304,12 @@ export function GroceryMobileView({
       item.buyPlace.trim().toLowerCase() !== 'dove capita'
         ? item.buyPlace.trim()
         : null;
-    const cornerLabel =
-      best.bestIds.length > 0
-        ? bestStoreFilter !== 'all' && best.bestIds.includes(bestStoreFilter)
-          ? storeMeta[bestStoreFilter].label
-          : best.bestOverallLabel || best.bestIds.map((id) => storeMeta[id].label).join('·')
-        : best.winningPlaceLabels.length > 0
-          ? best.bestOverallLabel || best.winningPlaceLabels.join('/')
-          : namedBuyPlace;
-    if (!cornerLabel || (best.minPrice === null && !namedBuyPlace)) return null;
+    const storeLabels = getGridCornerStoreLabels(item);
+    if (storeLabels.length === 0) return null;
 
     const isStoreMode = isHighlighted && bestStoreFilter !== 'all';
     const isBestHere = isStoreMode && best.bestIds.includes(bestStoreFilter);
-    const isCompactTie = !isBestHere && (best.bestIds.length >= 2 || best.placeTiesBest);
+    const isStacked = storeLabels.length >= 2;
     const cornerCustomPlace =
       best.bestIds.length === 0
         ? best.winningPlaceLabels[0] ?? namedBuyPlace
@@ -1297,12 +1317,12 @@ export function GroceryMobileView({
 
     return (
       <span
-        className={`pointer-events-none absolute top-0 left-0 ${
-          reserveRightBadge ? 'max-w-[calc(100%-40px)]' : 'max-w-[calc(100%-6px)]'
-        } truncate rounded-br-xl border-b border-r leading-none font-bold uppercase transition-colors ${
-          isCompactTie
-            ? 'px-1.5 py-1 text-[9.5px] tracking-normal'
-            : 'px-2 py-1 text-[10.5px] tracking-wide'
+        className={`pointer-events-none absolute top-0 left-0 z-10 ${
+          reserveRightBadge ? 'max-w-[calc(100%-38px)]' : 'max-w-[calc(100%-6px)]'
+        } rounded-br-xl border-b border-r leading-none font-bold uppercase transition-colors ${
+          isStacked
+            ? 'px-2 py-1 text-[10.5px] tracking-wide flex flex-col items-start gap-[3px]'
+            : 'px-2.5 py-1.5 text-[11.5px] tracking-wide truncate'
         } ${getStoreToneClass(
           best.bestIds,
           isHighlighted,
@@ -1311,7 +1331,13 @@ export function GroceryMobileView({
           cornerCustomPlace
         )}`}
       >
-        {cornerLabel}
+        {isStacked
+          ? storeLabels.map((lbl, idx) => (
+              <span key={`${lbl}-${idx}`} className="block truncate max-w-full leading-none">
+                {lbl}
+              </span>
+            ))
+          : storeLabels[0]}
       </span>
     );
   };
@@ -1408,8 +1434,20 @@ export function GroceryMobileView({
             : `Manca ${missingStores.join('·')}`;
         if (mode === 'grid') {
           return (
-            <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 truncate pt-0.5">
-              {missingText}
+            <div className="flex flex-col items-center justify-center gap-0.5 max-w-full pt-0.5">
+              {best.minPrice !== null && (
+                <div className="flex items-baseline justify-center gap-0.5 max-w-full">
+                  <span className="text-[13px] font-sans tabular-nums font-bold tracking-tight text-slate-700 dark:text-stone-200 whitespace-nowrap">
+                    {formatPriceEur(best.minPrice)}
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-stone-400 whitespace-nowrap">
+                    {unitSuffix}
+                  </span>
+                </div>
+              )}
+              <div className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300 truncate">
+                {missingText}
+              </div>
             </div>
           );
         }
@@ -1880,7 +1918,9 @@ export function GroceryMobileView({
                                   }
                                   keepSearchKeyboardFocus();
                                 }}
-                                className="w-full h-full px-2 pt-6 pb-2.5 flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.96] select-none [-webkit-touch-callout:none]"
+                                className={`w-full h-full px-2 ${
+                                  getGridCornerStoreLabels(product).length >= 2 ? 'pt-9' : 'pt-7'
+                                } pb-2.5 flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.96] select-none [-webkit-touch-callout:none]`}
                               >
                                 <GroceryProductArt
                                   name={product.name}
@@ -2118,7 +2158,11 @@ export function GroceryMobileView({
                     <div
                       key={product.id}
                       className={`relative overflow-hidden min-h-[56px] px-3.5 ${
-                        hasCornerTag ? 'pt-6 pb-2' : 'py-2'
+                        hasCornerTag
+                          ? getGridCornerStoreLabels(product).length >= 2
+                            ? 'pt-9 pb-2'
+                            : 'pt-7 pb-2'
+                          : 'py-2'
                       } rounded-2xl border flex items-center gap-2.5 transition-all ${
                         product.inShoppingList
                           ? 'bg-emerald-50/95 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-500/45 shadow-xs'
@@ -2310,7 +2354,11 @@ export function GroceryMobileView({
                           <div
                             key={product.id}
                             className={`relative overflow-hidden min-h-[56px] px-3.5 ${
-                              hasCornerTag ? 'pt-6 pb-2' : 'py-2'
+                              hasCornerTag
+                                ? getGridCornerStoreLabels(product).length >= 2
+                                  ? 'pt-9 pb-2'
+                                  : 'pt-7 pb-2'
+                                : 'py-2'
                             } rounded-2xl border flex items-center gap-2.5 transition-all ${
                               product.inShoppingList
                                 ? 'bg-emerald-50/95 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-500/45 shadow-xs'
@@ -3226,8 +3274,9 @@ export function GroceryMobileView({
       recentBgAddedKey !== null &&
       (recentBgAddedKey === toBuyKey || recentBgAddedKey === toBuyNameKey);
     const best = getBestSupermarkets(item);
-    const hasCornerTag =
-      best.minPrice !== null && (best.bestIds.length > 0 || best.winningPlaceLabels.length > 0);
+    const cornerLabels = getGridCornerStoreLabels(item);
+    const hasCornerTag = cornerLabels.length > 0;
+    const hasMultiCornerTag = cornerLabels.length >= 2;
     const isMissingPriceFilter = priceFilter === 'no_prices' || priceFilter === 'missing_any';
     const directPriceEdit = isMissingPriceFilter && !readOnly;
     const showQtyStepper =
@@ -3264,6 +3313,18 @@ export function GroceryMobileView({
     const isMinimalToBuyGrid = sectionContext === 'toBuy' && isHighlighted;
 
     if (isMinimalToBuyGrid) {
+      const customUnit = formatCustomUnit(item.unit);
+      const unitSuffix = !customUnit
+        ? gridLiquid
+          ? '/L'
+          : '/kg'
+        : customUnit === 'al pezzo'
+          ? '/pz'
+          : customUnit === 'al L'
+            ? '/L'
+            : `/${customUnit}`;
+      const isStoreMode = isHighlighted && bestStoreFilter !== 'all';
+      const isBestHere = isStoreMode && best.bestIds.includes(bestStoreFilter);
       const miniQtyLabel = isLooseWeighable
         ? weighedPrice !== undefined
           ? formatPriceEur(weighedPrice)
@@ -3318,7 +3379,9 @@ export function GroceryMobileView({
             item,
             isHighlighted,
             isRecentBgAdded
-          )} px-2 pt-7 pb-2.5 flex flex-col items-center justify-start text-center active:scale-[0.96] transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
+          )} px-2 ${
+            hasMultiCornerTag ? 'pt-9' : 'pt-7'
+          } pb-2.5 flex flex-col items-center justify-start text-center active:scale-[0.96] transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
             isRecentBgAdded ? 'animate-haptic-pop' : ''
           } ${getHapticCardClass(cardKey)}`}
         >
@@ -3356,9 +3419,32 @@ export function GroceryMobileView({
             {item.name}
           </div>
 
+          {best.minPrice !== null ? (
+            <div className="mt-0.5 flex items-baseline justify-center gap-0.5 max-w-full">
+              <span
+                className={`text-[12.5px] font-sans tabular-nums font-bold tracking-tight whitespace-nowrap ${
+                  isStoreMode && isBestHere
+                    ? storeMeta[bestStoreFilter].colorClass
+                    : isStoreMode
+                      ? 'text-slate-600 dark:text-stone-300'
+                      : 'text-emerald-900 dark:text-emerald-100'
+                }`}
+              >
+                {formatPriceEur(best.minPrice)}
+              </span>
+              <span className="text-[10.5px] font-semibold text-slate-500 dark:text-stone-400 whitespace-nowrap">
+                {unitSuffix}
+              </span>
+            </div>
+          ) : isMissingPriceFilter ? (
+            <div className="mt-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 truncate">
+              {readOnly ? 'Nessun €' : 'Tocca per €'}
+            </div>
+          ) : null}
+
           {miniQtyLabel && (
             <div
-              className={`mt-1.5 inline-flex items-center justify-center rounded-full px-2.5 py-[2px] text-[11px] font-mono tabular-nums font-bold leading-tight ${
+              className={`mt-1 inline-flex items-center justify-center rounded-full px-2.5 py-[2px] text-[11px] font-mono tabular-nums font-bold leading-tight ${
                 isHighlightQty
                   ? 'bg-emerald-600/12 dark:bg-emerald-400/18 text-emerald-800 dark:text-emerald-200'
                   : 'bg-slate-900/5 dark:bg-white/10 text-slate-600 dark:text-stone-300'
@@ -3406,7 +3492,9 @@ export function GroceryMobileView({
           isHighlighted
             ? 'min-h-[126px]'
             : 'min-h-[124px] [content-visibility:auto] [contain-intrinsic-size:1px_124px]'
-        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted, isRecentBgAdded)} px-2 pt-6 pb-2.5 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
+        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted, isRecentBgAdded)} px-2 ${
+          hasMultiCornerTag ? 'pt-9' : 'pt-7'
+        } pb-2.5 flex flex-col items-center justify-between text-center active:scale-[0.96] transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
           isRecentBgAdded ? 'animate-haptic-pop' : ''
         } ${getHapticCardClass(cardKey)}`}
       >
@@ -3446,7 +3534,9 @@ export function GroceryMobileView({
               onPreviewPhoto(item);
             }}
             aria-label={`Vedi foto grande di ${item.name}`}
-            className={`absolute ${hasCornerTag ? 'top-[24px]' : 'top-1'} left-1 p-1 rounded-xl active:scale-95`}
+            className={`absolute ${
+              hasCornerTag ? (hasMultiCornerTag ? 'top-[36px]' : 'top-[28px]') : 'top-1'
+            } left-1 p-1 rounded-xl active:scale-95`}
           >
             <span className="block w-9 h-9 rounded-xl overflow-hidden border border-white/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-xs ring-1 ring-slate-900/10 dark:ring-white/15">
               <img

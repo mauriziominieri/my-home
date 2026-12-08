@@ -7973,12 +7973,12 @@ export function GroceryView({
                             </div>
                           </div>
 
-                          <div className="p-2 space-y-1.5">
+                          <div className="p-1.5 space-y-1">
                             {isSimpleSingleCol ? (
                               <>
                                 {/* 2-column Header: Negozio | Prezzo */}
                                 {(visibleStoresMeta.length > 0 || sortedCustomStoreRows.length > 0) && (
-                                  <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center">
+                                  <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-0.5">
                                     <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-stone-500">
                                       Negozio
                                     </span>
@@ -7994,20 +7994,22 @@ export function GroceryView({
                                   return (
                                     <div
                                       key={sid}
-                                      className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center"
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                        isBestRow
+                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
+                                          : 'border-transparent'
+                                      }`}
                                     >
                                       <div
                                         className={`min-h-[36px] sm:min-h-[30px] ${
                                           nonFood ? 'pl-2 pr-1' : 'px-2'
-                                        } py-1 rounded-lg border flex items-center justify-between gap-1.5 min-w-0 ${
-                                          isBestRow
-                                            ? 'bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/45'
-                                            : pillBg
-                                        }`}
+                                        } py-1 rounded-lg border flex items-center justify-between gap-1.5 min-w-0 ${pillBg}`}
                                       >
                                         <span className="text-[11px] font-bold truncate">{label}</span>
                                         <span className="flex items-center gap-0.5 shrink-0">
-                                          {isBestRow && <Check className="w-3.5 h-3.5 shrink-0" />}
+                                          {isBestRow && (
+                                            <Check className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                          )}
                                           {nonFood && (
                                             <button
                                               type="button"
@@ -8046,7 +8048,11 @@ export function GroceryView({
                                             ? handleMatrixPieceChange(sid, e.target.value)
                                             : handleMatrixMeasureChange(sid, e.target.value)
                                         }
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${colHighlight}`}
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${
+                                          isBestRow
+                                            ? 'border-emerald-400/80 dark:border-emerald-500/50'
+                                            : 'border-slate-300 dark:border-spesa-border-strong'
+                                        } ${colHighlight}`}
                                       />
                                     </div>
                                   );
@@ -8063,20 +8069,22 @@ export function GroceryView({
                                   return (
                                     <div
                                       key={row.place}
-                                      className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center"
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                        isBestRow
+                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
+                                          : 'border-transparent'
+                                      }`}
                                     >
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${
-                                          isBestRow
-                                            ? 'bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/45'
-                                            : rowTone.pillClass
-                                        }`}
+                                        className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${rowTone.pillClass}`}
                                       >
                                         <span className="text-[11px] font-bold truncate" title={row.place}>
                                           {row.place}
                                         </span>
                                         <span className="flex items-center gap-0.5 shrink-0">
-                                          {isBestRow && <Check className="w-3 h-3 shrink-0" />}
+                                          {isBestRow && (
+                                            <Check className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                          )}
                                           <button
                                             type="button"
                                             onClick={() => removeCustomStoreRow(row.place)}
@@ -8115,7 +8123,11 @@ export function GroceryView({
                                             ? handleCustomPieceChange(row.place, e.target.value)
                                             : handleCustomMeasureChange(row.place, e.target.value)
                                         }
-                                        className="w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400"
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${
+                                          isBestRow
+                                            ? 'border-emerald-400/80 dark:border-emerald-500/50'
+                                            : 'border-slate-300 dark:border-spesa-border-strong'
+                                        }`}
                                       />
                                     </div>
                                   );
@@ -8124,7 +8136,7 @@ export function GroceryView({
                             ) : isModalLooseWeighable ? (
                               <>
                                 {/* 2-column Header (Sfuso): Negozio | Al kg */}
-                                <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center">
+                                <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-0.5">
                                   <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-stone-500">
                                     Negozio
                                   </span>
@@ -8138,17 +8150,19 @@ export function GroceryView({
                                   return (
                                     <div
                                       key={sid}
-                                      className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center"
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                        isBestRow
+                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
+                                          : 'border-transparent'
+                                      }`}
                                     >
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] px-2 py-1 rounded-lg border flex items-center justify-between gap-1.5 min-w-0 ${
-                                          isBestRow
-                                            ? 'bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/45'
-                                            : pillBg
-                                        }`}
+                                        className={`min-h-[36px] sm:min-h-[30px] px-2 py-1 rounded-lg border flex items-center justify-between gap-1.5 min-w-0 ${pillBg}`}
                                       >
                                         <span className="text-[11px] font-bold truncate">{label}</span>
-                                        {isBestRow && <Check className="w-3.5 h-3.5 shrink-0" />}
+                                        {isBestRow && (
+                                          <Check className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                        )}
                                       </div>
                                       <input
                                         ref={ref}
@@ -8168,7 +8182,11 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${colHighlight}`}
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${
+                                          isBestRow
+                                            ? 'border-emerald-400/80 dark:border-emerald-500/50'
+                                            : 'border-slate-300 dark:border-spesa-border-strong'
+                                        } ${colHighlight}`}
                                       />
                                     </div>
                                   );
@@ -8184,20 +8202,22 @@ export function GroceryView({
                                   return (
                                     <div
                                       key={row.place}
-                                      className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center"
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                        isBestRow
+                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
+                                          : 'border-transparent'
+                                      }`}
                                     >
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${
-                                          isBestRow
-                                            ? 'bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/45'
-                                            : rowTone.pillClass
-                                        }`}
+                                        className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${rowTone.pillClass}`}
                                       >
                                         <span className="text-[11px] font-bold truncate" title={row.place}>
                                           {row.place}
                                         </span>
                                         <span className="flex items-center gap-0.5 shrink-0">
-                                          {isBestRow && <Check className="w-3 h-3 shrink-0" />}
+                                          {isBestRow && (
+                                            <Check className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                          )}
                                           <button
                                             type="button"
                                             onClick={() => removeCustomStoreRow(row.place)}
@@ -8228,7 +8248,11 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleCustomMeasureChange(row.place, e.target.value)}
-                                        className="w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400"
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${
+                                          isBestRow
+                                            ? 'border-emerald-400/80 dark:border-emerald-500/50'
+                                            : 'border-slate-300 dark:border-spesa-border-strong'
+                                        }`}
                                       />
                                     </div>
                                   );
@@ -8237,7 +8261,7 @@ export function GroceryView({
                             ) : (
                               <>
                                 {/* 4-column Header: Negozio | Al kg/L | Pezzo | Peso/Vol. */}
-                                <div className="grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
+                                <div className="grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1.5 items-center px-1.5 py-0.5">
                                   <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-stone-500">
                                     Negozio
                                   </span>
@@ -8255,22 +8279,27 @@ export function GroceryView({
                                 {/* Base supermarket rows (IN'S, CONAD, MD) */}
                                 {storesMeta.map(({ sid, label, ref, pillBg, colHighlight }) => {
                                   const isBestRow = bestModalRowKeys.has(`super:${sid}`);
+                                  const rowInputBorderClass = isBestRow
+                                    ? 'border-emerald-400/80 dark:border-emerald-500/50'
+                                    : 'border-slate-300 dark:border-spesa-border-strong';
                                   return (
                                     <div
                                       key={sid}
-                                      className="grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1.5 items-center"
+                                      className={`grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1.5 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                        isBestRow
+                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
+                                          : 'border-transparent'
+                                      }`}
                                     >
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] px-2 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${
-                                          isBestRow
-                                            ? 'bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/45'
-                                            : pillBg
-                                        }`}
+                                        className={`min-h-[36px] sm:min-h-[30px] px-2 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${pillBg}`}
                                       >
                                         <span className="text-[11px] font-bold truncate">
                                           {label}
                                         </span>
-                                        {isBestRow && <Check className="w-3 h-3 shrink-0" />}
+                                        {isBestRow && (
+                                          <Check className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                        )}
                                       </div>
 
                                       <input
@@ -8291,7 +8320,7 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${colHighlight}`}
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
                                       />
 
                                       <input
@@ -8311,7 +8340,7 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleMatrixPieceChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${colHighlight}`}
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
                                       />
 
                                       <input
@@ -8321,7 +8350,7 @@ export function GroceryView({
                                         aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${label} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
                                         value={packGramsByStore[sid]}
                                         onChange={(e) => handleMatrixGramsChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${colHighlight}`}
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
                                       />
                                     </div>
                                   );
@@ -8335,17 +8364,20 @@ export function GroceryView({
                                   const rowTone =
                                     customStoreToneMap[row.place.trim().toLowerCase()] ??
                                     getCustomStoreTone(row.place);
+                                  const rowInputBorderClass = isBestRow
+                                    ? 'border-emerald-400/80 dark:border-emerald-500/50'
+                                    : 'border-slate-300 dark:border-spesa-border-strong';
                                   return (
                                     <div
                                       key={row.place}
-                                      className="grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1.5 items-center"
+                                      className={`grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1.5 items-center px-1.5 py-1 rounded-xl border transition-colors ${
+                                        isBestRow
+                                          ? 'bg-emerald-100/80 dark:bg-emerald-500/20 border-emerald-300/90 dark:border-emerald-500/45'
+                                          : 'border-transparent'
+                                      }`}
                                     >
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-0.5 py-1 rounded-lg border flex items-center justify-between gap-0.5 min-w-0 ${
-                                          isBestRow
-                                            ? 'bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/45'
-                                            : rowTone.pillClass
-                                        }`}
+                                        className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-0.5 py-1 rounded-lg border flex items-center justify-between gap-0.5 min-w-0 ${rowTone.pillClass}`}
                                       >
                                         <span
                                           className="text-[11px] font-bold truncate"
@@ -8354,7 +8386,9 @@ export function GroceryView({
                                           {row.place}
                                         </span>
                                         <span className="flex items-center shrink-0">
-                                          {isBestRow && <Check className="w-3 h-3 shrink-0" />}
+                                          {isBestRow && (
+                                            <Check className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                          )}
                                           <button
                                             type="button"
                                             onClick={() => removeCustomStoreRow(row.place)}
@@ -8386,7 +8420,7 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleCustomMeasureChange(row.place, e.target.value)}
-                                        className="w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400"
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
                                       />
 
                                       <input
@@ -8406,7 +8440,7 @@ export function GroceryView({
                                           }
                                         }}
                                         onChange={(e) => handleCustomPieceChange(row.place, e.target.value)}
-                                        className="w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400"
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
                                       />
 
                                       <input
@@ -8416,7 +8450,7 @@ export function GroceryView({
                                         aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${row.place} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
                                         value={row.packGrams}
                                         onChange={(e) => handleCustomGramsChange(row.place, e.target.value)}
-                                        className="w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400"
+                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
                                       />
                                     </div>
                                   );
