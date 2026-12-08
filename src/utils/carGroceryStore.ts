@@ -920,6 +920,7 @@ export function isCartLineCheckoutPriceUnknown(
     packKg?: number | null;
     packKgByStore?: Partial<Record<SupermarketId, number>> | null;
     nonFood?: boolean;
+    loose?: boolean;
   },
   store?: SupermarketId | null,
   looseWeighable?: boolean
@@ -945,17 +946,13 @@ export function isCartLineCheckoutPriceUnknown(
   return Math.abs((cartItem.quantity ?? 1) - 1) < 0.0005;
 }
 
-const LOOSE_BAG_PRODUCE_RE =
-  /\b(?:zucchin\w*|melanzan\w*|pomodor\w*|peperon\w*|patat\w*|carot\w*|cipoll\w*|banan\w*|mel(?:a|e)|per(?:a|e)|aranci\w*|limon\w*|mandarin\w*|clementin\w*|pesc(?:a|he)|nettarin\w*|albicocc\w*|susin\w*|prugn\w*|ciliegi\w*|uva|fragol\w*|kiwi|finocch\w*|carciof\w*|broccol\w*|cavolfior\w*|verza|cavol\w*|spinac\w*|biet\w*|fungh\w*|castagn\w*|cetriol\w*|fagiolin\w*|fave|asparag\w*|porr\w*|scalogn\w*|zucc(?:a|he)|agretti|radicchi\w*|cicori\w*|sedan\w*|zenzero|ravanell\w*|barbabietol\w*|insalat\w*|lattuga|rucola|pompelm\w*|melone|anguria|cocomero|fic(?:o|hi)|cachi|frutta|verdur\w*|ortagg\w*)\b/;
+const DEFAULT_LOOSE_PRODUCE_RE = /\b(?:melanzan[ae]|zucchin[aeio]|peperon[ei])\b/;
 
 const PACKAGED_PRODUCE_RE =
   /\b(?:vaschett[ae]|bust[ae]|in\s+busta|ret[ei]|reticell[ae]|confezion\w*|scatol[ae]|barattol\w*|vasett\w*|tris|surgelat\w*|in\s+padella|grigliat\w*|sott\s*olio|sott\s*aceto|passata|polpa|pelati|concentrato|succo|spremut\w*|nettare|chips|patatine|pure|crema|vellutata|marmellat\w*|confettur\w*|composta|sciroppat\w*|essiccat\w*|secc(?:o|a|hi|he)|torta|crostata|gelat\w*|sorbett\w*|yogurt|yougurt|yoghurt|yogurth|skyr|kefir|budin\w*|dessert|mousse|ricotta|stracchino|mozzarella|formagg\w*|panna|cioccolat\w*|biscott\w*|merendin\w*|plumcake|muffin|cornett\w*|brioche|wafer|cereali|muesli|caramell\w*|gomme|barrett\w*|pasta|pizza|risotto|sugo|pesto|dado|olio|aceto|tisana|infuso)\b/;
 
 const FLAVOR_PRODUCE_RE =
   /\b(?:alla|all\s+|al|alle|ai|gusto|aroma|sapore|estratto)\s+(?:frutta|fragol\w*|pesc\w*|limon\w*|aranci\w*|mel[ae]|per[ae]|banan\w*|ciliegi\w*|albicocc\w*|mirtill\w*|lampon\w*|frutti\s+di\s+bosco|ananas|mango|cocco|kiwi|mandarin\w*|pompelm\w*|castagn\w*|zucc\w*|fungh\w*|carciof\w*|asparag\w*|spinac\w*|pomodor\w*|peperon\w*|melanzan\w*|zucchin\w*)\b/;
-
-const LOOSE_COUNTER_FOOD_RE =
-  /\b(?:pane(?:\s+(?:fresco|casereccio|integrale|sfuso|toscano|di\s+semola))?|focaccia|pizza\s+al\s+taglio|carne|manzo|vitello|maiale|suino|pollo|petto\s+di\s+pollo|cosce?\s+di\s+pollo|tacchino|fesa|bistecc\w*|fettin\w*|macinato|tritato|ragu\s+fresco|spezzatino|arista|lonza|braciole?|costin[ae]|salsicci[ae]|pesce|branzino|spigola|orata|merluzzo|salmone\s+fresco|tonno\s+fresco|polpo|calamari|seppie|gamber\w*|cozze|vongole|prosciutto(?:\s+(?:crudo|cotto))?|salame|mortadella|speck|bresaola|culatello|pancetta\s+tesa|olive\s+sfuse|frutta\s+secca\s+sfusa)\b/;
 
 function isSubKgFixedPack(raw: unknown): boolean {
   const clean = sanitizePackKg(raw);
@@ -968,6 +965,7 @@ export function isWeighableLooseItem(
     category?: string;
     unit?: string | null;
     nonFood?: boolean;
+    loose?: boolean;
     packKg?: number | null;
     packKgByStore?: Partial<Record<SupermarketId, number>> | null;
   },
@@ -980,20 +978,12 @@ export function isWeighableLooseItem(
     return false;
   }
 
+  if (typeof item.loose === 'boolean') {
+    return item.loose;
+  }
+
   const foldedName = foldItalianForUnit(item.name);
   const normCat = normalizeGroceryCategory(item.category);
-
-  // Fresh loose produce (e.g. zucchine, melanzane, banane, pomodori) is always weighable
-  // unless explicitly packaged (vaschetta, busta, barattolo, yogurt) or a flavor phrase ("alla frutta")
-  if (
-    LOOSE_BAG_PRODUCE_RE.test(foldedName) &&
-    !PACKAGED_PRODUCE_RE.test(foldedName) &&
-    !FLAVOR_PRODUCE_RE.test(foldedName) &&
-    normCat !== 'Colazione & Dolci' &&
-    normCat !== 'Bevande'
-  ) {
-    return true;
-  }
 
   if (isPieceUnit(item.unit) || !isDefaultKgUnit(item.unit)) return false;
 
@@ -1018,21 +1008,13 @@ export function isWeighableLooseItem(
     return false;
   }
 
-  const rawCatLow = (item.category || '').trim().toLowerCase();
-  if (
-    normCat === 'Frutta & Verdura' ||
-    rawCatLow === 'verdura' ||
-    rawCatLow === 'frutta' ||
-    rawCatLow === 'frutta e verdura' ||
-    rawCatLow === 'ortofrutta' ||
-    rawCatLow === 'carne & pesce' ||
-    rawCatLow === 'panetteria' ||
-    rawCatLow === 'gastronomia'
-  ) {
-    return !PACKAGED_PRODUCE_RE.test(foldedName);
-  }
-
-  return LOOSE_COUNTER_FOOD_RE.test(foldedName);
+  return (
+    DEFAULT_LOOSE_PRODUCE_RE.test(foldedName) &&
+    !PACKAGED_PRODUCE_RE.test(foldedName) &&
+    !FLAVOR_PRODUCE_RE.test(foldedName) &&
+    normCat !== 'Colazione & Dolci' &&
+    normCat !== 'Bevande'
+  );
 }
 
 const PACKAGED_CONTAINER_RE =
@@ -1042,7 +1024,7 @@ const EXPLICIT_LOOSE_RE =
   /\b(?:sfus[oaie]|al\s+taglio|a\s+peso|al\s+banco)\b/;
 
 const SINGLE_SERVE_OR_BOTTLED_DRINK_RE =
-  /\b(?:birr\w*|succ(?:o|hi)|spremut\w*|nettare|bibit\w*|cola|coca(?:\s*cola)?|pepsi|aranciata|fanta|sprite|gassosa|tonica|limonata|chinotto|cedrata|ginger|aperitiv\w*|spritz|analcolico|crodino|sanbitter|energy\s*drink|gatorade|powerade|kombucha|kefir|actimel|yakult|the\s+freddo|te\s+freddo|estathe|acqua)\b/;
+  /\b(?:birr\w*|succ(?:o|hi)|spremut\w*|nettare|bibit\w*|cola|coca(?:\s*cola)?|pepsi|aranciata|fanta|sprite|gassosa|tonica|limonata|chinotto|cedrata|ginger|bibit\w*|aperitiv\w*|spritz|analcolico|crodino|sanbitter|energy\s*drink|gatorade|powerade|kombucha|kefir|actimel|yakult|the\s+freddo|te\s+freddo|estathe|acqua)\b/;
 
 const WEIGHT_BY_NATURE_RE =
   /\b(?:farina(?:\s+(?:di|d|0|00|manitoba|integrale|tipo\s*\d+)\w*)*|semola|semolino|polenta|pangrattato|pan\s+grattato|amido|fecola|maizena|zucchero(?:\s+(?:a\s+velo|di\s+canna|semolato|integrale))?|sale(?:\s+(?:fino|grosso|marino|iodato))?|cacao(?:\s+(?:amaro|dolce|in\s+polvere))?|caffe\s+(?:macinato|in\s+grani)|noci|mandorle|nocciole|pistacchi|anacardi|pinoli|arachidi|uvetta|frutta\s+secca|parmigiano|grana(?:\s+padano)?|pecorino|gorgonzola|emmental|fontina|asiago|provolone|caciocavallo|caciotta|taleggio|toma|montasio|formaggio)\b/;
@@ -1053,6 +1035,7 @@ export function shouldDefaultCatalogQuantoToPieceCount(
     category?: string;
     unit?: string | null;
     nonFood?: boolean;
+    loose?: boolean;
     packKg?: number | null;
     packKgByStore?: Partial<Record<SupermarketId, number>> | null;
   },
@@ -1265,6 +1248,10 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
   const photoDataUrl = sanitizeGroceryPhotoDataUrl(article.manualExtractText);
   const rawBuyPlace = sanitizeBuyPlaceToken(kv.PLACE);
   const nonFood = kv.NF === '1' || undefined;
+  const loose =
+    !nonFood && (kv.SF === '1' || kv.SF === '0')
+      ? kv.SF === '1'
+      : undefined;
   const rawPricePlace = parsePriceVal(kv.PLP);
   const parsedPlaces = parsePlacesSpecToken(kv.PLACES);
   const cleanPlacePrices = sanitizeGroceryPlacePrices(
@@ -1277,8 +1264,9 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
     rawPricePlace !== null ? rawPricePlace : (cleanPlacePrices[0]?.price ?? undefined);
   const unit = article.model || '1 kg';
   const rawPkgsChunks = typeof kv.PKGS === 'string' ? kv.PKGS.split(';') : [];
+  const allowPackFromSpecs = !nonFood && loose !== true && isDefaultMeasureUnit(unit);
   const parsedPackKgByStore =
-    !nonFood && isDefaultMeasureUnit(unit) && rawPkgsChunks.length > 0
+    allowPackFromSpecs && rawPkgsChunks.length > 0
       ? sanitizePackKgByStore({
           ins: rawPkgsChunks[0] !== '-' ? sanitizePackKg(rawPkgsChunks[0]) : null,
           md: rawPkgsChunks[1] !== '-' ? sanitizePackKg(rawPkgsChunks[1]) : null,
@@ -1293,7 +1281,7 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
   const allThreeParsedSame =
     parsedStoreVals.length === 3 && new Set(parsedStoreVals).size === 1;
   const packKg =
-    !nonFood && isDefaultMeasureUnit(unit)
+    allowPackFromSpecs
       ? sanitizePackKg(kv.PACK) ?? (allThreeParsedSame ? parsedStoreVals[0] : null)
       : null;
 
@@ -1309,6 +1297,7 @@ export function articleToGroceryProduct(article: HomeArticleRecord): GroceryProd
     priceConad: parsePriceVal(kv.CONAD),
     inShoppingList: Boolean(article.familyWarranty),
     ...(nonFood ? { nonFood: true } : {}),
+    ...(loose !== undefined ? { loose } : {}),
     ...(buyPlace ? { buyPlace } : {}),
     ...(pricePlace !== undefined && pricePlace !== null ? { pricePlace } : {}),
     ...(cleanPlacePrices.length > 0 ? { placePrices: cleanPlacePrices } : {}),
@@ -1340,7 +1329,7 @@ export function groceryProductToArticlePayload(
       : null);
 
   const unitStr = (item.unit || '1 kg').trim().slice(0, 80);
-  const allowPack = !item.nonFood && isDefaultMeasureUnit(unitStr);
+  const allowPack = !item.nonFood && item.loose !== true && isDefaultMeasureUnit(unitStr);
   const cleanByStore = allowPack ? sanitizePackKgByStore(item.packKgByStore) : undefined;
   const storeValues = cleanByStore
     ? (['ins', 'md', 'conad'] as SupermarketId[])
@@ -1363,6 +1352,9 @@ export function groceryProductToArticlePayload(
     specParts.push(`PKGS:${encoded}`);
   }
   if (item.nonFood) specParts.push('NF:1');
+  if (!item.nonFood && typeof item.loose === 'boolean') {
+    specParts.push(item.loose ? 'SF:1' : 'SF:0');
+  }
   if (placeToken) specParts.push(`PLACE:${placeToken}`);
   if (primaryPrice !== null) {
     specParts.push(`PLP:${primaryPrice.toFixed(2)}`);
@@ -1403,6 +1395,7 @@ export interface QuickGroceryItem {
   category: string;
   unit?: string;
   nonFood?: boolean;
+  loose?: boolean;
   buyPlace?: string;
 }
 
@@ -1428,6 +1421,7 @@ export interface CartGroceryItem {
   category: string;
   unit?: string;
   nonFood?: boolean;
+  loose?: boolean;
   buyPlace?: string;
   quantity: number;
   pieceCount?: number;
@@ -1496,6 +1490,12 @@ export function sanitizeCartGroceryItems(raw: unknown): CartGroceryItem[] {
         ? obj.unit.trim().slice(0, 40)
         : cleanQuick?.unit;
     const nonFood = obj.nonFood === true || cleanQuick?.nonFood === true ? true : undefined;
+    const loose =
+      !nonFood
+        ? typeof obj.loose === 'boolean'
+          ? obj.loose
+          : cleanQuick?.loose
+        : undefined;
     const buyPlace = sanitizeBuyPlaceToken(
       typeof obj.buyPlace === 'string' ? obj.buyPlace : cleanQuick?.buyPlace
     );
@@ -1571,6 +1571,7 @@ export function sanitizeCartGroceryItems(raw: unknown): CartGroceryItem[] {
       category,
       ...(unit ? { unit } : {}),
       ...(nonFood ? { nonFood } : {}),
+      ...(loose !== undefined ? { loose } : {}),
       ...(buyPlace ? { buyPlace } : {}),
       quantity,
       ...(pieceCount !== undefined ? { pieceCount } : {}),
@@ -1678,6 +1679,7 @@ export function sanitizeQuickGroceryItems(raw: unknown): QuickGroceryItem[] {
     const unit =
       typeof obj.unit === 'string' && obj.unit.trim() ? obj.unit.trim().slice(0, 40) : undefined;
     const nonFood = obj.nonFood === true ? true : undefined;
+    const loose = !nonFood && typeof obj.loose === 'boolean' ? obj.loose : undefined;
     const buyPlace = sanitizeBuyPlaceToken(typeof obj.buyPlace === 'string' ? obj.buyPlace : undefined);
     out.push({
       id,
@@ -1685,6 +1687,7 @@ export function sanitizeQuickGroceryItems(raw: unknown): QuickGroceryItem[] {
       category,
       ...(unit ? { unit } : {}),
       ...(nonFood ? { nonFood } : {}),
+      ...(loose !== undefined ? { loose } : {}),
       ...(buyPlace ? { buyPlace } : {}),
     });
   }

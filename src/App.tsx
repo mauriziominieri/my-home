@@ -9390,10 +9390,56 @@ export default function App() {
   const canRenderInstantSpesaShell =
     !authReady && activeNav === 'spesa' && spesaArticles.length > 0;
 
+  const isSpesaTheme = activeNav === 'spesa';
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (isSpesaTheme && appSettings.theme === 'dark') {
+      root.style.setProperty('--surface-canvas', '#23211e');
+      document.body.style.backgroundColor = '#23211e';
+      if (themeMeta) {
+        themeMeta.setAttribute('content', '#23211e');
+      }
+    } else {
+      root.style.removeProperty('--surface-canvas');
+      document.body.style.removeProperty('background-color');
+      if (themeMeta) {
+        themeMeta.setAttribute(
+          'content',
+          appSettings.theme === 'dark' ? '#020617' : '#f8fafc'
+        );
+      }
+    }
+    return () => {
+      root.style.removeProperty('--surface-canvas');
+      document.body.style.removeProperty('background-color');
+      if (themeMeta) {
+        themeMeta.setAttribute(
+          'content',
+          appSettings.theme === 'dark' ? '#020617' : '#f8fafc'
+        );
+      }
+    };
+  }, [isSpesaTheme, appSettings.theme]);
+
   if (!authReady && !canRenderInstantSpesaShell) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
-        <div className="text-xs text-slate-600 dark:text-slate-400">
+      <div
+        className={`min-h-screen flex items-center justify-center ${
+          isSpesaTheme
+            ? 'bg-stone-100 dark:bg-spesa-canvas'
+            : 'bg-slate-50 dark:bg-slate-950'
+        }`}
+      >
+        <div
+          className={`text-xs ${
+            isSpesaTheme
+              ? 'text-stone-600 dark:text-stone-400'
+              : 'text-slate-600 dark:text-slate-400'
+          }`}
+        >
           Caricamento sistema domotico...
         </div>
       </div>
@@ -9406,7 +9452,11 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex transition-colors duration-150 ${
+      className={`min-h-screen flex transition-colors duration-150 ${
+        isSpesaTheme
+          ? 'bg-stone-100 text-stone-900 dark:bg-spesa-canvas dark:text-stone-100'
+          : 'bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100'
+      } ${
         activeNav === 'spesa' || activeNav === 'promemoria' || activeNav === 'documenti'
           ? 'max-md:h-dvh max-md:overflow-hidden'
           : ''
@@ -9414,13 +9464,23 @@ export default function App() {
     >
       {/* Desktop Sidebar */}
       <aside
-        className={`group hidden md:flex md:flex-col md:fixed md:inset-y-0 left-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-r border-slate-200 dark:border-slate-800 transition-all duration-200 overflow-hidden ${
+        className={`group hidden md:flex md:flex-col md:fixed md:inset-y-0 left-0 z-40 backdrop-blur-sm border-r transition-all duration-200 overflow-hidden ${
+          isSpesaTheme
+            ? 'bg-white/95 dark:bg-spesa-card/95 border-stone-200 dark:border-spesa-border'
+            : 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-800'
+        } ${
           sidebarPinned
             ? 'md:w-60'
             : 'md:w-14 hover:md:w-60 hover:shadow-2xl hover:shadow-slate-900/15 dark:hover:shadow-black/60'
         }`}
       >
-        <div className="h-14 px-3.5 flex items-center border-b border-slate-200 dark:border-slate-800">
+        <div
+          className={`h-14 px-3.5 flex items-center border-b ${
+            isSpesaTheme
+              ? 'border-stone-200 dark:border-spesa-border'
+              : 'border-slate-200 dark:border-slate-800'
+          }`}
+        >
           <button
             type="button"
             onClick={() => navigateToSection('panoramica')}
@@ -9540,8 +9600,20 @@ export default function App() {
             className="fixed inset-0 z-[95] bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-64 max-w-[80vw] bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-[96]">
-            <div className="min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
+          <div
+            className={`relative w-64 max-w-[80vw] h-full flex flex-col border-r z-[96] ${
+              isSpesaTheme
+                ? 'bg-white dark:bg-spesa-card border-stone-200 dark:border-spesa-border'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            <div
+              className={`min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 flex items-center justify-between border-b ${
+                isSpesaTheme
+                  ? 'border-stone-200 dark:border-spesa-border'
+                  : 'border-slate-200 dark:border-slate-800'
+              }`}
+            >
               <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">my-home</span>
               <button
                 type="button"
@@ -9648,7 +9720,13 @@ export default function App() {
             : ''
         }`}
       >
-        <header className="min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-white/[0.97] dark:bg-slate-900/[0.97] border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
+        <header
+          className={`min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] border-b px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30 ${
+            isSpesaTheme
+              ? 'bg-white/[0.97] dark:bg-spesa-card/[0.97] border-stone-200 dark:border-spesa-border'
+              : 'bg-white/[0.97] dark:bg-slate-900/[0.97] border-slate-200 dark:border-slate-800'
+          }`}
+        >
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"

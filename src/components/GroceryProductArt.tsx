@@ -208,6 +208,8 @@ export type GroceryArtKey =
   | 'cookware'
   | 'ladle'
   | 'wooden_spoon'
+  | 'kitchen_spatula'
+  | 'dustpan'
   | 'fork'
   | 'spoon'
   | 'kitchen_knife'
@@ -223,6 +225,7 @@ export type GroceryArtKey =
   | 'colander'
   | 'whisk'
   | 'rolling_pin'
+  | 'baking_mat'
   | 'container'
   | 'appliance'
   | 'linen'
@@ -242,6 +245,7 @@ export type GroceryArtKey =
   | 'socks'
   | 'toothpaste'
   | 'deodorant'
+  | 'wax_strips'
   | 'hygiene'
   | 'medicine'
   | 'pet_food'
@@ -396,8 +400,16 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'ladle',
   },
   {
-    pattern: /\b(cucchiarell\w*|cucchiaio\s+di\s+legno|mescol\w*|spatol\w*\s+(?:cucina|legno|silicone|dolci)|palett\w*\s+(?:cucina|fritto|dolci|lasagne))\b/,
+    pattern: /\b(cucchiarell\w*|cucchiaio\s+di\s+legno|mescol\w*)\b/,
     key: 'wooden_spoon',
+  },
+  {
+    pattern: /\b(spatol\w*(?:\s+(?:da\s+|per\s+)?(?:cucina|legno|silicone|dolci|torte|pasticceria))?|palett\w*\s+(?:(?:da|per)\s+)?(?:cucina|fritto|dolci|torte|lasagne|pizza|crepes?|torta|pasticceria))\b/,
+    key: 'kitchen_spatula',
+  },
+  {
+    pattern: /\b(scopa\s+e\s+palett\w*|palett[ae](?!\s+di\s+(?:maiale|suino))(?:\s+(?:spazzatura|immondizia|polvere|raccogli\w*|lettiera|ghiaccio|farina))?|palettin[ae])\b/,
+    key: 'dustpan',
   },
   {
     pattern: /\b(posat\w*|servizio\s+posate)\b/,
@@ -436,6 +448,10 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'rolling_pin',
   },
   {
+    pattern: /\b(silpat|tappetin[oi]\s+(?:da\s+forno|forno|(?:in\s+)?silicone|microforat\w*|pasticceria|dolci|macarons?|cottura|(?:per\s+(?:fare\s+(?:i\s+)?)?)?(?:bigne|biscotti|impasto))|tappeto\s+(?:da\s+forno|(?:in\s+)?silicone|per\s+bigne))\b/,
+    key: 'baking_mat',
+  },
+  {
     pattern: /\b(schiscett\w*|portapranzo|tupperware|contenitor[ei](?:\s+\w+)*|barattol[io]\s+(?:vetro|ermetic\w*|vuot\w*|cucina))\b/,
     key: 'container',
   },
@@ -466,6 +482,10 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   {
     pattern: /\b(asciugaman\w*|telo\s+(?:mare|bagno|doccia)|accappatoio|lenzuol[ao]|federa|federe|copert[ae]|plaid|piumino|cuscin[io]|tovagli[ae]|strofinacc\w*|canovacc\w*|tappet[io]|tend[ae](?:\s+(?:casa|doccia|sole))?|presine|guant[io]\s+(?:forno|cucina|lattice|nitrile|pulizie))\b/,
     key: 'linen',
+  },
+  {
+    pattern: /\b(strisc\w*\s+(?:depilator\w*|cerett\w*)|cerett\w*\s+strisc\w*|cera\s+depilator\w*|cerett[ae])\b/,
+    key: 'wax_strips',
   },
   {
     pattern: /\b(fiori\s+di\s+zucca)\b/,
@@ -3475,6 +3495,59 @@ function renderArtVector(
         </>
       );
 
+    case 'wax_strips':
+      return (
+        <>
+          {/* Back angled backing strip */}
+          <rect
+            x="9.5"
+            y="10.5"
+            width="16.5"
+            height="22"
+            rx="2.6"
+            transform="rotate(-12 17.75 21.5)"
+            fill="#fdf2f8"
+            stroke="#f472b6"
+            strokeWidth="1.2"
+          />
+          {/* Front wax strip card */}
+          <path
+            d="M13 8.5 H25 L29.5 13 V31.5 C29.5 32.8 28.5 33.8 27.2 33.8 H15.3 C14 33.8 13 32.8 13 31.5 Z"
+            fill="#fff1f2"
+            stroke="#e11d48"
+            strokeWidth="1.25"
+            strokeLinejoin="round"
+          />
+          {/* Inner rose-amber wax gel pad */}
+          <rect
+            x="15.5"
+            y="14"
+            width="11.5"
+            height="16.5"
+            rx="1.8"
+            fill="#fb7185"
+            stroke="#f43f5e"
+            strokeWidth="0.9"
+          />
+          {/* Glossy wax sheen */}
+          <path
+            d="M17.2 16.5 L20.5 16.5 M17.2 16.5 L17.2 21.5"
+            stroke="#ffe4e6"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Peeling corner fold */}
+          <path
+            d="M25 8.5 L29.5 13 H26.2 C25.5 13 25 12.5 25 11.8 Z"
+            fill="#fda4af"
+            stroke="#e11d48"
+            strokeWidth="1"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+
     case 'detergent_pod':
       return (
         <>
@@ -3657,6 +3730,72 @@ function renderArtVector(
             transform="rotate(-45 13.8 13.8)"
             fill="#f59e0b"
             opacity="0.85"
+          />
+        </>
+      );
+
+    case 'kitchen_spatula':
+      return (
+        <>
+          {/* Ergonomic handle */}
+          <path
+            d="M23 17 L32.2 7.8"
+            stroke="#1e293b"
+            strokeWidth="3.6"
+            strokeLinecap="round"
+          />
+          <circle cx="32.2" cy="7.8" r="0.9" fill="#94a3b8" />
+          {/* Steel neck */}
+          <path
+            d="M19.8 20.2 L23.5 16.5"
+            stroke="#64748b"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          {/* Slotted turner blade */}
+          <path
+            d="M7.8 23.2 L16.2 14.8 L24.5 23.1 L16.1 31.5 C15 32.6 13.2 32.6 12.1 31.5 L7.8 27.2 C6.7 26.1 6.7 24.3 7.8 23.2 Z"
+            fill="#cbd5e1"
+            stroke="#475569"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <line x1="12.5" y1="22.8" x2="17" y2="18.3" stroke="#475569" strokeWidth="1.4" strokeLinecap="round" />
+          <line x1="15.2" y1="25.5" x2="19.7" y2="21" stroke="#475569" strokeWidth="1.4" strokeLinecap="round" />
+        </>
+      );
+
+    case 'dustpan':
+      return (
+        <>
+          {/* Angled dustpan handle with hanging hole */}
+          <path
+            d="M24 16 L32.8 7.2"
+            stroke="#0284c7"
+            strokeWidth="3.8"
+            strokeLinecap="round"
+          />
+          <circle cx="32.6" cy="7.4" r="1.1" fill="#e0f2fe" />
+          {/* Dustpan sloped scoop tray */}
+          <path
+            d="M7.5 22.8 L19.8 11.8 L28.8 20.8 L17.4 33 C16.3 34.1 14.5 34.1 13.4 33 L7.5 27.1 C6.4 26 6.4 23.9 7.5 22.8 Z"
+            fill="#38bdf8"
+            stroke="#0369a1"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          {/* Inner tray shading */}
+          <path
+            d="M11 23.5 L19.6 15.2 L24.8 20.4 L16.5 29 Z"
+            fill="#7dd3fc"
+            opacity="0.7"
+          />
+          {/* Dark front rubber lip */}
+          <path
+            d="M7.2 25.5 L15.2 33.5"
+            stroke="#1e293b"
+            strokeWidth="2.8"
+            strokeLinecap="round"
           />
         </>
       );
@@ -3954,6 +4093,46 @@ function renderArtVector(
             strokeWidth="1.3"
           />
           <line x1="14.5" y1="23.5" x2="24" y2="14" stroke="#fde68a" strokeWidth="1.3" strokeLinecap="round" opacity="0.7" />
+        </>
+      );
+
+    case 'baking_mat':
+      return (
+        <>
+          {/* Silicone baking mat outer terracotta border */}
+          <rect
+            x="5.5"
+            y="9.5"
+            width="29"
+            height="21"
+            rx="3.2"
+            fill="#ea580c"
+            stroke="#9a3412"
+            strokeWidth="1.2"
+          />
+          {/* Fiberglass inner baking surface */}
+          <rect
+            x="7.5"
+            y="11.5"
+            width="25"
+            height="17"
+            rx="1.8"
+            fill="#fff7ed"
+          />
+          {/* 3x2 bigné piping ring guides */}
+          <circle cx="12.5" cy="16.2" r="2.7" fill="#fed7aa" stroke="#ea580c" strokeWidth="1.05" strokeDasharray="1.8 1.2" />
+          <circle cx="20" cy="16.2" r="2.7" fill="#fed7aa" stroke="#ea580c" strokeWidth="1.05" strokeDasharray="1.8 1.2" />
+          <circle cx="27.5" cy="16.2" r="2.7" fill="#fed7aa" stroke="#ea580c" strokeWidth="1.05" strokeDasharray="1.8 1.2" />
+          <circle cx="12.5" cy="23.8" r="2.7" fill="#fed7aa" stroke="#ea580c" strokeWidth="1.05" strokeDasharray="1.8 1.2" />
+          <circle cx="20" cy="23.8" r="2.7" fill="#fed7aa" stroke="#ea580c" strokeWidth="1.05" strokeDasharray="1.8 1.2" />
+          <circle cx="27.5" cy="23.8" r="2.7" fill="#fed7aa" stroke="#ea580c" strokeWidth="1.05" strokeDasharray="1.8 1.2" />
+          {/* Golden choux puff highlights */}
+          <circle cx="12.5" cy="16.2" r="1.45" fill="#f59e0b" />
+          <circle cx="20" cy="16.2" r="1.45" fill="#f59e0b" />
+          <circle cx="27.5" cy="16.2" r="1.45" fill="#d97706" opacity="0.45" />
+          <circle cx="12.5" cy="23.8" r="1.45" fill="#d97706" opacity="0.45" />
+          <circle cx="20" cy="23.8" r="1.45" fill="#d97706" opacity="0.45" />
+          <circle cx="27.5" cy="23.8" r="1.45" fill="#d97706" opacity="0.45" />
         </>
       );
 

@@ -16,6 +16,16 @@
   --color-brand-800: var(--brand-800);
   --color-brand-900: var(--brand-900);
   --color-brand-950: var(--brand-950);
+
+  /* Grigio caldo dedicato alla pagina Spesa */
+  --color-spesa-canvas: #23211e;
+  --color-spesa-card: #2d2a26;
+  --color-spesa-subtle: #36322d;
+  --color-spesa-control: #46413b;
+  --color-spesa-strong: #575049;
+  --color-spesa-border: #3d3832;
+  --color-spesa-border-strong: #4d4740;
+  --color-spesa-border-focus: #605950;
 }
 
 :root,

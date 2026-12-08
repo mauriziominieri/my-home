@@ -913,6 +913,8 @@ export function GroceryView({
   const [listLoosePriceInput, setListLoosePriceInput] = useState('');
   const [nonFood, setNonFood] = useState(false);
   const [nonFoodManuallyPicked, setNonFoodManuallyPicked] = useState(false);
+  const [loose, setLoose] = useState(false);
+  const [looseManuallyPicked, setLooseManuallyPicked] = useState(false);
   const [buyPlace, setBuyPlace] = useState('');
   const [pricePlace, setPricePlace] = useState('');
   const [placePricesList, setPlacePricesList] = useState<GroceryPlacePrice[]>([]);
@@ -931,7 +933,7 @@ export function GroceryView({
   const [weighLastEdited, setWeighLastEdited] = useState<'price' | 'qty'>('price');
   const [weighSaveToArticle, setWeighSaveToArticle] = useState(true);
   const [weighSaving, setWeighSaving] = useState(false);
-  const [desktopCartExpanded, setDesktopCartExpanded] = useState(true);
+  const [desktopCartExpanded, setDesktopCartExpanded] = useState(false);
   const [desktopVoucherDetailsOpen, setDesktopVoucherDetailsOpen] = useState(false);
   const [confirmDesktopClearCart, setConfirmDesktopClearCart] = useState(false);
   const [desktopHoldingCartId, setDesktopHoldingCartId] = useState<string | null>(null);
@@ -1715,6 +1717,8 @@ export function GroceryView({
     setListLoosePriceInput('');
     setNonFood(false);
     setNonFoodManuallyPicked(false);
+    setLoose(false);
+    setLooseManuallyPicked(false);
     setBuyPlace('');
     setPricePlace('');
     setPlacePricesList([]);
@@ -1965,6 +1969,9 @@ export function GroceryView({
           setBuyPlace((prev) => prev || nf.defaultPlace);
         }
         setUnit((prev) => (isDefaultMeasureUnit(prev) ? 'al pezzo' : prev));
+        if (!looseManuallyPicked) {
+          setLoose(false);
+        }
       } else {
         setNonFood(false);
         setBuyPlace('');
@@ -1972,12 +1979,34 @@ export function GroceryView({
         setUnit((prev) =>
           isPieceUnit(prev) ? prev : nextLiquid ? '1 L' : isLiquidUnit(prev) ? '1 kg' : prev
         );
+        if (!looseManuallyPicked) {
+          setLoose(
+            !nextLiquid &&
+              isWeighableLooseItem({
+                name: nextName,
+                category: effectiveCategory,
+                nonFood: false,
+              })
+          );
+        }
       }
     } else if (!editingId && !nonFood) {
       const nextLiquid = isLiquidGroceryProduct(nextName, effectiveCategory);
       setUnit((prev) =>
         isPieceUnit(prev) ? prev : nextLiquid ? '1 L' : isLiquidUnit(prev) ? '1 kg' : prev
       );
+      if (!looseManuallyPicked) {
+        setLoose(
+          !nextLiquid &&
+            isWeighableLooseItem({
+              name: nextName,
+              category: effectiveCategory,
+              nonFood: false,
+            })
+        );
+      }
+    } else if (!editingId && nonFood && !looseManuallyPicked) {
+      setLoose(false);
     }
   }
 
@@ -2004,8 +2033,12 @@ export function GroceryView({
     }
     if (quickSource?.nonFood) {
       setNonFood(true);
+      setLoose(false);
       setBuyPlace(quickSource.buyPlace === 'Dove capita' ? '' : quickSource.buyPlace || '');
       setUnit('al pezzo');
+    } else if (quickSource && typeof quickSource.loose === 'boolean') {
+      setLoose(quickSource.loose);
+      setLooseManuallyPicked(true);
     }
     if (quickId) {
       const quickWeighed = localListRef.current.weighedPrices?.[quickId];
@@ -2118,6 +2151,8 @@ export function GroceryView({
     );
     setNonFood(defaultNonFood);
     setNonFoodManuallyPicked(Boolean(item.nonFood));
+    setLoose(!defaultNonFood && !itemIsLiquid && isWeighableLooseItem(item));
+    setLooseManuallyPicked(typeof item.loose === 'boolean');
     const existingPlacePrices = getGroceryPlacePrices(item);
     setPlacePricesList(existingPlacePrices);
     const basePlaceSet = new Set(BASE_NON_FOOD_PLACES.map((p) => p.toLowerCase()));
@@ -2406,15 +2441,7 @@ export function GroceryView({
             conad: parseSmartMeasureToBaseUnit(packGramsByStore.conad),
           }
         : { ins: null, md: null, conad: null };
-      const isLooseTarget =
-        !nonFood &&
-        isWeighableLooseItem({
-          name,
-          category: finalCategory,
-          unit: rawUnit,
-          nonFood,
-          packKgByStore: sanitizePackKgByStore(rawStorePacks),
-        });
+      const isLooseTarget = !nonFood && !isLiquidTarget && loose;
       const storePacks = isLooseTarget ? { ins: null, md: null, conad: null } : rawStorePacks;
       const anyMeasureFilled = (['ins', 'md', 'conad'] as SupermarketId[]).some(
         (sid) => parseOptionalPrice(measurePrices[sid]) !== null
@@ -2430,13 +2457,15 @@ export function GroceryView({
 
       const nextUnit = nonFood
         ? rawUnit
-        : isCustomLegacyUnit
-          ? rawUnit
-          : !isLooseTarget && !anyMeasureFilled && !anyWeightFilled && anyPieceFilled
-            ? 'al pezzo'
-            : isLiquidTarget
-              ? '1 L'
-              : '1 kg';
+        : isLooseTarget
+          ? '1 kg'
+          : isCustomLegacyUnit
+            ? rawUnit
+            : !isLooseTarget && !anyMeasureFilled && !anyWeightFilled && anyPieceFilled
+              ? 'al pezzo'
+              : isLiquidTarget
+                ? '1 L'
+                : '1 kg';
 
       const allowPacks = !nonFood && isDefaultMeasureUnit(nextUnit);
       const cleanByStore = allowPacks
@@ -2484,6 +2513,7 @@ export function GroceryView({
           ? (products.find((p) => p.id === editingId)?.inShoppingList ?? false)
           : false,
         nonFood: nonFood || undefined,
+        ...(!nonFood && !isLiquidTarget ? { loose: isLooseTarget } : {}),
         buyPlace: nextPrimaryPlace,
         pricePlace: nextPrimaryPricePlace,
         placePrices: nextPlacePrices.length > 0 ? nextPlacePrices : undefined,
@@ -2572,6 +2602,7 @@ export function GroceryView({
           prevRaw.priceMd !== nextCatalogPayload.priceMd ||
           prevRaw.priceConad !== nextCatalogPayload.priceConad ||
           Boolean(prevRaw.nonFood) !== Boolean(nextCatalogPayload.nonFood) ||
+          prevRaw.loose !== nextCatalogPayload.loose ||
           (prevRaw.buyPlace || '') !== (nextCatalogPayload.buyPlace || '') ||
           (prevRaw.pricePlace ?? null) !== (nextCatalogPayload.pricePlace ?? null) ||
           !arePlacePriceListsEqual(prevRaw.placePrices, nextCatalogPayload.placePrices) ||
@@ -3107,6 +3138,7 @@ export function GroceryView({
           category: target.category,
           ...(target.unit ? { unit: target.unit } : {}),
           ...(target.nonFood ? { nonFood: true } : {}),
+          ...(!target.nonFood && target.loose !== undefined ? { loose: target.loose } : {}),
           ...(target.buyPlace ? { buyPlace: target.buyPlace } : {}),
         };
         const normKey = normalizeQuickNameKey(quickObj.name);
@@ -3226,6 +3258,7 @@ export function GroceryView({
           category: item.category,
           unit: item.unit,
           ...(item.nonFood ? { nonFood: true } : {}),
+          ...(!item.nonFood && item.loose !== undefined ? { loose: item.loose } : {}),
           ...(item.buyPlace ? { buyPlace: item.buyPlace } : {}),
           quantity: prevQty && prevQty > 0 ? prevQty : 1,
           ...(prevPieceCount !== undefined && prevPieceCount >= 1
@@ -3444,6 +3477,12 @@ export function GroceryView({
     [readOnly, cloudShoppingListState?.cartItems, localList.cartItems]
   );
 
+  useEffect(() => {
+    if (activeCartItems.length === 0) {
+      setDesktopCartExpanded(false);
+    }
+  }, [activeCartItems.length]);
+
   function removeQuickItem(quickId: string) {
     if (readOnly) return;
     const target = localListRef.current.quickItems.find((q) => q.id === quickId);
@@ -3488,6 +3527,7 @@ export function GroceryView({
             category: target.category,
             ...(target.unit ? { unit: target.unit } : {}),
             ...(target.nonFood ? { nonFood: true } : {}),
+            ...(!target.nonFood && target.loose !== undefined ? { loose: target.loose } : {}),
             ...(target.buyPlace ? { buyPlace: target.buyPlace } : {}),
             quantity: prevQty && prevQty > 0 ? prevQty : 1,
             ...(prevPieceCount !== undefined && prevPieceCount >= 1
@@ -4611,11 +4651,11 @@ export function GroceryView({
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 tracking-tight">
+          <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-stone-100 flex items-center gap-2 tracking-tight">
             <ShoppingCart className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>Spesa — IN&apos;S · MD · CONAD ({products.length})</span>
           </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+          <p className="text-xs text-slate-600 dark:text-stone-400 mt-0.5 leading-relaxed">
             Prezzi al kg (salvo diversa indicazione) · lista sincronizzata in tempo reale tra i dispositivi autorizzati.
           </p>
         </div>
@@ -4628,7 +4668,7 @@ export function GroceryView({
               className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
                 pushSubscribedHere
                   ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-500/35 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/50'
-                  : 'text-slate-800 dark:text-slate-200 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700'
+                  : 'text-slate-800 dark:text-stone-200 bg-white hover:bg-slate-50 dark:bg-spesa-card dark:hover:bg-spesa-subtle border-slate-200 dark:border-spesa-border-strong'
               }`}
             >
               <BellRing className="w-3.5 h-3.5 shrink-0" />
@@ -4640,7 +4680,7 @@ export function GroceryView({
                 type="button"
                 onClick={() => void handleCopyShoppingList()}
                 title="Copia la lista da comprare negli appunti per incollarla in WhatsApp o Note"
-                className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors whitespace-nowrap ${
+                className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-stone-200 bg-white hover:bg-slate-50 dark:bg-spesa-card dark:hover:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong rounded-xl transition-colors whitespace-nowrap ${
                   readOnly ? 'col-span-2 sm:col-span-1' : ''
                 }`}
               >
@@ -4661,7 +4701,7 @@ export function GroceryView({
               <button
                 type="button"
                 onClick={openNewForm}
-                className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-slate-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap ${
+                className={`min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 dark:text-stone-950 dark:bg-sky-400 dark:hover:bg-sky-300 rounded-xl transition-colors whitespace-nowrap ${
                   visibleShoppingListCount === 0 ? 'col-span-2 sm:col-span-1' : ''
                 }`}
               >
@@ -4694,9 +4734,9 @@ export function GroceryView({
       )}
 
       {!readOnly && (undoBanner || recentRemoved.length > 0) && (
-        <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-card/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           {undoBanner ? (
-            <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
+            <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-stone-100">
               <RotateCcw className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>{undoBanner.label}</span>
               <button
@@ -4707,12 +4747,12 @@ export function GroceryView({
                 <span>Annulla</span>
                 <UndoCountdownSeconds
                   expiresAt={undoBanner.expiresAt}
-                  className="px-1.5 py-0.5 rounded bg-slate-950/15 font-mono tabular-nums text-[11px] leading-none"
+                  className="px-1.5 py-0.5 rounded bg-stone-950/15 font-mono tabular-nums text-[11px] leading-none"
                 />
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 font-medium">
+            <div className="flex items-center gap-1.5 text-slate-500 dark:text-stone-400 font-medium">
               <History className="w-3.5 h-3.5 shrink-0" />
               <span>Tolti di recente (clicca per rimettere):</span>
             </div>
@@ -4725,7 +4765,7 @@ export function GroceryView({
                   key={entry.entryId}
                   type="button"
                   onClick={() => restoreRecentRemovedEntry(entry.entryId)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-slate-950 dark:hover:bg-emerald-950/35 text-slate-700 dark:text-slate-200 font-medium transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-spesa-border-strong bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-spesa-canvas dark:hover:bg-emerald-950/35 text-slate-700 dark:text-stone-200 font-medium transition-colors"
                 >
                   <Plus className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                   <span>{entry.name}</span>
@@ -4755,6 +4795,7 @@ export function GroceryView({
         isSignedIn={!readOnly}
         onSignIn={onSignIn}
         pageName="Spesa"
+        warmSurface
         unlockedFeatures={[
           'Sincronizzazione istantanea della lista tra il tuo telefono e quello condiviso',
           'Notifiche push e in-app quando uno dei due aggiunge o toglie articoli',
@@ -4764,7 +4805,7 @@ export function GroceryView({
       {/* ==================== SEZIONI DESKTOP ==================== */}
       <section className="space-y-2">
         <div className="flex items-center gap-1.5 px-0.5">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
             Confronto carrello supermercati
           </h2>
         </div>
@@ -4807,7 +4848,7 @@ export function GroceryView({
               className={`text-left rounded-2xl border p-3.5 sm:p-4 transition-all active:scale-[0.99] ${
                 isSelected
                   ? `${meta.cardTintActiveClass} ${meta.cardBorderActiveClass}`
-                  : `bg-white dark:bg-slate-900/80 ${defaultBorder}`
+                  : `bg-white dark:bg-spesa-card/80 ${defaultBorder}`
               }`}
             >
               <div
@@ -4821,7 +4862,7 @@ export function GroceryView({
                   {count}/{basketSummary.totalItems}
                 </span>
               </div>
-              <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
+              <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-stone-100 mt-1">
                 {count > 0 ? formatPriceEur(total) : '—'}
               </div>
               {activeCartItems.length > 0 && vouchers.foodTotalEur > 0 ? (
@@ -4836,7 +4877,7 @@ export function GroceryView({
                       Selezionato · tocca per uscire
                     </span>
                   ) : (
-                    <span className="text-slate-500 dark:text-slate-400">
+                    <span className="text-slate-500 dark:text-stone-400">
                       Tocca se sei da {meta.label}
                     </span>
                   )}
@@ -4874,7 +4915,7 @@ export function GroceryView({
               {formatPriceEur(voucherSummary.optimal.totalCashRemainderEur)}
             </div>
           ) : (
-            <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+            <div className="text-[11px] text-slate-600 dark:text-stone-400 mt-0.5 truncate">
               {bestStoreFilter === 'all' ? 'Tutti i prezzi a confronto' : 'Torna a tutti i negozi'}
             </div>
           )}
@@ -4885,11 +4926,11 @@ export function GroceryView({
           <div
             className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
               activeVoucherBreakdown.efficiency === 'suboptimal'
-                ? 'border-rose-300/90 dark:border-rose-500/40 bg-gradient-to-br from-rose-50/80 via-white to-amber-50/50 dark:from-rose-950/35 dark:via-slate-900/90 dark:to-amber-950/25'
+                ? 'border-rose-300/90 dark:border-rose-500/40 bg-gradient-to-br from-rose-50/80 via-white to-amber-50/50 dark:from-rose-950/35 dark:via-spesa-card/90 dark:to-amber-950/25'
                 : activeVoucherBreakdown.efficiency === 'over_limit' ||
                     activeVoucherBreakdown.efficiency === 'okay'
-                  ? 'border-amber-200/90 dark:border-amber-500/35 bg-gradient-to-br from-amber-50/75 via-white to-slate-50/50 dark:from-amber-950/30 dark:via-slate-900/90 dark:to-slate-900/90'
-                  : 'border-emerald-200/90 dark:border-emerald-500/35 bg-gradient-to-br from-emerald-50/80 via-white to-sky-50/50 dark:from-emerald-950/35 dark:via-slate-900/90 dark:to-slate-900/90'
+                  ? 'border-amber-200/90 dark:border-amber-500/35 bg-gradient-to-br from-amber-50/75 via-white to-slate-50/50 dark:from-amber-950/30 dark:via-spesa-card/90 dark:to-spesa-card/90'
+                  : 'border-emerald-200/90 dark:border-emerald-500/35 bg-gradient-to-br from-emerald-50/80 via-white to-sky-50/50 dark:from-emerald-950/35 dark:via-spesa-card/90 dark:to-spesa-card/90'
             }`}
           >
             <button
@@ -4911,7 +4952,7 @@ export function GroceryView({
                 >
                   <Ticket className="w-4 h-4" />
                 </span>
-                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                <span className="text-xs font-bold text-slate-900 dark:text-stone-100">
                   Buoni pasto
                 </span>
               </div>
@@ -4929,14 +4970,14 @@ export function GroceryView({
                     {activeVoucherBreakdown.vouchersUsed === 1 ? 'buono' : 'buoni'}
                   </span>
                 </span>
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                <span className="text-xs font-medium text-slate-500 dark:text-stone-400">
                   e
                 </span>
-                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <span className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   {formatPriceEur(activeVoucherBreakdown.totalCashRemainderEur)}
                 </span>
                 <ChevronDown
-                  className={`w-4 h-4 text-slate-400 dark:text-slate-500 ml-1 transition-transform duration-200 ${
+                  className={`w-4 h-4 text-slate-400 dark:text-stone-500 ml-1 transition-transform duration-200 ${
                     desktopVoucherDetailsOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -4944,10 +4985,10 @@ export function GroceryView({
             </button>
 
             {desktopVoucherDetailsOpen && (
-              <div className="pt-2.5 border-t border-slate-200/75 dark:border-slate-700/45 space-y-2.5">
+              <div className="pt-2.5 border-t border-slate-200/75 dark:border-spesa-border-strong/45 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    <span className="font-semibold text-slate-700 dark:text-stone-200">
                       Buoni da {voucherUnitText} € ·{' '}
                       {bestStoreFilter === 'all'
                         ? 'Prezzi migliori'
@@ -4974,7 +5015,7 @@ export function GroceryView({
                       </span>
                     )}
                   </div>
-                  <span className="text-[10px] font-sans tabular-nums text-slate-500 dark:text-slate-400">
+                  <span className="text-[10px] font-sans tabular-nums text-slate-500 dark:text-stone-400">
                     Solo comprati · alimenti · max {MEAL_VOUCHER_MAX_COUNT}
                     {mealVoucherSourceLabel ? ` · ${mealVoucherSourceLabel}` : ''}
                     {activeVoucherBreakdown.nonFoodTotalEur > 0
@@ -4984,11 +5025,11 @@ export function GroceryView({
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 text-center font-sans tabular-nums">
-                  <div className="rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 px-2 py-1.5">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <div className="rounded-xl bg-white/80 dark:bg-spesa-card/70 border border-slate-200/70 dark:border-spesa-border-strong/70 px-2 py-1.5">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-stone-400">
                       Totale
                     </div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    <div className="text-xs font-bold text-slate-900 dark:text-stone-100">
                       {formatPriceEur(activeVoucherBreakdown.grandTotalEur)}
                     </div>
                   </div>
@@ -5000,11 +5041,11 @@ export function GroceryView({
                       −{formatPriceEur(activeVoucherBreakdown.vouchersCoveredEur)}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 px-2 py-1.5">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <div className="rounded-xl bg-white/80 dark:bg-spesa-card/70 border border-slate-200/70 dark:border-spesa-border-strong/70 px-2 py-1.5">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-stone-400">
                       Paghi
                     </div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    <div className="text-xs font-bold text-slate-900 dark:text-stone-100">
                       {formatPriceEur(activeVoucherBreakdown.totalCashRemainderEur)}
                     </div>
                   </div>
@@ -5033,8 +5074,8 @@ export function GroceryView({
                         key={idx}
                         className={`relative h-6 rounded-lg border text-[10px] font-mono font-bold flex items-center justify-center overflow-hidden ${
                           filled
-                            ? 'bg-emerald-600 dark:bg-emerald-500 border-emerald-600 dark:border-emerald-400 text-white dark:text-slate-950'
-                            : 'bg-white/80 dark:bg-slate-950/60 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                            ? 'bg-emerald-600 dark:bg-emerald-500 border-emerald-600 dark:border-emerald-400 text-white dark:text-stone-950'
+                            : 'bg-white/80 dark:bg-spesa-canvas/60 border-slate-200 dark:border-spesa-border-strong text-slate-500 dark:text-stone-400'
                         }`}
                       >
                         {isNextProgress && pct > 0 && (
@@ -5058,7 +5099,7 @@ export function GroceryView({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     {activeCartItems.length === 0 ? (
-                      <span className="font-sans tabular-nums font-medium text-slate-600 dark:text-slate-300">
+                      <span className="font-sans tabular-nums font-medium text-slate-600 dark:text-stone-300">
                         Clicca gli articoli comprati dalla lista &quot;Da comprare&quot; per calcolare i buoni (ora 0.00 €).
                       </span>
                     ) : activeVoucherBreakdown.exceedsMaxVoucherLimit ? (
@@ -5083,11 +5124,11 @@ export function GroceryView({
                         Con +{formatPriceEur(activeVoucherBreakdown.amountToNextVoucherEur)} usi il {activeVoucherBreakdown.vouchersUsed + 1}°&nbsp;buono.
                       </span>
                     ) : activeVoucherBreakdown.amountToNextVoucherEur !== null ? (
-                      <span className="font-sans tabular-nums font-medium text-slate-700 dark:text-slate-300">
+                      <span className="font-sans tabular-nums font-medium text-slate-700 dark:text-stone-300">
                         Mancano {formatPriceEur(activeVoucherBreakdown.amountToNextVoucherEur)} per il {activeVoucherBreakdown.vouchersUsed + 1}°&nbsp;buono.
                       </span>
                     ) : (
-                      <span className="text-slate-500 dark:text-slate-400">
+                      <span className="text-slate-500 dark:text-stone-400">
                         Imposta il prezzo o peso sugli alimenti nel carrello per calcolare i buoni.
                       </span>
                     )}
@@ -5095,7 +5136,7 @@ export function GroceryView({
 
                   {(activeVoucherBreakdown.estimated1KgCount > 0 ||
                     activeVoucherBreakdown.unpricedFoodCount > 0) && (
-                    <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400">
+                    <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-stone-400">
                       {activeVoucherBreakdown.estimated1KgCount > 0 && (
                         <span>
                           {activeVoucherBreakdown.estimated1KgCount}{' '}
@@ -5131,7 +5172,7 @@ export function GroceryView({
                     <span className="truncate">Nel carrello · comprati ({activeCartItems.length})</span>
                   </span>
                   <ChevronDown
-                    className={`w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0 transition-transform duration-200 ${
+                    className={`w-4 h-4 text-slate-400 dark:text-stone-500 shrink-0 transition-transform duration-200 ${
                       desktopCartExpanded ? 'rotate-180' : ''
                     }`}
                   />
@@ -5239,7 +5280,7 @@ export function GroceryView({
                               openNewFormWithPrefill(cartItem.name);
                             }
                           })}
-                          className={`relative overflow-hidden flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900/85 border border-slate-200/80 dark:border-slate-700/80 text-xs transition-all duration-200 select-none [-webkit-touch-callout:none] ${
+                          className={`relative overflow-hidden flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/90 dark:bg-spesa-card/85 border border-slate-200/80 dark:border-spesa-border-strong/80 text-xs transition-all duration-200 select-none [-webkit-touch-callout:none] ${
                             readOnly ? '' : 'cursor-pointer'
                           } ${
                             isHoldingCartCard
@@ -5257,7 +5298,7 @@ export function GroceryView({
                           )}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              <span className="font-semibold text-slate-900 dark:text-stone-100 truncate">
                                 {cartItem.name}
                               </span>
                               {!isFood && (
@@ -5279,7 +5320,7 @@ export function GroceryView({
                                 </span>
                               )}
                               {qtyBadge && (
-                                <span className="px-1.5 py-[1px] rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono text-[10px] font-semibold shrink-0">
+                                <span className="px-1.5 py-[1px] rounded bg-slate-100 dark:bg-spesa-subtle text-slate-600 dark:text-stone-300 font-mono text-[10px] font-semibold shrink-0">
                                   {qtyBadge}
                                 </span>
                               )}
@@ -5306,7 +5347,7 @@ export function GroceryView({
                                     ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
                                     : needsWeighHint
                                       ? 'bg-amber-50 dark:bg-amber-500/15 border-dashed border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70'
-                                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100'
+                                      : 'bg-slate-50 dark:bg-spesa-subtle border-slate-200 dark:border-spesa-border-strong text-slate-800 dark:text-stone-200 hover:bg-slate-100'
                                 }`}
                               >
                                 <Scale className="w-3 h-3 shrink-0" />
@@ -5320,7 +5361,7 @@ export function GroceryView({
                                   <div
                                     data-no-longpress="true"
                                     onPointerDown={(e) => e.stopPropagation()}
-                                    className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/80 text-[10.5px] font-mono tabular-nums overflow-hidden"
+                                    className="inline-flex items-center rounded-lg border border-slate-200 dark:border-spesa-border-strong bg-slate-50/90 dark:bg-spesa-subtle/80 text-[10.5px] font-mono tabular-nums overflow-hidden"
                                   >
                                     <button
                                       type="button"
@@ -5333,11 +5374,11 @@ export function GroceryView({
                                         )
                                       }
                                       aria-label={`Diminuisci quantità ${cartItem.name}`}
-                                      className="px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35"
+                                      className="px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-spesa-control disabled:opacity-35"
                                     >
                                       <Minus className="w-2.5 h-2.5" />
                                     </button>
-                                    <span className="px-1 font-bold text-slate-700 dark:text-slate-200">
+                                    <span className="px-1 font-bold text-slate-700 dark:text-stone-200">
                                       ×{String(effectivePieceQty)}
                                     </span>
                                     <button
@@ -5347,7 +5388,7 @@ export function GroceryView({
                                         setCartItemQuantity(cartItem.id, effectivePieceQty + 1)
                                       }
                                       aria-label={`Aumenta quantità ${cartItem.name}`}
-                                      className="px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-slate-700"
+                                      className="px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-spesa-control"
                                     >
                                       <Plus className="w-2.5 h-2.5" />
                                     </button>
@@ -5377,14 +5418,14 @@ export function GroceryView({
                                           ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200'
                                           : lineEur === null
                                             ? 'bg-amber-50 dark:bg-amber-500/15 border-dashed border-amber-300 dark:border-amber-500/45 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70'
-                                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-950/40 hover:border-sky-300 dark:hover:border-sky-500/50'
+                                            : 'bg-slate-50 dark:bg-spesa-subtle border-slate-200 dark:border-spesa-border-strong text-slate-800 dark:text-stone-200 hover:bg-sky-50 dark:hover:bg-sky-950/40 hover:border-sky-300 dark:hover:border-sky-500/50'
                                     }`}
                                   >
                                     {lineEur !== null ? formatPriceEur(lineEur) : '€'}
                                   </button>
                                 ) : (
                                   lineEur !== null && (
-                                    <span className="min-h-[30px] px-2 py-1 rounded-lg font-sans tabular-nums text-[11px] font-bold inline-flex items-center bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200">
+                                    <span className="min-h-[30px] px-2 py-1 rounded-lg font-sans tabular-nums text-[11px] font-bold inline-flex items-center bg-slate-50 dark:bg-spesa-subtle border border-slate-200 dark:border-spesa-border-strong text-slate-800 dark:text-stone-200">
                                       {formatPriceEur(lineEur)}
                                     </span>
                                   )
@@ -5400,7 +5441,7 @@ export function GroceryView({
                                   onClick={() => returnCartItemToList(cartItem.id)}
                                   title="Rimetti in Da comprare"
                                   aria-label={`Rimetti ${cartItem.name} in Da comprare`}
-                                  className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:text-slate-400 dark:hover:text-sky-300 dark:hover:bg-sky-950/40"
+                                  className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:text-stone-400 dark:hover:text-sky-300 dark:hover:bg-sky-950/40"
                                 >
                                   <RotateCcw className="w-3.5 h-3.5" />
                                 </button>
@@ -5429,7 +5470,7 @@ export function GroceryView({
                           <button
                             type="button"
                             onClick={() => setConfirmDesktopClearCart(false)}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 hover:bg-slate-50"
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-stone-300 bg-white/80 dark:bg-spesa-card/80 border border-slate-200 dark:border-spesa-border-strong hover:bg-slate-50"
                           >
                             Annulla
                           </button>
@@ -5449,7 +5490,7 @@ export function GroceryView({
                         <button
                           type="button"
                           onClick={() => setConfirmDesktopClearCart(true)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-white/80 hover:bg-rose-50 dark:bg-slate-900/80 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-500/35"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-white/80 hover:bg-rose-50 dark:bg-spesa-card/80 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-500/35"
                         >
                           <Trash2 className="w-3 h-3" />
                           <span>Svuota carrello</span>
@@ -5466,7 +5507,7 @@ export function GroceryView({
       </section>
 
       {!readOnly && (
-        <section className="bg-white dark:bg-slate-900/90 border border-emerald-200/90 dark:border-emerald-500/30 rounded-2xl p-3 sm:p-3.5 space-y-2.5">
+        <section className="bg-white dark:bg-spesa-card/90 border border-emerald-200/90 dark:border-emerald-500/30 rounded-2xl p-3 sm:p-3.5 space-y-2.5">
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
               Aggiunta rapida alla lista
@@ -5482,7 +5523,7 @@ export function GroceryView({
                 value={quickAddText}
                 onChange={(e) => setQuickAddText(e.target.value)}
                 placeholder="Aggiungi alla lista (es. Latte, Uova, Pane...)"
-                className="w-full min-h-[44px] sm:min-h-[38px] pl-10 pr-10 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] sm:min-h-[38px] pl-10 pr-10 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-200 dark:border-spesa-border rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-emerald-500"
               />
               {quickAddText && (
                 <button
@@ -5492,7 +5533,7 @@ export function GroceryView({
                     setQuickAddText('');
                     quickAddInputRef.current?.focus();
                   }}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 rounded-lg"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -5503,7 +5544,7 @@ export function GroceryView({
               <button
                 type="submit"
                 disabled={!quickAddText.trim()}
-                className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 disabled:opacity-45 rounded-xl transition-colors whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-stone-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 disabled:opacity-45 rounded-xl transition-colors whitespace-nowrap"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span>Metti in lista</span>
@@ -5516,8 +5557,8 @@ export function GroceryView({
                   aria-expanded={showCatalogPicker}
                   className={`min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
                     showCatalogPicker
-                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
-                      : 'bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-stone-950 dark:border-white'
+                      : 'bg-slate-50 dark:bg-spesa-canvas text-slate-800 dark:text-stone-200 border-slate-200 dark:border-spesa-border hover:border-slate-300 dark:hover:border-spesa-border-strong'
                   }`}
                 >
                   <ShoppingBasket className="w-3.5 h-3.5 shrink-0" />
@@ -5540,7 +5581,7 @@ export function GroceryView({
 
           {/* Live Matching Suggestions while typing */}
           {quickAddText.trim().length > 0 && (
-            <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2 space-y-1">
+            <div className="border-t border-slate-200/80 dark:border-spesa-border pt-2 space-y-1">
               {quickMatches.matches.map((match) => {
                 const best = getBestSupermarkets(match);
                 const customUnit = formatCustomUnit(match.unit);
@@ -5571,7 +5612,7 @@ export function GroceryView({
                         quickAddInputRef.current?.focus();
                       }
                     }}
-                    className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left bg-slate-50 hover:bg-slate-100 dark:bg-slate-950/70 dark:hover:bg-slate-800/70 transition-colors"
+                    className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left bg-slate-50 hover:bg-slate-100 dark:bg-spesa-canvas/70 dark:hover:bg-spesa-subtle/70 transition-colors"
                   >
                     <div className="min-w-0 flex-1 flex items-center gap-2">
                       <GroceryProductArt
@@ -5582,11 +5623,11 @@ export function GroceryView({
                         muted={!match.inShoppingList}
                       />
                       <div className="min-w-0 flex-1 truncate">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-stone-100">
                           {match.name}
                         </span>
                         {(customUnit || bestLabel) && (
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-2">
+                          <span className="text-[11px] text-slate-500 dark:text-stone-400 ml-2">
                             {[customUnit, bestLabel].filter(Boolean).join(' · ')}
                           </span>
                         )}
@@ -5617,14 +5658,14 @@ export function GroceryView({
 
               {quickMatches.suggestions.length > 0 && (
                 <div className="pt-1 space-y-1">
-                  <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
+                  <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-stone-400 px-1">
                     <Sparkles className="w-3 h-3 text-amber-500" />
                     <span>Suggerimenti intelligenti</span>
                   </div>
                   {quickMatches.suggestions.map((sug) => (
                     <div
                       key={sug.name}
-                      className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800"
+                      className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 bg-slate-50/90 dark:bg-spesa-canvas/60 border border-slate-200/80 dark:border-spesa-border"
                     >
                       <button
                         type="button"
@@ -5641,10 +5682,10 @@ export function GroceryView({
                           className="w-6 h-6"
                         />
                         <div className="min-w-0 flex-1 truncate">
-                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          <span className="text-xs font-semibold text-slate-900 dark:text-stone-100">
                             {sug.name}
                           </span>
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-2">
+                          <span className="text-[11px] text-slate-500 dark:text-stone-400 ml-2">
                             {sug.category} · lista temporanea
                           </span>
                         </div>
@@ -5656,7 +5697,7 @@ export function GroceryView({
                       <button
                         type="button"
                         onClick={() => openNewFormWithPrefill(sug.name)}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-stone-300 bg-slate-200/70 hover:bg-slate-200 dark:bg-spesa-subtle dark:hover:bg-spesa-control whitespace-nowrap shrink-0"
                       >
                         + Catalogo
                       </button>
@@ -5689,7 +5730,7 @@ export function GroceryView({
                   <button
                     type="button"
                     onClick={() => openNewFormWithPrefill(formatGroceryProductName(quickAddText))}
-                    className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+                    className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-stone-300 bg-slate-100 hover:bg-slate-200 dark:bg-spesa-subtle dark:hover:bg-spesa-control whitespace-nowrap shrink-0"
                   >
                     + Nel catalogo
                   </button>
@@ -5700,13 +5741,13 @@ export function GroceryView({
 
           {/* Bring!-style 1-Tap Grid of Catalog Items Not Yet in Shopping List */}
           {showCatalogPicker && !quickAddText.trim() && (
-            <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 space-y-2">
-              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-0.5">
+            <div className="border-t border-slate-200/80 dark:border-spesa-border pt-2.5 space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-stone-400 px-0.5">
                 <span>Tocca un prodotto per aggiungerlo in tempo reale alla lista</span>
                 <span className="font-mono tabular-nums">{offListCatalogItems.length}</span>
               </div>
               {offListCatalogItems.length === 0 ? (
-                <div className="text-xs text-slate-500 dark:text-slate-400 py-2 text-center">
+                <div className="text-xs text-slate-500 dark:text-stone-400 py-2 text-center">
                   Tutti i prodotti del catalogo sono già nella lista da comprare!
                 </div>
               ) : (
@@ -5726,7 +5767,7 @@ export function GroceryView({
                         key={item.id}
                         type="button"
                         onClick={() => ensureInShoppingList(item)}
-                        className="min-h-[48px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/75 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-slate-950/45 dark:hover:bg-emerald-950/35 dark:hover:border-emerald-500/40 text-left flex items-center justify-between gap-2 transition-all active:scale-[0.98]"
+                        className="min-h-[48px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-spesa-border bg-slate-50/75 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-spesa-canvas/45 dark:hover:bg-emerald-950/35 dark:hover:border-emerald-500/40 text-left flex items-center justify-between gap-2 transition-all active:scale-[0.98]"
                       >
                         <GroceryProductArt
                           name={item.name}
@@ -5736,16 +5777,16 @@ export function GroceryView({
                           muted
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+                          <div className="text-xs font-medium text-slate-700 dark:text-stone-200 truncate">
                             {item.name}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
+                          <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate font-mono tabular-nums">
                             {bestText}
                           </div>
                         </div>
                         <span
                           aria-hidden="true"
-                          className="w-5 h-5 rounded-full border border-slate-300 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0"
+                          className="w-5 h-5 rounded-full border border-slate-300 dark:border-spesa-border-strong text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0"
                         >
                           <Plus className="w-3 h-3" />
                         </span>
@@ -5758,10 +5799,10 @@ export function GroceryView({
           )}
 
           {/* Live Sync Status Row */}
-          <div className="border-t border-slate-200/70 dark:border-slate-800/80 pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+          <div className="border-t border-slate-200/70 dark:border-spesa-border/80 pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-stone-400">
             <span>
               Sync live attiva ·{' '}
-              <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+              <strong className="font-mono tabular-nums text-slate-800 dark:text-stone-200">
                 {visibleShoppingListCount}
               </strong>{' '}
               {visibleShoppingListCount === 1 ? 'articolo' : 'articoli'}
@@ -5778,7 +5819,7 @@ export function GroceryView({
                 <button
                   type="button"
                   onClick={handleClearLocalList}
-                  className="min-h-[34px] sm:min-h-[28px] px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-rose-600 dark:text-slate-300 dark:hover:text-rose-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="min-h-[34px] sm:min-h-[28px] px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-rose-600 dark:text-stone-300 dark:hover:text-rose-400 rounded-lg hover:bg-slate-100 dark:hover:bg-spesa-subtle transition-colors"
                 >
                   Svuota lista
                 </button>
@@ -5830,7 +5871,7 @@ export function GroceryView({
               return (
               <div
                 key={qItem.id}
-                className="min-h-[48px] px-2.5 py-2 rounded-xl bg-white/95 dark:bg-slate-900/90 border-[1.5px] border-dashed border-emerald-400/85 dark:border-emerald-400/60 flex items-center justify-between gap-2"
+                className="min-h-[48px] px-2.5 py-2 rounded-xl bg-white/95 dark:bg-spesa-card/90 border-[1.5px] border-dashed border-emerald-400/85 dark:border-emerald-400/60 flex items-center justify-between gap-2"
               >
                 <button
                   type="button"
@@ -5850,14 +5891,14 @@ export function GroceryView({
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
                         {qItem.name}
                       </span>
                       <span className="px-1.5 py-[1px] rounded-md border border-dashed border-emerald-400/75 dark:border-emerald-500/45 bg-emerald-50 dark:bg-emerald-500/15 text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 shrink-0">
                         Temp
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate">
                       {qItem.nonFood &&
                       qItem.buyPlace?.trim() &&
                       qItem.buyPlace.trim().toLowerCase() !== 'dove capita'
@@ -5876,7 +5917,7 @@ export function GroceryView({
                         className={`min-h-[34px] px-2 py-1 text-[11px] font-semibold rounded-lg border inline-flex items-center gap-1 whitespace-nowrap ${
                           qWeighed !== undefined
                             ? 'bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-200 font-sans tabular-nums'
-                            : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                            : 'bg-slate-50 hover:bg-slate-100 dark:bg-spesa-subtle dark:hover:bg-spesa-control border-slate-200 dark:border-spesa-border-strong text-slate-700 dark:text-stone-300'
                         }`}
                       >
                         <Scale className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -5910,8 +5951,8 @@ export function GroceryView({
             onClick={() => setOnlyShoppingList((v) => !v)}
             className={`w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl border transition-colors shrink-0 ${
               onlyShoppingList
-                ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-slate-950 dark:border-emerald-400'
-                : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-400'
+                : 'bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-200 border-slate-200 dark:border-spesa-border hover:border-slate-300 dark:hover:border-spesa-border-strong'
             }`}
           >
             <ShoppingBasket className="w-4 h-4 shrink-0" />
@@ -5929,8 +5970,8 @@ export function GroceryView({
             onClick={() => setExcludeNonFoodInList((v) => !v)}
             className={`w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors shrink-0 ${
               excludeNonFoodInList
-                ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-slate-950 dark:border-emerald-400'
-                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-500 dark:text-stone-950 dark:border-emerald-400'
+                : 'bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-300 border-slate-200 dark:border-spesa-border hover:border-slate-300 dark:hover:border-spesa-border-strong'
             }`}
           >
             <Utensils className="w-3.5 h-3.5 shrink-0" />
@@ -5948,10 +5989,10 @@ export function GroceryView({
             }
             className={`w-full sm:w-auto min-h-[44px] md:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors shrink-0 ${
               priceFilter === 'no_prices'
-                ? 'bg-amber-500 text-white border-amber-500 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-300'
+                ? 'bg-amber-500 text-white border-amber-500 dark:bg-amber-400 dark:text-stone-950 dark:border-amber-300'
                 : noPricesCount > 0
                   ? 'bg-amber-50/80 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-500/35 hover:border-amber-400'
-                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                  : 'bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-300 border-slate-200 dark:border-spesa-border hover:border-slate-300'
             }`}
           >
             <Euro className="w-3.5 h-3.5 shrink-0" />
@@ -5959,7 +6000,7 @@ export function GroceryView({
           </button>
 
           <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 dark:text-stone-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
@@ -5969,14 +6010,14 @@ export function GroceryView({
                   ? `Cerca articolo (evidenzia ${SUPERMARKET_META[bestStoreFilter].label})...`
                   : 'Cerca prodotto o articolo...'
               }
-              className="w-full h-11 sm:h-[38px] pl-10 pr-10 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+              className="w-full h-11 sm:h-[38px] pl-10 pr-10 text-base sm:text-xs bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border rounded-2xl sm:rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-sky-500"
             />
             {searchQuery && (
               <button
                 type="button"
                 aria-label="Svuota ricerca"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl"
+                className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 rounded-xl"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -5992,8 +6033,8 @@ export function GroceryView({
               onClick={() => selectSupermarket('all')}
               className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors ${
                 bestStoreFilter === 'all'
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+                  ? 'bg-slate-900 text-white dark:bg-white dark:text-stone-950'
+                  : 'bg-white dark:bg-spesa-card text-slate-600 dark:text-stone-300 border border-slate-200 dark:border-spesa-border'
               }`}
             >
               Tutti i negozi
@@ -6007,8 +6048,8 @@ export function GroceryView({
                   onClick={() => selectSupermarket(sid)}
                   className={`min-h-[40px] md:min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
-                      : `bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 ${SUPERMARKET_META[sid].colorClass}`
+                      ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-stone-950'
+                      : `bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border ${SUPERMARKET_META[sid].colorClass}`
                   }`}
                 >
                   Sono da {SUPERMARKET_META[sid].label}
@@ -6026,7 +6067,7 @@ export function GroceryView({
               className={`min-h-[44px] md:min-h-[34px] px-3 py-2 md:py-1.5 text-base sm:text-xs border rounded-xl [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 ${
                 priceFilter !== 'all'
                   ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-500/45 text-amber-900 dark:text-amber-200 font-semibold'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200'
+                  : 'bg-white dark:bg-spesa-card border-slate-200 dark:border-spesa-border text-slate-800 dark:text-stone-200'
               }`}
             >
               <option value="all">Tutti i prezzi</option>
@@ -6043,7 +6084,7 @@ export function GroceryView({
               aria-label="Filtra per categoria"
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="min-h-[44px] md:min-h-[34px] px-3 py-2 md:py-1.5 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
+              className="min-h-[44px] md:min-h-[34px] px-3 py-2 md:py-1.5 text-base sm:text-xs bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border rounded-xl text-slate-800 dark:text-stone-200 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500"
             >
               <option value="all">Tutte le categorie</option>
               {categoriesPresent.map((c) => (
@@ -6072,6 +6113,7 @@ export function GroceryView({
               }
               ariaLabel="Ordina prodotti"
               size="sm"
+              warmSurface
             />
 
             {hasActiveFilters && (
@@ -6098,10 +6140,10 @@ export function GroceryView({
               <Store
                 className={`w-4 h-4 shrink-0 ${SUPERMARKET_META[inStoreStats.storeId].colorClass}`}
               />
-              <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              <span className="text-sm font-bold text-slate-900 dark:text-stone-100">
                 Sei da {SUPERMARKET_META[inStoreStats.storeId].label}
               </span>
-              <span className="text-xs text-slate-600 dark:text-slate-400">
+              <span className="text-xs text-slate-600 dark:text-stone-400">
                 · ordine: {activeSortLabel}
               </span>
             </div>
@@ -6116,7 +6158,7 @@ export function GroceryView({
                       : { key: 'saving', dir: 'desc' }
                   )
                 }
-                className="min-h-[36px] sm:min-h-[30px] px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white/90 dark:bg-slate-900/90 border border-slate-300 dark:border-slate-700 rounded-xl whitespace-nowrap"
+                className="min-h-[36px] sm:min-h-[30px] px-3 py-1 text-xs font-semibold text-slate-700 dark:text-stone-200 bg-white/90 dark:bg-spesa-card/90 border border-slate-300 dark:border-spesa-border-strong rounded-xl whitespace-nowrap"
               >
                 {sort.key === 'saving' && sort.dir === 'desc'
                   ? 'Ordina per nome (A-Z)'
@@ -6126,7 +6168,7 @@ export function GroceryView({
                 <button
                   type="button"
                   onClick={() => setOnlyShoppingList(true)}
-                  className="min-h-[36px] sm:min-h-[30px] px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-white/90 dark:bg-slate-900/90 border border-emerald-300 dark:border-emerald-500/40 rounded-xl whitespace-nowrap"
+                  className="min-h-[36px] sm:min-h-[30px] px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-white/90 dark:bg-spesa-card/90 border border-emerald-300 dark:border-emerald-500/40 rounded-xl whitespace-nowrap"
                 >
                   Solo i {inStoreStats.listBuyHereCount} della lista
                 </button>
@@ -6135,9 +6177,9 @@ export function GroceryView({
           </div>
 
           {visibleShoppingListItems.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700 dark:text-stone-300">
               <span>
-                <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                <strong className="font-mono tabular-nums text-slate-900 dark:text-stone-100">
                   {inStoreStats.listBuyHereCount}
                 </strong>{' '}
                 {inStoreStats.listBuyHereCount === 1
@@ -6147,7 +6189,7 @@ export function GroceryView({
                   <>
                     {' '}
                     · spesa stimata{' '}
-                    <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                    <strong className="font-mono tabular-nums text-slate-900 dark:text-stone-100">
                       {formatPriceEur(inStoreStats.listBuyHereTotal)}
                     </strong>
                   </>
@@ -6164,15 +6206,15 @@ export function GroceryView({
               )}
 
               {inStoreStats.listCheaperElsewhereCount > 0 && (
-                <span className="text-slate-600 dark:text-slate-400">
+                <span className="text-slate-600 dark:text-stone-400">
                   ({inStoreStats.listCheaperElsewhereCount} altri in lista convengono altrove)
                 </span>
               )}
             </div>
           ) : (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700 dark:text-stone-300">
               <span>
-                <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                <strong className="font-mono tabular-nums text-slate-900 dark:text-stone-100">
                   {inStoreStats.catalogBuyHereCount}
                 </strong>{' '}
                 prodotti in catalogo hanno il miglior prezzo qui (
@@ -6195,10 +6237,10 @@ export function GroceryView({
       )}
 
                 {/* ==================== DESKTOP COMPARISON TABLE (>= 768px) ==================== */}
-                <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+                <div className="bg-white dark:bg-spesa-card/80 border border-slate-200 dark:border-spesa-border rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 dark:bg-slate-950/70 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+            <thead className="bg-slate-50 dark:bg-spesa-canvas/70 text-slate-600 dark:text-stone-400 border-b border-slate-200 dark:border-spesa-border">
               <tr>
                 <th className="px-3 py-2.5 font-medium w-10 text-center">Lista</th>
                 <SortableTh
@@ -6261,12 +6303,12 @@ export function GroceryView({
                 {!readOnly && <th className="px-3 py-2.5 font-medium text-right">Azioni</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/70">
+            <tbody className="divide-y divide-slate-200/80 dark:divide-spesa-border/70">
               {filteredProducts.length === 0 ? (
                 <tr>
                   <td
                     colSpan={readOnly ? 7 : 8}
-                    className="px-4 py-8 text-center text-slate-500 dark:text-slate-400 space-y-2"
+                    className="px-4 py-8 text-center text-slate-500 dark:text-stone-400 space-y-2"
                   >
                     <p>
                       {searchQuery.trim()
@@ -6312,7 +6354,7 @@ export function GroceryView({
                     return (
                       <td
                         className={`px-3 py-2.5 text-right font-sans tabular-nums whitespace-nowrap ${
-                          isActiveCol ? 'bg-slate-50/80 dark:bg-slate-800/35' : ''
+                          isActiveCol ? 'bg-slate-50/80 dark:bg-spesa-subtle/35' : ''
                         }`}
                       >
                         {val !== null ? (
@@ -6321,21 +6363,21 @@ export function GroceryView({
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${
                                 isBest
                                   ? 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-500/35'
-                                  : 'text-slate-800 dark:text-slate-200'
+                                  : 'text-slate-800 dark:text-stone-200'
                               }`}
                             >
                               {isBest && <Check className="w-3 h-3" />}
                               {formatPriceEur(val)}
                             </span>
                             {packPrice !== null && (
-                              <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 pr-0.5">
+                              <span className="text-[10px] text-slate-500 dark:text-stone-400 mt-0.5 pr-0.5">
                                 {formatPriceEur(packPrice)}
                                 {storePackLabel ? ` · ${storePackLabel}` : ' / conf.'}
                               </span>
                             )}
                           </div>
                         ) : (
-                          <span className="text-slate-400 dark:text-slate-600">—</span>
+                          <span className="text-slate-400 dark:text-stone-600">—</span>
                         )}
                       </td>
                     );
@@ -6392,10 +6434,10 @@ export function GroceryView({
                         </tr>
                       )}
                       {showCatalogDivider && (
-                        <tr className="bg-slate-100/80 dark:bg-slate-950/60">
+                        <tr className="bg-slate-100/80 dark:bg-spesa-canvas/60">
                           <td
                             colSpan={readOnly ? 7 : 8}
-                            className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400"
+                            className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-stone-400"
                           >
                             Altri nel catalogo · fuori lista ({groupedInStoreProducts.extraCatalog.length})
                           </td>
@@ -6404,12 +6446,12 @@ export function GroceryView({
                       <tr
                         className={`transition-all ${
                           !item.inShoppingList
-                            ? 'bg-slate-50/50 dark:bg-slate-950/25 opacity-80 hover:opacity-100 hover:bg-slate-100/70 dark:hover:bg-slate-800/35'
+                            ? 'bg-slate-50/50 dark:bg-spesa-canvas/25 opacity-80 hover:opacity-100 hover:bg-slate-100/70 dark:hover:bg-spesa-subtle/35'
                             : bestStoreFilter !== 'all' &&
                                 best.bestIds.includes(bestStoreFilter)
                               ? `${SUPERMARKET_META[bestStoreFilter].cardTintActiveClass} hover:opacity-100`
                               : bestStoreFilter !== 'all'
-                                ? 'opacity-70 hover:opacity-100 hover:bg-slate-50 dark:hover:bg-slate-800/30'
+                                ? 'opacity-70 hover:opacity-100 hover:bg-slate-50 dark:hover:bg-spesa-subtle/30'
                                 : 'bg-emerald-50/25 dark:bg-emerald-950/10 hover:bg-emerald-50/55 dark:hover:bg-emerald-950/20'
                         }`}
                       >
@@ -6434,8 +6476,8 @@ export function GroceryView({
                                     ? 'text-emerald-600 dark:text-emerald-400'
                                     : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20'
                                   : readOnly
-                                    ? 'border border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-600'
-                                    : 'border border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-300'
+                                    ? 'border border-slate-300 dark:border-spesa-border-strong text-slate-400 dark:text-stone-600'
+                                    : 'border border-slate-300 dark:border-spesa-border-strong text-slate-400 dark:text-stone-500 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-300'
                               }`}
                             >
                               {item.inShoppingList ? (
@@ -6479,7 +6521,7 @@ export function GroceryView({
                                 </span>
                               </button>
                             ) : (
-                              <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10px] font-mono tabular-nums overflow-hidden">
+                              <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-[10px] font-mono tabular-nums overflow-hidden">
                                 <button
                                   type="button"
                                   disabled={itemQty <= 1}
@@ -6487,7 +6529,7 @@ export function GroceryView({
                                     setItemQuantity(item.id, Math.max(1, itemQty - 1))
                                   }
                                   aria-label={`Diminuisci quantità ${item.name}`}
-                                  className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
+                                  className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-spesa-subtle disabled:opacity-35"
                                 >
                                   <Minus className="w-2.5 h-2.5" />
                                 </button>
@@ -6495,7 +6537,7 @@ export function GroceryView({
                                   className={`px-1 font-bold ${
                                     itemQty !== 1
                                       ? 'text-emerald-700 dark:text-emerald-300'
-                                      : 'text-slate-600 dark:text-slate-300'
+                                      : 'text-slate-600 dark:text-stone-300'
                                   }`}
                                 >
                                   ×{String(itemQty)}
@@ -6504,7 +6546,7 @@ export function GroceryView({
                                   type="button"
                                   onClick={() => setItemQuantity(item.id, itemQty + 1)}
                                   aria-label={`Aumenta quantità ${item.name}`}
-                                  className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  className="px-1.5 py-0.5 hover:bg-slate-100 dark:hover:bg-spesa-subtle"
                                 >
                                   <Plus className="w-2.5 h-2.5" />
                                 </button>
@@ -6527,10 +6569,10 @@ export function GroceryView({
                                 onClick={() => openProductPhotoPreview(item)}
                                 aria-label={`Vedi foto grande di ${item.name}`}
                                 title="Vedi foto grande"
-                                className={`relative group/photo w-8 h-8 rounded-lg overflow-hidden border bg-white dark:bg-slate-900 shrink-0 hover:ring-2 hover:ring-sky-500 transition-all ${
+                                className={`relative group/photo w-8 h-8 rounded-lg overflow-hidden border bg-white dark:bg-spesa-card shrink-0 hover:ring-2 hover:ring-sky-500 transition-all ${
                                   item.inShoppingList
-                                    ? 'border-slate-200 dark:border-slate-700'
-                                    : 'border-slate-200 dark:border-slate-700 opacity-85'
+                                    ? 'border-slate-200 dark:border-spesa-border-strong'
+                                    : 'border-slate-200 dark:border-spesa-border-strong opacity-85'
                                 }`}
                               >
                                 <img
@@ -6539,7 +6581,7 @@ export function GroceryView({
                                   draggable={false}
                                   className="w-full h-full object-cover"
                                 />
-                                <span className="absolute inset-0 bg-slate-950/35 opacity-0 group-hover/photo:opacity-100 transition-opacity flex items-center justify-center text-white">
+                                <span className="absolute inset-0 bg-stone-950/35 opacity-0 group-hover/photo:opacity-100 transition-opacity flex items-center justify-center text-white">
                                   <ZoomIn className="w-3.5 h-3.5" />
                                 </span>
                               </button>
@@ -6548,8 +6590,8 @@ export function GroceryView({
                               <div
                                 className={`flex flex-wrap items-center gap-1.5 ${
                                   item.inShoppingList
-                                    ? 'font-semibold text-slate-900 dark:text-slate-100'
-                                    : 'font-medium text-slate-600 dark:text-slate-300'
+                                    ? 'font-semibold text-slate-900 dark:text-stone-100'
+                                    : 'font-medium text-slate-600 dark:text-stone-300'
                                 }`}
                               >
                                 <span>{item.name}</span>
@@ -6558,7 +6600,7 @@ export function GroceryView({
                                     formatCustomUnit(item.unit) ||
                                     (itemIsLiquid && isDefaultMeasureUnit(item.unit) ? 'al L' : null);
                                   return unitBadge ? (
-                                    <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                                    <span className="text-[11px] font-normal text-slate-500 dark:text-stone-400">
                                       ({unitBadge})
                                     </span>
                                   ) : null;
@@ -6610,7 +6652,7 @@ export function GroceryView({
                             </div>
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 text-slate-600 dark:text-slate-400">
+                        <td className="px-3 py-2.5 text-slate-600 dark:text-stone-400">
                           {item.category}
                         </td>
                         {renderPriceCell('ins', item.priceIns)}
@@ -6651,11 +6693,11 @@ export function GroceryView({
                                   {best.nextBestLabel}
                                 </span>
                               ) : best.isAllEqual ? (
-                                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                <span className="text-[11px] text-slate-500 dark:text-stone-400">
                                   Prezzo identico ({formatPriceEur(best.minPrice)})
                                 </span>
                               ) : (
-                                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-stone-400">
                                   {best.placeWinsStrictly
                                     ? formatPriceEur(best.minPrice)
                                     : 'Solo 1 prezzo'}
@@ -6665,11 +6707,11 @@ export function GroceryView({
                           ) : item.nonFood &&
                               item.buyPlace?.trim() &&
                               item.buyPlace.trim().toLowerCase() !== 'dove capita' ? (
-                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-stone-400">
                               {item.buyPlace}
                             </span>
                           ) : (
-                            <span className="text-slate-400 dark:text-slate-600">—</span>
+                            <span className="text-slate-400 dark:text-stone-600">—</span>
                           )}
                         </td>
                         {!readOnly && (
@@ -6679,7 +6721,7 @@ export function GroceryView({
                                 type="button"
                                 onClick={() => openEditForm(item)}
                                 aria-label={`Modifica ${item.name}`}
-                                className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                                className="p-1.5 text-slate-500 dark:text-stone-400 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-lg"
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                               </button>
@@ -6687,7 +6729,7 @@ export function GroceryView({
                                 type="button"
                                 onClick={() => setPendingDelete(item)}
                                 aria-label={`Elimina ${item.name}`}
-                                className="p-1.5 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                                className="p-1.5 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-spesa-subtle rounded-lg"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -6712,9 +6754,9 @@ export function GroceryView({
             (!readOnly &&
               !desktopSmartSearch.exactMatch &&
               !desktopSmartSearch.exactQuickMatch)) && (
-            <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 px-4 py-3 space-y-2">
+            <div className="border-t border-slate-200 dark:border-spesa-border bg-slate-50/70 dark:bg-spesa-canvas/50 px-4 py-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                   <Sparkles className="w-3.5 h-3.5 text-amber-500" />
                   <span>
                     Suggerimenti intelligenti dal dizionario
@@ -6739,7 +6781,7 @@ export function GroceryView({
                         tempDashed
                       />
                       <div className="min-w-0 truncate">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-stone-100">
                           {item.name}
                         </span>
                         <span className="text-[11px] text-emerald-700 dark:text-emerald-300 ml-2">
@@ -6751,7 +6793,7 @@ export function GroceryView({
                       <button
                         type="button"
                         onClick={() => openNewFormWithPrefill(item.name, item.id)}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-white/80 hover:bg-white dark:bg-slate-900 dark:hover:bg-slate-800 border border-sky-200 dark:border-sky-500/35 whitespace-nowrap shrink-0"
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-white/80 hover:bg-white dark:bg-spesa-card dark:hover:bg-spesa-subtle border border-sky-200 dark:border-sky-500/35 whitespace-nowrap shrink-0"
                       >
                         Salva in catalogo
                       </button>
@@ -6762,7 +6804,7 @@ export function GroceryView({
                 {desktopSmartSearch.suggestions.map((sug) => (
                   <div
                     key={`desktop-sug-${sug.name}`}
-                    className="px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
+                    className="px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border"
                   >
                     <div className="min-w-0 flex items-center gap-2">
                       <GroceryProductArt
@@ -6771,10 +6813,10 @@ export function GroceryView({
                         className="w-6 h-6"
                       />
                       <div className="min-w-0 truncate">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-stone-100">
                           {sug.name}
                         </span>
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-2">
+                        <span className="text-[11px] text-slate-500 dark:text-stone-400 ml-2">
                           {sug.category}
                         </span>
                       </div>
@@ -6791,7 +6833,7 @@ export function GroceryView({
                         <button
                           type="button"
                           onClick={() => openNewFormWithPrefill(sug.name)}
-                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap"
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-stone-300 bg-slate-100 hover:bg-slate-200 dark:bg-spesa-subtle dark:hover:bg-spesa-control whitespace-nowrap"
                         >
                           + Catalogo
                         </button>
@@ -6821,7 +6863,7 @@ export function GroceryView({
                     <button
                       type="button"
                       onClick={() => openNewFormWithPrefill(formatGroceryProductName(searchQuery))}
-                      className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-stone-300 bg-slate-100 hover:bg-slate-200 dark:bg-spesa-subtle dark:hover:bg-spesa-control"
                     >
                       + Aggiungi nel catalogo
                     </button>
@@ -6845,16 +6887,7 @@ export function GroceryView({
           md: parseSmartMeasureToBaseUnit(packGramsByStore.md),
           conad: parseSmartMeasureToBaseUnit(packGramsByStore.conad),
         });
-        const isModalLooseWeighable =
-          !nonFood &&
-          name.trim().length > 0 &&
-          isWeighableLooseItem({
-            name,
-            category: modalEffectiveCategory,
-            unit,
-            nonFood,
-            packKgByStore: modalRawPacks,
-          });
+        const isModalLooseWeighable = !nonFood && !modalIsLiquid && loose;
         const modalMeasureUnit = modalIsLiquid ? 'L' : 'kg';
         const modalSubUnit = modalIsLiquid ? 'ml' : 'g';
 
@@ -6993,7 +7026,7 @@ export function GroceryView({
               ? { opacity: Math.max(0.35, 1 - formDragOffsetY / 380) }
               : undefined
           }
-          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 safe-sheet-backdrop animate-sheet-backdrop-in"
+          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 safe-sheet-backdrop animate-sheet-backdrop-in"
         >
           <form
             onSubmit={handleSubmit}
@@ -7007,7 +7040,7 @@ export function GroceryView({
                 ? { transform: `translateY(${formDragOffsetY}px)` }
                 : undefined
             }
-            className={`w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden ${
+            className={`w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden ${
               formPlayEnterAnim ? 'animate-sheet-slide-up ' : ''
             }${formIsDragging ? '' : 'transition-transform duration-200 ease-out'}`}
           >
@@ -7018,8 +7051,8 @@ export function GroceryView({
               onTouchCancel={handleFormSwipeEnd}
               className="touch-none select-none shrink-0"
             >
-              <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2 sm:hidden" />
-              <div className="px-4 sm:px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto mt-2 sm:hidden" />
+              <div className="px-4 sm:px-5 py-2.5 border-b border-slate-200 dark:border-spesa-border flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <GroceryProductArt
                     name={name || 'Prodotto'}
@@ -7027,14 +7060,14 @@ export function GroceryView({
                     notes={notes}
                     className="w-7 h-7 shrink-0"
                   />
-                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-stone-100 truncate">
                     {editingId ? 'Modifica prodotto' : 'Nuovo prodotto'}
                   </h3>
                 </div>
                 <button
                   type="button"
                   onClick={closeForm}
-                  className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-xl shrink-0"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-[34px] sm:min-h-[34px] -mr-1 inline-flex items-center justify-center text-slate-500 dark:text-stone-400 hover:text-slate-900 dark:hover:text-stone-100 rounded-xl shrink-0"
                   aria-label="Chiudi modale prodotto"
                 >
                   <X className="w-5 h-5 sm:w-4 sm:h-4" />
@@ -7058,7 +7091,7 @@ export function GroceryView({
               )}
 
               {(bestSummaryLabel || bestUnitSummaryPrice) && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/85 dark:bg-slate-950/75 px-2.5 py-1.5">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/75 px-2.5 py-1.5">
                   <div className="flex items-center gap-1.5 min-w-0 text-[11px] font-bold">
                     {bestSummaryLabel && (
                       <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 min-w-0">
@@ -7067,17 +7100,17 @@ export function GroceryView({
                       </span>
                     )}
                     {bestUnitSummaryPrice && (
-                      <span className="font-mono tabular-nums text-slate-800 dark:text-slate-100 shrink-0">
+                      <span className="font-mono tabular-nums text-slate-800 dark:text-stone-100 shrink-0">
                         {bestUnitSummaryPrice}
                       </span>
                     )}
                     {bestPackSummaryLabel && (
-                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-stone-400 shrink-0">
                         · {bestPackSummaryLabel}
                       </span>
                     )}
                   </div>
-                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate shrink-0 max-w-[42%]">
+                  <span className="text-[10.5px] text-slate-500 dark:text-stone-400 truncate shrink-0 max-w-[42%]">
                     {modalEffectiveCategory}
                   </span>
                 </div>
@@ -7092,7 +7125,7 @@ export function GroceryView({
 
                 const categorySelectField = (
                   <label className="block space-y-0.5 min-w-0">
-                    <span className="text-[11px] text-slate-600 dark:text-slate-400 font-medium flex items-center justify-between gap-1">
+                    <span className="text-[11px] text-slate-600 dark:text-stone-400 font-medium flex items-center justify-between gap-1">
                       <span className="truncate">Categoria</span>
                       {categoryAutoDetected && (
                         <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-300 shrink-0">
@@ -7116,6 +7149,7 @@ export function GroceryView({
                           !(measurePrices.conad.trim() || piecePrices.conad.trim())
                         ) {
                           setNonFood(true);
+                          setLoose(false);
                           setUnit((prev) =>
                             isDefaultMeasureUnit(prev) ? 'al pezzo' : prev
                           );
@@ -7125,9 +7159,20 @@ export function GroceryView({
                         } else if (!nonFood && !isPieceUnit(unit)) {
                           const nextLiquid = isLiquidGroceryProduct(name, nextCat);
                           setUnit(nextLiquid ? '1 L' : '1 kg');
+                          if (nextLiquid) {
+                            setLoose(false);
+                          } else if (!looseManuallyPicked) {
+                            setLoose(
+                              isWeighableLooseItem({
+                                name,
+                                category: nextCat,
+                                nonFood: false,
+                              })
+                            );
+                          }
                         }
                       }}
-                      className="w-full min-h-[40px] sm:min-h-[34px] px-2 py-1.5 text-sm sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 truncate"
+                      className="w-full min-h-[40px] sm:min-h-[34px] px-2 py-1.5 text-sm sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border rounded-xl sm:rounded-lg text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none focus:border-sky-500 truncate"
                     >
                       {categoriesPresent.map((cat) => (
                         <option key={cat} value={cat}>
@@ -7192,7 +7237,7 @@ export function GroceryView({
                     <div className="space-y-1.5">
                       <div className="grid grid-cols-[minmax(0,1fr)_minmax(122px,40%)] sm:grid-cols-[minmax(0,1fr)_185px] gap-2 items-end">
                         <label className="block space-y-0.5 min-w-0">
-                          <span className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">
+                          <span className="text-[11px] text-slate-600 dark:text-stone-400 font-medium">
                             Nome prodotto *
                           </span>
                           <input
@@ -7202,7 +7247,7 @@ export function GroceryView({
                             placeholder="Es. Biscotti, Latte, Pasta..."
                             value={name}
                             onChange={(e) => handleNameChange(e.target.value)}
-                            className="w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                            className="w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border rounded-xl sm:rounded-lg text-slate-900 dark:text-stone-100 focus:outline-none focus:border-sky-500"
                           />
                         </label>
                         {categorySelectField}
@@ -7252,7 +7297,7 @@ export function GroceryView({
                       />
                       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-end">
                         <label className="block space-y-0.5 min-w-0">
-                          <span className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">
+                          <span className="text-[11px] text-slate-600 dark:text-stone-400 font-medium">
                             Note <span className="font-normal text-slate-400">(marca, dettagli)</span>
                           </span>
                           <input
@@ -7263,7 +7308,7 @@ export function GroceryView({
                             placeholder="Es. Granarolo, senza lattosio..."
                             value={notes}
                             onChange={(e) => setNotes(e.target.value)}
-                            className="w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl sm:rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                            className="w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border rounded-xl sm:rounded-lg text-slate-900 dark:text-stone-100 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
                           />
                         </label>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -7280,7 +7325,7 @@ export function GroceryView({
                               }
                               aria-label="Ingrandisci foto prodotto"
                               title="Tocca per ingrandire"
-                              className="relative w-10 h-10 sm:w-[34px] sm:h-[34px] rounded-xl sm:rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 hover:ring-2 hover:ring-sky-500 active:scale-95 transition-all"
+                              className="relative w-10 h-10 sm:w-[34px] sm:h-[34px] rounded-xl sm:rounded-lg overflow-hidden border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shrink-0 hover:ring-2 hover:ring-sky-500 active:scale-95 transition-all"
                             >
                               <img
                                 src={photoDataUrl}
@@ -7288,7 +7333,7 @@ export function GroceryView({
                                 draggable={false}
                                 className="w-full h-full object-cover"
                               />
-                              <span className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 rounded bg-slate-950/75 text-white flex items-center justify-center">
+                              <span className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 rounded bg-stone-950/75 text-white flex items-center justify-center">
                                 <ZoomIn className="w-2.5 h-2.5" />
                               </span>
                             </button>
@@ -7298,7 +7343,7 @@ export function GroceryView({
                             disabled={photoLoading}
                             onClick={() => photoInputRef.current?.click()}
                             aria-label={photoDataUrl ? 'Cambia foto' : 'Aggiungi foto'}
-                            className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-xl sm:rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs inline-flex items-center gap-1.5 hover:border-sky-400 active:scale-[0.98] disabled:opacity-60"
+                            className="min-h-[40px] sm:min-h-[34px] px-2.5 rounded-xl sm:rounded-lg bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border text-slate-700 dark:text-stone-200 font-semibold text-xs inline-flex items-center gap-1.5 hover:border-sky-400 active:scale-[0.98] disabled:opacity-60"
                           >
                             <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                             <span>
@@ -7358,7 +7403,7 @@ export function GroceryView({
                                       setListLoosePiecesInput('');
                                       setListLoosePriceInput('');
                                     }}
-                                    className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                                    className="text-[10.5px] font-semibold text-slate-500 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400"
                                   >
                                     Azzera
                                   </button>
@@ -7386,8 +7431,8 @@ export function GroceryView({
                                     }}
                                     className={`min-h-[28px] px-2 py-0.5 rounded-lg border text-[11px] font-mono tabular-nums font-semibold active:scale-95 transition-colors ${
                                       active
-                                        ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-400 dark:text-slate-950 dark:border-emerald-400'
-                                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-emerald-200/90 dark:border-emerald-500/35 hover:border-emerald-400'
+                                        ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-400 dark:text-stone-950 dark:border-emerald-400'
+                                        : 'bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-200 border-emerald-200/90 dark:border-emerald-500/35 hover:border-emerald-400'
                                     }`}
                                   >
                                     {chip}
@@ -7397,7 +7442,7 @@ export function GroceryView({
                             </div>
                             <div className="grid grid-cols-3 gap-1.5">
                               <label className="space-y-0.5">
-                                <span className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                <span className="block text-[10px] font-semibold text-slate-600 dark:text-stone-300">
                                   {modalIsLiquid ? 'Volume (ml/L)' : 'Peso (g/kg)'}
                                 </span>
                                 <input
@@ -7412,11 +7457,11 @@ export function GroceryView({
                                       setListLoosePriceInput('');
                                     }
                                   }}
-                                  className="w-full min-h-[36px] sm:min-h-[32px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-emerald-300/80 dark:border-emerald-500/40 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                                  className="w-full min-h-[36px] sm:min-h-[32px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-emerald-300/80 dark:border-emerald-500/40 rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-600 focus:outline-none focus:border-emerald-500"
                                 />
                               </label>
                               <label className="space-y-0.5">
-                                <span className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                <span className="block text-[10px] font-semibold text-slate-600 dark:text-stone-300">
                                   Pezzi (pz)
                                 </span>
                                 <input
@@ -7431,11 +7476,11 @@ export function GroceryView({
                                       setListLoosePriceInput('');
                                     }
                                   }}
-                                  className="w-full min-h-[36px] sm:min-h-[32px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                                  className="w-full min-h-[36px] sm:min-h-[32px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-600 focus:outline-none focus:border-emerald-500"
                                 />
                               </label>
                               <label className="space-y-0.5">
-                                <span className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                <span className="block text-[10px] font-semibold text-slate-600 dark:text-stone-300">
                                   Bilancia (€)
                                 </span>
                                 <input
@@ -7460,7 +7505,7 @@ export function GroceryView({
                                       setListLoosePiecesInput('');
                                     }
                                   }}
-                                  className="w-full min-h-[36px] sm:min-h-[32px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                                  className="w-full min-h-[36px] sm:min-h-[32px] px-2 py-1 text-center text-sm sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-600 focus:outline-none focus:border-emerald-500"
                                 />
                               </label>
                             </div>
@@ -7484,7 +7529,7 @@ export function GroceryView({
                                 </span>
                               )}
                             </div>
-                            <div className="inline-flex items-center rounded-lg border border-emerald-300/80 dark:border-emerald-500/40 bg-white dark:bg-slate-900 p-0.5 shrink-0">
+                            <div className="inline-flex items-center rounded-lg border border-emerald-300/80 dark:border-emerald-500/40 bg-white dark:bg-spesa-card p-0.5 shrink-0">
                               <button
                                 type="button"
                                 disabled={parsedNormalModalQty <= 1}
@@ -7493,7 +7538,7 @@ export function GroceryView({
                                   setListQtyInput(String(Math.max(1, parsedNormalModalQty - 1)));
                                 }}
                                 aria-label="Diminuisci quantità"
-                                className="w-8 h-7 inline-flex items-center justify-center rounded-md text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 disabled:opacity-30 active:scale-95"
+                                className="w-8 h-7 inline-flex items-center justify-center rounded-md text-slate-700 dark:text-stone-200 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 disabled:opacity-30 active:scale-95"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
@@ -7506,7 +7551,7 @@ export function GroceryView({
                                 onBlur={() => {
                                   setListQtyInput(String(parsedNormalModalQty));
                                 }}
-                                className="w-10 h-7 text-center text-sm font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-slate-100 focus:outline-none"
+                                className="w-10 h-7 text-center text-sm font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-stone-100 focus:outline-none"
                               />
                               <button
                                 type="button"
@@ -7515,7 +7560,7 @@ export function GroceryView({
                                   setListQtyInput(String(Math.min(99, parsedNormalModalQty + 1)));
                                 }}
                                 aria-label="Aumenta quantità"
-                                className="w-8 h-7 inline-flex items-center justify-center rounded-md text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 active:scale-95"
+                                className="w-8 h-7 inline-flex items-center justify-center rounded-md text-slate-700 dark:text-stone-200 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 active:scale-95"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -7526,9 +7571,9 @@ export function GroceryView({
                     )}
 
                     {/* Tipo prodotto / Dove si compra (singola riga) */}
-                    <div className="space-y-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-2.5 py-2">
+                    <div className="space-y-2 rounded-xl border border-slate-200 dark:border-spesa-border bg-slate-50/70 dark:bg-spesa-canvas/60 px-2.5 py-2">
                       <div className="flex items-center gap-2">
-                        <span className="text-[11px] text-slate-600 dark:text-slate-400 font-medium shrink-0">
+                        <span className="text-[11px] text-slate-600 dark:text-stone-400 font-medium shrink-0">
                           Dove
                         </span>
                         <div className="grid grid-cols-2 gap-1.5 flex-1" role="group" aria-label="Dove si compra">
@@ -7541,12 +7586,22 @@ export function GroceryView({
                               setUnit((prev) =>
                                 isPieceUnit(prev) ? (nextLiquid ? '1 L' : '1 kg') : prev
                               );
+                              if (!looseManuallyPicked) {
+                                setLoose(
+                                  !nextLiquid &&
+                                    isWeighableLooseItem({
+                                      name,
+                                      category,
+                                      nonFood: false,
+                                    })
+                                );
+                              }
                             }}
                             aria-pressed={!nonFood}
                             className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
                               !nonFood
-                                ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-400 dark:text-slate-950 dark:border-emerald-400'
-                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800'
+                                ? 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-400 dark:text-stone-950 dark:border-emerald-400'
+                                : 'bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-300 border-slate-300 dark:border-spesa-border'
                             }`}
                           >
                             IN&apos;S · MD · CONAD
@@ -7556,6 +7611,9 @@ export function GroceryView({
                             onClick={() => {
                               setNonFood(true);
                               setNonFoodManuallyPicked(true);
+                              if (!looseManuallyPicked) {
+                                setLoose(false);
+                              }
                               setUnit((prev) => (isDefaultMeasureUnit(prev) ? 'al pezzo' : prev));
                               setPiecePrices((prev) => ({
                                 ins: prev.ins || measurePrices.ins,
@@ -7569,8 +7627,8 @@ export function GroceryView({
                             aria-pressed={nonFood}
                             className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
                               nonFood
-                                ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white'
-                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-800'
+                                ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-stone-950 dark:border-white'
+                                : 'bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-300 border-slate-300 dark:border-spesa-border'
                             }`}
                           >
                             Altro negozio
@@ -7591,10 +7649,10 @@ export function GroceryView({
                                     key={entry.place}
                                     className={`inline-flex items-center rounded-md border text-[10.5px] font-semibold overflow-hidden transition-colors ${
                                       isActiveEditing
-                                        ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-400'
+                                        ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-stone-950 dark:border-sky-400'
                                         : isBestSaved
                                           ? 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40'
-                                          : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-indigo-200 dark:border-indigo-500/40'
+                                          : 'bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-200 border-indigo-200 dark:border-indigo-500/40'
                                     }`}
                                   >
                                     <button
@@ -7684,7 +7742,7 @@ export function GroceryView({
                               'Mela Rossa': {
                                 displayLabel: 'Mela Rossa',
                                 inactiveCard:
-                                  'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-rose-300 dark:hover:border-rose-500/50',
+                                  'bg-white dark:bg-spesa-card/90 border-slate-200/90 dark:border-spesa-border-strong/80 text-slate-800 dark:text-stone-100 hover:border-rose-300 dark:hover:border-rose-500/50',
                                 activeCard:
                                   'bg-rose-600 border-rose-600 text-white shadow-sm shadow-rose-600/20 dark:bg-rose-500 dark:border-rose-400 dark:text-white',
                                 inactiveBadge:
@@ -7694,7 +7752,7 @@ export function GroceryView({
                               Action: {
                                 displayLabel: 'Action',
                                 inactiveCard:
-                                  'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-sky-300 dark:hover:border-sky-500/50',
+                                  'bg-white dark:bg-spesa-card/90 border-slate-200/90 dark:border-spesa-border-strong/80 text-slate-800 dark:text-stone-100 hover:border-sky-300 dark:hover:border-sky-500/50',
                                 activeCard:
                                   'bg-sky-600 border-sky-600 text-white shadow-sm shadow-sky-600/20 dark:bg-sky-500 dark:border-sky-400 dark:text-white',
                                 inactiveBadge:
@@ -7704,7 +7762,7 @@ export function GroceryView({
                               Ikea: {
                                 displayLabel: 'IKEA',
                                 inactiveCard:
-                                  'bg-white dark:bg-slate-900/90 border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 hover:border-blue-300 dark:hover:border-blue-500/50',
+                                  'bg-white dark:bg-spesa-card/90 border-slate-200/90 dark:border-spesa-border-strong/80 text-slate-800 dark:text-stone-100 hover:border-blue-300 dark:hover:border-blue-500/50',
                                 activeCard:
                                   'bg-blue-700 border-blue-700 text-white shadow-sm shadow-blue-700/20 dark:bg-blue-600 dark:border-blue-500 dark:text-white',
                                 inactiveBadge:
@@ -7720,7 +7778,7 @@ export function GroceryView({
 
                             return (
                               <>
-                                <div className="grid grid-cols-3 gap-1.5">
+                                <div className="flex flex-wrap gap-1.5">
                                   {BASE_NON_FOOD_PLACES.map((place) => {
                                     const active = trimmedPlace.toLowerCase() === place.toLowerCase();
                                     const meta = baseSuggestedMeta[place];
@@ -7733,7 +7791,7 @@ export function GroceryView({
                                         type="button"
                                         aria-pressed={active}
                                         onClick={() => selectSuggestedPlace(place === 'Ikea' ? 'IKEA' : place)}
-                                        className={`min-h-[36px] px-2 py-1 rounded-lg border transition-all duration-150 flex items-center justify-center gap-1.5 select-none active:scale-[0.97] ${
+                                        className={`flex-1 min-w-[96px] min-h-[38px] px-2 py-1 rounded-lg border transition-all duration-150 flex items-center justify-center gap-1.5 select-none active:scale-[0.97] ${
                                           active
                                             ? meta.activeCard
                                             : meta.inactiveCard
@@ -7764,13 +7822,13 @@ export function GroceryView({
                                             <span className="text-[8.5px] font-black leading-none">IK</span>
                                           )}
                                         </span>
-                                        <span className="text-[11px] font-semibold truncate">
+                                        <span className="text-[11px] font-semibold whitespace-nowrap">
                                           {meta.displayLabel}
                                         </span>
                                         {savedEntry && (
                                           <span
                                             className={`text-[10px] font-mono tabular-nums shrink-0 ${
-                                              active ? 'text-white/90' : 'text-slate-500 dark:text-slate-400'
+                                              active ? 'text-white/90' : 'text-slate-500 dark:text-stone-400'
                                             }`}
                                           >
                                             {formatPriceEur(savedEntry.price)}
@@ -7796,14 +7854,14 @@ export function GroceryView({
                                           className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1 transition-all active:scale-[0.98] ${
                                             active
                                               ? 'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:border-sky-400'
-                                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                                              : 'bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-200 border-slate-200 dark:border-spesa-border-strong'
                                           }`}
                                         >
                                           <span className="whitespace-nowrap">{place}</span>
                                           {savedEntry && (
                                             <span
                                               className={`text-[10px] font-mono tabular-nums ${
-                                                active ? 'text-white/90' : 'text-slate-500 dark:text-slate-400'
+                                                active ? 'text-white/90' : 'text-slate-500 dark:text-stone-400'
                                               }`}
                                             >
                                               {formatPriceEur(savedEntry.price)}
@@ -7834,7 +7892,7 @@ export function GroceryView({
                                       }
                                     }}
                                     placeholder="Negozio (es. Farmacia)..."
-                                    className="w-full min-h-[38px] sm:min-h-[32px] px-2.5 py-1 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                                    className="w-full min-h-[38px] sm:min-h-[32px] px-2.5 py-1 text-base sm:text-xs bg-white dark:bg-spesa-card border border-slate-300 dark:border-spesa-border-strong rounded-lg text-slate-900 dark:text-stone-100 focus:outline-none focus:border-sky-500"
                                   />
                                   <div className="relative">
                                     <input
@@ -7857,9 +7915,9 @@ export function GroceryView({
                                           commitPendingPlacePrice();
                                         }
                                       }}
-                                      className="w-full min-h-[38px] sm:min-h-[32px] pl-2.5 pr-10 py-1 text-base sm:text-xs bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-500/40 rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                                      className="w-full min-h-[38px] sm:min-h-[32px] pl-2.5 pr-10 py-1 text-base sm:text-xs bg-white dark:bg-spesa-card border border-indigo-300 dark:border-indigo-500/40 rounded-lg font-mono text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-600 focus:outline-none focus:border-indigo-500"
                                     />
-                                    <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-mono text-slate-400 dark:text-slate-500">
+                                    <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-mono text-slate-400 dark:text-stone-500">
                                       €/{placeShortUnit}
                                     </span>
                                   </div>
@@ -7870,6 +7928,64 @@ export function GroceryView({
                         </div>
                       )}
                     </div>
+
+                    {!nonFood && !modalIsLiquid && (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isModalLooseWeighable}
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          const nextLoose = !loose;
+                          setLoose(nextLoose);
+                          setLooseManuallyPicked(true);
+                          if (nextLoose) {
+                            setUnit('1 kg');
+                          }
+                        }}
+                        className={`w-full flex items-center justify-between gap-2.5 min-h-[44px] px-3 py-1.5 rounded-xl border text-left transition-colors active:scale-[0.99] ${
+                          isModalLooseWeighable
+                            ? 'bg-amber-50/85 dark:bg-amber-500/10 border-amber-300/90 dark:border-amber-500/40'
+                            : 'bg-slate-50/80 dark:bg-spesa-canvas/60 border-slate-200 dark:border-spesa-border hover:bg-slate-100/80 dark:hover:bg-spesa-card'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                              isModalLooseWeighable
+                                ? 'bg-amber-500 text-white dark:bg-amber-400 dark:text-stone-950'
+                                : 'bg-slate-200/80 text-slate-500 dark:bg-spesa-subtle dark:text-stone-400'
+                            }`}
+                          >
+                            <Scale className="w-3.5 h-3.5" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-900 dark:text-stone-100">
+                              Prodotto sfuso
+                            </div>
+                            <div className="text-[10.5px] leading-snug text-slate-500 dark:text-stone-400">
+                              {isModalLooseWeighable
+                                ? 'Si pesa al banco (€/kg o bilancia)'
+                                : 'Confezionato o al pezzo (non si pesa)'}
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className={`relative inline-flex h-5 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                            isModalLooseWeighable
+                              ? 'bg-amber-500 dark:bg-amber-400'
+                              : 'bg-slate-300 dark:bg-spesa-control'
+                          }`}
+                        >
+                          <span
+                            className={`h-4 w-4 rounded-full bg-white dark:bg-spesa-canvas shadow-xs transition-transform ${
+                              isModalLooseWeighable ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    )}
 
                     {/* Unified Supermarket Prices & Pack Matrix */}
                     {nonFood || isCustomLegacyUnit ? (
@@ -7883,7 +7999,7 @@ export function GroceryView({
                               : unit;
                         return (
                           <div className="space-y-1">
-                            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 font-medium">
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-stone-400 font-medium">
                               <span>
                                 {nonFood
                                   ? `Confronto supermercati (€/${headerUnit})`
@@ -7943,7 +8059,7 @@ export function GroceryView({
                                         ? handleNonFoodStorePriceChange(sid, e.target.value)
                                         : handleMatrixMeasureChange(sid, e.target.value)
                                     }
-                                    className={`w-full min-h-[38px] sm:min-h-[32px] px-2 py-1 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border rounded-lg font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none ${borderTone}`}
+                                    className={`w-full min-h-[38px] sm:min-h-[32px] px-2 py-1 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border rounded-lg font-mono text-slate-900 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-600 focus:outline-none ${borderTone}`}
                                   />
                                 </label>
                               ))}
@@ -7952,13 +8068,13 @@ export function GroceryView({
                         );
                       })()
                     ) : (
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/65 overflow-hidden">
-                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-slate-200/80 dark:border-slate-800 bg-white/75 dark:bg-slate-900/70">
-                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                      <div className="rounded-xl border border-slate-200 dark:border-spesa-border bg-slate-50/75 dark:bg-spesa-canvas/65 overflow-hidden">
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-slate-200/80 dark:border-spesa-border bg-white/75 dark:bg-spesa-card/70">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 dark:text-stone-100">
                             <Ticket className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                             <span>{isModalLooseWeighable ? 'Prezzi al kg' : 'Prezzi e confezioni'}</span>
                           </span>
-                          <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                          <span className="text-[10px] font-medium text-slate-500 dark:text-stone-400">
                             {isModalLooseWeighable
                               ? 'Sfuso (€/kg)'
                               : modalIsLiquid
@@ -7970,7 +8086,7 @@ export function GroceryView({
                         <div className="p-2 space-y-1">
                           {/* Column Headers */}
                           <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
-                            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-stone-500">
                               Voce
                             </span>
                             {storesMeta.map(({ sid, label, pillBg }) => {
@@ -7993,7 +8109,7 @@ export function GroceryView({
 
                           {/* Row 1: Al kg / Al L */}
                           <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
-                            <span className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200 leading-tight">
+                            <span className="text-[10.5px] font-bold text-slate-700 dark:text-stone-200 leading-tight">
                               Al {measureUnitCode}
                               <span className="block text-[9px] font-normal text-slate-400">
                                 €/{measureUnitCode}
@@ -8017,10 +8133,10 @@ export function GroceryView({
                                     }
                                   }}
                                   onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
-                                  className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
+                                  className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${
                                     isAuto
                                       ? 'border-emerald-400 dark:border-emerald-500/70 bg-emerald-50/40 dark:bg-emerald-950/30 focus:border-emerald-500'
-                                      : `border-slate-300 dark:border-slate-700 ${colHighlight}`
+                                      : `border-slate-300 dark:border-spesa-border-strong ${colHighlight}`
                                   }`}
                                 />
                               );
@@ -8031,7 +8147,7 @@ export function GroceryView({
                             <>
                               {/* Row 2: Al pezzo */}
                               <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] sm:grid-cols-[54px_repeat(3,minmax(0,1fr))] gap-1.5 items-center">
-                                <span className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200 leading-tight">
+                                <span className="text-[10.5px] font-bold text-slate-700 dark:text-stone-200 leading-tight">
                                   Pezzo
                                   <span className="block text-[9px] font-normal text-slate-400">
                                     €/pz
@@ -8054,10 +8170,10 @@ export function GroceryView({
                                         }
                                       }}
                                       onChange={(e) => handleMatrixPieceChange(sid, e.target.value)}
-                                      className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
+                                      className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${
                                         isAuto
                                           ? 'border-sky-400 dark:border-sky-500/65 bg-sky-50/40 dark:bg-sky-950/30 focus:border-sky-500'
-                                          : `border-slate-300 dark:border-slate-700 ${colHighlight}`
+                                          : `border-slate-300 dark:border-spesa-border-strong ${colHighlight}`
                                       }`}
                                     />
                                   );
@@ -8083,7 +8199,7 @@ export function GroceryView({
                                       aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${label} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
                                       value={packGramsByStore[sid]}
                                       onChange={(e) => handleMatrixGramsChange(sid, e.target.value)}
-                                      className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-slate-900 border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none ${
+                                      className={`w-full min-h-[36px] sm:min-h-[30px] px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums bg-white dark:bg-spesa-card border rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none ${
                                         isAuto
                                           ? 'border-emerald-400 dark:border-emerald-500/70 bg-emerald-50/50 dark:bg-emerald-950/35 focus:border-emerald-500'
                                           : 'border-emerald-200 dark:border-emerald-500/35 focus:border-emerald-500'
@@ -8095,7 +8211,7 @@ export function GroceryView({
                             </>
                           )}
 
-                          <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800/80 text-[10px] text-slate-500 dark:text-slate-400">
+                          <div className="pt-1 border-t border-slate-200/70 dark:border-spesa-border/80 text-[10px] text-slate-500 dark:text-stone-400">
                             {isModalLooseWeighable
                               ? 'Sfuso: basta il prezzo al kg; il peso si sceglie in lista'
                               : 'Compila 2 righe per negozio: la 3ª si calcola da sola'}
@@ -8115,21 +8231,21 @@ export function GroceryView({
                 className={`w-full flex items-center justify-between gap-2.5 min-h-[44px] px-3 py-1.5 rounded-xl border text-left transition-colors active:scale-[0.99] ${
                   inShoppingList
                     ? 'bg-emerald-50/80 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/35'
-                    : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:bg-slate-100/80 dark:hover:bg-slate-900'
+                    : 'bg-slate-50 dark:bg-spesa-canvas border-slate-200 dark:border-spesa-border hover:bg-slate-100/80 dark:hover:bg-spesa-card'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
                     className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                       inShoppingList
-                        ? 'bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-950'
-                        : 'bg-slate-200/80 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                        ? 'bg-emerald-600 text-white dark:bg-emerald-400 dark:text-stone-950'
+                        : 'bg-slate-200/80 text-slate-500 dark:bg-spesa-subtle dark:text-stone-400'
                     }`}
                   >
                     <ShoppingBasket className="w-3.5 h-3.5" />
                   </span>
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
                       Includi nella lista da comprare
                     </div>
                   </div>
@@ -8139,11 +8255,11 @@ export function GroceryView({
                   className={`relative inline-flex h-5 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors ${
                     inShoppingList
                       ? 'bg-emerald-600 dark:bg-emerald-400'
-                      : 'bg-slate-300 dark:bg-slate-700'
+                      : 'bg-slate-300 dark:bg-spesa-control'
                   }`}
                 >
                   <span
-                    className={`h-4 w-4 rounded-full bg-white dark:bg-slate-950 shadow-xs transition-transform ${
+                    className={`h-4 w-4 rounded-full bg-white dark:bg-spesa-canvas shadow-xs transition-transform ${
                       inShoppingList ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
@@ -8151,7 +8267,7 @@ export function GroceryView({
               </button>
             </div>
 
-            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/60 flex items-center justify-between gap-2 shrink-0">
               {editingId ? (
                 <button
                   type="button"
@@ -8169,18 +8285,18 @@ export function GroceryView({
               ) : (
                 <span />
               )}
-              <div className="flex items-center justify-end gap-2 flex-1">
+              <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={closeForm}
-                  className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+                  className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-4 py-2 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white rounded-xl whitespace-nowrap"
                 >
                   Annulla
                 </button>
                 <button
                   type="submit"
                   disabled={saving || photoLoading}
-                  className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-slate-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl disabled:opacity-60"
+                  className="min-h-[44px] sm:min-h-[38px] px-4 sm:px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-stone-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl whitespace-nowrap disabled:opacity-60"
                 >
                   {saving ? 'Salvataggio...' : editingId ? 'Salva modifiche' : 'Salva prodotto'}
                 </button>
@@ -8201,30 +8317,30 @@ export function GroceryView({
           mobileBreakpoint="sm"
           disabled={deleting}
           onDismiss={() => setPendingDelete(null)}
-          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-md bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 animate-sheet-slide-up"
           ariaLabel={`Eliminare ${pendingDelete.name}`}
         >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto -mt-1 sm:hidden" />
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100">
                   Eliminare {pendingDelete.name}?
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
+                <p className="text-xs text-slate-600 dark:text-stone-300">
                   Verrà rimosso dalla tua lista spesa su Firebase.
                 </p>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-spesa-border">
               <button
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl"
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-stone-300 bg-slate-100 hover:bg-slate-200 dark:bg-spesa-subtle dark:hover:bg-spesa-control rounded-xl"
               >
                 Annulla
               </button>
@@ -8251,14 +8367,14 @@ export function GroceryView({
           mobileBreakpoint="sm"
           onDismiss={() => setShowSyncModal(false)}
           ariaLabel="Sincronizzazione e notifiche Spesa"
-          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-          sheetClassName="w-full sm:max-w-lg max-h-[min(88dvh,100%)] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
+          backdropClassName="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+          sheetClassName="w-full sm:max-w-lg max-h-[min(88dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden animate-sheet-slide-up"
         >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto mt-2.5 sm:hidden shrink-0" />
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-spesa-border flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <Bell className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-stone-100 truncate">
                   Sync &amp; Notifiche Spesa
                 </h3>
               </div>
@@ -8266,9 +8382,9 @@ export function GroceryView({
                 type="button"
                 onClick={() => setShowSyncModal(false)}
                 aria-label="Chiudi Sync e Notifiche"
-                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-xl"
+                className="min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] -mr-1 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-stone-400 dark:hover:text-white rounded-xl"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5 sm:w-4 sm:h-4" />
               </button>
             </div>
 
@@ -8308,7 +8424,7 @@ export function GroceryView({
 
               {!readOnly && (
                 <div className="space-y-1.5">
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="block font-semibold text-slate-700 dark:text-stone-300">
                     Nome visibile nelle notifiche per questo telefono
                   </label>
                   <div className="flex items-center gap-2">
@@ -8318,7 +8434,7 @@ export function GroceryView({
                       value={actorDraft}
                       onChange={(e) => setActorDraft(e.target.value)}
                       placeholder="Es. Maurizio o Roberta"
-                      className="flex-1 min-h-[42px] px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                      className="flex-1 min-h-[42px] px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-sky-500"
                     />
                     <button
                       type="button"
@@ -8329,7 +8445,7 @@ export function GroceryView({
                           text: `Nome dispositivo salvato come "${actorDraft.trim() || 'Dispositivo'}".`,
                         });
                       }}
-                      className="min-h-[42px] px-3.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-semibold"
+                      className="min-h-[42px] px-3.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-stone-950 font-semibold"
                     >
                       Salva
                     </button>
@@ -8337,9 +8453,9 @@ export function GroceryView({
                 </div>
               )}
 
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2.5">
+              <div className="rounded-2xl border border-slate-200 dark:border-spesa-border bg-slate-50/70 dark:bg-spesa-canvas/60 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-slate-100">
+                  <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-stone-100">
                     <Smartphone className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                     <span>Notifiche Push su questo telefono</span>
                   </div>
@@ -8353,7 +8469,7 @@ export function GroceryView({
                             ? 'text-rose-600 dark:text-rose-400'
                             : pushEnv.permission === 'granted'
                               ? 'text-sky-600 dark:text-sky-400'
-                              : 'text-slate-500 dark:text-slate-400'
+                              : 'text-slate-500 dark:text-stone-400'
                     }`}
                   >
                     {pushSubscribedHere && pushEnv.permission === 'granted'
@@ -8422,16 +8538,16 @@ export function GroceryView({
                     </p>
                   </div>
                 ) : pushEnv.isIOS ? (
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="text-[11px] text-slate-600 dark:text-stone-400 leading-relaxed">
                     Su iPhone Safari blocca le notifiche nel browser normale: apri My Home da{' '}
                     <strong>Condividi → Aggiungi a schermata Home</strong>, apri l&apos;icona e tocca il pulsante qui sotto.
                   </p>
                 ) : pushEnv.isAndroid && pushSubscribedHere && pushEnv.permission === 'granted' ? (
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="text-[11px] text-slate-600 dark:text-stone-400 leading-relaxed">
                     Notifiche push attive anche ad app chiusa. Su alcuni Android (Samsung/Xiaomi), se non arrivano a schermo spento imposta Chrome / My Home su <strong>Info app → Batteria → Senza restrizioni</strong>.
                   </p>
                 ) : (
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="text-[11px] text-slate-600 dark:text-stone-400 leading-relaxed">
                     Ricevi un avviso immediato quando l&apos;altro telefono aggiunge, spunta o modifica qualcosa nella lista della spesa.
                   </p>
                 )}
@@ -8442,7 +8558,7 @@ export function GroceryView({
                       type="button"
                       disabled={pushBusy || readOnly}
                       onClick={() => void handleTriggerEnablePush()}
-                      className="flex-1 min-w-[190px] min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-400 dark:text-slate-950 font-semibold whitespace-nowrap disabled:opacity-50"
+                      className="flex-1 min-w-[190px] min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white dark:bg-sky-400 dark:text-stone-950 font-semibold whitespace-nowrap disabled:opacity-50"
                     >
                       <BellRing className="w-3.5 h-3.5 shrink-0" />
                       <span>
@@ -8462,7 +8578,7 @@ export function GroceryView({
                       type="button"
                       disabled={pushBusy || readOnly}
                       onClick={() => void handleTriggerTestPush()}
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-semibold whitespace-nowrap disabled:opacity-50"
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-spesa-border-strong bg-white dark:bg-spesa-card text-slate-800 dark:text-stone-200 font-semibold whitespace-nowrap disabled:opacity-50"
                     >
                       <Send className="w-3.5 h-3.5 shrink-0" />
                       <span>Test</span>
@@ -8486,20 +8602,20 @@ export function GroceryView({
 
                 {pushSubscriptions.length > 0 && (
                   <div className="pt-1 space-y-1">
-                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-stone-400">
                       Telefoni registrati ({pushSubscriptions.length})
                     </div>
                     <div className="space-y-1">
                       {pushSubscriptions.map((sub) => (
                         <div
                           key={sub.endpoint}
-                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]"
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border text-[11px]"
                         >
-                          <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                          <span className="font-semibold text-slate-800 dark:text-stone-200 truncate">
                             {sub.actorName}
                             {sub.deviceId === effectiveDeviceId ? ' (questo telefono)' : ''}
                           </span>
-                          <span className="text-slate-400 dark:text-slate-500 shrink-0 font-mono">
+                          <span className="text-slate-400 dark:text-stone-500 shrink-0 font-mono">
                             {new Date(sub.updatedAt).toLocaleDateString('it-IT')}
                           </span>
                         </div>
@@ -8510,12 +8626,12 @@ export function GroceryView({
               </div>
 
               {isHouseOwner && (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
-                  <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-slate-100">
+                <div className="rounded-2xl border border-slate-200 dark:border-spesa-border p-3.5 space-y-2">
+                  <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-stone-100">
                     <UserPlus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <span>Account abilitati solo per la Spesa</span>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] text-slate-500 dark:text-stone-400">
                     Predefiniti: mauminieri@gmail.com, dellangeloroberta@gmail.com. Puoi aggiungere altre email Google abilitate a modificare solo questa pagina:
                   </p>
                   <form onSubmit={(e) => void handleAddPartnerEmail(e)} className="flex items-center gap-2">
@@ -8524,7 +8640,7 @@ export function GroceryView({
                       value={partnerEmailInput}
                       onChange={(e) => setPartnerEmailInput(e.target.value)}
                       placeholder="email.partner@gmail.com"
-                      className="flex-1 min-h-[40px] px-3 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
+                      className="flex-1 min-h-[40px] px-3 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-spesa-canvas border border-slate-300 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 focus:outline-none focus:border-sky-500"
                     />
                     <button
                       type="submit"
@@ -8539,7 +8655,7 @@ export function GroceryView({
                       {partnerEmails.map((em) => (
                         <span
                           key={em}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-[11px] font-medium"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-spesa-subtle text-slate-800 dark:text-stone-200 text-[11px] font-medium"
                         >
                           <span>{em}</span>
                           <button
@@ -8560,7 +8676,7 @@ export function GroceryView({
 
               {(remoteEventLog.length > 0 || cloudShoppingListState?.lastEvent) && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                     Ultime modifiche ricevute
                   </div>
                   <div className="space-y-1 max-h-40 overflow-y-auto">
@@ -8572,12 +8688,12 @@ export function GroceryView({
                     ).map((evt) => (
                       <div
                         key={evt.id}
-                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 text-[11px]"
+                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-spesa-canvas/70 border border-slate-200/70 dark:border-spesa-border text-[11px]"
                       >
-                        <span className="text-slate-800 dark:text-slate-200 truncate">
+                        <span className="text-slate-800 dark:text-stone-200 truncate">
                           {formatSpesaEventSummary(evt)}
                         </span>
-                        <span className="text-slate-400 dark:text-slate-500 shrink-0 font-mono">
+                        <span className="text-slate-400 dark:text-stone-500 shrink-0 font-mono">
                           {new Date(evt.at).toLocaleTimeString('it-IT', {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -9108,11 +9224,11 @@ export function GroceryView({
                     ? `Prezzo in offerta per ${targetName}`
                     : `Peso o importo per ${targetName}`
             }
-            backdropClassName="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
-            sheetClassName="w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-3.5 animate-sheet-slide-up"
+            backdropClassName="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 animate-sheet-backdrop-in"
+            sheetClassName="w-full sm:max-w-md bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-3.5 animate-sheet-slide-up"
           >
-            <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 sm:hidden" />
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+            <div className="w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto -mt-1 sm:hidden" />
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-spesa-border">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 inline-flex items-center justify-center shrink-0">
                   {isCartUnitPriceMode || isCartPackDiscoveryMode ? (
@@ -9122,10 +9238,10 @@ export function GroceryView({
                   )}
                 </span>
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-stone-100 truncate">
                     {targetName}
                   </h3>
-                  <p className="text-[11px] font-sans tabular-nums text-slate-500 dark:text-slate-400 truncate">
+                  <p className="text-[11px] font-sans tabular-nums text-slate-500 dark:text-stone-400 truncate">
                     {isCartPackDiscoveryMode
                       ? discoveryStoreKgPrice !== null
                         ? `${SUPERMARKET_META[discoveryTargetStore].label}: ${formatPriceEur(discoveryStoreKgPrice)}${isLiq ? '/L' : '/kg'} · Prezzo 1 pz`
@@ -9155,9 +9271,9 @@ export function GroceryView({
                 disabled={weighSaving}
                 onClick={() => setWeighTarget(null)}
                 aria-label="Chiudi scheda prezzo"
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] -mr-1 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-slate-100 dark:hover:bg-spesa-subtle transition-colors disabled:opacity-50"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5 sm:w-4 sm:h-4" />
               </button>
             </div>
 
@@ -9169,7 +9285,7 @@ export function GroceryView({
                       <div className="space-y-1">
                         <label
                           htmlFor="weigh-qty-input"
-                          className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                          className="block text-[11px] font-semibold text-slate-600 dark:text-stone-300"
                         >
                           {isLiq ? 'Volume (ml o L)' : 'Peso (g o kg)'}
                         </label>
@@ -9189,10 +9305,10 @@ export function GroceryView({
                             setWeighLastEdited('qty');
                           }}
                           placeholder={isLiq ? 'es. 500 o 1' : 'es. 500 o 1'}
-                          className={`w-full min-h-[42px] px-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-colors ${
+                          className={`w-full min-h-[46px] sm:min-h-[42px] px-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-colors ${
                             weighQtyInput.trim()
-                              ? 'bg-white dark:bg-slate-900 border border-emerald-500 ring-2 ring-emerald-500/15'
-                              : 'bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15'
+                              ? 'bg-white dark:bg-spesa-card border border-emerald-500 ring-2 ring-emerald-500/15'
+                              : 'bg-slate-50 dark:bg-spesa-subtle/70 border border-slate-200 dark:border-spesa-border-strong focus:bg-white dark:focus:bg-spesa-card focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15'
                           }`}
                         />
                       </div>
@@ -9200,7 +9316,7 @@ export function GroceryView({
                       <div className="space-y-1">
                         <label
                           htmlFor="weigh-count-input"
-                          className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                          className="block text-[11px] font-semibold text-slate-600 dark:text-stone-300"
                         >
                           Quantità (pz)
                         </label>
@@ -9220,15 +9336,15 @@ export function GroceryView({
                             setWeighLastEdited('qty');
                           }}
                           placeholder="es. 4"
-                          className={`w-full min-h-[42px] px-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-colors ${
+                          className={`w-full min-h-[46px] sm:min-h-[42px] px-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-colors ${
                             weighCountInput.trim()
-                              ? 'bg-white dark:bg-slate-900 border border-emerald-500 ring-2 ring-emerald-500/15'
-                              : 'bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15'
+                              ? 'bg-white dark:bg-spesa-card border border-emerald-500 ring-2 ring-emerald-500/15'
+                              : 'bg-slate-50 dark:bg-spesa-subtle/70 border border-slate-200 dark:border-spesa-border-strong focus:bg-white dark:focus:bg-spesa-card focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15'
                           }`}
                         />
                       </div>
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="text-[11px] text-slate-500 dark:text-stone-400">
                       Inserisci {isLiq ? 'i ml/litri' : 'i grammi/kg'} oppure quanti pezzi vuoi (es. 4 pezzi).
                     </p>
                   </div>
@@ -9236,7 +9352,7 @@ export function GroceryView({
                   <div className="space-y-1">
                     <label
                       htmlFor="weigh-count-input"
-                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-stone-300"
                     >
                       Quantità (pz)
                     </label>
@@ -9252,7 +9368,7 @@ export function GroceryView({
                         setWeighLastEdited('qty');
                       }}
                       placeholder="es. 4"
-                      className="w-full min-h-[42px] px-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500"
+                      className="w-full min-h-[46px] sm:min-h-[42px] px-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold bg-slate-50 dark:bg-spesa-subtle/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-emerald-500"
                     />
                   </div>
                 )
@@ -9262,7 +9378,7 @@ export function GroceryView({
                   <div className="space-y-1">
                     <label
                       htmlFor="weigh-qty-input"
-                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-stone-300"
                     >
                       {isWeightInputMode ? (isLiq ? 'Volume (ml o L)' : 'Peso (g o kg)') : 'Quantità (pz)'}
                     </label>
@@ -9291,10 +9407,10 @@ export function GroceryView({
                       placeholder={
                         isWeightInputMode ? (isLiq ? 'ml / L (es. 500 o 1)' : 'g / kg (es. 500 o 1)') : '1'
                       }
-                      className={`w-full min-h-[42px] px-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-colors ${
+                      className={`w-full min-h-[46px] sm:min-h-[42px] px-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-colors ${
                         weighQtyInput.trim() && weighLastEdited === 'qty'
-                          ? 'bg-white dark:bg-slate-900 border border-emerald-500 ring-2 ring-emerald-500/15'
-                          : 'bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500'
+                          ? 'bg-white dark:bg-spesa-card border border-emerald-500 ring-2 ring-emerald-500/15'
+                          : 'bg-slate-50 dark:bg-spesa-subtle/70 border border-slate-200 dark:border-spesa-border-strong focus:bg-white dark:focus:bg-spesa-card focus:border-emerald-500'
                       }`}
                     />
                   </div>
@@ -9302,14 +9418,14 @@ export function GroceryView({
                   <div className="space-y-1">
                     <label
                       htmlFor="weigh-price-input"
-                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-stone-300"
                     >
                       {isCartPackDiscoveryMode || isCartUnitPriceMode
                         ? 'Prezzo 1 pz (€)'
                         : 'Prezzo (€)'}
                     </label>
                     <div className="relative">
-                      <Euro className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Euro className="w-3.5 h-3.5 text-slate-400 dark:text-stone-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         ref={weighPriceInputRef}
                         id="weigh-price-input"
@@ -9360,10 +9476,10 @@ export function GroceryView({
                           }
                         }}
                         placeholder="0.00"
-                        className={`w-full min-h-[42px] pl-8 pr-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-colors ${
+                        className={`w-full min-h-[46px] sm:min-h-[42px] pl-8 pr-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-colors ${
                           weighPriceInput.trim() && weighLastEdited === 'price'
-                            ? 'bg-white dark:bg-slate-900 border border-emerald-500 ring-2 ring-emerald-500/15'
-                            : 'bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500'
+                            ? 'bg-white dark:bg-spesa-card border border-emerald-500 ring-2 ring-emerald-500/15'
+                            : 'bg-slate-50 dark:bg-spesa-subtle/70 border border-slate-200 dark:border-spesa-border-strong focus:bg-white dark:focus:bg-spesa-card focus:border-emerald-500'
                         }`}
                       />
                     </div>
@@ -9373,7 +9489,7 @@ export function GroceryView({
                       isLiq &&
                       estWeightFromPrice !== null &&
                       estWeightFromPrice > 0 && (
-                        <div className="text-[11px] font-sans tabular-nums font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                        <div className="text-[11px] font-sans tabular-nums font-medium text-slate-500 dark:text-stone-400 px-0.5">
                           ≈{' '}
                           {estWeightFromPrice >= 1000
                             ? `${(estWeightFromPrice / 1000).toFixed(2)} L`
@@ -9394,7 +9510,7 @@ export function GroceryView({
                     className={`w-full rounded-2xl border px-3 py-2.5 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] select-none ${
                       weighSaveToArticle
                         ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/90 dark:border-emerald-500/40 shadow-xs'
-                        : 'bg-slate-50/90 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
+                        : 'bg-slate-50/90 dark:bg-spesa-subtle/60 border-slate-200 dark:border-spesa-border-strong/80 hover:border-slate-300 dark:hover:border-spesa-border-focus'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -9403,7 +9519,7 @@ export function GroceryView({
                         className={`w-[20px] h-[20px] rounded-[7px] inline-flex items-center justify-center border transition-all shrink-0 ${
                           weighSaveToArticle
                             ? 'bg-emerald-600 dark:bg-emerald-500 border-emerald-600 dark:border-emerald-400 text-white shadow-sm shadow-emerald-600/25'
-                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-transparent'
+                            : 'bg-white dark:bg-spesa-card border-slate-300 dark:border-spesa-border-focus text-transparent'
                         }`}
                       >
                         <Check className="w-3 h-3 stroke-[3]" />
@@ -9413,7 +9529,7 @@ export function GroceryView({
                           className={`text-[12px] font-semibold leading-tight truncate ${
                             weighSaveToArticle
                               ? 'text-emerald-950 dark:text-emerald-100'
-                              : 'text-slate-700 dark:text-slate-200'
+                              : 'text-slate-700 dark:text-stone-200'
                           }`}
                         >
                           Salva su {SUPERMARKET_META[discoveryTargetStore].label}
@@ -9423,7 +9539,7 @@ export function GroceryView({
                           className={`text-[10.5px] leading-tight mt-0.5 truncate ${
                             weighSaveToArticle
                               ? 'text-emerald-700 dark:text-emerald-300/90'
-                              : 'text-slate-500 dark:text-slate-400'
+                              : 'text-slate-500 dark:text-stone-400'
                           }`}
                         >
                           {weighSaveToArticle
@@ -9439,7 +9555,7 @@ export function GroceryView({
                         className={`px-2 py-1 rounded-lg text-[11px] font-sans tabular-nums font-bold shrink-0 ${
                           weighSaveToArticle
                             ? 'bg-white/80 dark:bg-emerald-900/45 text-emerald-950 dark:text-emerald-100 border border-emerald-200/80 dark:border-emerald-500/30'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700'
+                            : 'bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-200 border border-slate-200/80 dark:border-spesa-border-strong'
                         }`}
                       >
                         Tot. {formatPriceEur(cartPreviewLineTotal)}
@@ -9463,12 +9579,12 @@ export function GroceryView({
                 <div className="space-y-1">
                   <label
                     htmlFor="weigh-price-input"
-                    className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                    className="block text-[11px] font-semibold text-slate-600 dark:text-stone-300"
                   >
                     Prezzo pagato (€)
                   </label>
                   <div className="relative">
-                    <Euro className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Euro className="w-4 h-4 text-slate-400 dark:text-stone-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       ref={weighPriceInputRef}
                       id="weigh-price-input"
@@ -9487,19 +9603,19 @@ export function GroceryView({
                         setWeighLastEdited('price');
                       }}
                       placeholder="0.00"
-                      className="w-full min-h-[42px] pl-9 pr-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500"
+                      className="w-full min-h-[46px] sm:min-h-[42px] pl-9 pr-3 py-2 text-base sm:text-sm font-sans tabular-nums font-bold bg-slate-50 dark:bg-spesa-subtle/70 border border-slate-200 dark:border-spesa-border-strong rounded-xl text-slate-900 dark:text-stone-100 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:bg-white dark:focus:bg-spesa-card focus:border-emerald-500"
                     />
                   </div>
                 </div>
               )}
 
-              <div className="flex items-center gap-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2.5 pt-2.5 border-t border-slate-100 dark:border-spesa-border">
                 {hasCustomization && (
                   <button
                     type="button"
                     disabled={weighSaving}
                     onClick={handleResetWeigh}
-                    className="flex-1 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 transition-colors disabled:opacity-50"
+                    className="flex-1 min-h-[46px] sm:min-h-[40px] px-3.5 py-2 rounded-xl text-sm sm:text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 transition-colors disabled:opacity-50"
                   >
                     Ripristina
                   </button>
@@ -9507,7 +9623,7 @@ export function GroceryView({
                 <button
                   type="submit"
                   disabled={weighSaving}
-                  className="flex-1 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 transition-colors disabled:opacity-60"
+                  className="flex-1 min-h-[46px] sm:min-h-[40px] px-4 py-2 rounded-xl text-sm sm:text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:text-stone-950 dark:hover:bg-emerald-400 transition-colors disabled:opacity-60"
                 >
                   {weighSaving ? 'Salvataggio...' : 'Applica'}
                 </button>

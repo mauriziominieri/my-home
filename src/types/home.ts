@@ -432,6 +432,7 @@ export interface GroceryProduct {
   priceConad: number | null;
   inShoppingList: boolean;
   nonFood?: boolean;
+  loose?: boolean;
   buyPlace?: string;
   pricePlace?: number | null;
   placePrices?: GroceryPlacePrice[];
