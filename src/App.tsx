@@ -16,6 +16,7 @@ import {
   Briefcase,
   Car,
   CheckCircle2,
+  ChevronDown,
   Clock,
   CloudUpload,
   Database,
@@ -25,6 +26,7 @@ import {
   FolderOpen,
   Home,
   LayoutDashboard,
+  LayoutGrid,
   Loader2,
   LogOut,
   MessageCircle,
@@ -833,20 +835,25 @@ function isFirestorePermissionDenied(err: unknown): boolean {
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'home', label: 'Pagina Base', icon: Home },
+  { id: 'spesa', label: 'Spesa', icon: ShoppingCart },
+  { id: 'promemoria', label: 'Promemoria', icon: BellRing },
   { id: 'panoramica', label: 'Panoramica', icon: LayoutDashboard },
   { id: 'consumi', label: 'Consumi Annuali', icon: Database },
   { id: 'domotica', label: 'Clima & Domotica', icon: Thermometer },
   { id: 'bollette', label: 'Bollette', icon: Receipt },
-  { id: 'ricerche', label: 'Prodotti', icon: ShoppingBag },
   { id: 'documenti', label: 'Documenti', icon: FolderOpen },
-  { id: 'macchina', label: 'Macchina', icon: Car },
-  { id: 'promemoria', label: 'Promemoria', icon: BellRing },
-  { id: 'vinted', label: 'Vinted', icon: Tag },
   { id: 'lavoro', label: 'Lavoro', icon: Briefcase },
-  { id: 'spesa', label: 'Spesa', icon: ShoppingCart },
+  { id: 'macchina', label: 'Macchina', icon: Car },
+  { id: 'ricerche', label: 'Prodotti', icon: ShoppingBag },
+  { id: 'vinted', label: 'Vinted', icon: Tag },
   { id: 'info', label: 'Info Utili', icon: BookOpen },
   { id: 'impostazioni', label: 'Impostazioni', icon: Settings },
 ];
+
+const SIDEBAR_DAILY_ITEMS = NAV_ITEMS.slice(0, 3);
+const SIDEBAR_HOME_ITEMS = NAV_ITEMS.slice(3, 7);
+const SIDEBAR_MORE_ITEMS = NAV_ITEMS.slice(7, 12);
+const SIDEBAR_MORE_IDS = new Set<NavSection>(SIDEBAR_MORE_ITEMS.map((item) => item.id));
 
 const VALID_NAV_SECTIONS = new Set<NavSection>(NAV_ITEMS.map((item) => item.id));
 const ACTIVE_NAV_STORAGE_KEY = 'myhome_active_nav';
@@ -1456,15 +1463,32 @@ export default function App() {
     [simulatedOps]
   );
 
+  const [sidebarMoreOpen, setSidebarMoreOpen] = useState<boolean>(() =>
+    SIDEBAR_MORE_IDS.has(activeNav)
+  );
+  const [settingsFocusRequest, setSettingsFocusRequest] = useState<{
+    section: 'start_page';
+    nonce: number;
+  } | null>(null);
+
   const navigateToSection = useCallback((section: NavSection) => {
     setActiveNav(section);
+    if (section !== 'impostazioni') {
+      setSettingsFocusRequest(null);
+    }
+    if (SIDEBAR_MORE_IDS.has(section)) {
+      setSidebarMoreOpen(true);
+    }
     try {
       window.localStorage.setItem(ACTIVE_NAV_STORAGE_KEY, section);
     } catch {
       // ignore storage errors
     }
-    if (typeof window !== 'undefined' && window.location.hash !== `#${section}`) {
-      window.location.hash = `#${section}`;
+    if (typeof window !== 'undefined') {
+      if (window.location.hash !== `#${section}`) {
+        window.location.hash = `#${section}`;
+      }
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     }
   }, []);
 
@@ -9811,8 +9835,8 @@ export default function App() {
   return (
     <div
       className={`min-h-screen flex bg-[var(--surface-canvas)] text-slate-900 dark:text-slate-100 transition-colors duration-150 ${
-        activeNav === 'spesa' || activeNav === 'promemoria' || activeNav === 'documenti'
-          ? 'max-md:h-dvh max-md:overflow-hidden'
+        activeNav === 'spesa' || activeNav === 'documenti'
+          ? 'max-md:min-h-0 max-md:h-dvh max-md:overflow-hidden'
           : ''
       }`}
     >
@@ -9841,58 +9865,167 @@ export default function App() {
           </button>
         </div>
 
-        <nav className="flex-1 p-2 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeNav === item.id;
-            const badgeCount = item.id === 'promemoria' ? dueRemindersToday.length : 0;
-            const showWaAlert = item.id === 'promemoria' && hasWhatsappBotAlert;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                title={item.label}
-                onClick={() => navigateToSection(item.id)}
-                className={`w-full flex items-center gap-3 px-2.5 py-2.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap overflow-hidden ${
-                  active
-                    ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950 shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
-                }`}
-              >
-                <span className="relative shrink-0">
-                  <Icon className="w-4 h-4" />
-                  {(badgeCount > 0 || showWaAlert) && !sidebarPinned && (
+        <nav className="flex-1 p-2 space-y-0.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {[SIDEBAR_DAILY_ITEMS, SIDEBAR_HOME_ITEMS].map((group, groupIdx) => (
+            <div
+              key={`desktop-nav-grp-${groupIdx}`}
+              className={
+                groupIdx > 0
+                  ? 'pt-1.5 mt-1.5 border-t border-stone-200/80 dark:border-white/[0.08] space-y-0.5'
+                  : 'space-y-0.5'
+              }
+            >
+              {group.map((item) => {
+                const Icon = item.icon;
+                const active = activeNav === item.id;
+                const badgeCount = item.id === 'promemoria' ? dueRemindersToday.length : 0;
+                const showWaAlert = item.id === 'promemoria' && hasWhatsappBotAlert;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.label}
+                    onClick={() => navigateToSection(item.id)}
+                    className={`w-full flex items-center gap-3 px-2.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap overflow-hidden ${
+                      active
+                        ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950 shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    <span className="relative shrink-0">
+                      <Icon className="w-4 h-4" />
+                      {(badgeCount > 0 || showWaAlert) && !sidebarPinned && (
+                        <span
+                          className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ring-2 ring-white dark:ring-slate-900 group-hover:hidden ${
+                            showWaAlert ? 'bg-rose-500' : 'bg-amber-500'
+                          }`}
+                        />
+                      )}
+                    </span>
                     <span
-                      className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ring-2 ring-white dark:ring-slate-900 group-hover:hidden ${
-                        showWaAlert ? 'bg-rose-500' : 'bg-amber-500'
-                      }`}
-                    />
-                  )}
-                </span>
-                <span
-                  className={`min-w-0 flex-1 flex items-center justify-between gap-2 truncate transition-opacity duration-150 ${
-                    sidebarPinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                  }`}
-                >
-                  <span className="truncate">{item.label}</span>
-                  {(badgeCount > 0 || showWaAlert) && (
-                    <span
-                      className={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded-full tabular-nums ${
-                        active
-                          ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950'
-                          : showWaAlert
-                            ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      className={`min-w-0 flex-1 flex items-center justify-between gap-2 truncate transition-opacity duration-150 ${
+                        sidebarPinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                       }`}
                     >
-                      {showWaAlert && badgeCount === 0 ? 'WA!' : badgeCount}
+                      <span className="truncate">{item.label}</span>
+                      {(badgeCount > 0 || showWaAlert) && (
+                        <span
+                          className={`text-[10px] font-mono font-semibold tabular-nums ${
+                            active
+                              ? 'text-white/90 dark:text-slate-950/90'
+                              : showWaAlert
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {showWaAlert && badgeCount === 0 ? 'WA!' : badgeCount}
+                        </span>
+                      )}
                     </span>
-                  )}
-                </span>
-              </button>
-            );
-          })}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+
+          <div className="pt-1.5 mt-1.5 border-t border-stone-200/80 dark:border-white/[0.08] space-y-0.5">
+            <button
+              type="button"
+              title="Altre sezioni"
+              aria-expanded={sidebarMoreOpen}
+              onClick={() => setSidebarMoreOpen((prev) => !prev)}
+              className={`w-full flex items-center gap-3 px-2.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap overflow-hidden ${
+                SIDEBAR_MORE_IDS.has(activeNav) && !sidebarMoreOpen
+                  ? 'bg-brand-500/12 text-brand-700 dark:bg-brand-400/15 dark:text-brand-300'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+              }`}
+            >
+              <LayoutGrid className="w-4 h-4 shrink-0" />
+              <span
+                className={`min-w-0 flex-1 flex items-center justify-between gap-2 truncate transition-opacity duration-150 ${
+                  sidebarPinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                }`}
+              >
+                <span className="truncate">Altre sezioni ({SIDEBAR_MORE_ITEMS.length})</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                    sidebarMoreOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </span>
+            </button>
+
+            {sidebarMoreOpen && (
+              <div className="space-y-0.5 pt-0.5">
+                {SIDEBAR_MORE_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeNav === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={item.label}
+                      onClick={() => navigateToSection(item.id)}
+                      className={`w-full flex items-center gap-3 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap overflow-hidden ${
+                        active
+                          ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950 shadow-xs'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span
+                        className={`min-w-0 flex-1 text-left truncate transition-opacity duration-150 ${
+                          sidebarPinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </nav>
+
+        <div className="px-2 py-2 border-t border-stone-200/80 dark:border-white/[0.08]">
+          <div
+            className={`grid gap-1.5 ${
+              sidebarPinned ? 'grid-cols-2' : 'grid-cols-1 group-hover:grid-cols-2'
+            }`}
+          >
+            <button
+              type="button"
+              title="Info Utili"
+              onClick={() => navigateToSection('info')}
+              className={`${
+                sidebarPinned ? 'flex' : 'hidden group-hover:flex'
+              } items-center justify-center gap-1.5 px-2 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                activeNav === 'info'
+                  ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Info</span>
+            </button>
+            <button
+              type="button"
+              title="Impostazioni"
+              onClick={() => navigateToSection('impostazioni')}
+              className={`flex items-center justify-center gap-1.5 px-2 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                activeNav === 'impostazioni'
+                  ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+              }`}
+            >
+              <Settings className="w-4 h-4 shrink-0" />
+              <span className={sidebarPinned ? 'inline' : 'hidden group-hover:inline'}>
+                Impostazioni
+              </span>
+            </button>
+          </div>
+        </div>
 
         <div className="p-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
           {user ? (
@@ -9964,46 +10097,139 @@ export default function App() {
               </button>
             </div>
             <nav className="flex-1 p-3 pb-2 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeNav === item.id;
-                const badgeCount = item.id === 'promemoria' ? dueRemindersToday.length : 0;
-                const showWaAlert = item.id === 'promemoria' && hasWhatsappBotAlert;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      navigateToSection(item.id);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2.5 text-sm font-medium rounded-xl ${
-                      active
-                        ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
-                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {(badgeCount > 0 || showWaAlert) && (
-                      <span
-                        className={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded-full tabular-nums ${
+              {[SIDEBAR_DAILY_ITEMS, SIDEBAR_HOME_ITEMS].map((group, groupIdx) => (
+                <div
+                  key={`mobile-nav-grp-${groupIdx}`}
+                  className={
+                    groupIdx > 0
+                      ? 'pt-2 mt-2 border-t border-stone-200/70 dark:border-white/[0.08] space-y-1'
+                      : 'space-y-1'
+                  }
+                >
+                  {group.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeNav === item.id;
+                    const badgeCount = item.id === 'promemoria' ? dueRemindersToday.length : 0;
+                    const showWaAlert = item.id === 'promemoria' && hasWhatsappBotAlert;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          navigateToSection(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`w-full min-h-[42px] flex items-center justify-between gap-2.5 px-3 py-2 text-sm font-medium rounded-xl whitespace-nowrap ${
                           active
-                            ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950'
-                            : showWaAlert
-                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                              : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
+                            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
                         }`}
                       >
-                        {showWaAlert && badgeCount === 0 ? 'WA!' : badgeCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {(badgeCount > 0 || showWaAlert) && (
+                          <span
+                            className={`text-[11px] font-mono font-semibold tabular-nums ${
+                              active
+                                ? 'text-white/90 dark:text-slate-950/90'
+                                : showWaAlert
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {showWaAlert && badgeCount === 0 ? 'WA!' : badgeCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+
+              <div className="pt-2 mt-2 border-t border-stone-200/70 dark:border-white/[0.08] space-y-1">
+                <button
+                  type="button"
+                  aria-expanded={sidebarMoreOpen}
+                  onClick={() => setSidebarMoreOpen((prev) => !prev)}
+                  className={`w-full min-h-[42px] flex items-center justify-between gap-2.5 px-3 py-2 text-sm font-medium rounded-xl whitespace-nowrap ${
+                    SIDEBAR_MORE_IDS.has(activeNav) && !sidebarMoreOpen
+                      ? 'bg-brand-500/12 text-brand-700 dark:bg-brand-400/15 dark:text-brand-300'
+                      : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <LayoutGrid className="w-4 h-4 shrink-0" />
+                    <span className="truncate">Altre sezioni ({SIDEBAR_MORE_ITEMS.length})</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                      sidebarMoreOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {sidebarMoreOpen && (
+                  <div className="space-y-1 pl-2">
+                    {SIDEBAR_MORE_ITEMS.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeNav === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            navigateToSection(item.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`w-full min-h-[40px] flex items-center gap-2.5 px-3 py-2 text-[13.5px] font-medium rounded-xl whitespace-nowrap ${
+                            active
+                              ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
+                              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </nav>
+            <div className="px-3 py-2 border-t border-stone-200/70 dark:border-white/[0.08] grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigateToSection('info');
+                  setMobileMenuOpen(false);
+                }}
+                className={`min-h-[40px] flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                  activeNav === 'info'
+                    ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
+                    : 'border-stone-200/80 dark:border-white/[0.08] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>Info Utili</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigateToSection('impostazioni');
+                  setMobileMenuOpen(false);
+                }}
+                className={`min-h-[40px] flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap ${
+                  activeNav === 'impostazioni'
+                    ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
+                    : 'border-stone-200/80 dark:border-white/[0.08] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Settings className="w-3.5 h-3.5 shrink-0" />
+                <span>Impostazioni</span>
+              </button>
+            </div>
             <div className="border-t border-slate-200 dark:border-slate-800 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <PWAInstallButton variant="drawer" containerClassName="px-3 pt-2.5 pb-1" />
               <div className="px-3 pt-2 pb-0.5">
@@ -10054,7 +10280,7 @@ export default function App() {
         className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ${
           sidebarPinned ? 'md:pl-60' : 'md:pl-14'
         } ${
-          activeNav === 'spesa' || activeNav === 'promemoria' || activeNav === 'documenti'
+          activeNav === 'spesa' || activeNav === 'documenti'
             ? 'max-md:min-h-0 max-md:overflow-hidden'
             : ''
         }`}
@@ -10621,7 +10847,7 @@ export default function App() {
 
         <main
           className={`flex-1 min-w-0 overflow-x-hidden max-w-[1800px] w-full mx-auto ${
-            activeNav === 'spesa' || activeNav === 'promemoria' || activeNav === 'documenti'
+            activeNav === 'spesa' || activeNav === 'documenti'
               ? 'max-md:min-h-0 max-md:overflow-y-auto max-md:overscroll-contain'
               : ''
           } ${
@@ -10631,6 +10857,10 @@ export default function App() {
           {activeNav === 'home' && (
             <HomeBaseView
               onNavigate={navigateToSection}
+              onOpenStartPageSettings={() => {
+                setSettingsFocusRequest({ section: 'start_page', nonce: Date.now() });
+                navigateToSection('impostazioni');
+              }}
               groceryToBuyCount={
                 (cloudShoppingListState?.ids?.length || 0) +
                 (cloudShoppingListState?.quickItems?.length || 0)
@@ -10937,6 +11167,7 @@ export default function App() {
                 vintedSales: vintedSales.length,
                 workPayslips: workPayslips.length,
               }}
+              focusRequest={settingsFocusRequest}
             />
           )}
         </main>

@@ -15,14 +15,34 @@ import {
   Thermometer,
 } from 'lucide-react';
 import { NavSection } from '../types/home';
+import { DefaultStartSection } from '../utils/appSettings';
 import { triggerHaptic } from '../utils/haptics';
 
 interface HomeBaseViewProps {
   onNavigate: (section: NavSection) => void;
+  onOpenStartPageSettings?: () => void;
   groceryToBuyCount: number;
   dueRemindersCount: number;
-  startSection: string;
+  startSection: DefaultStartSection | string;
 }
+
+const START_SECTION_LABELS: Record<string, string> = {
+  home: 'Pagina Base',
+  spesa: 'Spesa',
+  remember_last: 'Ultima pagina',
+  panoramica: 'Panoramica',
+  consumi: 'Consumi Annuali',
+  domotica: 'Clima & Domotica',
+  bollette: 'Bollette',
+  ricerche: 'Prodotti',
+  documenti: 'Documenti',
+  macchina: 'Macchina',
+  promemoria: 'Promemoria',
+  vinted: 'Vinted',
+  lavoro: 'Lavoro',
+  info: 'Info Utili',
+  impostazioni: 'Impostazioni',
+};
 
 interface LauncherTile {
   id: NavSection;
@@ -32,20 +52,13 @@ interface LauncherTile {
   iconBoxClass: string;
 }
 
-const OTHER_SECTIONS: LauncherTile[] = [
+const OTHER_SECTIONS: LauncherTile[] = ([
   {
-    id: 'panoramica',
-    label: 'Panoramica',
-    description: 'Riepilogo casa',
-    icon: LayoutDashboard,
-    iconBoxClass: 'bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300',
-  },
-  {
-    id: 'consumi',
-    label: 'Consumi Annuali',
-    description: 'Letture F1, F2, F3',
-    icon: Database,
-    iconBoxClass: 'bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300',
+    id: 'bollette',
+    label: 'Bollette',
+    description: 'Luce, acqua, TARI e GSE',
+    icon: Receipt,
+    iconBoxClass: 'bg-violet-500/12 text-violet-600 dark:bg-violet-400/15 dark:text-violet-300',
   },
   {
     id: 'domotica',
@@ -55,11 +68,11 @@ const OTHER_SECTIONS: LauncherTile[] = [
     iconBoxClass: 'bg-cyan-500/12 text-cyan-600 dark:bg-cyan-400/15 dark:text-cyan-300',
   },
   {
-    id: 'bollette',
-    label: 'Bollette',
-    description: 'Luce, acqua, TARI e GSE',
-    icon: Receipt,
-    iconBoxClass: 'bg-violet-500/12 text-violet-600 dark:bg-violet-400/15 dark:text-violet-300',
+    id: 'consumi',
+    label: 'Consumi Annuali',
+    description: 'Letture F1, F2, F3',
+    icon: Database,
+    iconBoxClass: 'bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300',
   },
   {
     id: 'documenti',
@@ -69,32 +82,11 @@ const OTHER_SECTIONS: LauncherTile[] = [
     iconBoxClass: 'bg-teal-500/12 text-teal-600 dark:bg-teal-400/15 dark:text-teal-300',
   },
   {
-    id: 'ricerche',
-    label: 'Prodotti',
-    description: 'Ricerche e prezzi',
-    icon: ShoppingBag,
-    iconBoxClass: 'bg-fuchsia-500/12 text-fuchsia-600 dark:bg-fuchsia-400/15 dark:text-fuchsia-300',
-  },
-  {
-    id: 'macchina',
-    label: 'Macchina',
-    description: 'Spese, RCA e tagliandi',
-    icon: Car,
-    iconBoxClass: 'bg-blue-500/12 text-blue-600 dark:bg-blue-400/15 dark:text-blue-300',
-  },
-  {
-    id: 'lavoro',
-    label: 'Lavoro',
-    description: 'Buste paga e carriera',
-    icon: Briefcase,
-    iconBoxClass: 'bg-orange-500/12 text-orange-600 dark:bg-orange-400/15 dark:text-orange-300',
-  },
-  {
-    id: 'vinted',
-    label: 'Vinted',
-    description: 'Vendite e spedizioni',
-    icon: Tag,
-    iconBoxClass: 'bg-pink-500/12 text-pink-600 dark:bg-pink-400/15 dark:text-pink-300',
+    id: 'impostazioni',
+    label: 'Impostazioni',
+    description: 'Sfondo e avvio app',
+    icon: Settings,
+    iconBoxClass: 'bg-slate-500/12 text-slate-700 dark:bg-slate-400/15 dark:text-slate-300',
   },
   {
     id: 'info',
@@ -104,16 +96,47 @@ const OTHER_SECTIONS: LauncherTile[] = [
     iconBoxClass: 'bg-stone-500/12 text-stone-700 dark:bg-stone-400/15 dark:text-stone-300',
   },
   {
-    id: 'impostazioni',
-    label: 'Impostazioni',
-    description: 'Sfondo e avvio app',
-    icon: Settings,
-    iconBoxClass: 'bg-slate-500/12 text-slate-700 dark:bg-slate-400/15 dark:text-slate-300',
+    id: 'lavoro',
+    label: 'Lavoro',
+    description: 'Buste paga e carriera',
+    icon: Briefcase,
+    iconBoxClass: 'bg-orange-500/12 text-orange-600 dark:bg-orange-400/15 dark:text-orange-300',
   },
-];
+  {
+    id: 'macchina',
+    label: 'Macchina',
+    description: 'Spese, RCA e tagliandi',
+    icon: Car,
+    iconBoxClass: 'bg-blue-500/12 text-blue-600 dark:bg-blue-400/15 dark:text-blue-300',
+  },
+  {
+    id: 'panoramica',
+    label: 'Panoramica',
+    description: 'Riepilogo casa',
+    icon: LayoutDashboard,
+    iconBoxClass: 'bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300',
+  },
+  {
+    id: 'ricerche',
+    label: 'Prodotti',
+    description: 'Ricerche e prezzi',
+    icon: ShoppingBag,
+    iconBoxClass: 'bg-fuchsia-500/12 text-fuchsia-600 dark:bg-fuchsia-400/15 dark:text-fuchsia-300',
+  },
+  {
+    id: 'vinted',
+    label: 'Vinted',
+    description: 'Vendite e spedizioni',
+    icon: Tag,
+    iconBoxClass: 'bg-pink-500/12 text-pink-600 dark:bg-pink-400/15 dark:text-pink-300',
+  },
+] satisfies LauncherTile[]).sort((a, b) =>
+  a.label.localeCompare(b.label, 'it', { sensitivity: 'base' })
+);
 
 export function HomeBaseView({
   onNavigate,
+  onOpenStartPageSettings,
   groceryToBuyCount,
   dueRemindersCount,
   startSection,
@@ -133,33 +156,39 @@ export function HomeBaseView({
       ? `${dueRemindersCount} in scadenza oggi`
       : 'Scadenze e avvisi casa';
 
-  const startSectionLabel =
-    startSection === 'spesa'
-      ? 'Spesa'
-      : startSection === 'home'
-        ? 'Pagina Base'
-        : 'Personalizzato';
+  const startSectionLabel = START_SECTION_LABELS[startSection] || 'Pagina Base';
 
   return (
     <div className="max-w-5xl mx-auto space-y-5 sm:space-y-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-4">
-      <div className="flex items-end justify-between gap-3 pt-0.5">
+      <div className="flex items-center justify-between gap-3 pt-0.5">
         <div className="min-w-0">
           <h1 className="text-[22px] sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-stone-100 [text-wrap:balance]">
             Scegli dove andare
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-stone-400 mt-0.5">
-            Accesso diretto alle sezioni di my-home.
-          </p>
         </div>
 
         <button
           type="button"
-          onClick={() => goTo('impostazioni')}
-          className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl border border-stone-200/90 dark:border-white/[0.1] bg-white/90 hover:bg-white dark:bg-white/[0.05] dark:hover:bg-white/[0.09] text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]"
+          title="Scegli la pagina da aprire all'avvio su questo dispositivo"
+          onClick={() => {
+            if (onOpenStartPageSettings) {
+              triggerHaptic('selection');
+              onOpenStartPageSettings();
+            } else {
+              goTo('impostazioni');
+            }
+          }}
+          className="min-h-[44px] px-3 py-1.5 rounded-xl border border-stone-200/90 dark:border-white/[0.1] bg-white/90 hover:bg-white dark:bg-white/[0.05] dark:hover:bg-white/[0.09] text-left inline-flex items-center gap-2 transition-colors shrink-0 active:scale-[0.98]"
         >
           <Settings className="w-4 h-4 shrink-0 text-brand-600 dark:text-brand-400" />
-          <span className="hidden sm:inline">Avvio: {startSectionLabel}</span>
-          <span className="sm:hidden">Avvio</span>
+          <span className="flex flex-col leading-tight min-w-0">
+            <span className="text-[10px] font-medium text-slate-500 dark:text-stone-400 whitespace-nowrap">
+              All&apos;avvio apre
+            </span>
+            <span className="text-xs font-bold text-slate-800 dark:text-stone-100 truncate max-w-[125px] sm:max-w-[180px]">
+              {startSectionLabel}
+            </span>
+          </span>
         </button>
       </div>
 

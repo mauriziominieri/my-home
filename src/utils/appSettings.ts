@@ -17,7 +17,7 @@ export interface BgColorPreset {
 }
 
 export const DARK_BG_PRESETS: readonly BgColorPreset[] = [
-  { id: 'spesa', label: 'Spesa', hint: 'Predefinito', hex: DEFAULT_DARK_BG_COLOR },
+  { id: 'spesa', label: 'Carbone', hint: 'Grigio caldo', hex: DEFAULT_DARK_BG_COLOR },
   { id: 'notte', label: 'Notte', hint: 'Blu notte', hex: '#020617' },
   { id: 'antracite', label: 'Antracite', hint: 'Neutro', hex: '#18181b' },
   { id: 'grafite', label: 'Grafite', hint: 'Ardesia', hex: '#0f172a' },
@@ -25,7 +25,7 @@ export const DARK_BG_PRESETS: readonly BgColorPreset[] = [
 ];
 
 export const LIGHT_BG_PRESETS: readonly BgColorPreset[] = [
-  { id: 'spesa_chiaro', label: 'Spesa', hint: 'Predefinito', hex: DEFAULT_LIGHT_BG_COLOR },
+  { id: 'spesa_chiaro', label: 'Pietra', hint: 'Grigio tenue', hex: DEFAULT_LIGHT_BG_COLOR },
   { id: 'neve', label: 'Neve', hint: 'Chiaro', hex: '#f8fafc' },
   { id: 'puro', label: 'Bianco', hint: 'Nitido', hex: '#ffffff' },
   { id: 'sabbia', label: 'Sabbia', hint: 'Caldo', hex: '#f5f0e8' },

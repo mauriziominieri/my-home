@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -253,6 +253,7 @@ interface SettingsViewProps {
     workPayslips?: number;
     groceries: number;
   };
+  focusRequest?: { section: 'start_page'; nonce: number } | null;
 }
 
 type SettingsTabId = 'test_quota' | 'aspetto' | 'sync_casa' | 'manutenzione' | 'tutte';
@@ -319,6 +320,7 @@ export function SettingsView({
   queueContext,
   telemetryArticles = [],
   countsSummary,
+  focusRequest,
 }: SettingsViewProps) {
   const { settings, updateSettings, resetSettings } = useAppSettings();
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
@@ -334,7 +336,30 @@ export function SettingsView({
     return () => mq.removeEventListener('change', sync);
   }, []);
 
-  const [activeTab, setActiveTab] = useState<SettingsTabId>(getInitialSettingsTab);
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(() =>
+    focusRequest?.section === 'start_page' ? 'aspetto' : getInitialSettingsTab()
+  );
+  const [highlightStartPage, setHighlightStartPage] = useState(false);
+  const startPageSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (isMobileViewport || !focusRequest || focusRequest.section !== 'start_page') return;
+    setActiveTab('aspetto');
+    setHighlightStartPage(true);
+    const scrollTimer = window.setTimeout(() => {
+      startPageSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'end',
+      });
+    }, 80);
+    const clearHighlightTimer = window.setTimeout(() => {
+      setHighlightStartPage(false);
+    }, 1800);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearHighlightTimer);
+    };
+  }, [focusRequest, isMobileViewport]);
 
   const [writeStats, setWriteStats] = useState<FirestoreWriteStats>({
     writesDisabled: settings.firestoreWritesDisabled,
@@ -922,6 +947,7 @@ export function SettingsView({
       <SettingsMobileView
         settings={settings}
         updateSettings={updateSettings}
+        focusRequest={focusRequest}
         onResetAllSettings={handleResetAllSettings}
         onExportBackup={onExportBackup}
         readOnly={readOnly}
@@ -2386,7 +2412,14 @@ export function SettingsView({
                   ))}
                 </div>
 
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div
+                  ref={startPageSectionRef}
+                  className={`pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5 scroll-mb-6 rounded-2xl transition-all duration-300 ${
+                    highlightStartPage
+                      ? 'ring-2 ring-brand-500/60 bg-brand-500/[0.06] p-3 -mx-3'
+                      : ''
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                       Pagina iniziale su questo dispositivo

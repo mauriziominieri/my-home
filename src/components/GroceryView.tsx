@@ -1064,7 +1064,7 @@ export function GroceryView({
   const [showCatalogPicker, setShowCatalogPicker] = useState(false);
   const quickAddInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const notesInputRef = useRef<HTMLInputElement | null>(null);
+  const notesInputRef = useRef<HTMLTextAreaElement | null>(null);
   const newStoreInputRef = useRef<HTMLInputElement | null>(null);
   const customStoreInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const pendingCustomStoreFocusRef = useRef<string | null>(null);
@@ -1929,6 +1929,18 @@ export function GroceryView({
   }, [showForm, editingId, readOnly, formFocusTarget]);
 
   useEffect(() => {
+    const syncNotesHeight = () => {
+      const el = notesInputRef.current;
+      if (!el || !showForm) return;
+      el.style.height = '0px';
+      el.style.height = `${Math.max(28, el.scrollHeight)}px`;
+    };
+    syncNotesHeight();
+    const rafId = window.requestAnimationFrame(syncNotesHeight);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [notes, showForm]);
+
+  useEffect(() => {
     if (!weighTarget || readOnly) return;
     const focusTargetProd =
       weighTarget.kind === 'catalog'
@@ -2113,6 +2125,7 @@ export function GroceryView({
         if (!looseManuallyPicked) {
           setLoose(
             !nextLiquid &&
+              normalizeGroceryCategory(effectiveCategory) === 'Frutta & Verdura' &&
               isWeighableLooseItem({
                 name: nextName,
                 category: effectiveCategory,
@@ -2129,6 +2142,7 @@ export function GroceryView({
       if (!looseManuallyPicked) {
         setLoose(
           !nextLiquid &&
+            normalizeGroceryCategory(effectiveCategory) === 'Frutta & Verdura' &&
             isWeighableLooseItem({
               name: nextName,
               category: effectiveCategory,
@@ -2303,7 +2317,12 @@ export function GroceryView({
     );
     setNonFood(defaultNonFood);
     setNonFoodManuallyPicked(Boolean(item.nonFood));
-    setLoose(!defaultNonFood && !itemIsLiquid && isWeighableLooseItem(item));
+    setLoose(
+      !defaultNonFood &&
+        !itemIsLiquid &&
+        normalizedCat === 'Frutta & Verdura' &&
+        isWeighableLooseItem(item)
+    );
     setLooseManuallyPicked(typeof item.loose === 'boolean');
     const initialVisibleNonFoodSupermarkets: SupermarketId[] = [];
     if (defaultNonFood) {
@@ -2762,7 +2781,11 @@ export function GroceryView({
             conad: parseSmartMeasureToBaseUnit(packGramsByStore.conad),
           }
         : { ins: null, md: null, conad: null };
-      const isLooseTarget = !nonFood && !isLiquidTarget && loose;
+      const isLooseTarget =
+        !nonFood &&
+        !isLiquidTarget &&
+        normalizeGroceryCategory(finalCategory) === 'Frutta & Verdura' &&
+        loose;
       const storePacks = isLooseTarget ? { ins: null, md: null, conad: null } : rawStorePacks;
 
       const pendingNewPlace = addingStoreOpen ? formatCustomPlaceName(newStoreName) : '';
@@ -7240,7 +7263,10 @@ export function GroceryView({
           : inferGroceryCategory(name) || category.trim() || 'Casa & Altro';
         const modalIsLiquid =
           !nonFood && (isLiquidGroceryProduct(name, modalEffectiveCategory) || isLiquidUnit(unit));
-        const isModalLooseWeighable = !nonFood && !modalIsLiquid && loose;
+        const modalIsProduce =
+          normalizeGroceryCategory(modalEffectiveCategory) === 'Frutta & Verdura';
+        const isModalLooseWeighable =
+          !nonFood && !modalIsLiquid && modalIsProduce && loose;
 
         const modalStoreSnapshots = SUPERMARKET_ORDER.map((sid) => {
           const m = parseOptionalPrice(measurePrices[sid]);
@@ -7461,8 +7487,10 @@ export function GroceryView({
                             );
                           } else if (!nonFood && !isPieceUnit(unit)) {
                             const nextLiquid = isLiquidGroceryProduct(name, nextCat);
+                            const nextIsProduce =
+                              normalizeGroceryCategory(nextCat) === 'Frutta & Verdura';
                             setUnit(nextLiquid ? '1 L' : '1 kg');
-                            if (nextLiquid) {
+                            if (nextLiquid || !nextIsProduce) {
                               setLoose(false);
                             } else if (!looseManuallyPicked) {
                               setLoose(
@@ -7630,26 +7658,34 @@ export function GroceryView({
                     </div>
 
                     {/* Row 2: Note */}
-                    <label className="w-full flex items-center gap-2.5 min-h-[46px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/65 focus-within:border-sky-500/70 focus-within:bg-white dark:focus-within:bg-spesa-canvas transition-colors cursor-text">
-                      <span className="w-7 h-7 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center shrink-0">
-                        <FileText className="w-3.5 h-3.5" />
+                    <label className="w-full flex items-start gap-2.5 min-h-[46px] px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/65 focus-within:border-sky-500/70 focus-within:bg-white dark:focus-within:bg-spesa-canvas transition-colors cursor-text">
+                      <span className="h-7 flex items-center gap-2.5 shrink-0">
+                        <span className="w-7 h-7 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center shrink-0">
+                          <FileText className="w-3.5 h-3.5" />
+                        </span>
+                        <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
+                          Note
+                        </span>
+                        <span
+                          className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
+                          aria-hidden="true"
+                        />
                       </span>
-                      <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
-                        Note
-                      </span>
-                      <span
-                        className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
-                        aria-hidden="true"
-                      />
-                      <input
+                      <textarea
                         ref={notesInputRef}
-                        type="text"
+                        rows={1}
                         maxLength={240}
                         placeholder=""
                         aria-label="Note"
                         value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium text-slate-900 dark:text-stone-100 focus:outline-none"
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setNotes(nextVal);
+                          const el = e.currentTarget;
+                          el.style.height = '0px';
+                          el.style.height = `${Math.max(28, el.scrollHeight)}px`;
+                        }}
+                        className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium leading-[22px] sm:leading-[20px] py-[3px] sm:py-[4px] text-slate-900 dark:text-stone-100 resize-none overflow-hidden focus:outline-none"
                       />
                     </label>
 
@@ -7818,7 +7854,7 @@ export function GroceryView({
                     )}
 
 
-                    {!nonFood && !modalIsLiquid && (
+                    {!nonFood && !modalIsLiquid && modalIsProduce && (
                       <button
                         type="button"
                         role="switch"
@@ -7844,17 +7880,17 @@ export function GroceryView({
                         </div>
                         <span
                           aria-hidden="true"
-                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors shadow-[0_1px_2px_rgba(16,185,129,0.1)] ${
+                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors ${
                             isModalLooseWeighable
-                              ? 'bg-emerald-600 dark:bg-emerald-400 border-emerald-600 dark:border-emerald-300'
-                              : 'bg-emerald-50/90 dark:bg-emerald-950/45 border-emerald-500/40 dark:border-emerald-500/35'
+                              ? 'bg-emerald-600 dark:bg-emerald-400 border-emerald-600 dark:border-emerald-300 shadow-[0_1px_2px_rgba(16,185,129,0.1)]'
+                              : 'bg-neutral-300/90 dark:bg-neutral-700/90 border-neutral-300 dark:border-neutral-600 shadow-xs'
                           }`}
                         >
                           <span
                             className={`h-4 w-4 rounded-full shadow-xs transition-transform ${
                               isModalLooseWeighable
                                 ? 'translate-x-5 bg-white dark:bg-spesa-canvas'
-                                : 'translate-x-0.5 bg-emerald-600/75 dark:bg-emerald-300/80'
+                                : 'translate-x-0.5 bg-white dark:bg-neutral-200'
                             }`}
                           />
                         </span>

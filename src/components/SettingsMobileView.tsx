@@ -194,6 +194,7 @@ export interface SettingsMobileViewProps {
     swatchHex: string;
   }>;
   startSectionOptions: ReadonlyArray<{ value: DefaultStartSection; label: string }>;
+  focusRequest?: { section: 'start_page'; nonce: number } | null;
 }
 
 const JUMP_ITEMS: Array<{
@@ -332,13 +333,37 @@ export function SettingsMobileView(props: SettingsMobileViewProps) {
     onExecuteDbCleanup,
     accentOptions,
     startSectionOptions,
+    focusRequest,
   } = props;
 
-  const [activeTab, setActiveTab] = useState<SettingsMobileTabId>('test_quota');
+  const [activeTab, setActiveTab] = useState<SettingsMobileTabId>(() =>
+    focusRequest?.section === 'start_page' ? 'aspetto' : 'test_quota'
+  );
+  const [highlightStartPage, setHighlightStartPage] = useState(false);
+  const startPageSectionRef = useRef<HTMLDivElement | null>(null);
   const [showQueueSheet, setShowQueueSheet] = useState(false);
   const [showMoreSheet, setShowMoreSheet] = useState(false);
   const [confirmResetSheet, setConfirmResetSheet] = useState(false);
   const [confirmClearUsage, setConfirmClearUsage] = useState(false);
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.section !== 'start_page') return;
+    setActiveTab('aspetto');
+    setHighlightStartPage(true);
+    const scrollTimer = window.setTimeout(() => {
+      startPageSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'end',
+      });
+    }, 80);
+    const clearHighlightTimer = window.setTimeout(() => {
+      setHighlightStartPage(false);
+    }, 1800);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearHighlightTimer);
+    };
+  }, [focusRequest]);
 
   // Bottom Thumb-Dock Search Drawer
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1714,7 +1739,14 @@ export function SettingsMobileView(props: SettingsMobileViewProps) {
             ))}
           </div>
 
-          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+          <div
+            ref={startPageSectionRef}
+            className={`pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5 scroll-mb-6 rounded-2xl transition-all duration-300 ${
+              highlightStartPage
+                ? 'ring-2 ring-brand-500/60 bg-brand-500/[0.06] p-2.5 -mx-2.5'
+                : ''
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Pagina iniziale su questo telefono

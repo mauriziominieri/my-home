@@ -338,6 +338,13 @@ export function GroceryMobileView({
   const searchOpenRef = useRef<boolean>(false);
   searchOpenRef.current = searchOpen && !isClosingSearch;
   const closeAnimTimerRef = useRef<number | null>(null);
+  const kbOpenedDuringSearchRef = useRef<boolean>(false);
+  const submittedKeepOpenRef = useRef<boolean>(false);
+  const pushedHistoryStateRef = useRef<boolean>(false);
+  const ignoringPopstateCountRef = useRef<number>(0);
+  const pointerInSheetTimerRef = useRef<number | null>(null);
+  const pointerInSheetRef = useRef<boolean>(false);
+  const blurCloseTimerRef = useRef<number | null>(null);
   const toBuySectionRef = useRef<HTMLElement | null>(null);
   const searchSheetRef = useRef<HTMLDivElement | null>(null);
   const pendingBgScrollRef = useRef<{ key: string; nameKey: string } | null>(null);
@@ -501,7 +508,7 @@ export function GroceryMobileView({
     }, 2000);
   }
 
-  // Sync visualViewport directly to the portal DOM node via rAF so iPhone keyboard slide-up is 60/120fps with zero React re-renders or body reflow
+  // Sync visualViewport & Android hardware/gesture Back (popstate / keyboard dismiss) while search is open
   useEffect(() => {
     const portalEl = searchPortalRef.current;
     if (!searchOpen || typeof window === 'undefined' || !portalEl) {
@@ -513,17 +520,50 @@ export function GroceryMobileView({
       return;
     }
 
+    const handlePopState = () => {
+      if (ignoringPopstateCountRef.current > 0) {
+        ignoringPopstateCountRef.current -= 1;
+        return;
+      }
+      if (searchOpenRef.current) {
+        closeMobileSearch({ fromPopstate: true });
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+
     const vv = window.visualViewport;
-    if (!vv) return;
+    if (!vv) {
+      return () => {
+        window.removeEventListener('popstate', handlePopState);
+      };
+    }
 
     let rafId: number | null = null;
     const applyViewport = () => {
       rafId = null;
       const top = Math.max(0, Math.round(vv.offsetTop));
       const height = Math.max(220, Math.round(vv.height));
+      const kbHeight = window.innerHeight - vv.height;
+      const kbOpen = kbHeight > 100;
       portalEl.style.top = `${top}px`;
       portalEl.style.height = `${height}px`;
-      portalEl.dataset.kb = window.innerHeight - vv.height > 100 ? '1' : '0';
+      portalEl.dataset.kb = kbOpen ? '1' : '0';
+
+      if (kbOpen) {
+        kbOpenedDuringSearchRef.current = true;
+        if (blurCloseTimerRef.current !== null) {
+          window.clearTimeout(blurCloseTimerRef.current);
+          blurCloseTimerRef.current = null;
+        }
+      } else if (
+        kbOpenedDuringSearchRef.current &&
+        kbHeight <= 60 &&
+        searchOpenRef.current &&
+        !submittedKeepOpenRef.current
+      ) {
+        kbOpenedDuringSearchRef.current = false;
+        closeMobileSearch();
+      }
     };
 
     const scheduleViewportSync = () => {
@@ -537,6 +577,7 @@ export function GroceryMobileView({
     vv.addEventListener('scroll', scheduleViewportSync);
     window.addEventListener('resize', scheduleViewportSync);
     return () => {
+      window.removeEventListener('popstate', handlePopState);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       settleTimers.forEach((t) => window.clearTimeout(t));
       vv.removeEventListener('resize', scheduleViewportSync);
@@ -593,16 +634,46 @@ export function GroceryMobileView({
     };
   }, [searchOpen]);
 
+  function markPointerInSheet() {
+    pointerInSheetRef.current = true;
+    if (pointerInSheetTimerRef.current !== null) {
+      window.clearTimeout(pointerInSheetTimerRef.current);
+    }
+    pointerInSheetTimerRef.current = window.setTimeout(() => {
+      pointerInSheetRef.current = false;
+      pointerInSheetTimerRef.current = null;
+    }, 350);
+  }
+
   function openMobileSearch() {
     if (closeAnimTimerRef.current !== null) {
       window.clearTimeout(closeAnimTimerRef.current);
       closeAnimTimerRef.current = null;
     }
+    if (blurCloseTimerRef.current !== null) {
+      window.clearTimeout(blurCloseTimerRef.current);
+      blurCloseTimerRef.current = null;
+    }
+    kbOpenedDuringSearchRef.current = false;
+    submittedKeepOpenRef.current = false;
     setIsClosingSearch(false);
     setDragOffsetY(0);
     setIsDragging(false);
     searchOpenRef.current = true;
     setSearchOpen(true);
+
+    if (typeof window !== 'undefined' && !pushedHistoryStateRef.current) {
+      try {
+        const baseState =
+          window.history.state && typeof window.history.state === 'object'
+            ? window.history.state
+            : {};
+        window.history.pushState({ ...baseState, __grocerySearchOpen: true }, '');
+        pushedHistoryStateRef.current = true;
+      } catch {
+        // ignore history errors
+      }
+    }
   }
 
   function activateSearchFromClick(e: React.MouseEvent<HTMLDivElement>) {
@@ -630,16 +701,42 @@ export function GroceryMobileView({
     e.preventDefault();
   }
 
-  function closeMobileSearch(options?: { immediate?: boolean }) {
+  function closeMobileSearch(options?: { immediate?: boolean; fromPopstate?: boolean }) {
     if (isClosingSearch && !options?.immediate) return;
     if (closeAnimTimerRef.current !== null) {
       window.clearTimeout(closeAnimTimerRef.current);
       closeAnimTimerRef.current = null;
     }
+    if (blurCloseTimerRef.current !== null) {
+      window.clearTimeout(blurCloseTimerRef.current);
+      blurCloseTimerRef.current = null;
+    }
+    if (pointerInSheetTimerRef.current !== null) {
+      window.clearTimeout(pointerInSheetTimerRef.current);
+      pointerInSheetTimerRef.current = null;
+    }
+    pointerInSheetRef.current = false;
+    kbOpenedDuringSearchRef.current = false;
+    submittedKeepOpenRef.current = false;
     searchOpenRef.current = false;
     pendingBgScrollRef.current = null;
     searchInputRef.current?.blur();
     setIsDragging(false);
+
+    if (options?.fromPopstate) {
+      pushedHistoryStateRef.current = false;
+    } else if (pushedHistoryStateRef.current && typeof window !== 'undefined') {
+      pushedHistoryStateRef.current = false;
+      try {
+        const currentState = window.history.state as { __grocerySearchOpen?: boolean } | null;
+        if (currentState?.__grocerySearchOpen) {
+          ignoringPopstateCountRef.current += 1;
+          window.history.back();
+        }
+      } catch {
+        // ignore history errors
+      }
+    }
 
     if (options?.immediate) {
       setIsClosingSearch(false);
@@ -660,6 +757,9 @@ export function GroceryMobileView({
   }
 
   function handleMobileSearchSubmit() {
+    if (mobileQuery.trim()) {
+      submittedKeepOpenRef.current = true;
+    }
     searchInputRef.current?.blur();
     if (!mobileQuery.trim()) {
       closeMobileSearch();
@@ -1589,6 +1689,12 @@ export function GroceryMobileView({
         return (
           <div
             ref={searchSheetRef}
+            onTouchStart={() => {
+              if (searchOpenRef.current) markPointerInSheet();
+            }}
+            onMouseDown={() => {
+              if (searchOpenRef.current) markPointerInSheet();
+            }}
             className={`relative z-10 touch-manipulation ${
               searchOpen
                 ? `${
@@ -2395,12 +2501,43 @@ export function GroceryMobileView({
               maxLength={80}
               value={mobileQuery}
               onFocus={() => {
+                submittedKeepOpenRef.current = false;
+                if (blurCloseTimerRef.current !== null) {
+                  window.clearTimeout(blurCloseTimerRef.current);
+                  blurCloseTimerRef.current = null;
+                }
                 if (!searchOpen || isClosingSearch) openMobileSearch();
+              }}
+              onBlur={() => {
+                if (
+                  !searchOpenRef.current ||
+                  submittedKeepOpenRef.current ||
+                  pointerInSheetRef.current
+                ) {
+                  return;
+                }
+                if (blurCloseTimerRef.current !== null) {
+                  window.clearTimeout(blurCloseTimerRef.current);
+                }
+                blurCloseTimerRef.current = window.setTimeout(() => {
+                  blurCloseTimerRef.current = null;
+                  if (
+                    searchOpenRef.current &&
+                    !submittedKeepOpenRef.current &&
+                    !pointerInSheetRef.current &&
+                    document.activeElement !== searchInputRef.current
+                  ) {
+                    closeMobileSearch();
+                  }
+                }, 160);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   handleMobileSearchSubmit();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  closeMobileSearch();
                 }
               }}
               onChange={(e) => {

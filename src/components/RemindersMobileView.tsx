@@ -1047,12 +1047,12 @@ export function RemindersMobileView({
       )}
 
       <div
-        className={`pointer-events-auto touch-manipulation ${
+        className={`touch-manipulation ${
           drawerOpen
-            ? `max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.24)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
+            ? `pointer-events-auto max-h-[calc(100%-max(3.5rem,env(safe-area-inset-top)))] min-h-0 flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl shadow-[0_-10px_28px_-8px_rgba(15,23,42,0.24)] dark:shadow-[0_-10px_28px_-8px_rgba(0,0,0,0.75)] ${
                 !isDragging && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
               }`
-            : 'px-3 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-slate-50/[0.98] dark:bg-slate-950/[0.98] border-t border-slate-200/80 dark:border-slate-800/80 shadow-[0_-8px_28px_-10px_rgba(15,23,42,0.14)] dark:shadow-[0_-10px_32px_-10px_rgba(0,0,0,0.8)]'
+            : 'pointer-events-none px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
         }`}
         style={{
           transform: drawerOpen && dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
@@ -1668,18 +1668,18 @@ export function RemindersMobileView({
           onTouchEnd={() => {
             if (drawerOpen) handleSwipeEnd();
           }}
-          className={`relative z-10 ${
+          className={`relative z-10 pointer-events-auto ${
             drawerOpen
               ? 'px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:py-2 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900'
-              : 'max-w-lg mx-auto rounded-2xl bg-white dark:bg-slate-800/95 border-2 border-sky-500/45 dark:border-sky-400/50 shadow-[0_4px_16px_-4px_rgba(14,165,233,0.22)] dark:shadow-[0_6px_18px_-6px_rgba(0,0,0,0.7)] ring-1 ring-slate-900/5 dark:ring-white/10 px-2.5 py-0.5 cursor-text touch-manipulation active:scale-[0.99] transition-transform'
+              : 'max-w-lg mx-auto rounded-full backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/90 via-white/80 to-white/75 dark:from-spesa-strong/80 dark:via-spesa-subtle/75 dark:to-spesa-card/85 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.09),inset_0_1.5px_0_rgba(255,255,255,0.96)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22)] pl-2.5 pr-2 py-1 cursor-text touch-manipulation active:scale-[0.985] transition-all'
           }`}
         >
           <div className="flex items-center gap-2">
             <span
-              className={`shrink-0 inline-flex items-center justify-center rounded-xl transition-colors ${
+              className={`shrink-0 inline-flex items-center justify-center transition-colors ${
                 drawerOpen
-                  ? 'w-7 h-7 text-sky-600 dark:text-sky-400'
-                  : 'w-8 h-8 bg-sky-500/15 dark:bg-sky-400/20 text-sky-700 dark:text-sky-300'
+                  ? 'w-7 h-7 rounded-xl text-sky-600 dark:text-sky-400'
+                  : 'w-8 h-8 rounded-full bg-sky-500/15 dark:bg-sky-400/20 border border-sky-500/25 dark:border-sky-300/25 text-sky-700 dark:text-sky-300'
               }`}
               aria-hidden="true"
             >
@@ -1716,7 +1716,7 @@ export function RemindersMobileView({
                   setDrawerQuery('');
                   inputRef.current?.focus({ preventScroll: true });
                 }}
-                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl shrink-0"
+                className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-full shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1733,7 +1733,7 @@ export function RemindersMobileView({
                 }}
                 aria-label="Nuovo promemoria completo"
                 title="Nuovo promemoria completo"
-                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-700/80 text-slate-700 dark:text-slate-200 active:scale-95 shrink-0"
+                className="w-9 h-9 inline-flex items-center justify-center rounded-full bg-slate-900/8 hover:bg-slate-900/14 dark:bg-white/14 dark:hover:bg-white/22 text-slate-700 dark:text-stone-100 active:scale-95 transition-colors shrink-0"
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -2024,7 +2024,7 @@ export function RemindersMobileView({
   ) : null;
 
   return (
-    <div className="md:hidden space-y-2.5 pb-[calc(6.75rem+env(safe-area-inset-bottom))]">
+    <div className="md:hidden space-y-2.5 pb-[calc(7.5rem+env(safe-area-inset-bottom))]">
       {/* ==================== COMPACT 2-ROW HEADER ==================== */}
       <div className="space-y-0.5">
         <div className="flex items-center justify-between gap-2">
