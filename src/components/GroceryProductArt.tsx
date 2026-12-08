@@ -910,6 +910,8 @@ function computeGroceryArtKey(
       return 'salt';
     case 'Frutta & Verdura':
       return 'greens';
+    case 'Frutta secca':
+      return 'nuts';
     case 'Colazione':
     case 'Colazione & Dolci':
       return 'cookie';

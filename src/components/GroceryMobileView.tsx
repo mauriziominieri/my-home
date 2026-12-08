@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowUp,
-  Award,
   BellRing,
   Check,
   ChevronDown,
@@ -72,7 +71,7 @@ import {
 } from './GroceryView';
 import { GroceryProductArt } from './GroceryProductArt';
 import { compareSortValues, SortState } from './SortableHeader';
-import { SupermarketLogo } from './SupermarketLogo';
+import { getCustomStoreTone, SupermarketLogo } from './SupermarketLogo';
 import { SwipeableSheet } from './SwipeableSheet';
 
 type MobileGroceryLayoutMode = 'grid' | 'list';
@@ -1116,7 +1115,8 @@ export function GroceryMobileView({
     storeIds: SupermarketId[],
     isHighlighted: boolean,
     isBestHere: boolean,
-    isStoreMode: boolean
+    isStoreMode: boolean,
+    customPlaceLabel?: string | null
   ): string {
     if (isBestHere && storeIds.length > 0) {
       if (bestStoreFilter === 'ins') {
@@ -1134,9 +1134,8 @@ export function GroceryMobileView({
 
     const singleStore = storeIds.length === 1 ? storeIds[0] : null;
     if (storeIds.length === 0) {
-      return isHighlighted
-        ? 'bg-indigo-500/15 dark:bg-indigo-400/20 text-indigo-800 dark:text-indigo-200 border-indigo-400/35 dark:border-indigo-400/30'
-        : 'bg-indigo-50/75 dark:bg-spesa-subtle/75 text-indigo-700/90 dark:text-indigo-200/85 border-indigo-200/80 dark:border-spesa-border-strong/80';
+      const customTone = getCustomStoreTone(customPlaceLabel);
+      return isHighlighted ? customTone.cornerHighlightedClass : customTone.cornerMutedClass;
     }
     if (isHighlighted) {
       if (singleStore === 'ins') {
@@ -1170,7 +1169,6 @@ export function GroceryMobileView({
   ) => {
     const best = getBestSupermarkets(item);
     const namedBuyPlace =
-      item.nonFood &&
       item.buyPlace?.trim() &&
       item.buyPlace.trim().toLowerCase() !== 'dove capita'
         ? item.buyPlace.trim()
@@ -1188,6 +1186,10 @@ export function GroceryMobileView({
     const isStoreMode = isHighlighted && bestStoreFilter !== 'all';
     const isBestHere = isStoreMode && best.bestIds.includes(bestStoreFilter);
     const isCompactTie = !isBestHere && (best.bestIds.length >= 2 || best.placeTiesBest);
+    const cornerCustomPlace =
+      best.bestIds.length === 0
+        ? best.winningPlaceLabels[0] ?? namedBuyPlace
+        : null;
 
     return (
       <span
@@ -1201,7 +1203,8 @@ export function GroceryMobileView({
           best.bestIds,
           isHighlighted,
           isBestHere,
-          isStoreMode
+          isStoreMode,
+          cornerCustomPlace
         )}`}
       >
         {cornerLabel}
@@ -1587,10 +1590,10 @@ export function GroceryMobileView({
                 layoutMode === 'grid' && smartSearch.hasQuery
                   ? 'max-h-[min(320px,50%)] group-data-[kb=1]/portal:max-h-[min(256px,54%)]'
                   : 'max-h-[min(275px,42%)] group-data-[kb=1]/portal:max-h-[min(220px,46%)]'
-              } min-h-0 flex flex-col bg-white dark:bg-spesa-card border-t sm:border-x border-slate-200/90 dark:border-spesa-border-strong/90 rounded-t-3xl shadow-[0_-12px_32px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.85)] ${
+              } min-h-0 flex flex-col bg-white/95 dark:bg-spesa-card/95 backdrop-blur-2xl backdrop-saturate-150 border-t sm:border-x border-slate-200/80 dark:border-white/[0.12] rounded-t-3xl shadow-[0_-14px_36px_-8px_rgba(15,23,42,0.2)] dark:shadow-[0_-14px_36px_-8px_rgba(0,0,0,0.85)] ${
                 !isDragging && !isClosingSearch && dragOffsetY === 0 ? 'animate-search-drawer-up' : ''
               }`
-            : 'pointer-events-auto px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-slate-50/[0.98] dark:bg-spesa-canvas/[0.98] border-t border-slate-200/80 dark:border-spesa-border/80 shadow-[0_-8px_28px_-10px_rgba(15,23,42,0.14)] dark:shadow-[0_-10px_32px_-10px_rgba(0,0,0,0.8)]'
+            : 'pointer-events-none px-4 pt-1 pb-[max(0.85rem,env(safe-area-inset-bottom))]'
         }`}
         style={{
           transform: searchOpen
@@ -1973,7 +1976,6 @@ export function GroceryMobileView({
                         ? '/L'
                         : `/${customUnit}`;
                   const namedBuyPlace =
-                    product.nonFood &&
                     product.buyPlace?.trim() &&
                     product.buyPlace.trim().toLowerCase() !== 'dove capita'
                       ? product.buyPlace.trim()
@@ -2174,7 +2176,6 @@ export function GroceryMobileView({
                               ? '/L'
                               : `/${customUnit}`;
                         const namedBuyPlace =
-                          product.nonFood &&
                           product.buyPlace?.trim() &&
                           product.buyPlace.trim().toLowerCase() !== 'dove capita'
                             ? product.buyPlace.trim()
@@ -2343,7 +2344,7 @@ export function GroceryMobileView({
           </div>
         )}
 
-        {/* Always-Mounted Search Input Bar (Bottom of Screen when idle, Docked Slim Above Keyboard when open) */}
+        {/* Always-Mounted Search Input Bar (Floating Glass Capsule when idle, Docked Slim Above Keyboard when open) */}
         <div
           ref={idleSearchFormRef}
           role="search"
@@ -2357,18 +2358,18 @@ export function GroceryMobileView({
           onTouchEnd={() => {
             if (searchOpen) handleSwipeEnd();
           }}
-          className={`relative z-10 ${
+          className={`relative z-10 pointer-events-auto ${
             searchOpen
-              ? 'mx-3 mt-0.5 mb-[max(0.5rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:mb-1.5 rounded-2xl bg-slate-50/95 dark:bg-spesa-subtle/95 border-2 border-emerald-500/50 dark:border-emerald-400/50 shadow-[0_2px_10px_-4px_rgba(16,185,129,0.2)] px-2.5 py-0.5'
-              : 'max-w-lg mx-auto rounded-2xl bg-white dark:bg-spesa-subtle/95 border-2 border-emerald-500/45 dark:border-emerald-400/50 shadow-[0_4px_16px_-4px_rgba(16,185,129,0.22)] dark:shadow-[0_6px_18px_-6px_rgba(0,0,0,0.7)] ring-1 ring-slate-900/5 dark:ring-white/10 px-2.5 py-0.5 cursor-text touch-manipulation active:scale-[0.99] transition-transform'
+              ? 'mx-3 mt-0.5 mb-[max(0.5rem,env(safe-area-inset-bottom))] group-data-[kb=1]/portal:mb-1.5 rounded-full bg-slate-100/90 dark:bg-spesa-subtle/90 backdrop-blur-xl border border-slate-200/90 dark:border-white/[0.14] focus-within:border-emerald-500/65 dark:focus-within:border-emerald-400/65 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.1)] pl-3.5 pr-1.5 py-1 transition-colors'
+              : 'max-w-lg mx-auto rounded-full bg-white/75 dark:bg-stone-900/72 backdrop-blur-2xl backdrop-saturate-150 border border-white/85 dark:border-white/[0.14] ring-1 ring-slate-900/[0.06] dark:ring-white/[0.06] shadow-[0_12px_32px_-6px_rgba(15,23,42,0.18),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_34px_-6px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.08)] pl-4 pr-2 py-1 cursor-text touch-manipulation active:scale-[0.985] transition-transform'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <span
-              className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-xl bg-emerald-500/15 dark:bg-emerald-400/20 text-emerald-700 dark:text-emerald-300 transition-colors"
+              className="shrink-0 inline-flex items-center justify-center text-slate-500 dark:text-stone-300 transition-colors"
               aria-hidden="true"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-[18px] h-[18px]" strokeWidth={2.2} />
             </span>
             <input
               ref={searchInputRef}
@@ -2391,7 +2392,7 @@ export function GroceryMobileView({
                 setMobileQuery(e.target.value);
               }}
               placeholder="Cerca o aggiungi prodotto..."
-              className="flex-1 min-w-0 min-h-[44px] bg-transparent text-base text-slate-900 dark:text-stone-100 placeholder:text-slate-500 dark:placeholder:text-stone-300 font-medium focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+              className="flex-1 min-w-0 min-h-[42px] bg-transparent text-[15.5px] text-slate-900 dark:text-stone-100 placeholder:text-slate-500/90 dark:placeholder:text-stone-300/80 font-medium focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
             />
             {mobileQuery && (
               <button
@@ -2406,7 +2407,7 @@ export function GroceryMobileView({
                   }
                   searchInputRef.current?.focus({ preventScroll: true });
                 }}
-                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 rounded-xl shrink-0"
+                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-stone-200 rounded-full shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2418,7 +2419,7 @@ export function GroceryMobileView({
                   e.stopPropagation();
                   closeMobileSearch();
                 }}
-                className="min-h-[40px] px-3.5 rounded-xl bg-slate-100 dark:bg-spesa-subtle text-[13px] font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white shrink-0"
+                className="min-h-[38px] px-3.5 rounded-full bg-white/85 dark:bg-white/[0.1] border border-slate-200/80 dark:border-white/[0.1] text-[13px] font-semibold text-slate-700 dark:text-stone-200 hover:text-slate-900 dark:hover:text-white shrink-0"
               >
                 Chiudi
               </button>
@@ -2953,8 +2954,8 @@ export function GroceryMobileView({
           [
             {
               id: 'all' as const,
-              title: 'Tutti i supermercati',
-              subtitle: 'Confronta i prezzi migliori',
+              title: 'Negozi',
+              subtitle: 'Tutti i supermercati a confronto',
               activeCard:
                 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-400 dark:border-emerald-500/60 ring-1 ring-emerald-500/25',
               checkColor: 'text-emerald-600 dark:text-emerald-400',
@@ -3005,7 +3006,7 @@ export function GroceryMobileView({
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 {opt.id === 'all' ? (
                   <span className="w-10 h-10 rounded-xl inline-flex items-center justify-center shrink-0 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                    <Award className="w-5 h-5" />
+                    <Store className="w-5 h-5" />
                   </span>
                 ) : (
                   <SupermarketLogo store={opt.id} className="w-10 h-10 shrink-0" />
@@ -3323,7 +3324,7 @@ export function GroceryMobileView({
           >
             {item.name}
           </div>
-          {item.nonFood && (() => {
+          {(() => {
             const winningPlaceKeys = new Set(
               best.winningPlaceLabels.map((label) => label.toLowerCase())
             );
@@ -3488,20 +3489,18 @@ export function GroceryMobileView({
 
     const listSubtitle = [
       unitSubtitle,
-      item.nonFood
-        ? (() => {
-            const places = getGroceryPlacePrices(item);
-            if (places.length > 0) {
-              return places
-                .map((pp) => `${pp.place} ${formatPriceEur(pp.price)}`)
-                .join(' · ');
-            }
-            return item.buyPlace?.trim() &&
-              item.buyPlace.trim().toLowerCase() !== 'dove capita'
-              ? item.buyPlace.trim()
-              : null;
-          })()
-        : null,
+      (() => {
+        const places = getGroceryPlacePrices(item);
+        if (places.length > 0) {
+          return places
+            .map((pp) => `${pp.place} ${formatPriceEur(pp.price)}`)
+            .join(' · ');
+        }
+        return item.buyPlace?.trim() &&
+          item.buyPlace.trim().toLowerCase() !== 'dove capita'
+          ? item.buyPlace.trim()
+          : null;
+      })(),
       item.category,
     ]
       .filter(Boolean)
@@ -3710,7 +3709,7 @@ export function GroceryMobileView({
       className={`md:hidden space-y-3 ${
         searchOpen
           ? 'pb-[70dvh]'
-          : 'pb-[calc(5.75rem+env(safe-area-inset-bottom))]'
+          : 'pb-[calc(6.25rem+env(safe-area-inset-bottom))]'
       }`}
     >
       {/* Clean Native Mobile Header: Title + Store Switcher + Impostazioni */}
@@ -3728,7 +3727,7 @@ export function GroceryMobileView({
                 setStorePickerOpen(true);
               }}
               aria-label={`Supermercato selezionato: ${
-                bestStoreFilter === 'all' ? 'Tutti' : storeMeta[bestStoreFilter].label
+                bestStoreFilter === 'all' ? 'Negozi' : storeMeta[bestStoreFilter].label
               }. Tocca per cambiare`}
               className={`min-h-[44px] px-3 rounded-xl border text-[13px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all ${
                 bestStoreFilter === 'ins'
@@ -3741,12 +3740,12 @@ export function GroceryMobileView({
               }`}
             >
               {bestStoreFilter === 'all' ? (
-                <Award className="w-4 h-4 shrink-0" />
+                <Store className="w-4 h-4 shrink-0" />
               ) : (
                 <SupermarketLogo store={bestStoreFilter} className="w-5 h-5" />
               )}
               <span className="uppercase tracking-wide">
-                {bestStoreFilter === 'all' ? 'Tutti' : storeMeta[bestStoreFilter].label}
+                {bestStoreFilter === 'all' ? 'Negozi' : storeMeta[bestStoreFilter].label}
               </span>
               <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
             </button>
@@ -3813,7 +3812,7 @@ export function GroceryMobileView({
             className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-spesa-border bg-white dark:bg-spesa-card text-slate-700 dark:text-stone-300 font-semibold"
           >
             <X className="w-3.5 h-3.5" />
-            <span>Mostra anche non da comprare</span>
+            <span>Mostra anche catalogo prodotti</span>
           </button>
         </div>
       )}
@@ -4810,7 +4809,7 @@ export function GroceryMobileView({
                   }`}
                 />
                 <h2 className="text-[13px] font-bold uppercase tracking-wider text-slate-600 dark:text-stone-300 truncate tabular-nums">
-                  Non da comprare ({notInListProducts.length})
+                  Catalogo prodotti ({notInListProducts.length})
                 </h2>
               </div>
               <span className="text-xs font-medium text-slate-500 dark:text-stone-400 shrink-0">

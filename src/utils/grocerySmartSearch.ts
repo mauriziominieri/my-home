@@ -1041,6 +1041,16 @@ export function inferGroceryCategory(rawName: string): string | null {
     return 'Frigo';
   }
 
+  // 6b. Frutta secca (mandorle, noci, nocciole, pistacchi, anacardi, pinoli, arachidi, datteri, uvetta, frutta secca)
+  if (
+    /\b(frutta\s+secca|mandorl[ae]|noc[ei]|nocciol[ae]|pistacch\w*|anacard[io]|pinol[io]|arachid[ie]|nocciolin[ae]|pecan|macadamia|uvetta|uva\s+passa|prugne\s+secche|albicocche\s+secche|fichi\s+secchi|datter[io]|bacche\s+di\s+goji|goji|semi\s+di\s+(?:zucca|girasole|chia|lino|sesamo))\b/.test(
+      t
+    ) &&
+    !/\b(noce\s+moscata|pesc\w*\s+noc\w*|olio\s+di|farina\s+di)\b/.test(t)
+  ) {
+    return 'Frutta secca';
+  }
+
   // 7. Frutta & Verdura (mele, pere, banane, basilico, rosmarino, frutta, verdura, erbe, funghi)
   if (/\b(fiori\s+di\s+zucca)\b/.test(t)) {
     return 'Frutta & Verdura';
@@ -1053,9 +1063,9 @@ export function inferGroceryCategory(rawName: string): string | null {
     return 'Frutta & Verdura';
   }
 
-  // 8. Dispensa (pasta, sughi, legumi, tonno, uova, pane, riso, condimenti, snack salati, frutta secca)
+  // 8. Dispensa (pasta, sughi, legumi, tonno, uova, pane, riso, condimenti, snack salati)
   if (
-    /(pasta|pastina|spaghett|penne|pennett|fusill|rigaton|farfall|maccheron|lasagn|cannellon|tagliatell|tagliolin|fettuccin|pappardell|tonnarell|bucatini|linguin|trofie|orecchiett|mezze\s+maniche|mezzemaniche|sedani|sedanin|paccher|calamarat|casarecc|strozzapret|cavatell|malloreddus|ditalin|conchigl|pipe\s+rigate|pipett|gomit|eliche|tortiglion|cavatapp|tubett|lumach|lumacon|chiocciol|stellin|risoni|tempestin|quadrucc|corallin|chiffer|capellin|vermicell|ziti|gramign|maltagliat|pizzoccher|bigoli|\bpici\b|bavett|trenett|mafaldin|scialatiell|riso|risotto|carnaroli|arborio|basmati|jasmin|venere|farro|quinoa|bulgur|miglio|grano\s+saraceno|polenta|cous\s*cous|tapioca|semolino|pane|panin|baguette|ciabatta|bauletto|pancarr|focaccia|schiacciat|pizza|pinsa|piadina|grissini|cracker|ritz|tuc|crostini|taralli|friselle|saltimbocca|fette|gallette|patatine|chips|popcorn|doritos|salatini|olio|aceto|glassa|sale|pepe|spezie|paprika|curry|curcuma|cannella|noce\s+moscata|zafferano|anice|cardamomo|ginepro|origano|farina|bicarbonato|passata|pelati|polpa|sugo|sughi|pesto|ragu|ceci|cicerchie|lupini|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|sesamo|maionese|ketchup|senape|salsa|tahina|dado|brodo|insalatissime|olive|capperi|sottaceti|mandorle|nocciole|noci|pinoli|pistacchi|anacardi|goji|senza\s+glutine)/.test(
+    /(pasta|pastina|spaghett|penne|pennett|fusill|rigaton|farfall|maccheron|lasagn|cannellon|tagliatell|tagliolin|fettuccin|pappardell|tonnarell|bucatini|linguin|trofie|orecchiett|mezze\s+maniche|mezzemaniche|sedani|sedanin|paccher|calamarat|casarecc|strozzapret|cavatell|malloreddus|ditalin|conchigl|pipe\s+rigate|pipett|gomit|eliche|tortiglion|cavatapp|tubett|lumach|lumacon|chiocciol|stellin|risoni|tempestin|quadrucc|corallin|chiffer|capellin|vermicell|ziti|gramign|maltagliat|pizzoccher|bigoli|\bpici\b|bavett|trenett|mafaldin|scialatiell|riso|risotto|carnaroli|arborio|basmati|jasmin|venere|farro|quinoa|bulgur|miglio|grano\s+saraceno|polenta|cous\s*cous|tapioca|semolino|pane|panin|baguette|ciabatta|bauletto|pancarr|focaccia|schiacciat|pizza|pinsa|piadina|grissini|cracker|ritz|tuc|crostini|taralli|friselle|saltimbocca|fette|gallette|patatine|chips|popcorn|doritos|salatini|olio|aceto|glassa|sale|pepe|spezie|paprika|curry|curcuma|cannella|noce\s+moscata|zafferano|anice|cardamomo|ginepro|origano|farina|bicarbonato|passata|pelati|polpa|sugo|sughi|pesto|ragu|ceci|cicerchie|lupini|fagioli|lenticchie|piselli|legumi|mais|semi|chia|lino|sesamo|maionese|ketchup|senape|salsa|tahina|dado|brodo|insalatissime|olive|capperi|sottaceti|senza\s+glutine)/.test(
       t
     )
   ) {
@@ -1624,14 +1634,21 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Senape', category: 'Dispensa', keywords: 'salsa digione' },
   { name: 'Salsa barbecue', category: 'Dispensa', keywords: 'bbq grigliata' },
   { name: 'Dado da brodo', category: 'Dispensa', keywords: 'cucina knorr brodo' },
-  { name: 'Mandorle', category: 'Dispensa', keywords: 'frutta secca' },
-  { name: 'Noci', category: 'Dispensa', keywords: 'frutta secca' },
-  { name: 'Nocciole', category: 'Dispensa', keywords: 'frutta secca' },
-  { name: 'Pistacchi', category: 'Dispensa', keywords: 'frutta secca aperitivo' },
-  { name: 'Anacardi', category: 'Dispensa', keywords: 'frutta secca' },
-  { name: 'Pinoli', category: 'Dispensa', keywords: 'pesto frutta secca' },
-  { name: 'Bacche di goji', category: 'Dispensa', keywords: 'superfood bio frutta secca' },
-  { name: 'Semi di chia', category: 'Dispensa', keywords: 'superfood bio' },
+  { name: 'Mandorle', category: 'Frutta secca', keywords: 'frutta secca' },
+  { name: 'Noci', category: 'Frutta secca', keywords: 'frutta secca' },
+  { name: 'Nocciole', category: 'Frutta secca', keywords: 'frutta secca' },
+  { name: 'Pistacchi', category: 'Frutta secca', keywords: 'frutta secca aperitivo' },
+  { name: 'Anacardi', category: 'Frutta secca', keywords: 'frutta secca' },
+  { name: 'Pinoli', category: 'Frutta secca', keywords: 'pesto frutta secca' },
+  { name: 'Arachidi', category: 'Frutta secca', keywords: 'noccioline frutta secca aperitivo' },
+  { name: 'Uvetta', category: 'Frutta secca', keywords: 'uva passa frutta secca dolci' },
+  { name: 'Datteri', category: 'Frutta secca', keywords: 'frutta secca' },
+  { name: 'Fichi secchi', category: 'Frutta secca', keywords: 'frutta secca' },
+  { name: 'Prugne secche', category: 'Frutta secca', keywords: 'frutta secca' },
+  { name: 'Bacche di goji', category: 'Frutta secca', keywords: 'superfood bio frutta secca' },
+  { name: 'Semi di chia', category: 'Frutta secca', keywords: 'superfood bio frutta secca' },
+  { name: 'Semi di zucca', category: 'Frutta secca', keywords: 'semi frutta secca' },
+  { name: 'Semi di girasole', category: 'Frutta secca', keywords: 'semi frutta secca' },
   { name: 'Acqua naturale', category: 'Dispensa', keywords: 'bottiglie cassa bevande' },
   { name: 'Acqua frizzante', category: 'Dispensa', keywords: 'bottiglie gassata cassa bevande' },
   { name: 'Coca-Cola', category: 'Dispensa', keywords: 'bibita cola bevande' },

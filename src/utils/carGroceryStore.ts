@@ -598,6 +598,7 @@ function sanitizeGroceryPhotoDataUrl(raw?: string): string | undefined {
 
 export const GROCERY_CATEGORIES = [
   'Frutta & Verdura',
+  'Frutta secca',
   'Frigo',
   'Colazione',
   'Dispensa',
@@ -605,6 +606,12 @@ export const GROCERY_CATEGORIES = [
   'Surgelati',
   'Casa & Altro',
 ] as const;
+
+const LEGACY_DRIED_FRUIT_EXCLUDED_RE =
+  /\b(?:noce\s+moscata|pesc\w*\s+noc\w*|latte|crem[ae]|burro|cioccolat\w*|biscott\w*|gelat\w*|pesto|olio|sals[ae]|torta|torte|farina\s+di|mortadell\w*)\b/;
+
+const LEGACY_DRIED_FRUIT_HINT_RE =
+  /\b(?:frutta\s+secca|mandorl[ae]|noc[ei]|nocciol[ae]|pistacch\w*|anacard[io]|pinol[io]|arachid[ie]|nocciolin[ae]|pecan|macadamia|uvetta|uva\s+passa|prugne\s+secche|albicocche\s+secche|fichi\s+secchi|datter[io]|bacche\s+di\s+goji|goji|semi\s+di\s+(?:zucca|girasole|chia|lino|sesamo))\b/;
 
 const LEGACY_FROZEN_HINT_RE =
   /\b(?:surgelat\w*|congelat\w*|freezer|spinac\w*|fagiolin\w*|edamame|ghiacciol\w*|bastoncini|sofficin\w*|minestrone|patatine\s+surgelate|pizza\s+surgelata|gelat[oi]|sorbett\w*|ghiaccio|platessa|merluzzo|misto\s+scoglio)\b/;
@@ -653,12 +660,37 @@ export function normalizeGroceryCategory(
     if (foldedName) {
       if (LEGACY_FROZEN_HINT_RE.test(foldedName)) return 'Surgelati';
       if (LEGACY_BAKING_SWEETS_HINT_RE.test(foldedName)) return 'Dolci';
+      if (
+        LEGACY_DRIED_FRUIT_HINT_RE.test(foldedName) &&
+        !LEGACY_DRIED_FRUIT_EXCLUDED_RE.test(foldedName)
+      ) {
+        return 'Frutta secca';
+      }
     }
     return 'Dispensa';
   }
   const low = cleaned.toLowerCase();
 
+  if (
+    low === 'frutta secca' ||
+    low === 'frutta secca & semi' ||
+    low === 'frutta secca e semi' ||
+    low === 'noci' ||
+    low === 'mandorle' ||
+    low === 'nocciole' ||
+    low === 'pistacchi'
+  ) {
+    return 'Frutta secca';
+  }
+
   if (low === 'frutta & verdura' || low === 'frutta e verdura' || low === 'frutta' || low === 'verdura' || low === 'ortaggi' || low === 'erbe' || low === 'erbe aromatiche' || low === 'insalata' || low === 'funghi') {
+    if (
+      foldedName &&
+      LEGACY_DRIED_FRUIT_HINT_RE.test(foldedName) &&
+      !LEGACY_DRIED_FRUIT_EXCLUDED_RE.test(foldedName)
+    ) {
+      return 'Frutta secca';
+    }
     if (
       foldedName &&
       /\b(?:spinac\w*|fagiolin\w*)\b/.test(foldedName) &&
@@ -743,6 +775,13 @@ export function normalizeGroceryCategory(
     ) {
       return 'Dolci';
     }
+    if (
+      foldedName &&
+      LEGACY_DRIED_FRUIT_HINT_RE.test(foldedName) &&
+      !LEGACY_DRIED_FRUIT_EXCLUDED_RE.test(foldedName)
+    ) {
+      return 'Frutta secca';
+    }
     return 'Dispensa';
   }
 
@@ -815,6 +854,12 @@ export function normalizeGroceryCategory(
   }
   if (/\b(?:salum\w*|you?gurt|formagg\w*|latticin\w*|affettat\w*|carne|pesce|pollo|prosciutt\w*|mozzarell\w*|ricott\w*|burro|panna)\b/.test(combined)) {
     return 'Frigo';
+  }
+  if (
+    LEGACY_DRIED_FRUIT_HINT_RE.test(combined) &&
+    !LEGACY_DRIED_FRUIT_EXCLUDED_RE.test(combined)
+  ) {
+    return 'Frutta secca';
   }
   if (/\b(?:frutt\w*|verdur\w*|ortagg\w*|erbe|basilic\w*|rosmarin\w*|mele|pere|banan\w*|insalat\w*|carot\w*|cipoll\w*|patat\w*|zucchin\w*|limon\w*|aranc\w*)\b/.test(combined)) {
     return 'Frutta & Verdura';
@@ -1421,7 +1466,13 @@ export function sanitizeGroceryPlacePrices(
 export function getGroceryPlacePrices(
   item: Pick<GroceryProduct, 'nonFood' | 'buyPlace' | 'pricePlace' | 'placePrices'>
 ): Array<{ place: string; price: number }> {
-  if (!item.nonFood && (!item.placePrices || item.placePrices.length === 0)) return [];
+  if (
+    !item.nonFood &&
+    (!item.placePrices || item.placePrices.length === 0) &&
+    !(item.buyPlace && item.pricePlace !== null && item.pricePlace !== undefined)
+  ) {
+    return [];
+  }
   return sanitizeGroceryPlacePrices(item.placePrices, item.buyPlace, item.pricePlace);
 }
 
@@ -1511,14 +1562,15 @@ export function groceryProductToArticlePayload(
   const conad = item.priceConad !== null ? item.priceConad.toFixed(2) : '-';
   const photoDataUrl = sanitizeGroceryPhotoDataUrl(item.photoDataUrl);
   const fallbackPlaceToken = sanitizeBuyPlaceToken(item.buyPlace);
-  const cleanPlacePrices = item.nonFood
-    ? sanitizeGroceryPlacePrices(item.placePrices, fallbackPlaceToken, item.pricePlace)
-    : [];
+  const cleanPlacePrices = sanitizeGroceryPlacePrices(
+    item.placePrices,
+    fallbackPlaceToken,
+    item.pricePlace
+  );
   const placeToken = cleanPlacePrices[0]?.place || fallbackPlaceToken;
   const primaryPrice =
     cleanPlacePrices[0]?.price ??
-    (item.nonFood &&
-    item.pricePlace !== null &&
+    (item.pricePlace !== null &&
     item.pricePlace !== undefined &&
     Number.isFinite(item.pricePlace) &&
     item.pricePlace >= 0

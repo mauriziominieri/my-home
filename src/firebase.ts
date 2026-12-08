@@ -9,10 +9,12 @@ import {
 import {
   deleteDoc as rawDeleteDoc,
   deleteField,
+  disableNetwork,
   doc,
   DocumentData,
   DocumentReference,
   DocumentSnapshot,
+  enableNetwork,
   FieldValue,
   Firestore,
   FirestoreError,
@@ -161,6 +163,8 @@ export interface FirestoreErrorInfo {
 const quotaExceededListeners = new Set<(active: boolean) => void>();
 let quotaExceededActive = false;
 let quotaExceededObserved = false;
+let firestoreNetworkPausedForQuota = false;
+let allowQuotaProbeNetwork = false;
 
 export function isFirestoreQuotaExceededActive(): boolean {
   return quotaExceededActive;
@@ -253,6 +257,10 @@ export function notifyFirestoreQuotaExceeded(): void {
   quotaExceededObserved = true;
   recordFirestoreQuotaExceededEvent();
   recordQuotaRetryHit();
+  if (!allowQuotaProbeNetwork && !firestoreNetworkPausedForQuota) {
+    firestoreNetworkPausedForQuota = true;
+    void disableNetwork(db).catch(() => undefined);
+  }
   if (!quotaExceededActive) {
     quotaExceededActive = true;
     quotaExceededListeners.forEach((listener) => listener(true));
@@ -260,6 +268,10 @@ export function notifyFirestoreQuotaExceeded(): void {
 }
 
 export function dismissFirestoreQuotaExceeded(): void {
+  if (firestoreNetworkPausedForQuota) {
+    firestoreNetworkPausedForQuota = false;
+    void enableNetwork(db).catch(() => undefined);
+  }
   if (quotaExceededActive) {
     quotaExceededActive = false;
     quotaExceededListeners.forEach((listener) => listener(false));
@@ -2661,6 +2673,11 @@ export async function flushSimulatedFirestoreOps(options?: {
     const silentProbe = Boolean(options?.silentQuotaProbe);
     // Allow a clean live probe (e.g. right after PT daily quota reset) without early 1.5s abort
     quotaExceededObserved = false;
+    allowQuotaProbeNetwork = true;
+    if (firestoreNetworkPausedForQuota) {
+      firestoreNetworkPausedForQuota = false;
+      await enableNetwork(db).catch(() => undefined);
+    }
     recordQuotaRetryAttempt();
 
     if (!silentProbe) {
@@ -2763,6 +2780,7 @@ export async function flushSimulatedFirestoreOps(options?: {
       }
     }
 
+    allowQuotaProbeNetwork = false;
     if (failed === 0) {
       if (simulatedFirestoreOps.length === 0) {
         localOnlyVaultUploadKeys.clear();
@@ -3260,6 +3278,11 @@ export function trackedOnSnapshot<AppModelType = DocumentData, DbModelType exten
     const hadCacheSnapshotBefore = sawAnySnapshot;
     sawAnySnapshot = true;
     if (!snap.metadata.fromCache) {
+      if (quotaExceededObserved || quotaExceededActive || firestoreNetworkPausedForQuota) {
+        quotaExceededObserved = false;
+        dismissFirestoreQuotaExceeded();
+        clearQuotaRetryState();
+      }
       if ('docs' in snap) {
         if (!receivedServerSnap) {
           receivedServerSnap = true;
@@ -3304,17 +3327,25 @@ export function trackedOnSnapshot<AppModelType = DocumentData, DbModelType exten
     }
     (onNext as (s: typeof snap) => void)(snap);
   };
+  const wrappedError = onError
+    ? (err: FirestoreError) => {
+        isFirestoreQuotaError(err);
+        onError(err);
+      }
+    : (err: FirestoreError) => {
+        isFirestoreQuotaError(err);
+      };
   if ('type' in target && target.type === 'document') {
     return rawOnSnapshot(
       target as DocumentReference<AppModelType, DbModelType>,
       wrappedNext as (s: DocumentSnapshot<AppModelType, DbModelType>) => void,
-      onError
+      wrappedError
     );
   }
   return rawOnSnapshot(
     target as Query<AppModelType, DbModelType>,
     wrappedNext as (s: QuerySnapshot<AppModelType, DbModelType>) => void,
-    onError
+    wrappedError
   );
 }
 
@@ -3460,7 +3491,7 @@ export const guardedSetDoc: typeof rawSetDoc = (async (...args: unknown[]) => {
     return;
   }
 
-  if (quotaExceededActive) {
+  if (quotaExceededActive || firestoreNetworkPausedForQuota) {
     notifyFirestoreQuotaExceeded();
     queueLocalFallbackSetDoc(path, serializedData, mergeOpt, hint, 'quota_exceeded');
     return;
@@ -3515,7 +3546,7 @@ export const guardedDeleteDoc: typeof rawDeleteDoc = (async (...args: unknown[])
     return;
   }
 
-  if (quotaExceededActive) {
+  if (quotaExceededActive || firestoreNetworkPausedForQuota) {
     notifyFirestoreQuotaExceeded();
     queueLocalFallbackDeleteDoc(path, hint, 'quota_exceeded');
     return;
@@ -3548,7 +3579,7 @@ export const liveSetDoc: typeof rawSetDoc = (async (...args: unknown[]) => {
       ? Boolean((rawOptions as { merge?: boolean }).merge)
       : false;
 
-  if (quotaExceededActive) {
+  if (quotaExceededActive || firestoreNetworkPausedForQuota) {
     notifyFirestoreQuotaExceeded();
     queueLocalFallbackSetDoc(path, serializedData, mergeOpt, hint, 'quota_exceeded');
     return;
@@ -3576,7 +3607,7 @@ export const liveDeleteDoc: typeof rawDeleteDoc = (async (...args: unknown[]) =>
   const path = docRef?.path || '';
   const hint = consumeSimulatedOpHint(path);
 
-  if (quotaExceededActive) {
+  if (quotaExceededActive || firestoreNetworkPausedForQuota) {
     notifyFirestoreQuotaExceeded();
     queueLocalFallbackDeleteDoc(path, hint, 'quota_exceeded');
     return;
@@ -3682,7 +3713,7 @@ export function guardedWriteBatch(firestore: Firestore): ReturnType<typeof rawWr
       return;
     }
 
-    if (quotaExceededActive) {
+    if (quotaExceededActive || firestoreNetworkPausedForQuota) {
       notifyFirestoreQuotaExceeded();
       queueLocalFallbackBatchOps(recordedSubOps, batchHints, opCount, 'quota_exceeded');
       return;
@@ -3821,34 +3852,49 @@ function textLooksLikeFirestoreQuotaError(raw: string): boolean {
   );
 }
 
-// Intercept @firebase/firestore SDK backoff/quota logs so UI alerts appear even when promises stay pending in retry backoff
+function isHandledFirestoreSdkQuotaOrBackoffLog(args: unknown[]): boolean {
+  try {
+    const joined = args
+      .map((a) => (a instanceof Error ? `${a.message}` : String(a)))
+      .join(' ');
+    const lower = joined.toLowerCase();
+    const isFirestoreSdk =
+      lower.includes('@firebase/firestore') || lower.includes('firestore.googleapis.com');
+    if (!isFirestoreSdk) return false;
+    if (textLooksLikeFirestoreQuotaError(joined)) {
+      return true;
+    }
+    if (
+      lower.includes('using maximum backoff delay') &&
+      (quotaExceededActive || quotaExceededObserved || hasQuotaHitToday())
+    ) {
+      return true;
+    }
+  } catch {
+    // ignore log inspection failures
+  }
+  return false;
+}
+
+// Intercept @firebase/firestore SDK backoff/quota logs so UI alerts appear, network pauses cleanly, and handled quota logs don't trigger fatal error overlays
 if (typeof window !== 'undefined' && typeof console !== 'undefined') {
   const win = window as unknown as { __myHomeQuotaLogHooked?: boolean };
   if (!win.__myHomeQuotaLogHooked) {
     win.__myHomeQuotaLogHooked = true;
     const origError = console.error.bind(console);
     const origWarn = console.warn.bind(console);
-    const inspectLogArgs = (args: unknown[]) => {
-      try {
-        const joined = args
-          .map((a) => (a instanceof Error ? `${a.message}` : String(a)))
-          .join(' ');
-        if (
-          (joined.includes('@firebase/firestore') || joined.includes('firestore.googleapis.com')) &&
-          textLooksLikeFirestoreQuotaError(joined)
-        ) {
-          notifyFirestoreQuotaExceeded();
-        }
-      } catch {
-        // ignore log inspection failures
-      }
-    };
     console.error = (...args: unknown[]) => {
-      inspectLogArgs(args);
+      if (isHandledFirestoreSdkQuotaOrBackoffLog(args)) {
+        notifyFirestoreQuotaExceeded();
+        origWarn(...args);
+        return;
+      }
       origError(...args);
     };
     console.warn = (...args: unknown[]) => {
-      inspectLogArgs(args);
+      if (isHandledFirestoreSdkQuotaOrBackoffLog(args)) {
+        notifyFirestoreQuotaExceeded();
+      }
       origWarn(...args);
     };
   }
@@ -3871,7 +3917,7 @@ export function handleFirestoreError(
 ): never {
   if (isFirestoreQuotaError(error)) {
     const quotaMsg =
-      'Quota giornaliera gratuita di scrittura Firestore raggiunta. Il limite si azzera automaticamente domani; nel frattempo le modifiche locali restano temporanee.';
+      'Quota giornaliera gratuita Firestore raggiunta. Il limite si azzera automaticamente domani; nel frattempo le modifiche locali restano temporanee.';
     console.warn('Firestore Quota Exceeded:', { operationType, path });
     throw new Error(quotaMsg);
   }
