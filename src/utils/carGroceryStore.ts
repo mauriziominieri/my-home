@@ -1425,7 +1425,8 @@ export function calculateMealVoucherBreakdown(
 function sanitizeBuyPlaceToken(raw?: string): string | undefined {
   if (!raw) return undefined;
   const cleaned = raw.replace(/[|:;=]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
-  return cleaned || undefined;
+  if (!cleaned) return undefined;
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
 
 export function sanitizeGroceryPlacePrices(

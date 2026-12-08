@@ -5,6 +5,7 @@ export type ReadingSource = 'e-distribuzione-csv' | 'e-distribuzione-api' | 'man
 export type ClimateMode = 'riscaldamento' | 'raffrescamento';
 
 export type NavSection =
+  | 'home'
   | 'panoramica'
   | 'domotica'
   | 'consumi'

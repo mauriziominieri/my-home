@@ -2,11 +2,6 @@ import React, { useId } from 'react';
 import { Store } from 'lucide-react';
 import { SupermarketId } from '../types/home';
 
-const ASSET_BASE = import.meta.env.BASE_URL || '/';
-const CONAD_LOGO_SRC = `${ASSET_BASE}assets/aistudio/image_726e4b23.png`;
-const ACTION_LOGO_SRC = `${ASSET_BASE}assets/aistudio/image_e7fb4e5b.png`;
-const IKEA_LOGO_SRC = `${ASSET_BASE}assets/aistudio/image_8d99c5f2.png`;
-
 export type CustomStoreBrand = 'action' | 'ikea';
 
 export interface CustomStoreTone {
@@ -163,29 +158,65 @@ export function CustomStoreLogo({
 
   if (brand === 'action') {
     return (
-      <img
-        src={ACTION_LOGO_SRC}
-        alt=""
+      <svg
+        viewBox="0 0 40 40"
+        className={`${className} shrink-0 select-none`}
         aria-hidden="true"
-        draggable={false}
-        className={`${className} rounded-[4px] object-contain shrink-0 select-none bg-white ring-1 ring-slate-200/80 dark:ring-white/15`}
-      />
+      >
+        <rect
+          x="1.2"
+          y="1.2"
+          width="37.6"
+          height="37.6"
+          rx="8.5"
+          fill="#FFFFFF"
+          stroke="#E2E8F0"
+          strokeWidth="1"
+        />
+        {/* 3 ascending light-blue slanted stripes (Action ///) */}
+        <path d="M5.4 28.5L9.8 11.5H10.7L6.3 28.5H5.4Z" fill="#5BB2E6" />
+        <path d="M8.5 28.5L12.9 11.5H14.6L10.2 28.5H8.5Z" fill="#5BB2E6" />
+        <path d="M12.3 28.5L16.7 11.5H19.4L15.0 28.5H12.3Z" fill="#5BB2E6" />
+        {/* Bold slanted dark-navy Action A */}
+        <path
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M17.2 28.5L21.0 13.7C21.4 12.2 22.3 11.5 23.8 11.5H31.5C33.1 11.5 34.0 12.4 33.7 14.0L31.2 28.5H26.9L27.7 23.0H23.0L21.5 28.5H17.2ZM25.3 14.9C24.7 14.9 24.4 15.2 24.2 15.9L23.4 19.7H28.3L29.0 15.8C29.1 15.2 28.8 14.9 28.1 14.9H25.3Z"
+          fill="#00127B"
+        />
+      </svg>
     );
   }
 
   if (brand === 'ikea') {
     return (
-      <span
+      <svg
+        viewBox="0 0 48 32"
+        className={`${ikeaClassName ?? className} rounded-[3px] bg-[#0058A3] shrink-0 select-none`}
         aria-hidden="true"
-        className={`${ikeaClassName ?? className} rounded-[3px] bg-[#0058A3] overflow-hidden inline-flex items-center justify-center shrink-0 select-none`}
       >
-        <img
-          src={IKEA_LOGO_SRC}
-          alt=""
-          draggable={false}
-          className="w-full h-full object-contain"
+        <rect x="0" y="0" width="48" height="32" rx="3.5" fill="#0058A3" />
+        <ellipse cx="24" cy="16" rx="22.4" ry="13.8" fill="#FFDB00" />
+        {/* Bold flared IKEA vector letters */}
+        <path
+          d="M4.6 10.2H9.8L9.5 11.1V20.9L9.8 21.8H4.6L4.9 20.9V11.1L4.6 10.2Z"
+          fill="#0058A3"
         />
-      </span>
+        <path
+          d="M11.3 10.2H16.2L15.9 11.1V15.3L19.6 10.2H24.4L23.6 11.0L20.1 15.6L24.5 21.1L25.1 21.8H19.4L19.0 20.9L15.9 16.5V20.9L16.2 21.8H11.3L11.6 20.9V11.1L11.3 10.2Z"
+          fill="#0058A3"
+        />
+        <path
+          d="M25.5 10.2H33.6V13.4L32.8 13.1H30.0V14.8H32.6V17.2H30.0V18.9H32.8L33.6 18.6V21.8H25.5L25.8 20.9V11.1L25.5 10.2Z"
+          fill="#0058A3"
+        />
+        <path
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M36.8 10.2H42.1L45.4 20.9L45.8 21.8H40.6L40.4 20.9L39.9 19.6H37.3L36.8 20.9L36.6 21.8H34.0L34.4 20.9L36.8 10.2ZM38.7 13.6L37.8 17.0H39.5L38.7 13.6Z"
+          fill="#0058A3"
+        />
+      </svg>
     );
   }
 
@@ -208,35 +239,50 @@ export function SupermarketLogo({ store, className = 'w-6 h-6' }: SupermarketLog
   if (store === 'ins') {
     return (
       <svg
-        viewBox="0 0 40 40"
+        viewBox="0 0 40 36"
         className={`${className} shrink-0 select-none`}
         aria-hidden="true"
       >
         <rect
-          x="1.2"
-          y="1.2"
-          width="37.6"
-          height="37.6"
-          rx="7.5"
-          fill="#FFEA00"
-          stroke="#003B95"
-          strokeWidth="1.25"
+          x="1"
+          y="1"
+          width="38"
+          height="34"
+          rx="5.5"
+          fill="#FFF200"
+          stroke="#0A3B91"
+          strokeWidth="1.2"
         />
-        {/* Real iN's mark (senza scritta "mercato") */}
-        <rect x="4.5" y="10.0" width="3.7" height="3.7" fill="#ED1C24" />
-        <rect x="4.5" y="15.0" width="3.7" height="14.5" fill="#003B95" />
+        {/* Top row: i N ' s */}
+        <rect x="4.5" y="4.8" width="3.8" height="3.2" fill="#ED1C24" />
+        <rect x="4.5" y="8.8" width="3.8" height="10.8" fill="#0A3B91" />
         <path
-          d="M9.4 29.5V11.0H13.8L18.4 22.1V11.0H22.0V29.5H17.6L13.0 18.4V29.5H9.4Z"
-          fill="#003B95"
+          d="M9.0 19.6L11.2 5.4H14.8L18.4 13.8L19.7 5.4H23.1L20.9 19.6H17.3L13.7 11.2L12.4 19.6H9.0Z"
+          fill="#0A3B91"
         />
         <path
-          d="M24.6 11.0C26.2 11.0 27.3 12.2 27.3 13.9C27.3 15.8 25.9 17.3 23.6 17.7C24.5 16.7 24.9 15.8 24.7 15.0C23.4 14.8 22.6 14.0 22.6 12.9C22.6 11.8 23.5 11.0 24.6 11.0Z"
+          d="M25.6 5.4C26.9 5.4 27.9 6.3 27.9 7.8C27.9 9.5 26.7 10.7 24.8 11.0C25.6 10.2 25.9 9.4 25.7 8.7C24.6 8.5 23.9 7.9 23.9 6.9C23.9 6.0 24.7 5.4 25.6 5.4Z"
           fill="#ED1C24"
         />
         <path
-          d="M34.9 16.9L33.2 19.3C32.3 18.5 31.3 18.1 30.3 18.1C29.4 18.1 28.8 18.5 28.8 19.1C28.8 19.8 29.7 20.2 31.4 20.7C33.9 21.5 35.6 22.7 35.6 25.2C35.6 28.0 33.4 29.8 29.8 29.8C27.6 29.8 25.8 29.1 24.5 27.9L26.3 25.3C27.4 26.2 28.6 26.7 29.8 26.7C30.9 26.7 31.6 26.2 31.6 25.5C31.6 24.7 30.8 24.3 29.0 23.7C26.5 22.9 25.0 21.7 25.0 19.4C25.0 16.7 27.2 15.0 30.3 15.0C32.2 15.0 33.8 15.7 34.9 16.9Z"
-          fill="#003B95"
+          d="M35.1 9.6L33.8 11.8C32.9 11.1 32.0 10.7 31.1 10.7C30.4 10.7 30.0 11.0 30.0 11.5C30.0 12.1 30.7 12.4 32.3 12.9C34.5 13.6 35.8 14.6 35.8 16.5C35.8 18.8 33.8 20.1 30.7 20.1C28.8 20.1 27.2 19.5 26.2 18.5L27.7 16.4C28.6 17.1 29.7 17.6 30.8 17.6C31.7 17.6 32.3 17.2 32.3 16.6C32.3 16.0 31.7 15.6 30.1 15.1C27.9 14.4 26.6 13.4 26.6 11.5C26.6 9.3 28.5 8.1 31.3 8.1C33.0 8.1 34.3 8.7 35.1 9.6Z"
+          fill="#0A3B91"
         />
+        {/* Red horizontal separator */}
+        <rect x="4.5" y="21.9" width="31.0" height="1.15" fill="#ED1C24" />
+        {/* Bottom wordmark: mercato */}
+        <text
+          x="20"
+          y="30.6"
+          textAnchor="middle"
+          fill="#0A3B91"
+          fontFamily="ui-sans-serif, system-ui, -apple-system, sans-serif"
+          fontWeight="700"
+          fontSize="8.8"
+          letterSpacing="-0.2"
+        >
+          mercato
+        </text>
       </svg>
     );
   }
@@ -295,14 +341,44 @@ export function SupermarketLogo({ store, className = 'w-6 h-6' }: SupermarketLog
     );
   }
 
-  // Real Conad Margherita logo
+  // Conad yellow & orange 6-petal Margherita SVG
   return (
-    <img
-      src={CONAD_LOGO_SRC}
-      alt=""
+    <svg
+      viewBox="0 0 40 40"
+      className={`${className} shrink-0 select-none`}
       aria-hidden="true"
-      draggable={false}
-      className={`${className} object-contain shrink-0 select-none`}
-    />
+    >
+      {/* Orange outer flower contour */}
+      <g fill="#F47920">
+        <circle cx="20" cy="10.4" r="9.0" />
+        <circle cx="28.31" cy="15.2" r="9.0" />
+        <circle cx="28.31" cy="24.8" r="9.0" />
+        <circle cx="20" cy="29.6" r="9.0" />
+        <circle cx="11.69" cy="24.8" r="9.0" />
+        <circle cx="11.69" cy="15.2" r="9.0" />
+        <circle cx="20" cy="20" r="10.5" />
+      </g>
+      {/* Bright yellow inner flower petals */}
+      <g fill="#FFF200">
+        <circle cx="20" cy="10.4" r="7.2" />
+        <circle cx="28.31" cy="15.2" r="7.2" />
+        <circle cx="28.31" cy="24.8" r="7.2" />
+        <circle cx="20" cy="29.6" r="7.2" />
+        <circle cx="11.69" cy="24.8" r="7.2" />
+        <circle cx="11.69" cy="15.2" r="7.2" />
+        <circle cx="20" cy="20" r="8.8" />
+      </g>
+      {/* Crisp inward orange petal clefts */}
+      <g stroke="#F47920" strokeLinecap="round" strokeWidth="1.15">
+        <line x1="25.9" y1="9.8" x2="24.4" y2="12.4" />
+        <line x1="31.8" y1="20" x2="28.8" y2="20" />
+        <line x1="25.9" y1="30.2" x2="24.4" y2="27.6" />
+        <line x1="14.1" y1="30.2" x2="15.6" y2="27.6" />
+        <line x1="8.2" y1="20" x2="11.2" y2="20" />
+        <line x1="14.1" y1="9.8" x2="15.6" y2="12.4" />
+      </g>
+      {/* Solid orange center */}
+      <circle cx="20" cy="20" r="6.4" fill="#F47920" />
+    </svg>
   );
 }

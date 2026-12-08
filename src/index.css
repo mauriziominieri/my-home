@@ -100,7 +100,7 @@
 }
 
 :root {
-  --surface-canvas: #f8fafc;
+  --surface-canvas: #f5f5f4;
   --chart-grid: #e2e8f0;
   --chart-tick: #64748b;
   --chart-tooltip-bg: #ffffff;
@@ -109,7 +109,7 @@
 }
 
 .dark {
-  --surface-canvas: #020617;
+  --surface-canvas: #23211e;
   --chart-grid: #1e293b;
   --chart-tick: #94a3b8;
   --chart-tooltip-bg: #0f172a;
@@ -127,6 +127,7 @@
   }
 
   body {
+    background-color: var(--surface-canvas);
     font-family: var(--font-sans);
     -webkit-user-select: none;
     user-select: none;

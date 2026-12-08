@@ -1215,8 +1215,8 @@ export function GroceryMobileView({
   function getMissingStoreLabels(item: GroceryProduct): string[] {
     const missing: string[] = [];
     if (item.priceIns === null) missing.push(storeMeta.ins.label);
-    if (item.priceMd === null) missing.push(storeMeta.md.label);
     if (item.priceConad === null) missing.push(storeMeta.conad.label);
+    if (item.priceMd === null) missing.push(storeMeta.md.label);
     return missing;
   }
 
@@ -1987,7 +1987,8 @@ export function GroceryMobileView({
                   const winningPlaceKeys = new Set(
                     best.winningPlaceLabels.map((label) => label.toLowerCase())
                   );
-                  const extraPlaceHints = best.placePrices
+                  const extraPlaceHints = [...best.placePrices]
+                    .sort((a, b) => a.place.localeCompare(b.place, 'it', { sensitivity: 'base' }))
                     .filter((pp) => !winningPlaceKeys.has(pp.place.toLowerCase()))
                     .map((pp) => `${pp.place} ${formatPriceEur(pp.price)}${unitSuffix}`);
                   const placePriceExtra =
@@ -2969,20 +2970,20 @@ export function GroceryMobileView({
               checkColor: 'text-amber-600 dark:text-amber-400',
             },
             {
-              id: 'md' as const,
-              title: storeMeta.md.label,
-              subtitle: `Prezzi e offerte ${storeMeta.md.label}`,
-              activeCard:
-                'bg-sky-50/90 dark:bg-sky-950/35 border-sky-400 dark:border-sky-500/60 ring-1 ring-sky-500/25',
-              checkColor: 'text-sky-600 dark:text-sky-400',
-            },
-            {
               id: 'conad' as const,
               title: storeMeta.conad.label,
               subtitle: `Prezzi e offerte ${storeMeta.conad.label}`,
               activeCard:
                 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-400 dark:border-rose-500/60 ring-1 ring-rose-500/25',
               checkColor: 'text-rose-600 dark:text-rose-400',
+            },
+            {
+              id: 'md' as const,
+              title: storeMeta.md.label,
+              subtitle: `Prezzi e offerte ${storeMeta.md.label}`,
+              activeCard:
+                'bg-sky-50/90 dark:bg-sky-950/35 border-sky-400 dark:border-sky-500/60 ring-1 ring-sky-500/25',
+              checkColor: 'text-sky-600 dark:text-sky-400',
             },
           ] as const
         ).map((opt) => {
@@ -3328,9 +3329,9 @@ export function GroceryMobileView({
             const winningPlaceKeys = new Set(
               best.winningPlaceLabels.map((label) => label.toLowerCase())
             );
-            const otherPlacePrices = getGroceryPlacePrices(item).filter(
-              (pp) => !winningPlaceKeys.has(pp.place.toLowerCase())
-            );
+            const otherPlacePrices = getGroceryPlacePrices(item)
+              .filter((pp) => !winningPlaceKeys.has(pp.place.toLowerCase()))
+              .sort((a, b) => a.place.localeCompare(b.place, 'it', { sensitivity: 'base' }));
             if (otherPlacePrices.length === 0) return null;
             return (
               <div
@@ -3490,7 +3491,9 @@ export function GroceryMobileView({
     const listSubtitle = [
       unitSubtitle,
       (() => {
-        const places = getGroceryPlacePrices(item);
+        const places = [...getGroceryPlacePrices(item)].sort((a, b) =>
+          a.place.localeCompare(b.place, 'it', { sensitivity: 'base' })
+        );
         if (places.length > 0) {
           return places
             .map((pp) => `${pp.place} ${formatPriceEur(pp.price)}`)
@@ -3977,7 +3980,7 @@ export function GroceryMobileView({
 
                     {(cartItems?.length ?? 0) === 0 ? (
                       <p className="font-sans tabular-nums font-medium text-slate-600 dark:text-stone-300 leading-snug">
-                        Tocca gli articoli presi per calcolare i buoni (ora 0.00 €).
+                        Tocca gli articoli presi per il calcolo.
                       </p>
                     ) : activeVoucherBreakdown.exceedsMaxVoucherLimit ? (
                       <p className="font-sans tabular-nums font-medium text-amber-700 dark:text-amber-300 leading-snug">

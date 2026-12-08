@@ -10,6 +10,7 @@ import {
   FlaskConical,
   Globe,
   HardDrive,
+  Home,
   Laptop,
   Loader2,
   Mail,
@@ -20,6 +21,7 @@ import {
   Server,
   ShieldAlert,
   ShieldCheck,
+  ShoppingCart,
   SlidersHorizontal,
   Sun,
   Trash2,
@@ -57,7 +59,11 @@ import { SettingsMobileView } from './SettingsMobileView';
 import { BillRecord, HomeArticleRecord, HomeSystemConfig } from '../types/home';
 import {
   AppAccentPalette,
+  DARK_BG_PRESETS,
+  DEFAULT_DARK_BG_COLOR,
+  DEFAULT_LIGHT_BG_COLOR,
   DefaultStartSection,
+  LIGHT_BG_PRESETS,
   sanitizeBackendApiUrl,
   useAppSettings,
 } from '../utils/appSettings';
@@ -259,6 +265,8 @@ function getInitialSettingsTab(): SettingsTabId {
 }
 
 const START_SECTION_OPTIONS: { value: DefaultStartSection; label: string }[] = [
+  { value: 'home', label: 'Pagina Base (menu principale)' },
+  { value: 'spesa', label: 'Spesa' },
   { value: 'remember_last', label: 'Ricorda ultima pagina aperta' },
   { value: 'panoramica', label: 'Panoramica' },
   { value: 'consumi', label: 'Consumi Annuali' },
@@ -270,7 +278,6 @@ const START_SECTION_OPTIONS: { value: DefaultStartSection; label: string }[] = [
   { value: 'promemoria', label: 'Promemoria' },
   { value: 'vinted', label: 'Vinted' },
   { value: 'lavoro', label: 'Lavoro' },
-  { value: 'spesa', label: 'Spesa' },
   { value: 'info', label: 'Info Utili' },
 ];
 
@@ -2098,9 +2105,12 @@ export function SettingsView({
                           </span>
                         )}
                       </div>
-                      <div className="h-7 rounded-lg bg-slate-950 border border-slate-800 p-1.5 flex items-center gap-1.5">
+                      <div
+                        className="h-7 rounded-lg border border-white/10 p-1.5 flex items-center gap-1.5"
+                        style={{ backgroundColor: settings.darkBgColor }}
+                      >
                         <span className="w-2.5 h-full rounded-xs bg-brand-400" />
-                        <span className="flex-1 h-2 rounded-xs bg-slate-800" />
+                        <span className="flex-1 h-2 rounded-xs bg-white/15" />
                         <span className="w-5 h-2 rounded-xs bg-emerald-500/70" />
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
@@ -2128,7 +2138,10 @@ export function SettingsView({
                           </span>
                         )}
                       </div>
-                      <div className="h-7 rounded-lg bg-slate-100 border border-slate-300 p-1.5 flex items-center gap-1.5">
+                      <div
+                        className="h-7 rounded-lg border border-slate-300 p-1.5 flex items-center gap-1.5"
+                        style={{ backgroundColor: settings.lightBgColor }}
+                      >
                         <span className="w-2.5 h-full rounded-xs bg-brand-600" />
                         <span className="flex-1 h-2 rounded-xs bg-white border border-slate-200" />
                         <span className="w-5 h-2 rounded-xs bg-emerald-600/80" />
@@ -2139,6 +2152,113 @@ export function SettingsView({
                     </button>
                   </div>
                 </div>
+
+                {/* Page Background Color Picker */}
+                {(() => {
+                  const isDark = settings.theme === 'dark';
+                  const presets = isDark ? DARK_BG_PRESETS : LIGHT_BG_PRESETS;
+                  const activeBg = isDark ? settings.darkBgColor : settings.lightBgColor;
+                  const defaultBg = isDark ? DEFAULT_DARK_BG_COLOR : DEFAULT_LIGHT_BG_COLOR;
+                  const isPresetMatch = presets.some(
+                    (p) => p.hex.toLowerCase() === activeBg.toLowerCase()
+                  );
+                  const setBgColor = (hex: string) => {
+                    updateSettings(isDark ? { darkBgColor: hex } : { lightBgColor: hex });
+                  };
+                  return (
+                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-black/20 dark:border-white/25 shrink-0"
+                            style={{ backgroundColor: activeBg }}
+                          />
+                          <span>
+                            Colore sfondo ({isDark ? 'Dark Mode' : 'Light Mode'})
+                          </span>
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-mono uppercase text-slate-500 dark:text-slate-400">
+                            {activeBg}
+                          </span>
+                          {activeBg.toLowerCase() !== defaultBg.toLowerCase() && (
+                            <button
+                              type="button"
+                              onClick={() => setBgColor(defaultBg)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Ripristina</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {presets.map((preset) => {
+                          const selected = activeBg.toLowerCase() === preset.hex.toLowerCase();
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => setBgColor(preset.hex)}
+                              className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition-all flex items-center gap-2.5 ${
+                                selected
+                                  ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/15 ring-2 ring-brand-500/25'
+                                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/60 hover:border-slate-300 dark:hover:border-slate-700'
+                              }`}
+                            >
+                              <span
+                                className="w-5 h-5 rounded-lg shrink-0 border border-black/15 dark:border-white/25 shadow-2xs"
+                                style={{ backgroundColor: preset.hex }}
+                              />
+                              <span className="min-w-0">
+                                <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {preset.label}
+                                </span>
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                  {selected ? 'Attivo' : preset.hint}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })}
+
+                        <label
+                          className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer ${
+                            !isPresetMatch
+                              ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/15 ring-2 ring-brand-500/25'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/60 hover:border-slate-300 dark:hover:border-slate-700'
+                          }`}
+                        >
+                          <input
+                            type="color"
+                            aria-label="Scegli colore sfondo personalizzato"
+                            value={activeBg}
+                            onChange={(e) => setBgColor(e.target.value)}
+                            className="sr-only"
+                          />
+                          <span
+                            className="w-5 h-5 rounded-lg shrink-0 border border-black/20 dark:border-white/30 shadow-2xs"
+                            style={{
+                              background: !isPresetMatch
+                                ? activeBg
+                                : 'conic-gradient(from 0deg, #ef4444, #f59e0b, #10b981, #0ea5e9, #6366f1, #ec4899, #ef4444)',
+                            }}
+                          />
+                          <span className="min-w-0">
+                            <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              Personalizzato
+                            </span>
+                            <span className="block text-[10px] font-mono uppercase text-slate-500 dark:text-slate-400 truncate">
+                              {!isPresetMatch ? activeBg : 'Scegli colore'}
+                            </span>
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Accent Color Picker */}
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
@@ -2266,29 +2386,86 @@ export function SettingsView({
                   ))}
                 </div>
 
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
-                  <label
-                    htmlFor="settings-start-page"
-                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
-                  >
-                    Pagina iniziale all’apertura dell’app
-                  </label>
-                  <select
-                    id="settings-start-page"
-                    value={settings.defaultStartSection}
-                    onChange={(e) =>
-                      updateSettings({
-                        defaultStartSection: e.target.value as DefaultStartSection,
-                      })
-                    }
-                    className={selectCls}
-                  >
-                    {START_SECTION_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Pagina iniziale su questo dispositivo
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Locale per ogni telefono/browser
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => updateSettings({ defaultStartSection: 'home' })}
+                      className={`min-h-[68px] p-3 rounded-2xl border text-left transition-all flex items-start gap-2.5 ${
+                        settings.defaultStartSection === 'home'
+                          ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/15 ring-2 ring-brand-500/25'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <span className="w-8 h-8 rounded-xl bg-brand-500/15 text-brand-600 dark:text-brand-300 flex items-center justify-center shrink-0">
+                        <Home className="w-4 h-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                          Pagina Base
+                        </span>
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Menu rapido con tutte le pagine
+                        </span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => updateSettings({ defaultStartSection: 'spesa' })}
+                      className={`min-h-[68px] p-3 rounded-2xl border text-left transition-all flex items-start gap-2.5 ${
+                        settings.defaultStartSection === 'spesa'
+                          ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15 ring-2 ring-emerald-500/25'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <span className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                        <ShoppingCart className="w-4 h-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                          Pagina Spesa
+                        </span>
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Apre subito la lista spesa
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="settings-start-page"
+                      className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1"
+                    >
+                      Oppure scegli un&apos;altra pagina iniziale
+                    </label>
+                    <select
+                      id="settings-start-page"
+                      value={settings.defaultStartSection}
+                      onChange={(e) =>
+                        updateSettings({
+                          defaultStartSection: e.target.value as DefaultStartSection,
+                        })
+                      }
+                      className={selectCls}
+                    >
+                      {START_SECTION_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </div>
                 </section>

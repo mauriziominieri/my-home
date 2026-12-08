@@ -670,6 +670,7 @@ import {
 import {
   APP_SETTINGS_DOC_ID,
   applySyncedAppSettingsFromCloud,
+  applyThemeToDocument,
   buildAppSettingsFirestorePayload,
   getAppSettings,
   registerCloudSettingsSaver,
@@ -715,6 +716,7 @@ import {
   parseBrowserTelemetryFromArticles,
   SYSTEM_ROOM_TELEMETRY,
 } from './utils/telemetrySync';
+import { HomeBaseView } from './components/HomeBaseView';
 import { OverviewView } from './components/OverviewView';
 import { DomoticsView } from './components/DomoticsView';
 import { EnergyDatabaseView } from './components/EnergyDatabaseView';
@@ -829,6 +831,7 @@ function isFirestorePermissionDenied(err: unknown): boolean {
 }
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: 'home', label: 'Pagina Base', icon: Home },
   { id: 'panoramica', label: 'Panoramica', icon: LayoutDashboard },
   { id: 'consumi', label: 'Consumi Annuali', icon: Database },
   { id: 'domotica', label: 'Clima & Domotica', icon: Thermometer },
@@ -866,7 +869,7 @@ function resolveInitialNavSection(): NavSection {
       // ignore storage access issues
     }
   }
-  return 'consumi';
+  return 'home';
 }
 
 function isResilientFirestoreOutage(error: unknown): boolean {
@@ -9770,57 +9773,26 @@ export default function App() {
 
   const canRenderInstantSpesaShell =
     !authReady && activeNav === 'spesa' && spesaArticles.length > 0;
-
-  const isSpesaTheme = activeNav === 'spesa';
+  const canRenderInstantHomeShell = !authReady && activeNav === 'home';
 
   useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const root = document.documentElement;
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (isSpesaTheme && appSettings.theme === 'dark') {
-      root.style.setProperty('--surface-canvas', '#23211e');
-      document.body.style.backgroundColor = '#23211e';
-      if (themeMeta) {
-        themeMeta.setAttribute('content', '#23211e');
-      }
-    } else {
-      root.style.removeProperty('--surface-canvas');
-      document.body.style.removeProperty('background-color');
-      if (themeMeta) {
-        themeMeta.setAttribute(
-          'content',
-          appSettings.theme === 'dark' ? '#020617' : '#f8fafc'
-        );
-      }
-    }
-    return () => {
-      root.style.removeProperty('--surface-canvas');
-      document.body.style.removeProperty('background-color');
-      if (themeMeta) {
-        themeMeta.setAttribute(
-          'content',
-          appSettings.theme === 'dark' ? '#020617' : '#f8fafc'
-        );
-      }
-    };
-  }, [isSpesaTheme, appSettings.theme]);
+    applyThemeToDocument(
+      appSettings.theme,
+      appSettings.accentPalette,
+      appSettings.darkBgColor,
+      appSettings.lightBgColor
+    );
+  }, [
+    appSettings.theme,
+    appSettings.accentPalette,
+    appSettings.darkBgColor,
+    appSettings.lightBgColor,
+  ]);
 
-  if (!authReady && !canRenderInstantSpesaShell) {
+  if (!authReady && !canRenderInstantSpesaShell && !canRenderInstantHomeShell) {
     return (
-      <div
-        className={`min-h-screen flex items-center justify-center ${
-          isSpesaTheme
-            ? 'bg-stone-100 dark:bg-spesa-canvas'
-            : 'bg-slate-50 dark:bg-slate-950'
-        }`}
-      >
-        <div
-          className={`text-xs ${
-            isSpesaTheme
-              ? 'text-stone-600 dark:text-stone-400'
-              : 'text-slate-600 dark:text-slate-400'
-          }`}
-        >
+      <div className="min-h-screen flex items-center justify-center bg-[var(--surface-canvas)]">
+        <div className="text-xs text-stone-600 dark:text-stone-400">
           Caricamento sistema domotico...
         </div>
       </div>
@@ -9828,16 +9800,12 @@ export default function App() {
   }
 
   const currentNavLabel =
-    NAV_ITEMS.find((n) => n.id === activeNav)?.label || 'Consumi Annuali';
+    NAV_ITEMS.find((n) => n.id === activeNav)?.label || 'Pagina Base';
   const sidebarPinned = appSettings.sidebarAlwaysExpanded;
 
   return (
     <div
-      className={`min-h-screen flex transition-colors duration-150 ${
-        isSpesaTheme
-          ? 'bg-stone-100 text-stone-900 dark:bg-spesa-canvas dark:text-stone-100'
-          : 'bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100'
-      } ${
+      className={`min-h-screen flex bg-[var(--surface-canvas)] text-slate-900 dark:text-slate-100 transition-colors duration-150 ${
         activeNav === 'spesa' || activeNav === 'promemoria' || activeNav === 'documenti'
           ? 'max-md:h-dvh max-md:overflow-hidden'
           : ''
@@ -9845,26 +9813,16 @@ export default function App() {
     >
       {/* Desktop Sidebar */}
       <aside
-        className={`group hidden md:flex md:flex-col md:fixed md:inset-y-0 left-0 z-40 backdrop-blur-sm border-r transition-all duration-200 overflow-hidden ${
-          isSpesaTheme
-            ? 'bg-white/95 dark:bg-spesa-card/95 border-stone-200 dark:border-spesa-border'
-            : 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-800'
-        } ${
+        className={`group hidden md:flex md:flex-col md:fixed md:inset-y-0 left-0 z-40 backdrop-blur-sm border-r transition-all duration-200 overflow-hidden bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-stone-200/85 dark:border-white/[0.08] ${
           sidebarPinned
             ? 'md:w-60'
             : 'md:w-14 hover:md:w-60 hover:shadow-2xl hover:shadow-slate-900/15 dark:hover:shadow-black/60'
         }`}
       >
-        <div
-          className={`h-14 px-3.5 flex items-center border-b ${
-            isSpesaTheme
-              ? 'border-stone-200 dark:border-spesa-border'
-              : 'border-slate-200 dark:border-slate-800'
-          }`}
-        >
+        <div className="h-14 px-3.5 flex items-center border-b border-stone-200/85 dark:border-white/[0.08]">
           <button
             type="button"
-            onClick={() => navigateToSection('panoramica')}
+            onClick={() => navigateToSection('home')}
             className="inline-flex items-center gap-3 text-slate-900 dark:text-slate-100 font-bold tracking-tight text-base whitespace-nowrap"
           >
             <Home className="w-5 h-5 text-brand-600 dark:text-brand-400 shrink-0" />
@@ -9981,28 +9939,10 @@ export default function App() {
             className="fixed inset-0 z-[95] bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div
-            className={`relative w-72 max-w-[82vw] h-full flex flex-col border-r rounded-r-3xl shadow-2xl backdrop-blur-xl z-[96] ${
-              isSpesaTheme
-                ? 'bg-white/95 dark:bg-spesa-card/95 border-stone-200/80 dark:border-white/[0.08]'
-                : 'bg-white/95 dark:bg-slate-900/95 border-slate-200/80 dark:border-slate-800'
-            }`}
-          >
-            <div
-              className={`min-h-[calc(3.25rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 flex items-center justify-between border-b ${
-                isSpesaTheme
-                  ? 'border-stone-200/70 dark:border-white/[0.08]'
-                  : 'border-slate-200/70 dark:border-slate-800'
-              }`}
-            >
+          <div className="relative w-72 max-w-[82vw] h-full flex flex-col border-r rounded-r-3xl shadow-2xl backdrop-blur-xl z-[96] bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-stone-200/80 dark:border-white/[0.08]">
+            <div className="min-h-[calc(3.25rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 flex items-center justify-between border-b border-stone-200/70 dark:border-white/[0.08]">
               <div className="inline-flex items-center gap-2">
-                <span
-                  className={`w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 ${
-                    isSpesaTheme
-                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                      : 'bg-brand-500/15 text-brand-600 dark:text-brand-400'
-                  }`}
-                >
+                <span className="w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 bg-brand-500/15 text-brand-600 dark:text-brand-400">
                   <Home className="w-3.5 h-3.5" strokeWidth={2.2} />
                 </span>
                 <span className="font-bold tracking-tight text-slate-900 dark:text-slate-100 text-[15px]">
@@ -10013,11 +9953,7 @@ export default function App() {
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Chiudi menu"
-                className={`w-9 h-9 inline-flex items-center justify-center rounded-xl border transition-colors active:scale-95 ${
-                  isSpesaTheme
-                    ? 'bg-stone-100/85 dark:bg-white/[0.06] border-stone-200/75 dark:border-white/[0.08] text-slate-600 dark:text-stone-300'
-                    : 'bg-slate-100/85 dark:bg-slate-800/80 border-slate-200/75 dark:border-slate-700/75 text-slate-600 dark:text-slate-300'
-                }`}
+                className="w-9 h-9 inline-flex items-center justify-center rounded-xl border transition-colors active:scale-95 bg-stone-100/85 dark:bg-white/[0.06] border-stone-200/75 dark:border-white/[0.08] text-slate-600 dark:text-stone-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -10118,13 +10054,7 @@ export default function App() {
             : ''
         }`}
       >
-        <header
-          className={`min-h-[calc(3.25rem+env(safe-area-inset-top))] md:min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] border-b px-3.5 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-xl transition-colors ${
-            isSpesaTheme
-              ? 'bg-white/85 dark:bg-spesa-canvas/85 border-stone-200/75 dark:border-white/[0.08]'
-              : 'bg-white/85 dark:bg-slate-900/85 border-slate-200/75 dark:border-slate-800/80'
-          }`}
-        >
+        <header className="min-h-[calc(3.25rem+env(safe-area-inset-top))] md:min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] border-b px-3.5 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-xl transition-colors bg-white/85 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_85%,transparent)] border-stone-200/75 dark:border-white/[0.08]">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -10132,13 +10062,7 @@ export default function App() {
               aria-label="Apri menu"
               className="md:hidden min-w-[44px] min-h-[44px] -ml-1 inline-flex items-center justify-center rounded-xl active:scale-95 transition-transform"
             >
-              <span
-                className={`relative w-10 h-10 rounded-xl border inline-flex items-center justify-center transition-colors ${
-                  isSpesaTheme
-                    ? 'bg-stone-100/85 dark:bg-white/[0.06] border-stone-200/80 dark:border-white/[0.1] text-slate-800 dark:text-stone-100'
-                    : 'bg-slate-100/85 dark:bg-slate-800/80 border-slate-200/80 dark:border-slate-700/80 text-slate-800 dark:text-slate-100'
-                }`}
-              >
+              <span className="relative w-10 h-10 rounded-xl border inline-flex items-center justify-center transition-colors bg-stone-100/85 dark:bg-white/[0.06] border-stone-200/80 dark:border-white/[0.1] text-slate-800 dark:text-stone-100">
                 <svg className="w-[18px] h-[18px]" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                   <path d="M3.5 6H16.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
                   <path d="M3.5 10H12.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
@@ -10146,11 +10070,9 @@ export default function App() {
                 </svg>
                 {(dueRemindersToday.length > 0 || hasWhatsappBotAlert) && (
                   <span
-                    className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ${
-                      isSpesaTheme
-                        ? 'ring-stone-100 dark:ring-spesa-canvas'
-                        : 'ring-white dark:ring-slate-900'
-                    } ${hasWhatsappBotAlert ? 'bg-rose-500' : 'bg-amber-500'}`}
+                    className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-[var(--surface-canvas)] ${
+                      hasWhatsappBotAlert ? 'bg-rose-500' : 'bg-amber-500'
+                    }`}
                   />
                 )}
               </span>
@@ -10209,15 +10131,15 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => navigateToSection('panoramica')}
-              aria-label="Panoramica"
-              title="Panoramica"
+              onClick={() => navigateToSection('home')}
+              aria-label="Pagina Base"
+              title="Pagina Base"
               className="md:hidden min-w-[44px] min-h-[44px] -mr-1 inline-flex items-center justify-center rounded-xl active:scale-95 transition-transform"
             >
               <span
                 className={`w-10 h-10 rounded-xl border inline-flex items-center justify-center transition-colors ${
-                  isSpesaTheme
-                    ? 'bg-emerald-500/12 dark:bg-emerald-500/15 border-emerald-500/25 dark:border-emerald-400/25 text-emerald-700 dark:text-emerald-300'
+                  activeNav === 'home'
+                    ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
                     : 'bg-brand-500/12 dark:bg-brand-500/15 border-brand-500/25 dark:border-brand-400/25 text-brand-700 dark:text-brand-300'
                 }`}
               >
@@ -10701,6 +10623,18 @@ export default function App() {
             appSettings.compactDensity ? 'px-2.5 sm:px-4 py-3' : 'px-3 sm:px-5 py-4 sm:py-5'
           }`}
         >
+          {activeNav === 'home' && (
+            <HomeBaseView
+              onNavigate={navigateToSection}
+              groceryToBuyCount={
+                (cloudShoppingListState?.ids?.length || 0) +
+                (cloudShoppingListState?.quickItems?.length || 0)
+              }
+              dueRemindersCount={dueRemindersToday.length}
+              startSection={appSettings.defaultStartSection}
+            />
+          )}
+
           {activeNav === 'panoramica' && (
             <OverviewView
               config={effectiveHomeConfig}
