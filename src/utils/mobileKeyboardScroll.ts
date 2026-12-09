@@ -299,7 +299,7 @@ export function scrollElementIntoVisualViewport(
   const vv = window.visualViewport;
   const vvTop = vv ? vv.offsetTop : 0;
   const vvHeight = vv ? vv.height : window.innerHeight;
-  const kbInset = window.innerHeight - (vvTop + vvHeight);
+  const kbInset = Math.max(0, window.innerHeight - vvHeight);
   if (kbInset > 90) {
     lastObservedKbHeight = Math.round(kbInset);
   }
@@ -404,6 +404,7 @@ export function scrollElementIntoVisualViewport(
     const appliedDelta = targetScrollTop - container.scrollTop;
 
     if (Math.abs(appliedDelta) >= 2) {
+      updateFocusScrollGuardTarget?.(container, targetScrollTop);
       if (behavior === 'auto') {
         container.scrollTop = targetScrollTop;
       } else if (typeof container.scrollTo === 'function') {
@@ -419,6 +420,8 @@ export function scrollElementIntoVisualViewport(
 }
 
 let settleScrollTimers: number[] = [];
+let cleanupFocusScrollGuard: (() => void) | null = null;
+let updateFocusScrollGuardTarget: ((container: HTMLElement, nextTop: number) => void) | null = null;
 
 function clearSettleScrollTimers(): void {
   if (settleScrollTimers.length > 0 && typeof window !== 'undefined') {
@@ -429,6 +432,83 @@ function clearSettleScrollTimers(): void {
   }
 }
 
+function clearFocusScrollGuard(): void {
+  if (cleanupFocusScrollGuard) {
+    cleanupFocusScrollGuard();
+    cleanupFocusScrollGuard = null;
+  }
+  updateFocusScrollGuardTarget = null;
+}
+
+/**
+ * While the soft keyboard is already open and an input inside an overflow container
+ * is focused, iOS Safari often fires a delayed native scrollRectToVisible that shifts
+ * the sheet even when the tapped input was already cleanly visible. Hold the desired
+ * container scrollTop briefly (~360ms) unless the user starts dragging/scrolling manually.
+ */
+function installContainerFocusScrollGuard(el: HTMLElement): void {
+  if (typeof window === 'undefined' || !el.isConnected) return;
+  clearFocusScrollGuard();
+
+  const containers = findScrollableAncestors(el).filter((c) => {
+    const rootScroller =
+      (document.scrollingElement as HTMLElement | null) || document.documentElement;
+    return c !== rootScroller && c !== document.documentElement && c !== document.body;
+  });
+  if (containers.length === 0) return;
+
+  const locked = containers.map((c) => ({
+    container: c,
+    top: c.scrollTop,
+  }));
+
+  let active = true;
+  let enforcing = false;
+
+  const stop = () => {
+    if (!active) return;
+    active = false;
+    updateFocusScrollGuardTarget = null;
+    window.clearTimeout(expireTimer);
+    for (const { container } of locked) {
+      container.removeEventListener('scroll', onScroll);
+      container.removeEventListener('touchstart', stop);
+      container.removeEventListener('wheel', stop);
+    }
+  };
+
+  const enforce = () => {
+    if (!active || enforcing) return;
+    enforcing = true;
+    for (const item of locked) {
+      if (item.container.isConnected && Math.abs(item.container.scrollTop - item.top) > 1) {
+        item.container.scrollTop = item.top;
+      }
+    }
+    enforcing = false;
+  };
+
+  const onScroll = () => {
+    enforce();
+  };
+
+  for (const { container } of locked) {
+    container.addEventListener('scroll', onScroll, { passive: true });
+    container.addEventListener('touchstart', stop, { passive: true });
+    container.addEventListener('wheel', stop, { passive: true });
+  }
+
+  updateFocusScrollGuardTarget = (targetContainer, nextTop) => {
+    const entry = locked.find((item) => item.container === targetContainer);
+    if (entry) {
+      entry.top = nextTop;
+    }
+  };
+
+  const expireTimer = window.setTimeout(stop, 360);
+  cleanupFocusScrollGuard = stop;
+}
+
 export function scheduleKeyboardScrollIntoView(el: HTMLElement | null | undefined): void {
   if (!el || typeof window === 'undefined') return;
   if (!isMobileKeyboardEnvironment()) return;
@@ -436,7 +516,11 @@ export function scheduleKeyboardScrollIntoView(el: HTMLElement | null | undefine
   clearResetScrollTimers();
   clearScheduledScrolls();
   clearSettleScrollTimers();
+  clearFocusScrollGuard();
   currentTargetEl = el;
+
+  const vvInitial = window.visualViewport;
+  const kbAlreadyOpenAtFocus = Boolean(vvInitial && window.innerHeight - vvInitial.height > 90);
 
   const attempt = () => {
     const target = currentTargetEl;
@@ -448,15 +532,23 @@ export function scheduleKeyboardScrollIntoView(el: HTMLElement | null | undefine
   };
 
   attempt();
+  if (kbAlreadyOpenAtFocus) {
+    installContainerFocusScrollGuard(el);
+  }
   activeRafId = window.requestAnimationFrame(() => {
     activeRafId = null;
     attempt();
+    if (kbAlreadyOpenAtFocus) {
+      installContainerFocusScrollGuard(el);
+    }
   });
-  settleScrollTimers = [140, 320, 480].map((ms) =>
-    window.setTimeout(() => {
-      attempt();
-    }, ms)
-  );
+  if (!kbAlreadyOpenAtFocus) {
+    settleScrollTimers = [140, 320, 480].map((ms) =>
+      window.setTimeout(() => {
+        attempt();
+      }, ms)
+    );
+  }
 }
 
 function updateKeyboardClearanceVar(): void {
@@ -521,6 +613,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       if (!isEditableKeyboardControl(document.activeElement)) {
         clearScheduledScrolls();
         clearSettleScrollTimers();
+        clearFocusScrollGuard();
         currentTargetEl = null;
         resetLockedMobileViewportScroll();
       }
@@ -567,6 +660,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
   return () => {
     clearScheduledScrolls();
     clearSettleScrollTimers();
+    clearFocusScrollGuard();
     clearResetScrollTimers();
     currentTargetEl = null;
     if (vvRafId !== null) {
@@ -680,15 +774,20 @@ export function attachOverlayVisualViewportSync(
       resetLockedMobileViewportScroll();
     }
 
-    const vvTop =
-      lockedMobile && (vv.scale ?? 1) <= 1.01 && window.scrollY <= 1
-        ? 0
-        : Math.max(0, Math.round(vv.offsetTop));
+    const vvTop = Math.max(0, Math.round(vv.offsetTop));
     const vvHeight = Math.max(220, Math.round(vv.height));
 
-    backdropEl.style.top = `${vvTop}px`;
-    backdropEl.style.height = `${vvHeight}px`;
-    backdropEl.style.bottom = 'auto';
+    const nextTop = `${vvTop}px`;
+    const nextHeight = `${vvHeight}px`;
+    if (backdropEl.style.top !== nextTop) {
+      backdropEl.style.top = nextTop;
+    }
+    if (backdropEl.style.height !== nextHeight) {
+      backdropEl.style.height = nextHeight;
+    }
+    if (backdropEl.style.bottom !== 'auto') {
+      backdropEl.style.bottom = 'auto';
+    }
 
     // Subtract backdrop safe-area padding so the sheet never overflows upward into the iPhone Notch / Dynamic Island
     const cs = window.getComputedStyle(backdropEl);
@@ -698,7 +797,10 @@ export function attachOverlayVisualViewportSync(
     const targetMaxHeight = kbOpen
       ? Math.floor(availableInnerHeight - 4)
       : Math.floor(availableInnerHeight * 0.96);
-    sheetEl.style.maxHeight = `${Math.max(180, targetMaxHeight)}px`;
+    const nextMaxHeight = `${Math.max(180, targetMaxHeight)}px`;
+    if (sheetEl.style.maxHeight !== nextMaxHeight) {
+      sheetEl.style.maxHeight = nextMaxHeight;
+    }
 
     if (wasKbOpen && !kbOpen) {
       scheduleResetLockedMobileViewportScroll();
