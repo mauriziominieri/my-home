@@ -9,19 +9,21 @@ export interface AttachSwipeDownOptions {
   onDismiss: () => void;
   mobileBreakpoint?: SwipeMobileBreakpoint;
   isDisabled?: () => boolean;
+  /** Maximum distance from top edge of sheet (px) where swipe-down can start (default 76px). */
+  topZonePx?: number;
 }
 
 /**
  * Attaches native iOS-style swipe-down-to-dismiss touch physics (120fps direct transform,
- * velocity flick, backdrop fade, and haptic detent) to an arbitrary bottom-sheet DOM node
- * while preserving natural vertical scrolling inside any nested scrollable containers.
+ * velocity flick, backdrop fade, and haptic detent) ONLY when the gesture starts from the
+ * top handle/header zone of the sheet, preserving natural scrolling in the sheet body.
  */
 export function attachSwipeDownDismiss(
   sheetEl: HTMLElement,
   backdropEl: HTMLElement | null,
   options: AttachSwipeDownOptions
 ): () => void {
-  const { mobileBreakpoint = 'always', isDisabled } = options;
+  const { mobileBreakpoint = 'always', isDisabled, topZonePx = 76 } = options;
 
   let gestureAllowed = false;
   let dragLocked = false;
@@ -37,6 +39,29 @@ export function attachSwipeDownDismiss(
     if (mobileBreakpoint === 'sm') return window.innerWidth < 640;
     if (mobileBreakpoint === 'md') return window.innerWidth < 768;
     return true;
+  };
+
+  const isStartedInTopZone = (target: EventTarget | null, clientY: number): boolean => {
+    let el = target as HTMLElement | null;
+    let explicitHandle = false;
+    while (el && el !== sheetEl) {
+      if (
+        el.tagName === 'INPUT' ||
+        el.tagName === 'TEXTAREA' ||
+        el.tagName === 'SELECT' ||
+        el.tagName === 'OPTION' ||
+        el.dataset.noSheetSwipe === 'true'
+      ) {
+        return false;
+      }
+      if (el.dataset.sheetDragHandle === 'true') {
+        explicitHandle = true;
+      }
+      el = el.parentElement;
+    }
+    if (explicitHandle) return true;
+    const sheetRect = sheetEl.getBoundingClientRect();
+    return clientY - sheetRect.top <= topZonePx;
   };
 
   const hasScrolledAncestor = (target: EventTarget | null): boolean => {
@@ -89,7 +114,8 @@ export function attachSwipeDownDismiss(
       return;
     }
 
-    if (hasScrolledAncestor(e.target)) {
+    const touchY = e.touches[0].clientY;
+    if (!isStartedInTopZone(e.target, touchY) || hasScrolledAncestor(e.target)) {
       gestureAllowed = false;
       dragLocked = false;
       return;
@@ -102,7 +128,7 @@ export function attachSwipeDownDismiss(
 
     gestureAllowed = true;
     dragLocked = false;
-    startY = e.touches[0].clientY;
+    startY = touchY;
     startX = e.touches[0].clientX;
     startTime = Date.now();
     lastOffset = 0;

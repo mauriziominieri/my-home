@@ -608,9 +608,322 @@ async function deleteLocalCache(key: string): Promise<void> {
   }
 }
 
-export async function getLocalVaultFile(key: string): Promise<StoredVaultFile | null> {
+function isGenericOctetMime(mime?: string): boolean {
+  const clean = (mime || '').split(';')[0].trim().toLowerCase();
+  return (
+    !clean ||
+    clean === 'application/octet-stream' ||
+    clean === 'binary/octet-stream' ||
+    clean === 'application/binary' ||
+    clean === 'application/x-download' ||
+    clean === 'application/force-download' ||
+    clean === 'application/download' ||
+    clean === 'application/x-unknown' ||
+    clean === 'application/unknown' ||
+    clean === 'application/x-myhome-e2ee' ||
+    clean === MASKED_ENCRYPTED_MIME_TYPE
+  );
+}
+
+function bytesAsciiSlice(bytes: Uint8Array, start: number, len: number): string {
+  const end = Math.min(bytes.length, start + len);
+  let out = '';
+  for (let i = start; i < end; i++) {
+    out += String.fromCharCode(bytes[i]);
+  }
+  return out;
+}
+
+function asciiBytesContain(bytes: Uint8Array, needle: string): boolean {
+  if (!needle || bytes.length < needle.length) return false;
+  const maxIdx = bytes.length - needle.length;
+  for (let i = 0; i <= maxIdx; i++) {
+    let matched = true;
+    for (let j = 0; j < needle.length; j++) {
+      if (bytes[i + j] !== needle.charCodeAt(j)) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return true;
+  }
+  return false;
+}
+
+export async function detectMimeTypeFromBlobBytes(blob: Blob): Promise<string> {
+  if (!blob || blob.size <= 0) return 'application/octet-stream';
+  try {
+    const sampleLen = Math.min(blob.size, 4096);
+    const bytes = new Uint8Array(await blob.slice(0, sampleLen).arrayBuffer());
+    if (bytes.length === 0) return 'application/octet-stream';
+
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    ) {
+      return 'image/png';
+    }
+    // JPEG: FF D8 FF
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    // GIF87a / GIF89a
+    if (bytes.length >= 6) {
+      const hdr6 = bytesAsciiSlice(bytes, 0, 6);
+      if (hdr6 === 'GIF87a' || hdr6 === 'GIF89a') return 'image/gif';
+    }
+    // WEBP: RIFF....WEBP
+    if (
+      bytes.length >= 12 &&
+      bytesAsciiSlice(bytes, 0, 4) === 'RIFF' &&
+      bytesAsciiSlice(bytes, 8, 4) === 'WEBP'
+    ) {
+      return 'image/webp';
+    }
+    // BMP: BM
+    if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) {
+      return 'image/bmp';
+    }
+    // TIFF: II*\0 or MM\0*
+    if (
+      bytes.length >= 4 &&
+      ((bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0x00) ||
+        (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0x00 && bytes[3] === 0x2a))
+    ) {
+      return 'image/tiff';
+    }
+    // HEIC / HEIF ISO BMFF
+    if (bytes.length >= 12 && bytesAsciiSlice(bytes, 4, 4) === 'ftyp') {
+      const brand = bytesAsciiSlice(bytes, 8, 4).toLowerCase();
+      if (brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'mif1') {
+        return 'image/heic';
+      }
+    }
+
+    // %PDF- can appear with leading BOM/whitespace within the first 1024 bytes per PDF spec
+    const pdfScanLimit = Math.min(bytes.length, 1024);
+    if (asciiBytesContain(bytes.subarray(0, pdfScanLimit), '%PDF-')) {
+      return 'application/pdf';
+    }
+
+    // ZIP / OOXML containers (PK\x03\x04 or PK\x05\x06)
+    if (
+      bytes.length >= 4 &&
+      bytes[0] === 0x50 &&
+      bytes[1] === 0x4b &&
+      ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06))
+    ) {
+      if (asciiBytesContain(bytes, 'word/')) {
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      }
+      if (asciiBytesContain(bytes, 'xl/')) {
+        return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      }
+      if (asciiBytesContain(bytes, 'ppt/')) {
+        return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+      }
+      return 'application/zip';
+    }
+
+    // Legacy Microsoft Office OLE2 compound document
+    if (
+      bytes.length >= 8 &&
+      bytes[0] === 0xd0 &&
+      bytes[1] === 0xcf &&
+      bytes[2] === 0x11 &&
+      bytes[3] === 0xe0 &&
+      bytes[4] === 0xa1 &&
+      bytes[5] === 0xb1 &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0xe1
+    ) {
+      return 'application/msword';
+    }
+
+    // Text-oriented formats (skip UTF-8 BOM + leading whitespace)
+    let textStart = 0;
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      textStart = 3;
+    }
+    while (textStart < bytes.length && bytes[textStart] <= 0x20) {
+      textStart++;
+    }
+    if (textStart < bytes.length) {
+      const head = bytesAsciiSlice(bytes, textStart, Math.min(256, bytes.length - textStart))
+        .toLowerCase();
+      if (head.startsWith('{\\rtf')) return 'application/rtf';
+      if (head.startsWith('<!doctype html') || head.startsWith('<html')) {
+        return 'text/html; charset=utf-8';
+      }
+      if (head.startsWith('<svg') || (head.startsWith('<?xml') && head.includes('<svg'))) {
+        return 'image/svg+xml';
+      }
+      if (head.startsWith('<?xml')) return 'application/xml';
+    }
+
+    // Printable UTF-8 check (avoid misclassifying binary blobs as text)
+    let hasNullByte = false;
+    let controlCount = 0;
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i];
+      if (b === 0) {
+        hasNullByte = true;
+        break;
+      }
+      if (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0d) {
+        controlCount++;
+      }
+    }
+    if (!hasNullByte && controlCount === 0) {
+      const decoded = new TextDecoder('utf-8', { fatal: false })
+        .decode(bytes.subarray(textStart))
+        .trim();
+      if (decoded.startsWith('{') || decoded.startsWith('[')) {
+        try {
+          if (blob.size <= 256 * 1024) {
+            JSON.parse(await blob.text());
+            return 'application/json; charset=utf-8';
+          }
+        } catch {
+          // not valid complete JSON; treat as plain text below
+        }
+      }
+      if (decoded.length > 0 && !decoded.includes('\ufffd')) {
+        return 'text/plain; charset=utf-8';
+      }
+    }
+  } catch {
+    // ignore byte sniffing failure
+  }
+  return 'application/octet-stream';
+}
+
+export interface ResolvedVaultBlobPresentation {
+  fileName: string;
+  mimeType: string;
+  typedBlob: Blob;
+  isPreviewableInBrowser: boolean;
+}
+
+export function isBrowserPreviewableMime(mimeType?: string): boolean {
+  const clean = (mimeType || '').split(';')[0].trim().toLowerCase();
+  if (!clean) return false;
+  if (clean === 'application/pdf') return true;
+  if (
+    clean === 'image/png' ||
+    clean === 'image/jpeg' ||
+    clean === 'image/jpg' ||
+    clean === 'image/webp' ||
+    clean === 'image/gif' ||
+    clean === 'image/bmp' ||
+    clean === 'image/svg+xml'
+  ) {
+    return true;
+  }
+  if (clean === 'text/plain' || clean === 'text/csv' || clean === 'application/json') {
+    return true;
+  }
+  return false;
+}
+
+export async function resolveVaultBlobPresentation(
+  blob: Blob,
+  rawFileName?: string,
+  rawMime?: string,
+  fallbackTitle?: string
+): Promise<ResolvedVaultBlobPresentation> {
+  const unmaskedRawName = !isMaskedEncryptedFileName(rawFileName)
+    ? (rawFileName || '').trim()
+    : '';
+  const unmaskedFallback = !isMaskedEncryptedFileName(fallbackTitle)
+    ? (fallbackTitle || '').trim()
+    : '';
+  const baseName = unmaskedRawName || unmaskedFallback || 'documento';
+
+  const cleanDeclaredMime = (rawMime || '').split(';')[0].trim().toLowerCase();
+  let resolvedMime = !isGenericOctetMime(cleanDeclaredMime)
+    ? cleanDeclaredMime === 'text/html'
+      ? 'text/html; charset=utf-8'
+      : cleanDeclaredMime
+    : '';
+
+  if (!resolvedMime) {
+    const extMime = inferDownloadMimeType(baseName);
+    if (!isGenericOctetMime(extMime)) {
+      resolvedMime = extMime;
+    }
+  }
+
+  if (!resolvedMime || isGenericOctetMime(resolvedMime)) {
+    const sniffed = await detectMimeTypeFromBlobBytes(blob);
+    resolvedMime = sniffed || 'application/octet-stream';
+  }
+
+  // Reconcile generic PK\x03\x04 ZIP sniffing with explicit OOXML filename extension if present
+  if (
+    resolvedMime === 'application/zip' &&
+    /\.(docx|xlsx|pptx)$/i.test(baseName)
+  ) {
+    resolvedMime = inferDownloadMimeType(baseName, resolvedMime);
+  } else if (
+    resolvedMime === 'application/msword' &&
+    /\.(xls|ppt)$/i.test(baseName)
+  ) {
+    resolvedMime = inferDownloadMimeType(baseName, resolvedMime);
+  }
+
+  const resolvedFileName = ensureDownloadFilenameExtension(baseName, resolvedMime);
+  const baseMime = resolvedMime.split(';')[0].trim().toLowerCase() || 'application/octet-stream';
+  const typedBlob =
+    blob.type.split(';')[0].trim().toLowerCase() === baseMime
+      ? blob
+      : new Blob([blob], { type: resolvedMime });
+
+  return {
+    fileName: resolvedFileName,
+    mimeType: resolvedMime,
+    typedBlob,
+    isPreviewableInBrowser: isBrowserPreviewableMime(resolvedMime),
+  };
+}
+
+export async function getLocalVaultFile(
+  key: string,
+  ownerUid?: string,
+  options?: { rawEncrypted?: boolean; throwOnLocked?: boolean }
+): Promise<StoredVaultFile | null> {
   if (!key) return null;
-  return getLocalCache(sanitizeVaultFileKey(key));
+  const localRec = await getLocalCache(sanitizeVaultFileKey(key));
+  if (!localRec) return null;
+  const baseLocal: StoredVaultFile = {
+    ...localRec,
+    origin: localRec.origin || 'local',
+    cloudSynced: localRec.origin === 'firestore',
+    savedLocallyOnly: localRec.origin === 'local',
+  };
+  try {
+    return await resolveVaultRecordForReturn(
+      baseLocal,
+      getAuthenticatedUid(ownerUid) || ownerUid,
+      options?.rawEncrypted
+    );
+  } catch (err) {
+    if (options?.throwOnLocked && isVaultLockedError(err)) {
+      throw err;
+    }
+    if (isVaultLockedError(err)) {
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function listLocalCachedVaultKeys(): Promise<Set<string>> {
@@ -668,8 +981,14 @@ export async function saveVaultFile(
   }
 
   const cleanKey = sanitizeVaultFileKey(key);
-  const initialFileName = (fileName || 'documento.pdf').trim().slice(0, 140) || 'documento.pdf';
-  const initialMime = (mimeType || file.type || 'application/octet-stream').trim().slice(0, 80);
+  const rawName = (fileName || 'documento').trim().slice(0, 140) || 'documento';
+  const declaredMime = (mimeType || file.type || '').trim();
+  const extMime = inferDownloadMimeType(rawName, declaredMime);
+  const detectedMime = isGenericOctetMime(extMime)
+    ? await detectMimeTypeFromBlobBytes(file)
+    : extMime;
+  const initialMime = (detectedMime || 'application/octet-stream').trim().slice(0, 80);
+  const initialFileName = ensureDownloadFilenameExtension(rawName, initialMime).slice(0, 140);
   const optimized = await optimizeVaultImageBlob(file, initialFileName, initialMime);
   const safeFileName = optimized.fileName.slice(0, 140);
   const safeMime = optimized.mimeType.slice(0, 80);
@@ -2488,20 +2807,42 @@ function renderPrintableHtml(
 
 function ensureDownloadFilenameExtension(filename: string, mimeType?: string): string {
   const clean = (filename || 'documento').trim().replace(/[/\\?%*:|"<>]/g, '_') || 'documento';
-  if (/\.[a-z0-9]{2,5}$/i.test(clean)) return clean;
-  const mime = (mimeType || '').toLowerCase();
-  if (mime.includes('pdf')) return `${clean}.pdf`;
-  if (mime.includes('png')) return `${clean}.png`;
-  if (mime.includes('jpeg') || mime.includes('jpg')) return `${clean}.jpg`;
-  if (mime.includes('webp')) return `${clean}.webp`;
-  if (mime.includes('html')) return `${clean}.html`;
-  if (mime.includes('text/plain')) return `${clean}.txt`;
+  if (/\.[a-z0-9]{2,6}$/i.test(clean)) return clean;
+  const mime = (mimeType || '').split(';')[0].trim().toLowerCase();
+  if (mime === 'application/pdf' || mime.includes('pdf')) return `${clean}.pdf`;
+  if (mime === 'image/png' || mime.includes('png')) return `${clean}.png`;
+  if (mime === 'image/jpeg' || mime === 'image/jpg' || mime.includes('jpeg')) return `${clean}.jpg`;
+  if (mime === 'image/webp' || mime.includes('webp')) return `${clean}.webp`;
+  if (mime === 'image/gif' || mime.includes('gif')) return `${clean}.gif`;
+  if (mime === 'image/bmp' || mime.includes('bmp')) return `${clean}.bmp`;
+  if (mime === 'image/tiff' || mime.includes('tiff')) return `${clean}.tiff`;
+  if (mime === 'image/heic' || mime.includes('heic')) return `${clean}.heic`;
+  if (mime === 'image/svg+xml' || mime.includes('svg')) return `${clean}.svg`;
+  if (mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    return `${clean}.docx`;
+  }
+  if (mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+    return `${clean}.xlsx`;
+  }
+  if (mime === 'application/vnd.openxmlformats-officedocument.presentationml.presentation') {
+    return `${clean}.pptx`;
+  }
+  if (mime === 'application/msword') return `${clean}.doc`;
+  if (mime === 'application/vnd.ms-excel') return `${clean}.xls`;
+  if (mime === 'application/vnd.ms-powerpoint') return `${clean}.ppt`;
+  if (mime === 'application/zip' || mime === 'application/x-zip-compressed') return `${clean}.zip`;
+  if (mime === 'application/rtf' || mime === 'text/rtf') return `${clean}.rtf`;
+  if (mime === 'text/html' || mime.includes('html')) return `${clean}.html`;
+  if (mime === 'text/csv') return `${clean}.csv`;
+  if (mime === 'application/json') return `${clean}.json`;
+  if (mime === 'application/xml' || mime === 'text/xml') return `${clean}.xml`;
+  if (mime === 'text/plain') return `${clean}.txt`;
   return clean;
 }
 
 function inferDownloadMimeType(filename: string, rawMime?: string): string {
   const cleanMime = (rawMime || '').split(';')[0].trim().toLowerCase();
-  if (cleanMime && cleanMime !== 'application/octet-stream') {
+  if (!isGenericOctetMime(cleanMime)) {
     return cleanMime === 'text/html' ? 'text/html; charset=utf-8' : cleanMime;
   }
   const lower = filename.toLowerCase();
@@ -2510,10 +2851,30 @@ function inferDownloadMimeType(filename: string, rawMime?: string): string {
   if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
   if (lower.endsWith('.webp')) return 'image/webp';
   if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.bmp')) return 'image/bmp';
+  if (lower.endsWith('.tiff') || lower.endsWith('.tif')) return 'image/tiff';
+  if (lower.endsWith('.heic') || lower.endsWith('.heif')) return 'image/heic';
+  if (lower.endsWith('.svg')) return 'image/svg+xml';
+  if (lower.endsWith('.docx')) {
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  }
+  if (lower.endsWith('.xlsx')) {
+    return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  }
+  if (lower.endsWith('.pptx')) {
+    return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  }
+  if (lower.endsWith('.doc')) return 'application/msword';
+  if (lower.endsWith('.xls')) return 'application/vnd.ms-excel';
+  if (lower.endsWith('.ppt')) return 'application/vnd.ms-powerpoint';
+  if (lower.endsWith('.rtf')) return 'application/rtf';
   if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'text/html; charset=utf-8';
-  if (lower.endsWith('.txt')) return 'text/plain; charset=utf-8';
+  if (lower.endsWith('.txt') || lower.endsWith('.log') || lower.endsWith('.md')) {
+    return 'text/plain; charset=utf-8';
+  }
   if (lower.endsWith('.csv')) return 'text/csv; charset=utf-8';
   if (lower.endsWith('.json')) return 'application/json; charset=utf-8';
+  if (lower.endsWith('.xml')) return 'application/xml';
   if (lower.endsWith('.zip')) return 'application/zip';
   return 'application/octet-stream';
 }
@@ -2674,9 +3035,10 @@ export async function triggerFileDownload(
   filename: string,
   options?: { isEncrypted?: boolean }
 ): Promise<void> {
-  const safeName = ensureDownloadFilenameExtension(filename, blob.type);
+  const presentation = await resolveVaultBlobPresentation(blob, filename, blob.type);
+  const safeName = presentation.fileName;
   if (!isAppleTouchDevice()) {
-    triggerAnchorBlobDownload(blob, safeName);
+    triggerAnchorBlobDownload(presentation.typedBlob, safeName);
     return;
   }
 
@@ -2684,8 +3046,8 @@ export async function triggerFileDownload(
   // navigates full-page to QuickLook without downloading. Use native iOS Share ("Salva su File")
   // synchronously first; if user gesture expired after async cloud fetch, emit pending-download
   // prompt so one tap invokes navigator.share synchronously.
-  const realMime = inferDownloadMimeType(safeName, blob.type);
-  const typedBlob = blob.type === realMime ? blob : new Blob([blob], { type: realMime });
+  const realMime = presentation.mimeType;
+  const typedBlob = presentation.typedBlob;
   const shareFile = new File([typedBlob], safeName, { type: realMime });
 
   const canShareFiles =
@@ -2748,7 +3110,16 @@ export async function downloadShareableItem(item: ShareableItemPayload): Promise
   if (item.attachmentKey) {
     const stored = await getVaultFile(item.attachmentKey);
     if (stored) {
-      await triggerFileDownload(stored.blob, stored.fileName || item.fallbackFileName, {
+      const cleanName = !isMaskedEncryptedFileName(stored.fileName)
+        ? stored.fileName
+        : item.title || item.fallbackFileName;
+      const presentation = await resolveVaultBlobPresentation(
+        stored.blob,
+        cleanName,
+        stored.mimeType,
+        item.title || item.fallbackFileName
+      );
+      await triggerFileDownload(presentation.typedBlob, presentation.fileName, {
         isEncrypted: stored.encrypted,
       });
       return 'attached';
@@ -2775,14 +3146,13 @@ export async function downloadShareableItem(item: ShareableItemPayload): Promise
               .toLowerCase()
               .replace(/[^a-z0-9]+/g, '-')
               .slice(0, 48);
-            const ext = ct.includes('pdf')
-              ? '.pdf'
-              : ct.includes('png')
-                ? '.png'
-                : ct.includes('jpeg') || ct.includes('jpg')
-                  ? '.jpg'
-                  : '';
-            await triggerFileDownload(remoteBlob, `${baseSlug || 'documento'}${ext}`);
+            const presentation = await resolveVaultBlobPresentation(
+              remoteBlob,
+              baseSlug || 'documento',
+              ct,
+              item.title
+            );
+            await triggerFileDownload(presentation.typedBlob, presentation.fileName);
             return 'attached';
           }
         }
@@ -2804,16 +3174,19 @@ export async function openVaultFileInNewTab(
   if (attachmentKey) {
     const stored = await getVaultFile(attachmentKey);
     if (stored) {
-      const targetName = (stored.fileName || fallbackName || '').toLowerCase();
-      const normalizedMime =
-        targetName.endsWith('.pdf') || stored.mimeType === 'application/pdf'
-          ? 'application/pdf'
-          : stored.mimeType || stored.blob.type || 'application/octet-stream';
-      const typedBlob =
-        stored.blob.type === normalizedMime
-          ? stored.blob
-          : new Blob([stored.blob], { type: normalizedMime });
-      const blobUrl = URL.createObjectURL(typedBlob);
+      const presentation = await resolveVaultBlobPresentation(
+        stored.blob,
+        stored.fileName,
+        stored.mimeType,
+        fallbackName
+      );
+      if (!presentation.isPreviewableInBrowser) {
+        await triggerFileDownload(presentation.typedBlob, presentation.fileName, {
+          isEncrypted: stored.encrypted,
+        });
+        return true;
+      }
+      const blobUrl = URL.createObjectURL(presentation.typedBlob);
       const a = document.createElement('a');
       a.href = blobUrl;
       a.target = '_blank';

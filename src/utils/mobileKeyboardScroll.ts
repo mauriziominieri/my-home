@@ -17,21 +17,67 @@ const NON_KEYBOARD_INPUT_TYPES = new Set([
   'submit',
 ]);
 
-let activeScrollTimers: number[] = [];
 let activeRafId: number | null = null;
 let currentTargetEl: HTMLElement | null = null;
+let lastObservedKbHeight = 0;
+let resetScrollTimers: number[] = [];
 
 function clearScheduledScrolls(): void {
   if (activeRafId !== null && typeof window !== 'undefined') {
     window.cancelAnimationFrame(activeRafId);
     activeRafId = null;
   }
-  if (activeScrollTimers.length > 0 && typeof window !== 'undefined') {
-    for (const id of activeScrollTimers) {
+}
+
+function clearResetScrollTimers(): void {
+  if (resetScrollTimers.length > 0 && typeof window !== 'undefined') {
+    for (const id of resetScrollTimers) {
       window.clearTimeout(id);
     }
-    activeScrollTimers = [];
+    resetScrollTimers = [];
   }
+}
+
+export function isLockedMobileShellActive(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  if (window.innerWidth >= 768) return false;
+  return Boolean(document.querySelector('[data-mobile-locked-shell="true"]'));
+}
+
+export function resetLockedMobileViewportScroll(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (!isLockedMobileShellActive()) return;
+  const vvOffsetTop = window.visualViewport ? window.visualViewport.offsetTop : 0;
+  if (window.scrollY !== 0 || window.scrollX !== 0 || vvOffsetTop !== 0) {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }
+  if (document.documentElement.scrollTop !== 0) {
+    document.documentElement.scrollTop = 0;
+  }
+  if (document.body && document.body.scrollTop !== 0) {
+    document.body.scrollTop = 0;
+  }
+}
+
+export function scheduleResetLockedMobileViewportScroll(): void {
+  if (typeof window === 'undefined') return;
+  clearResetScrollTimers();
+  resetLockedMobileViewportScroll();
+  if (!isLockedMobileShellActive()) return;
+  // iOS Safari completes soft-keyboard dismissal animation ~250-320ms after blur/unmount
+  resetScrollTimers = [40, 140, 280, 420].map((ms) =>
+    window.setTimeout(() => {
+      resetLockedMobileViewportScroll();
+    }, ms)
+  );
+}
+
+function getPredictedKeyboardHeight(): number {
+  if (typeof window === 'undefined') return 300;
+  if (lastObservedKbHeight > 120 && lastObservedKbHeight < window.innerHeight * 0.72) {
+    return lastObservedKbHeight;
+  }
+  return Math.min(360, Math.max(265, Math.round(window.innerHeight * 0.43)));
 }
 
 export function isEditableKeyboardControl(
@@ -124,7 +170,7 @@ function findScrollableAncestors(el: HTMLElement): HTMLElement[] {
 
 export function scrollElementIntoVisualViewport(
   el: HTMLElement,
-  options?: { behavior?: ScrollBehavior }
+  options?: { behavior?: ScrollBehavior; predictKeyboard?: boolean }
 ): void {
   if (typeof window === 'undefined' || !el.isConnected) return;
   if (!isMobileKeyboardEnvironment()) return;
@@ -133,8 +179,18 @@ export function scrollElementIntoVisualViewport(
   const vv = window.visualViewport;
   const vvTop = vv ? vv.offsetTop : 0;
   const vvHeight = vv ? vv.height : window.innerHeight;
-  const vvBottom = vvTop + vvHeight;
-  const behavior: ScrollBehavior = options?.behavior ?? 'smooth';
+  const kbInset = window.innerHeight - (vvTop + vvHeight);
+  if (kbInset > 90) {
+    lastObservedKbHeight = Math.round(kbInset);
+  }
+  const kbActuallyOpen = kbInset > 90;
+  const shouldPredictKb = options?.predictKeyboard ?? true;
+  const predictedBottom =
+    shouldPredictKb && !kbActuallyOpen
+      ? window.innerHeight - getPredictedKeyboardHeight()
+      : Number.POSITIVE_INFINITY;
+  const vvBottom = Math.min(vvTop + vvHeight, predictedBottom);
+  const behavior: ScrollBehavior = options?.behavior ?? 'auto';
 
   const ancestors = findScrollableAncestors(el);
   if (ancestors.length === 0) return;
@@ -155,14 +211,14 @@ export function scrollElementIntoVisualViewport(
     let bandBottom: number;
 
     if (isRoot) {
-      const stickyTop = getStickyHeaderObstructionBottom(vvTop, vvHeight);
+      const stickyTop = getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop);
       bandTop = Math.max(vvTop + 12, stickyTop > 0 ? stickyTop + 10 : vvTop + 12);
       bandBottom = vvBottom - 16;
     } else {
       const cRect = container.getBoundingClientRect();
       const stickyTop =
         container.tagName === 'MAIN'
-          ? getStickyHeaderObstructionBottom(vvTop, vvHeight)
+          ? getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop)
           : 0;
       bandTop = Math.max(
         cRect.top + 8,
@@ -176,7 +232,7 @@ export function scrollElementIntoVisualViewport(
     if (bandHeight < 36) continue;
 
     const comfortTop = bandTop + 8;
-    const comfortBottom = bandBottom - 12;
+    const comfortBottom = bandBottom - 14;
 
     if (elRect.top >= comfortTop && elRect.bottom <= comfortBottom) {
       continue;
@@ -191,8 +247,8 @@ export function scrollElementIntoVisualViewport(
         delta = Math.min(elRect.top - comfortTop, elRect.bottom - comfortBottom);
       }
     } else {
-      // Normal input row: place slightly above vertical center so adjacent labels & keyboard edge stay clear
-      const targetCenter = bandTop + bandHeight * 0.44;
+      // Normal input row: place cleanly above keyboard edge in one direct move
+      const targetCenter = bandTop + bandHeight * 0.42;
       const elCenter = elRect.top + elRect.height / 2;
       delta = elCenter - targetCenter;
       if (elRect.top - delta < comfortTop) {
@@ -208,7 +264,9 @@ export function scrollElementIntoVisualViewport(
     const appliedDelta = targetScrollTop - container.scrollTop;
 
     if (Math.abs(appliedDelta) >= 2) {
-      if (typeof container.scrollTo === 'function') {
+      if (behavior === 'auto') {
+        container.scrollTop = targetScrollTop;
+      } else if (typeof container.scrollTo === 'function') {
         container.scrollTo({
           top: targetScrollTop,
           behavior,
@@ -224,28 +282,23 @@ export function scheduleKeyboardScrollIntoView(el: HTMLElement | null | undefine
   if (!el || typeof window === 'undefined') return;
   if (!isMobileKeyboardEnvironment()) return;
 
+  clearResetScrollTimers();
   clearScheduledScrolls();
   currentTargetEl = el;
 
-  const attempt = (behavior: ScrollBehavior) => {
+  const attempt = () => {
     const target = currentTargetEl;
     if (!target || !target.isConnected) return;
     if (document.activeElement !== target) return;
-    scrollElementIntoVisualViewport(target, { behavior });
+    scrollElementIntoVisualViewport(target, { behavior: 'auto', predictKeyboard: true });
   };
 
+  // Apply synchronously if focused right now, then verify once on the next frame (zero stepped jerks)
+  attempt();
   activeRafId = window.requestAnimationFrame(() => {
     activeRafId = null;
-    attempt('smooth');
+    attempt();
   });
-
-  // Catch asynchronous mobile soft-keyboard slide-up & autofill toolbar height transitions
-  const delays = [90, 210, 360, 540];
-  activeScrollTimers = delays.map((ms) =>
-    window.setTimeout(() => {
-      attempt('smooth');
-    }, ms)
-  );
 }
 
 function updateKeyboardClearanceVar(): void {
@@ -258,6 +311,9 @@ function updateKeyboardClearanceVar(): void {
   }
 
   const kbInset = Math.round(window.innerHeight - (vv.offsetTop + vv.height));
+  if (kbInset > 90) {
+    lastObservedKbHeight = kbInset;
+  }
   if (kbInset <= 90) {
     document.documentElement.style.setProperty('--mobile-kb-clearance', '0px');
     return;
@@ -289,6 +345,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
   }
 
   let vvRafId: number | null = null;
+  let prevKbOpen = false;
 
   const onFocusIn = (e: FocusEvent) => {
     const target = e.target;
@@ -296,6 +353,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       updateKeyboardClearanceVar();
       return;
     }
+    clearResetScrollTimers();
     updateKeyboardClearanceVar();
     scheduleKeyboardScrollIntoView(target);
   };
@@ -305,6 +363,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       if (!isEditableKeyboardControl(document.activeElement)) {
         clearScheduledScrolls();
         currentTargetEl = null;
+        resetLockedMobileViewportScroll();
       }
       updateKeyboardClearanceVar();
     }, 60);
@@ -313,10 +372,24 @@ export function installGlobalMobileKeyboardScroll(): () => void {
   const handleViewportChange = () => {
     vvRafId = null;
     updateKeyboardClearanceVar();
+    const vv = window.visualViewport;
+    const kbInset = vv ? Math.round(window.innerHeight - vv.height) : 0;
+    const kbOpen = kbInset > 90;
+    if (kbOpen) {
+      lastObservedKbHeight = Math.max(lastObservedKbHeight, kbInset);
+    } else if (prevKbOpen) {
+      scheduleResetLockedMobileViewportScroll();
+    } else if (isLockedMobileShellActive() && window.scrollY !== 0) {
+      resetLockedMobileViewportScroll();
+    }
+    prevKbOpen = kbOpen;
+
     const active = document.activeElement;
     if (isEditableKeyboardControl(active)) {
-      scrollElementIntoVisualViewport(active, { behavior: 'smooth' });
-      scheduleKeyboardScrollIntoView(active);
+      scrollElementIntoVisualViewport(active, {
+        behavior: 'auto',
+        predictKeyboard: !kbOpen,
+      });
     }
   };
 
@@ -334,6 +407,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
 
   return () => {
     clearScheduledScrolls();
+    clearResetScrollTimers();
     currentTargetEl = null;
     if (vvRafId !== null) {
       window.cancelAnimationFrame(vvRafId);
@@ -350,7 +424,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
 /**
  * Syncs a fixed bottom-sheet / modal backdrop and sheet panel to window.visualViewport
  * so soft keyboards on iOS/Android shrink the sheet cleanly instead of covering inputs,
- * and automatically scrolls any focused input inside the sheet into view.
+ * and keeps the focused input cleanly aligned without staggered jumps.
  */
 export function attachOverlayVisualViewportSync(
   backdropEl: HTMLElement,
@@ -361,6 +435,7 @@ export function attachOverlayVisualViewportSync(
   const { mobileBreakpoint = 'always', expandWhenKeyboardOpen = true } = options;
 
   let rafId: number | null = null;
+  let wasKbOpen = false;
 
   const shouldApplyMobileLayout = () => {
     const vv = window.visualViewport;
@@ -379,21 +454,42 @@ export function attachOverlayVisualViewportSync(
       backdropEl.style.height = '';
       backdropEl.style.bottom = '';
       sheetEl.style.maxHeight = '';
+      if (wasKbOpen) {
+        wasKbOpen = false;
+        scheduleResetLockedMobileViewportScroll();
+      }
       return;
+    }
+
+    const kbOpen = window.innerHeight - vv.height > 90;
+    if (kbOpen) {
+      lastObservedKbHeight = Math.round(window.innerHeight - vv.height);
+    }
+
+    // Keep underlying locked mobile page anchored so iOS Safari cannot shift #root upward
+    if (isLockedMobileShellActive() && (window.scrollY !== 0 || vv.offsetTop !== 0)) {
+      resetLockedMobileViewportScroll();
     }
 
     const vvTop = Math.max(0, Math.round(vv.offsetTop));
     const vvHeight = Math.max(220, Math.round(vv.height));
-    const kbOpen = window.innerHeight - vv.height > 90;
 
     backdropEl.style.top = `${vvTop}px`;
     backdropEl.style.height = `${vvHeight}px`;
     backdropEl.style.bottom = 'auto';
     sheetEl.style.maxHeight = `${Math.max(200, Math.round(vvHeight * (kbOpen ? 0.96 : 0.94)))}px`;
 
+    if (wasKbOpen && !kbOpen) {
+      scheduleResetLockedMobileViewportScroll();
+    }
+    wasKbOpen = kbOpen;
+
     const active = document.activeElement;
     if (isEditableKeyboardControl(active) && sheetEl.contains(active)) {
-      scrollElementIntoVisualViewport(active, { behavior: 'smooth' });
+      scrollElementIntoVisualViewport(active, {
+        behavior: 'auto',
+        predictKeyboard: !kbOpen,
+      });
     }
   };
 
@@ -419,5 +515,10 @@ export function attachOverlayVisualViewportSync(
     backdropEl.style.height = '';
     backdropEl.style.bottom = '';
     sheetEl.style.maxHeight = '';
+    const active = document.activeElement as HTMLElement | null;
+    if (active && sheetEl.contains(active) && typeof active.blur === 'function') {
+      active.blur();
+    }
+    scheduleResetLockedMobileViewportScroll();
   };
 }

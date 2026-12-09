@@ -2790,12 +2790,26 @@ export function DocumentsView({
           : undefined;
 
       if (editingDoc) {
-        await onUpdateDocument(editingDoc.id, payload, docActionOptions);
-        setStatusNotice(
-          isFirestoreQuotaExceededActive() && !cloudInfo
-            ? `Quota Firestore esaurita: "${payload.title}" aggiornato in locale (invio automatico al ripristino).`
-            : `Documento "${payload.title}" aggiornato.${cloudInfo}${syncSuffix}`
-        );
+        if (
+          removeCurrentAttachment &&
+          !pendingFile &&
+          !(payload.cloudUrl?.trim()) &&
+          parseResearchDocumentRef(payload.referenceCode)
+        ) {
+          await onDeleteDocument(editingDoc.id);
+          setStatusNotice(
+            isFirestoreQuotaExceededActive()
+              ? `Quota Firestore esaurita: allegato "${payload.title}" rimosso in locale dal prodotto (sincronizzazione al ripristino).`
+              : `Allegato "${payload.title}" rimosso definitivamente dal prodotto.`
+          );
+        } else {
+          await onUpdateDocument(editingDoc.id, payload, docActionOptions);
+          setStatusNotice(
+            isFirestoreQuotaExceededActive() && !cloudInfo
+              ? `Quota Firestore esaurita: "${payload.title}" aggiornato in locale (invio automatico al ripristino).`
+              : `Documento "${payload.title}" aggiornato.${cloudInfo}${syncSuffix}`
+          );
+        }
       } else {
         await onAddDocument(payload, docActionOptions);
         setStatusNotice(

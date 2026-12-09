@@ -71,9 +71,16 @@ import {
   resolveDefaultCategoryForResearchDoc,
   resolveDocumentDisplayFileName,
   resolveProductOfficialDocAttachmentType,
+  resolveVaultBlobPresentation,
   saveVaultFile,
   ShareableItemPayload,
+  triggerFileDownload,
 } from '../utils/documentVault';
+import {
+  getVaultCryptoState,
+  isVaultLockedError,
+  subscribeVaultCryptoState,
+} from '../utils/vaultCrypto';
 import {
   computeMissingLiveOptions,
   DEFAULT_RESEARCH_ROOM_ORDER,
@@ -1533,6 +1540,16 @@ export function ResearchesView({
   const [savingEditDoc, setSavingEditDoc] = useState(false);
   const [openingDocId, setOpeningDocId] = useState<string | null>(null);
   const [vaultDocUrls, setVaultDocUrls] = useState<Record<string, string>>({});
+  const [vaultDocFormatById, setVaultDocFormatById] = useState<
+    Record<string, 'image' | 'pdf' | 'file'>
+  >({});
+  const [vaultUnlocked, setVaultUnlocked] = useState(() => getVaultCryptoState().unlocked);
+
+  useEffect(() => {
+    return subscribeVaultCryptoState(() => {
+      setVaultUnlocked(getVaultCryptoState().unlocked);
+    });
+  }, []);
   const [pendingRefresh, setPendingRefresh] = useState<ProductResearchRecord | null>(null);
   const [pendingEditSave, setPendingEditSave] = useState<{
     item: ProductResearchRecord;
@@ -1896,6 +1913,7 @@ export function ResearchesView({
 
     async function hydrateVaultDocUrls() {
       const next: Record<string, string> = {};
+      const nextFormats: Record<string, 'image' | 'pdf' | 'file'> = {};
       for (const docItem of researchDocuments) {
         const isLinkOnlyDoc = !docItem.fileSize && Boolean(docItem.cloudUrl);
         if (isLinkOnlyDoc || !docItem.attachmentKey) continue;
@@ -1903,22 +1921,23 @@ export function ResearchesView({
           // Local cache only during passive mount/list render -> 0 Firestore reads
           const stored = await getLocalVaultFile(docItem.attachmentKey);
           if (cancelled || !stored?.blob) continue;
-          const fileName = stored.fileName || docItem.fileName || docItem.title;
-          const rawMime = (
-            stored.mimeType ||
-            docItem.fileMime ||
-            stored.blob.type ||
-            ''
-          ).toLowerCase();
-          const isPdf = rawMime.includes('pdf') || /\.pdf$/i.test(fileName);
-          const normalizedMime = isPdf
-            ? 'application/pdf'
-            : rawMime || 'application/octet-stream';
-          const typedBlob =
-            stored.blob.type === normalizedMime
-              ? stored.blob
-              : new Blob([stored.blob], { type: normalizedMime });
-          const objUrl = URL.createObjectURL(typedBlob);
+          const presentation = await resolveVaultBlobPresentation(
+            stored.blob,
+            stored.fileName || docItem.fileName,
+            stored.mimeType || docItem.fileMime,
+            docItem.title
+          );
+          if (cancelled) continue;
+          const baseMime = presentation.mimeType.split(';')[0].trim().toLowerCase();
+          nextFormats[docItem.id] = baseMime.startsWith('image/')
+            ? 'image'
+            : baseMime === 'application/pdf'
+              ? 'pdf'
+              : 'file';
+          if (!presentation.isPreviewableInBrowser) {
+            continue;
+          }
+          const objUrl = URL.createObjectURL(presentation.typedBlob);
           createdUrls.push(objUrl);
           next[docItem.id] = objUrl;
         } catch {
@@ -1927,6 +1946,7 @@ export function ResearchesView({
       }
       if (!cancelled) {
         setVaultDocUrls(next);
+        setVaultDocFormatById(nextFormats);
       } else {
         createdUrls.forEach((u) => URL.revokeObjectURL(u));
       }
@@ -1938,7 +1958,7 @@ export function ResearchesView({
       cancelled = true;
       createdUrls.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [researchDocuments]);
+  }, [researchDocuments, vaultUnlocked]);
 
   useEffect(() => {
     if (!pendingDeleteDoc) return;
@@ -1993,19 +2013,35 @@ export function ResearchesView({
         const hasWorkingExternalImg = Boolean(effectiveImg) && brokenImages[item.id] !== effectiveImg;
         if (hasWorkingExternalImg) continue;
         const itemDocs = getDocumentsForResearch(researchDocuments, item.id, item.title);
-        const imgDoc = itemDocs.find(
-          (d) => Boolean(d.attachmentKey) && Boolean(d.fileMime?.startsWith('image/'))
+        const candidates = itemDocs.filter(
+          (d) =>
+            Boolean(d.attachmentKey) &&
+            (Boolean(d.fileMime?.startsWith('image/')) ||
+              Boolean(d.encrypted) ||
+              !d.fileMime ||
+              d.fileMime === 'application/octet-stream')
         );
-        if (!imgDoc?.attachmentKey) continue;
-        try {
-          // Local cache only for product thumbnails -> 0 Firestore reads
-          const stored = await getLocalVaultFile(imgDoc.attachmentKey);
-          if (cancelled || !stored?.blob) continue;
-          const objUrl = URL.createObjectURL(stored.blob);
-          createdUrls.push(objUrl);
-          next[item.id] = objUrl;
-        } catch {
-          // ignore vault read error for thumbnail
+        for (const candidateDoc of candidates) {
+          if (!candidateDoc.attachmentKey) continue;
+          try {
+            // Local cache only for product thumbnails -> 0 Firestore reads
+            const stored = await getLocalVaultFile(candidateDoc.attachmentKey);
+            if (cancelled || !stored?.blob) continue;
+            const presentation = await resolveVaultBlobPresentation(
+              stored.blob,
+              stored.fileName || candidateDoc.fileName,
+              stored.mimeType || candidateDoc.fileMime,
+              candidateDoc.title
+            );
+            if (cancelled) continue;
+            if (!presentation.mimeType.toLowerCase().startsWith('image/')) continue;
+            const objUrl = URL.createObjectURL(presentation.typedBlob);
+            createdUrls.push(objUrl);
+            next[item.id] = objUrl;
+            break;
+          } catch {
+            // ignore vault read error for thumbnail
+          }
         }
       }
       if (!cancelled) {
@@ -2021,7 +2057,7 @@ export function ResearchesView({
       cancelled = true;
       createdUrls.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [allResearches, researchDocuments, brokenImages]);
+  }, [allResearches, researchDocuments, brokenImages, vaultUnlocked]);
 
   async function inspectProductLink(
     validUrl: string,
@@ -5096,17 +5132,28 @@ export function ResearchesView({
         );
         return;
       }
-      const fileName = stored.fileName || docItem.fileName || docItem.title;
-      const rawMime = (stored.mimeType || docItem.fileMime || stored.blob.type || '').toLowerCase();
-      const isPdf = rawMime.includes('pdf') || /\.pdf$/i.test(fileName);
-      const normalizedMime = isPdf
-        ? 'application/pdf'
-        : rawMime || 'application/octet-stream';
-      const typedBlob =
-        stored.blob.type === normalizedMime
-          ? stored.blob
-          : new Blob([stored.blob], { type: normalizedMime });
-      const objectUrl = URL.createObjectURL(typedBlob);
+      const presentation = await resolveVaultBlobPresentation(
+        stored.blob,
+        stored.fileName || docItem.fileName,
+        stored.mimeType || docItem.fileMime,
+        docItem.title
+      );
+      const baseMime = presentation.mimeType.split(';')[0].trim().toLowerCase();
+      setVaultDocFormatById((prev) => ({
+        ...prev,
+        [docItem.id]: baseMime.startsWith('image/')
+          ? 'image'
+          : baseMime === 'application/pdf'
+            ? 'pdf'
+            : 'file',
+      }));
+      if (!presentation.isPreviewableInBrowser) {
+        await triggerFileDownload(presentation.typedBlob, presentation.fileName, {
+          isEncrypted: stored.encrypted,
+        });
+        return;
+      }
+      const objectUrl = URL.createObjectURL(presentation.typedBlob);
       setVaultDocUrls((prev) => ({ ...prev, [docItem.id]: objectUrl }));
       const link = document.createElement('a');
       link.href = objectUrl;
@@ -5116,7 +5163,13 @@ export function ResearchesView({
       link.click();
       link.remove();
     } catch (err) {
-      setLinkError(err instanceof Error ? err.message : 'Impossibile aprire il file allegato.');
+      if (isVaultLockedError(err)) {
+        setLinkError(
+          'Allegato protetto con cifratura E2EE: sblocca il Vault nella sezione Documenti per aprirlo.'
+        );
+      } else {
+        setLinkError(err instanceof Error ? err.message : 'Impossibile aprire il file allegato.');
+      }
     } finally {
       setOpeningDocId(null);
     }
@@ -5280,8 +5333,8 @@ export function ResearchesView({
     }
   }
 
-  async function handleDeleteDoc(docItem: HomeDocumentRecord) {
-    if (readOnly) return;
+  async function handleDeleteDoc(docItem: HomeDocumentRecord): Promise<boolean> {
+    if (readOnly) return false;
     setDeletingDocId(docItem.id);
     setLinkError(null);
     const deletedResearchId = parseResearchDocumentRef(docItem.referenceCode)?.researchId;
@@ -5291,6 +5344,18 @@ export function ResearchesView({
     }
     try {
       await onDeleteResearchDocument(docItem.id);
+      setVaultDocUrls((prev) => {
+        if (!(docItem.id in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[docItem.id];
+        return copy;
+      });
+      setVaultDocFormatById((prev) => {
+        if (!(docItem.id in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[docItem.id];
+        return copy;
+      });
       if (deletedResearchId) {
         setPendingCardEdits((prev) => {
           const entry = prev[deletedResearchId];
@@ -5309,8 +5374,20 @@ export function ResearchesView({
           return copy;
         });
       }
+      const deletedLabel = resolveDocumentDisplayFileName(
+        docItem.title,
+        docItem.fileName,
+        'Allegato'
+      );
+      setFeedback(
+        localSaveActive
+          ? `Allegato "${deletedLabel}" rimosso in locale (sincronizzazione eliminazione al ripristino).`
+          : `Allegato "${deletedLabel}" eliminato definitivamente.`
+      );
+      return true;
     } catch (err) {
       setLinkError(err instanceof Error ? err.message : 'Impossibile eliminare l’allegato.');
+      return false;
     } finally {
       setDeletingDocId(null);
     }
@@ -5319,8 +5396,10 @@ export function ResearchesView({
   async function confirmDeleteDoc() {
     if (!pendingDeleteDoc || readOnly) return;
     const targetDoc = pendingDeleteDoc.doc;
-    await handleDeleteDoc(targetDoc);
-    setPendingDeleteDoc(null);
+    const ok = await handleDeleteDoc(targetDoc);
+    if (ok) {
+      setPendingDeleteDoc(null);
+    }
   }
 
   async function handleToggleDocPinned(docItem: HomeDocumentRecord) {
@@ -9801,7 +9880,10 @@ export function ResearchesView({
                                     const effectiveDocType =
                                       pendingCardEdits[item.id]?.docTypes?.[docItem.id] ?? savedDocType;
                                     const docMeta = getAttachmentTypeMeta(effectiveDocType);
-                                    const isImg = docItem.fileMime?.startsWith('image/');
+                                    const resolvedDocFmt = vaultDocFormatById[docItem.id];
+                                    const isImg =
+                                      resolvedDocFmt === 'image' ||
+                                      Boolean(docItem.fileMime?.startsWith('image/'));
                                     const isLinkOnlyDoc = !docItem.fileSize && Boolean(docItem.cloudUrl);
                                     const isRetryingHere = retryingDocId === docItem.id;
                                     const docNormUrl = (docItem.cloudUrl || '').split('#')[0].toLowerCase();
@@ -9863,7 +9945,8 @@ export function ResearchesView({
                                             : 'font-semibold text-sky-700 dark:text-sky-300';
                                     const isPdfFile =
                                       !isImg &&
-                                      (docItem.fileMime === 'application/pdf' ||
+                                      (resolvedDocFmt === 'pdf' ||
+                                        docItem.fileMime === 'application/pdf' ||
                                         /\.pdf(?:[?#]|$)/i.test(
                                           `${docItem.fileName || ''} ${docItem.cloudUrl || ''}`
                                         ));

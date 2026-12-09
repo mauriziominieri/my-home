@@ -59,6 +59,7 @@ import {
   runSmartGrocerySearch,
 } from '../utils/grocerySmartSearch';
 import { triggerHaptic } from '../utils/haptics';
+import { scheduleResetLockedMobileViewportScroll } from '../utils/mobileKeyboardScroll';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import {
   BestSupermarketInfo,
@@ -721,6 +722,7 @@ export function GroceryMobileView({
     searchOpenRef.current = false;
     pendingBgScrollRef.current = null;
     searchInputRef.current?.blur();
+    scheduleResetLockedMobileViewportScroll();
     setIsDragging(false);
 
     if (options?.fromPopstate) {
@@ -1655,6 +1657,7 @@ export function GroceryMobileView({
   const searchBarPortalNode = (
     <div
       ref={searchPortalRef}
+      data-grocery-search-portal="true"
       className={`group/portal md:hidden fixed left-0 right-0 flex flex-col justify-end pointer-events-none ${
         searchOpen ? 'top-0 bottom-0 z-[75]' : 'bottom-0 z-[70]'
       }`}
@@ -1782,9 +1785,6 @@ export function GroceryMobileView({
                 {smartSearch.hasQuery && (
                   <div
                     ref={resultsScrollRef}
-                    onTouchStart={(e) => handleSwipeStart(e, true)}
-                    onTouchMove={(e) => handleSwipeMove(e, true)}
-                    onTouchEnd={handleSwipeEnd}
                     className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-1.5 pb-2.5 space-y-1.5"
                   >
                 {layoutMode === 'grid' ? (
@@ -2611,18 +2611,6 @@ export function GroceryMobileView({
                 className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-stone-300 dark:hover:text-white rounded-full shrink-0"
               >
                 <X className="w-4 h-4" />
-              </button>
-            )}
-            {searchOpen && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeMobileSearch();
-                }}
-                className="min-h-[36px] px-3.5 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.14] border border-slate-300/60 dark:border-white/[0.16] text-[13px] font-semibold text-slate-800 dark:text-stone-100 hover:text-slate-950 dark:hover:text-white shrink-0 active:scale-95 transition-transform"
-              >
-                Chiudi
               </button>
             )}
           </div>

@@ -147,6 +147,37 @@ const MULTI_BUY_SINGULAR_TO_PLURAL: Readonly<Record<string, string>> = {
   bastoncino: 'bastoncini',
   calzino: 'calzini',
   calza: 'calze',
+  calzettone: 'calzettoni',
+  mutanda: 'mutande',
+  reggiseno: 'reggiseni',
+  canottiera: 'canottiere',
+  canotta: 'canotte',
+  pigiama: 'pigiami',
+  maglietta: 'magliette',
+  maglione: 'maglioni',
+  maglia: 'maglie',
+  camicia: 'camicie',
+  camicetta: 'camicette',
+  felpa: 'felpe',
+  pantaloncino: 'pantaloncini',
+  gonna: 'gonne',
+  vestito: 'vestiti',
+  abito: 'abiti',
+  giacca: 'giacche',
+  giubbotto: 'giubbotti',
+  cappotto: 'cappotti',
+  cappello: 'cappelli',
+  cappellino: 'cappellini',
+  berretto: 'berretti',
+  sciarpa: 'sciarpe',
+  guanto: 'guanti',
+  cintura: 'cinture',
+  costume: 'costumi',
+  scarpa: 'scarpe',
+  stivale: 'stivali',
+  sandalo: 'sandali',
+  ciabatta: 'ciabatte',
+  pantofola: 'pantofole',
   spazzolino: 'spazzolini',
   rasoio: 'rasoi',
   cerotto: 'cerotti',
@@ -306,6 +337,11 @@ function getItalianWordEquivalenceForms(word: string): string[] {
     forms.add('risi');
     return Array.from(forms);
   }
+  if (word === 'pigiama' || word === 'pigiami') {
+    forms.add('pigiama');
+    forms.add('pigiami');
+    return Array.from(forms);
+  }
 
   if (word.length < 4) return [word];
 
@@ -404,6 +440,20 @@ const NON_EQUIVALENT_ITALIAN_PAIRS = new Set<string>(
     'calamaro|calamarata',
     'macine|macinato',
     'macina|macinato',
+    'polo|pollo',
+    'cappello|capello',
+    'cappelli|capelli',
+    'cappello|capelli',
+    'cappelli|capello',
+    'tuta|tutto',
+    'tuta|tutti',
+    'tuta|tutte',
+    'tute|tutte',
+    'tute|tutti',
+    'gonna|gomma',
+    'calza|calce',
+    'abito|abitare',
+    'felpa|fesa',
   ].map((entry) => {
     const [x, y] = entry.split('|');
     return x < y ? `${x}|${y}` : `${y}|${x}`;
@@ -892,8 +942,78 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
     ],
   },
   {
-    triggers: ['calz', 'intim', 'mutand'],
-    members: ['calzini', 'calze', 'calzini sportivi', 'intimo'],
+    triggers: ['biancher', 'intim', 'mutand', 'slip', 'boxer', 'reggisen', 'canottier', 'pigiam', 'calz', 'collant'],
+    members: [
+      'mutande',
+      'boxer',
+      'slip',
+      'reggiseno',
+      'canottiere',
+      'intimo',
+      'calzini',
+      'calze',
+      'calzini sportivi',
+      'collant',
+      'pigiama',
+    ],
+  },
+  {
+    triggers: ['magl', 'tshirt', 't shirt', 'polo', 'felp', 'camic', 'cardigan', 'pullover'],
+    members: [
+      'magliette',
+      't-shirt',
+      'maglioni',
+      'maglie',
+      'maglie termiche',
+      'polo',
+      'felpe',
+      'cardigan',
+      'camicie',
+      'camicette',
+      'canottiere',
+    ],
+  },
+  {
+    triggers: ['jeans', 'pantalon', 'pantalonc', 'shorts', 'legging', 'gonn', 'tuta', 'tute'],
+    members: ['jeans', 'pantaloni', 'pantaloncini', 'leggings', 'tuta', 'gonne'],
+  },
+  {
+    triggers: ['giacc', 'giubbott', 'cappott', 'piumin', 'cappello', 'cappelli', 'cappellino', 'berrett', 'sciarp', 'guant', 'cintur', 'costum'],
+    members: [
+      'giacca',
+      'giubbotto',
+      'cappotto',
+      'cappello',
+      'berretto',
+      'sciarpa',
+      'guanti invernali',
+      'cintura',
+      'costume da bagno',
+    ],
+  },
+  {
+    triggers: ['scarp', 'sneaker', 'stival', 'sandal', 'ciabatt', 'pantofol', 'calzatur'],
+    members: ['scarpe', 'sneakers', 'stivali', 'sandali', 'ciabatte', 'pantofole'],
+  },
+  {
+    triggers: ['abbigliam', 'vestit', 'abito', 'abiti', 'indoss', 'guardarob', 'armadi'],
+    members: [
+      'magliette',
+      't-shirt',
+      'maglioni',
+      'polo',
+      'felpe',
+      'camicie',
+      'jeans',
+      'pantaloni',
+      'giacca',
+      'cappotto',
+      'vestiti',
+      'gonne',
+      'mutande',
+      'calzini',
+      'scarpe',
+    ],
   },
   {
     triggers: ['spray', 'bombolett', 'svitol', 'wd40'],
@@ -953,13 +1073,13 @@ const SEMANTIC_CLUSTERS: { triggers: string[]; members: string[] }[] = [
 ];
 
 const FOOD_EXCEPTION_RE =
-  /\b(panna\s+spray|colla\s+di\s+pesce|pane\s+ciabatta|ciabatta\s+(?:di\s+pane|artigianale|rustica|integrale)|gomm[ae]\s+da\s+masticare|fiori\s+di\s+zucca|fior\s+di\s+latte|fiordilatte|pasta\s+(?:sfoglia|frolla|brise\w*)|in\s+padella|in\s+teglia|caffe(?:\s+\w+)*\s+moka|moka\s+caffe)\b/;
+  /\b(panna\s+spray|colla\s+di\s+pesce|pane\s+ciabatta|ciabatta\s+(?:di\s+pane|artigianale|rustica|integrale)|senatore\s+cappelli|capelli\s+d\s*angelo|gomm[ae]\s+da\s+masticare|fiori\s+di\s+zucca|fior\s+di\s+latte|fiordilatte|pasta\s+(?:sfoglia|frolla|brise\w*)|in\s+padella|in\s+teglia|caffe(?:\s+\w+)*\s+moka|moka\s+caffe)\b/;
 
 const SUPERMARKET_HOUSEHOLD_RE =
   /\b(detersiv\w*|candeggina|varechina|amuchina|ammorbidente|sgrassatore|lavastoviglie|lavapiatti|pastigli\w*\s+(?:lavastoviglie|lavatrice)|capsul\w*\s+(?:lavatrice|lavastoviglie)|brillantante|anticalcare|viakal|lysoform|svelto|pril|dixan|dash|finish|fairy|sapon\w*|shampoo|balsamo|bagnoschiuma|bagnodoccia|docciaschiuma|dentifricio|spazzolin\w*|collutorio|filo\s+interdentale|deodorante(?!(?:\s+ambiente|\s+auto))|rasoi[io]?|lamett\w*|strisc\w*\s+(?:depilator\w*|cerett\w*)|cerett\w*|cera\s+depilator\w*|assorbent\w*|salviette|dischetti|cotone|cotton\s+fioc|crema\s+(?:corpo|viso|mani|solare|idratante|depilatoria)|olio\s+(?:corpo|viso|capelli|solare|abbronzante|massaggio)|latte\s+(?:detergente|corpo|solare)|acqua\s+(?:micellare|di\s+rose)|carta\s+(?:igienica|da\s+forno|forno|assorbente|casa)|scottex|rotolon[ie]?|tovagliol[io]?|fazzolett[io]?|tovagliett\w*|pellicol[ae]?|alluminio|stagnola|piatti\s+di\s+carta|bicchieri\s+di\s+carta|spugn[ae]?|pagliett[ae]?|panno\s+microfibra|sacch[io]|sacchett[io]|spazzatur[ae]|immondizi[ae]|pattum\w*)\b/;
 
 const EXPLICIT_NON_FOOD_RE =
-  /\b(metronom\w*|accordator\w*|leggio|chitarr\w*|pianofort\w*|piano\s+elettrico|tastiera\s+musicale|violin\w*|violoncell\w*|flaut\w*\s+(?:dolce|traverso)|armonica|ukulele|spartit\w*|plettro|plettri|corde\s+(?:chitarra|violino|basso)|bacchette\s+batteria|batteria\s+musicale|piatti\s+batteria|diapason|microfono|cassa\s+(?:bluetooth|audio)|speaker|orologi\w*|svegli[ae]|cronometro|timer(?:\s+cucina)?|smartwatch|macchina\s+(?:del|da|per)\s+caffe|tostapane|frullatore|minipimer|mixer|friggitrice(?:\s+ad\s+aria)?|bollitore|ferro\s+da\s+stiro|aspirapolvere|phon|asciugacapelli|piastra\s+capelli|bilancia(?:\s+(?:cucina|pesapersone))?|ventilatore|stufetta|umidificatore|microonde|spremiagrumi|impastatrice|padell\w*|pentol\w*|casseruol\w*|coperch[io]+|bollilatte|tegli\w*|tortier\w*|stampo\s+(?:torte|dolci|muffin|plumcake)|wok|bistecchiera|crepier\w*|colapasta|scolapasta|colin[io]|setacci[io]?|imbut[io]|grattugi[ae]|pelapatate|taglier[ei]|mestol\w*|schiumarol\w*|cucchiarell\w*|cucchiaio\s+di\s+legno|mescol\w*|spatol\w*(?:\s+(?:da\s+|per\s+)?(?:cucina|legno|silicone|dolci|torte|pasticceria))?|palett[ae](?!\s+di\s+(?:maiale|suino))|palettin\w*|mattarell\w*|spianatoi[ae]|silpat|frust[ae]\s+(?:da\s+)?cucina|frustin[io]|sbattitore\s+manuale|pinz[ae]\s+(?:da\s+)?(?:cucina|griglia|ghiaccio)|apriscatol\w*|apribottigli\w*|levatapp[io]|schiaccianoc\w*|batticarne|spremiaglio|piatt[io](?!\s+di\s+carta)|piattin[io]|bicchier[ei](?!\s+di\s+carta)|calic[ei]|tazz[ae]|tazzin[ae]|mug|posat\w*|servizio\s+posate|forchett\w*|cucchia[io]+|cucchiain\w*|coltell[io]|mannai[ae]|trinciante|insalatier[ae]|zuppier[ae]|vasso[io]+|caraff[ae]|brocc[ae]|borracci[ae]|thermos|schiscett\w*|portapranzo|tupperware|contenitor[ei]\s+(?:aliment\w*|vetro|plastica|cucina)|barattol[io]\s+(?:vetro|ermetic\w*|vuot\w*|cucina)|caffettier\w*|candel\w*|lumin[io]|incenso|diffusore(?:\s+(?:ambiente|oli|bastoncini))?|profumatore(?:\s+(?:ambiente|casa|armadi))?|deodorante\s+ambiente|assorbiodori|asciugaman\w*|telo\s+(?:mare|bagno|doccia)|accappatoio|lenzuol[ao]|federa|federe|copert[ae]|plaid|piumino|cuscin[io]|tovagli[ae]|strofinacc\w*|canovacc\w*|tappet[io]|tappetin[io]|tend[ae](?:\s+(?:casa|doccia|sole))?|presine|guant[io]\s+(?:forno|cucina|lattice|nitrile|pulizie)|piant[ae]|vas[oi]\s+(?:per\s+)?(?:piante|fiori|terracotta|ceramica)|fiorier\w*|portavaso|sottovaso|fior[ei](?!\s+di\s+(?:zucca|latte))|orchide\w*|geran\w*|cactus|bonsai|terriccio|concime(?:\s+(?:per\s+)?piante)?|innaffiatoio|annaffiatoio|zain[io]|zainett[io]|bors[ae](?:\s+(?:frigo|spesa|mare|pelle|sport))?|borson[ei]|valigi[ae]|trolley|marsupio|portafogli[io]?|astucci[io]|libr[io]|romanz[io]|fumett[io]|manga|rivist[ae]|settimana\s+enigmistica|cruciverba|puzzle|gioco\s+da\s+tavolo|carte\s+da\s+gioco|mazzo\s+di\s+carte|scotch(?:\s+\w+)*|nastro(?:\s+(?:adesivo|carta|isolante|americano|pacchi|biadesivo))?|biadesivo|mascheratura|carta\s+gommata|carta\s+(?:per\s+)?stampant\w*|carta\s+a[345]|fogli(?:\s+a[345])?|risma|colla(?!\s+di\s+pesce)(?:\s+(?:stick|vinilica|rapida))?|supercolla|attack|vinavil|silicone|stucco|penn[ae]\s+(?:biro|bic|a\s+sfera|gel|stilograf\w*|cancellabil\w*|colorat\w*|touch|da\s+scrivere|nere?|blu|ross[ae]|verd[ei]|ufficio|scuola)|penn[ae]\s+d[ai]\s+scrivere|penna(?!\s+(?:rigate|all\s*arrabbiata|pesto|sugo))|biro|pennarell\w*|evidenziator\w*|matit[ae]|pastell\w*|gessett\w*|bianchett\w*|correttor\w*|temperamatit\w*|gomm[ae]\s+(?:da|per)\s+cancellare|quadern[io]|bloc\s*notes|block\s*notes|agenda|diario|post\s*it|righell[io]|buste\s+(?:trasparenti|forate|portadocumenti)|cartellin[ae]|raccoglitor\w*|cancelleria|calzin[io]?|calz[ae]|collant|fantasmin[io]|intimo|mutand\w*|boxer|canottier\w*|magliett\w*|t\s*shirt|scarpe|ciabatte(?:\s+(?:mare|casa|piscina))?|ciabatta\s+elettrica|spray|bombolett\w*|wd\s*40|svitol|lubrificant\w*|sbloccant\w*|insetticida|olio\s+(?:motore|lubrificante|freni|catena)|pasta\s+(?:lavamani|abrasiva|termica|sigillante)|acqua\s+(?:distillata|demineralizzata|ossigenata)|cerott\w*|tachipirina|ibuprofene|aspirina|paracetamolo|termometro|benda|garza|saturimetro|sfigmomanometro|croccantin\w*|lettiera|cibo\s+(?:per\s+)?(?:can[ei]|gatt[io])|pil[ae]|batteri[ae]|lampadin\w*|farett[io]|tubo\s+led|torci[ae]|vit[ei]|chiod[io]|tassell[io]|cacciavit\w*|martell\w*|pinz[ae]|chiave\s+inglese|trapano|livella|metro(?:\s+(?:a\s+nastro|pieghevole))?|forbic[ei]|taglierin\w*|fascett[ae]|accendin\w*|fiammifer\w*|ombrell\w*|cav[oi]\s+usb|chiavetta\s+usb|caricabatter\w*|adattator\w*|prolung\w*|multipres\w*|cuffi[ae]|auricolar\w*|mouse|tastiera|power\s*bank|hard\s+disk|sd\s*card|lucchett\w*|tergicristall\w*|spazzole\s+auto|antigelo|adblue|casco|camera\s+d\s*aria|catena\s+bici)\b/;
+  /\b(metronom\w*|accordator\w*|leggio|chitarr\w*|pianofort\w*|piano\s+elettrico|tastiera\s+musicale|violin\w*|violoncell\w*|flaut\w*\s+(?:dolce|traverso)|armonica|ukulele|spartit\w*|plettro|plettri|corde\s+(?:chitarra|violino|basso)|bacchette\s+batteria|batteria\s+musicale|piatti\s+batteria|diapason|microfono|cassa\s+(?:bluetooth|audio)|speaker|orologi\w*|svegli[ae]|cronometro|timer(?:\s+cucina)?|smartwatch|macchina\s+(?:del|da|per)\s+caffe|tostapane|frullatore|minipimer|mixer|friggitrice(?:\s+ad\s+aria)?|bollitore|ferro\s+da\s+stiro|aspirapolvere|phon|asciugacapelli|piastra\s+capelli|bilancia(?:\s+(?:cucina|pesapersone))?|ventilatore|stufetta|umidificatore|microonde|spremiagrumi|impastatrice|padell\w*|pentol\w*|casseruol\w*|coperch[io]+|bollilatte|tegli\w*|tortier\w*|stampo\s+(?:torte|dolci|muffin|plumcake)|wok|bistecchiera|crepier\w*|colapasta|scolapasta|colin[io]|setacci[io]?|imbut[io]|grattugi[ae]|pelapatate|taglier[ei]|mestol\w*|schiumarol\w*|cucchiarell\w*|cucchiaio\s+di\s+legno|mescol\w*|spatol\w*(?:\s+(?:da\s+|per\s+)?(?:cucina|legno|silicone|dolci|torte|pasticceria))?|palett[ae](?!\s+di\s+(?:maiale|suino))|palettin\w*|mattarell\w*|spianatoi[ae]|silpat|frust[ae]\s+(?:da\s+)?cucina|frustin[io]|sbattitore\s+manuale|pinz[ae]\s+(?:da\s+)?(?:cucina|griglia|ghiaccio)|apriscatol\w*|apribottigli\w*|levatapp[io]|schiaccianoc\w*|batticarne|spremiaglio|piatt[io](?!\s+di\s+carta)|piattin[io]|bicchier[ei](?!\s+di\s+carta)|calic[ei]|tazz[ae]|tazzin[ae]|mug|posat\w*|servizio\s+posate|forchett\w*|cucchia[io]+|cucchiain\w*|coltell[io]|mannai[ae]|trinciante|insalatier[ae]|zuppier[ae]|vasso[io]+|caraff[ae]|brocc[ae]|borracci[ae]|thermos|schiscett\w*|portapranzo|tupperware|contenitor[ei]\s+(?:aliment\w*|vetro|plastica|cucina)|barattol[io]\s+(?:vetro|ermetic\w*|vuot\w*|cucina)|caffettier\w*|candel\w*|lumin[io]|incenso|diffusore(?:\s+(?:ambiente|oli|bastoncini))?|profumatore(?:\s+(?:ambiente|casa|armadi))?|deodorante\s+ambiente|assorbiodori|asciugaman\w*|telo\s+(?:mare|bagno|doccia)|accappatoio|lenzuol[ao]|federa|federe|copert[ae]|plaid|piumino|cuscin[io]|tovagli[ae]|strofinacc\w*|canovacc\w*|tappet[io]|tappetin[io]|tend[ae](?:\s+(?:casa|doccia|sole))?|presine|guant[io]|piant[ae]|vas[oi]\s+(?:per\s+)?(?:piante|fiori|terracotta|ceramica)|fiorier\w*|portavaso|sottovaso|fior[ei](?!\s+di\s+(?:zucca|latte))|orchide\w*|geran\w*|cactus|bonsai|terriccio|concime(?:\s+(?:per\s+)?piante)?|innaffiatoio|annaffiatoio|zain[io]|zainett[io]|bors[ae](?:\s+(?:frigo|spesa|mare|pelle|sport))?|borson[ei]|valigi[ae]|trolley|marsupio|portafogli[io]?|astucci[io]|libr[io]|romanz[io]|fumett[io]|manga|rivist[ae]|settimana\s+enigmistica|cruciverba|puzzle|gioco\s+da\s+tavolo|carte\s+da\s+gioco|mazzo\s+di\s+carte|scotch(?:\s+\w+)*|nastro(?:\s+(?:adesivo|carta|isolante|americano|pacchi|biadesivo))?|biadesivo|mascheratura|carta\s+gommata|carta\s+(?:per\s+)?stampant\w*|carta\s+a[345]|fogli(?:\s+a[345])?|risma|colla(?!\s+di\s+pesce)(?:\s+(?:stick|vinilica|rapida))?|supercolla|attack|vinavil|silicone|stucco|penn[ae]\s+(?:biro|bic|a\s+sfera|gel|stilograf\w*|cancellabil\w*|colorat\w*|touch|da\s+scrivere|nere?|blu|ross[ae]|verd[ei]|ufficio|scuola)|penn[ae]\s+d[ai]\s+scrivere|penna(?!\s+(?:rigate|all\s*arrabbiata|pesto|sugo))|biro|pennarell\w*|evidenziator\w*|matit[ae]|pastell\w*|gessett\w*|bianchett\w*|correttor\w*|temperamatit\w*|gomm[ae]\s+(?:da|per)\s+cancellare|quadern[io]|bloc\s*notes|block\s*notes|agenda|diario|post\s*it|righell[io]|buste\s+(?:trasparenti|forate|portadocumenti)|cartellin[ae]|raccoglitor\w*|cancelleria|calzin[io]?|calz[ae]|collant|fantasmin[io]|calzetton[ei]|intimo|biancheria(?:\s+intima)?|mutand\w*|slip|boxer|perizoma|culotte|reggisen[io]|brassiere|bralette|canottier\w*|canott[ae]|pigiam[ai]|camicia\s+da\s+notte|costum[ei](?:\s+da\s+bagno)?|bikini|polo|camici[ae]|camicie|camicett[ae]|blus[ae]|maglion[ei]|pullover|cardigan|dolcevita|felp[ae]|magliett\w*|t\s*shirt|magli[ae](?:\s+\w+)*|lupett[io]|crop\s+top|top\s+(?:donna|sportiv\w*|cotone|intimo)|jeans|denim|pantaloncin[io]|pantalon[ei]|shorts|leggings|pantacollant|tut[ae]|calzamagli[ae]|gonn[ae]|minigonn[ae]|vestit[io]|abit[io]|prendisole|tubin[io]|giacc[ae]|giubbott[io]|giubott[io]|cappott[io]|impermeabil[ei]|trench|k\s*way|smanicat[io]|gilet|cappello|cappelli(?!\s*(?:senatore|d\s*angelo))|cappellin[io]|berrett[io]|basco|cuffia(?:\s+(?:da\s+)?(?:lana|invernale|piscina))?|sciarp[ae]|scaldacollo|foulard|bandan[ae]|cintur[ae]|scarp[ae]|sneakers|stival\w*|sandal\w*|infradito|mocassin\w*|anfibi|scarpon\w*|scarpin\w*|pantofol[ae]|ciabatt[ae]|ciabatta\s+elettrica|spray|bombolett\w*|wd\s*40|svitol|lubrificant\w*|sbloccant\w*|insetticida|olio\s+(?:motore|lubrificante|freni|catena)|pasta\s+(?:lavamani|abrasiva|termica|sigillante)|acqua\s+(?:distillata|demineralizzata|ossigenata)|cerott\w*|tachipirina|ibuprofene|aspirina|paracetamolo|termometro|benda|garza|saturimetro|sfigmomanometro|croccantin\w*|lettiera|cibo\s+(?:per\s+)?(?:can[ei]|gatt[io])|pil[ae]|batteri[ae]|lampadin\w*|farett[io]|tubo\s+led|torci[ae]|vit[ei]|chiod[io]|tassell[io]|cacciavit\w*|martell\w*|pinz[ae]|chiave\s+inglese|trapano|livella|metro(?:\s+(?:a\s+nastro|pieghevole))?|forbic[ei]|taglierin\w*|fascett[ae]|accendin\w*|fiammifer\w*|ombrell\w*|cav[oi]\s+usb|chiavetta\s+usb|caricabatter\w*|adattator\w*|prolung\w*|multipres\w*|cuffi[ae]|auricolar\w*|mouse|tastiera|power\s*bank|hard\s+disk|sd\s*card|lucchett\w*|tergicristall\w*|spazzole\s+auto|antigelo|adblue|casco|camera\s+d\s*aria|catena\s+bici)\b/;
 
 export function inferGroceryCategory(rawName: string): string | null {
   const t = normalizeGroceryText(rawName);
@@ -1176,9 +1296,49 @@ const COMMON_GROCERY_SUGGESTIONS: ReadonlyArray<GrocerySuggestionSeed> = [
   { name: 'Viti e tasselli', category: 'Casa & Altro', keywords: 'ferramenta muro fissaggio', nonFood: true, buyPlace: 'Ferramenta' },
   { name: 'Fascette', category: 'Casa & Altro', keywords: 'stringicavo plastica elettricista', nonFood: true, buyPlace: 'Ferramenta' },
   { name: 'Accendino', category: 'Casa & Altro', keywords: 'fiamma cucina gas', nonFood: true, buyPlace: 'Dove capita' },
-  { name: 'Calzini', category: 'Casa & Altro', keywords: 'calze piedi abbigliamento md intimo', nonFood: true, buyPlace: 'Dove capita' },
-  { name: 'Calzini sportivi', category: 'Casa & Altro', keywords: 'calze sport palestra', nonFood: true, buyPlace: 'Dove capita' },
-  { name: 'Ciabatte', category: 'Casa & Altro', keywords: 'casa mare piscina pantofole', nonFood: true, buyPlace: 'Dove capita' },
+  // Biancheria intima, Abbigliamento & Calzature (Casa & Altro, non-food)
+  { name: 'Intimo', category: 'Casa & Altro', keywords: 'biancheria intima mutande boxer slip reggiseno canottiere calzini abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Mutande', category: 'Casa & Altro', keywords: 'intimo slip boxer mutanda biancheria abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Slip', category: 'Casa & Altro', keywords: 'mutande intimo biancheria abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Boxer', category: 'Casa & Altro', keywords: 'mutande intimo uomo biancheria abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Reggiseno', category: 'Casa & Altro', keywords: 'reggiseni intimo donna lingerie biancheria abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Canottiere', category: 'Casa & Altro', keywords: 'canottiera canotta intimo maglia biancheria abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Calzini', category: 'Casa & Altro', keywords: 'calze calzino piedi abbigliamento intimo biancheria', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Calzini sportivi', category: 'Casa & Altro', keywords: 'calze sport palestra corsa abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Collant', category: 'Casa & Altro', keywords: 'calze calzini intimo donna abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Pigiama', category: 'Casa & Altro', keywords: 'pigiami notte casa biancheria intimo abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Magliette', category: 'Casa & Altro', keywords: 'maglietta t-shirt t shirt maglia cotone abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'T-shirt', category: 'Casa & Altro', keywords: 'maglietta magliette maglia mezza manica cotone abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Maglie', category: 'Casa & Altro', keywords: 'maglia magliette maglioni abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Maglie termiche', category: 'Casa & Altro', keywords: 'maglia termica intimo freddo inverno sport abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Maglioni', category: 'Casa & Altro', keywords: 'maglione pullover maglia lana inverno abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Felpe', category: 'Casa & Altro', keywords: 'felpa cappuccio maglia pesante sport abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Cardigan', category: 'Casa & Altro', keywords: 'maglione aperto bottoni maglia lana abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Polo', category: 'Casa & Altro', keywords: 'maglietta colletto mezza manica abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Camicie', category: 'Casa & Altro', keywords: 'camicia elegante lavoro ufficio cotone abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Camicette', category: 'Casa & Altro', keywords: 'camicetta blusa camicia elegante donna abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Jeans', category: 'Casa & Altro', keywords: 'pantaloni denim abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Pantaloni', category: 'Casa & Altro', keywords: 'pantalone jeans lungo abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Pantaloncini', category: 'Casa & Altro', keywords: 'shorts pantaloni corti estate sport corsa abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Leggings', category: 'Casa & Altro', keywords: 'pantaloni palestra sport yoga pantacollant abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Tuta', category: 'Casa & Altro', keywords: 'tuta sportiva felpa pantaloni palestra casa abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Gonne', category: 'Casa & Altro', keywords: 'gonna minigonna donna abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Vestiti', category: 'Casa & Altro', keywords: 'vestito abito elegante estivo abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Giacca', category: 'Casa & Altro', keywords: 'giacche giubbotto cappotto capospalla abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Giubbotto', category: 'Casa & Altro', keywords: 'giacca piumino giubotto inverno abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Cappotto', category: 'Casa & Altro', keywords: 'giacca inverno lungo elegante abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Cappello', category: 'Casa & Altro', keywords: 'cappellino berretto testa sole inverno abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Berretto', category: 'Casa & Altro', keywords: 'cappello lana cuffia inverno freddo abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Sciarpa', category: 'Casa & Altro', keywords: 'sciarpe collo inverno lana freddo abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Guanti invernali', category: 'Casa & Altro', keywords: 'guanti lana pelle freddo inverno abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Cintura', category: 'Casa & Altro', keywords: 'cinture pantaloni pelle cuoio abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Costume da bagno', category: 'Casa & Altro', keywords: 'costumi mare piscina bikini boxer mare abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Scarpe', category: 'Casa & Altro', keywords: 'calzature sneakers ginnastica passeggio abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Sneakers', category: 'Casa & Altro', keywords: 'scarpe ginnastica sportive passeggio abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Stivali', category: 'Casa & Altro', keywords: 'scarpe inverno pioggia stivaletti abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Sandali', category: 'Casa & Altro', keywords: 'scarpe estate mare infradito abbigliamento', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Ciabatte', category: 'Casa & Altro', keywords: 'casa mare piscina pantofole calzature', nonFood: true, buyPlace: 'Dove capita' },
+  { name: 'Pantofole', category: 'Casa & Altro', keywords: 'ciabatte casa caldo piedi inverno', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Spray sbloccante WD-40', category: 'Casa & Altro', keywords: 'svitol lubrificante ferramenta spray', nonFood: true, buyPlace: 'Ferramenta' },
   { name: 'Spray igienizzante', category: 'Casa & Altro', keywords: 'disinfettante superfici casa spray', nonFood: true, buyPlace: 'Dove capita' },
   { name: 'Spray multiuso', category: 'Casa & Altro', keywords: 'pulizia bomboletta spray', nonFood: true, buyPlace: 'Dove capita' },

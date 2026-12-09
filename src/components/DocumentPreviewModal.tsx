@@ -23,6 +23,7 @@ import {
   getVaultFile,
   isMaskedEncryptedFileName,
   resolveDocumentDisplayFileName,
+  resolveVaultBlobPresentation,
   ShareableItemPayload,
   triggerBlobDownload,
 } from '../utils/documentVault';
@@ -212,12 +213,18 @@ const PdfCanvasPage: React.FC<PdfCanvasPageProps> = ({
 
 function looksLikePdfBytes(bytes: Uint8Array): boolean {
   if (bytes.byteLength < 5) return false;
-  return (
-    bytes[0] === 0x25 && // %
-    bytes[1] === 0x50 && // P
-    bytes[2] === 0x44 && // D
-    bytes[3] === 0x46 // F
-  );
+  const limit = Math.min(bytes.byteLength - 4, 1024);
+  for (let i = 0; i <= limit; i++) {
+    if (
+      bytes[i] === 0x25 && // %
+      bytes[i + 1] === 0x50 && // P
+      bytes[i + 2] === 0x44 && // D
+      bytes[i + 3] === 0x46 // F
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
@@ -292,9 +299,12 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       rawName: string,
       rawMime: string
     ): Promise<PreviewContent> => {
-      const nameLower = rawName.toLowerCase();
-      const mimeLower = (rawMime || blob.type || '').toLowerCase();
-      const buf = await blob.arrayBuffer();
+      const presentation = await resolveVaultBlobPresentation(blob, rawName, rawMime, target.title);
+      const effectiveBlob = presentation.typedBlob;
+      const effectiveName = presentation.fileName;
+      const nameLower = effectiveName.toLowerCase();
+      const mimeLower = presentation.mimeType.toLowerCase();
+      const buf = await effectiveBlob.arrayBuffer();
       const bytes = new Uint8Array(buf);
 
       if (
@@ -303,65 +313,66 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         looksLikePdfBytes(bytes)
       ) {
         const normalized =
-          blob.type === 'application/pdf'
-            ? blob
+          effectiveBlob.type === 'application/pdf'
+            ? effectiveBlob
             : new Blob([bytes], { type: 'application/pdf' });
         return {
           kind: 'pdf',
           bytes,
           blob: normalized,
-          fileName: nameLower.endsWith('.pdf') ? rawName : `${rawName}.pdf`,
+          fileName: nameLower.endsWith('.pdf') ? effectiveName : `${effectiveName}.pdf`,
           size: normalized.size,
         };
       }
 
       if (
-        mimeLower.startsWith('image/') ||
+        (mimeLower.startsWith('image/') && !mimeLower.includes('heic') && !mimeLower.includes('tiff')) ||
         /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(nameLower)
       ) {
-        const url = URL.createObjectURL(blob);
+        const url = URL.createObjectURL(effectiveBlob);
         createdObjectUrl = url;
         return {
           kind: 'image',
           url,
-          blob,
-          fileName: rawName,
-          size: blob.size,
+          blob: effectiveBlob,
+          fileName: effectiveName,
+          size: effectiveBlob.size,
         };
       }
 
       if (mimeLower.includes('html') || /\.(html?)$/i.test(nameLower)) {
-        const html = await blob.text();
+        const html = await effectiveBlob.text();
         return {
           kind: 'html',
           html,
-          blob,
-          fileName: rawName,
-          size: blob.size,
+          blob: effectiveBlob,
+          fileName: effectiveName,
+          size: effectiveBlob.size,
         };
       }
 
       if (
         mimeLower.startsWith('text/') ||
         mimeLower.includes('json') ||
+        mimeLower.includes('xml') ||
         /\.(txt|csv|json|md|xml|log)$/i.test(nameLower)
       ) {
-        const text = await blob.text();
+        const text = await effectiveBlob.text();
         return {
           kind: 'text',
           text,
-          blob,
-          fileName: rawName,
-          size: blob.size,
+          blob: effectiveBlob,
+          fileName: effectiveName,
+          size: effectiveBlob.size,
         };
       }
 
       return {
         kind: 'binary',
-        blob,
-        fileName: rawName,
-        mimeType: rawMime || blob.type || 'application/octet-stream',
-        size: blob.size,
+        blob: effectiveBlob,
+        fileName: effectiveName,
+        mimeType: presentation.mimeType || 'application/octet-stream',
+        size: effectiveBlob.size,
       };
     };
 

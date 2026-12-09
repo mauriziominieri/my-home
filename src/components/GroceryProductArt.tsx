@@ -243,6 +243,26 @@ export type GroceryArtKey =
   | 'lighter'
   | 'spray'
   | 'socks'
+  | 'underwear'
+  | 'bra'
+  | 'undershirt'
+  | 'tshirt'
+  | 'polo'
+  | 'shirt'
+  | 'sweater'
+  | 'jeans'
+  | 'pants'
+  | 'skirt'
+  | 'dress'
+  | 'jacket'
+  | 'pajamas'
+  | 'swimwear'
+  | 'hat'
+  | 'scarf'
+  | 'gloves'
+  | 'belt'
+  | 'shoes'
+  | 'slippers'
   | 'toothpaste'
   | 'deodorant'
   | 'wax_strips'
@@ -291,9 +311,90 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     pattern: /\b(orologi\w*|svegli[ae]|cronometro|timer(?:\s+cucina)?|smartwatch)\b/,
     key: 'watch',
   },
+  // Clothing, Underwear, Footwear & Wearable Accessories
   {
-    pattern: /\b(calzin[io]?|calz[ae]|collant|fantasmin[io]|intimo|mutand\w*|boxer|canottier\w*|magliett\w*|t-?shirt|ciabatte(?:\s+(?:mare|casa|piscina))?|scarpe)\b/,
+    pattern: /\b(costum[ei](?:\s+da\s+bagno)?|bikini|boxer\s+mare|slip\s+mare)\b/,
+    key: 'swimwear',
+  },
+  {
+    pattern: /\b(pigiam[ai]|camicia\s+da\s+notte)\b/,
+    key: 'pajamas',
+  },
+  {
+    pattern: /\b(reggisen[io]|brassiere|bralette)\b/,
+    key: 'bra',
+  },
+  {
+    pattern: /\b(canottier\w*|canott[ae])\b/,
+    key: 'undershirt',
+  },
+  {
+    pattern: /\b(mutand\w*|slip|boxer|perizoma|culotte|intimo|biancheria\s+intima)\b/,
+    key: 'underwear',
+  },
+  {
+    pattern: /\b(calzin[io]?|calz[ae]|collant|fantasmin[io]|calzetton[ei])\b/,
     key: 'socks',
+  },
+  {
+    pattern: /\b(polo|maglietta\s+polo)\b/,
+    key: 'polo',
+  },
+  {
+    pattern: /\b(camici[ae]|camicie|camicett[ae]|blus[ae])\b/,
+    key: 'shirt',
+  },
+  {
+    pattern: /\b(maglion[ei]|pullover|cardigan|dolcevita|felp[ae])\b/,
+    key: 'sweater',
+  },
+  {
+    pattern: /\b(magliett\w*|t[\s-]*shirt|magli[ae](?:\s+\w+)*|lupett[io]|crop\s+top|top\s+(?:donna|sportiv\w*|cotone|intimo))\b/,
+    key: 'tshirt',
+  },
+  {
+    pattern: /\b(pantalon[ei]\s+(?:jeans|denim)|jeans|denim)\b/,
+    key: 'jeans',
+  },
+  {
+    pattern: /\b(pantaloncin[io]|pantalon[ei]|shorts|leggings|pantacollant|tut[ae]|calzamagli[ae])\b/,
+    key: 'pants',
+  },
+  {
+    pattern: /\b(gonn[ae]|minigonn[ae])\b/,
+    key: 'skirt',
+  },
+  {
+    pattern: /\b(vestit[io]|abit[io]|prendisole|tubin[io])\b/,
+    key: 'dress',
+  },
+  {
+    pattern: /\b(giacc[ae]|giubbott[io]|giubott[io]|cappott[io]|impermeabil[ei]|trench|k[\s-]*way|smanicat[io]|gilet|piumino\s+(?:giubbotto|uomo|donna|bambin\w*|invernale|corto|lungo|smanicato|leggero|con\s+cappuccio))\b/,
+    key: 'jacket',
+  },
+  {
+    pattern: /^(?!.*\b(?:senatore|farina|pasta|semola|capelli)\b).*\b(cappell[io]|cappellin[io]|berrett[io]|basco|cuffia(?:\s+(?:da\s+)?(?:lana|invernale|piscina))?)\b/,
+    key: 'hat',
+  },
+  {
+    pattern: /\b(sciarp[ae]|scaldacollo|foulard|bandan[ae])\b/,
+    key: 'scarf',
+  },
+  {
+    pattern: /^(?!.*\b(?:forno|cucina|lattice|nitrile|pulizie|monouso|usa\s+e\s+getta|gomma|giardinaggio)\b).*\b(guant[io](?:\s+\w+)*)\b/,
+    key: 'gloves',
+  },
+  {
+    pattern: /\b(cintur[ae](?:\s+(?:uomo|donna|pelle|cuoio))?)\b/,
+    key: 'belt',
+  },
+  {
+    pattern: /^(?!.*\b(?:elettric\w*|presa|pane|artigianale|rustic\w*|integrale|farina|fornaio)\b).*\b(ciabatt[ae]|pantofol[ae])\b/,
+    key: 'slippers',
+  },
+  {
+    pattern: /\b(scarp[ae]|sneakers|stival\w*|sandal\w*|infradito|mocassin\w*|anfibi|scarpon\w*|scarpin\w*)\b/,
+    key: 'shoes',
   },
   {
     pattern: /\b(dentifricio|spazzolin\w*|collutorio|filo\s+interdentale)\b/,
@@ -480,7 +581,7 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     key: 'candle',
   },
   {
-    pattern: /\b(asciugaman\w*|telo\s+(?:mare|bagno|doccia)|accappatoio|lenzuol[ao]|federa|federe|copert[ae]|plaid|piumino|cuscin[io]|tovagli[ae]|strofinacc\w*|canovacc\w*|tappet[io]|tend[ae](?:\s+(?:casa|doccia|sole))?|presine|guant[io]\s+(?:forno|cucina|lattice|nitrile|pulizie))\b/,
+    pattern: /\b(asciugaman\w*|telo\s+(?:mare|bagno|doccia)|accappatoio|lenzuol[ao]|federa|federe|copert[ae]|plaid|piumino|cuscin[io]|tovagli[ae]|strofinacc\w*|canovacc\w*|tappet[io]|tend[ae](?:\s+(?:casa|doccia|sole))?|presine|guant[io]\s+(?:(?:da|in|per)\s+)?(?:forno|cucina|lattice|nitrile|pulizie|monouso|usa\s+e\s+getta|gomma|giardinaggio))\b/,
     key: 'linen',
   },
   {
@@ -2482,6 +2583,223 @@ function renderArtVector(
           <rect x="11" y="8.5" width="7" height="3.2" rx="0.8" fill="#cbd5e1" />
           <path d="M19 10 L26 10 L26 23.5 L31.8 27.3 C33.2 28.2 33.5 30.1 32.6 31.6 C31.6 33.1 29.6 33.4 28.1 32.5 L20.5 27.8 C19.4 27.1 19 26 19 24.6 Z" fill="#3b82f6" />
           <rect x="19" y="10" width="7" height="3.2" rx="0.8" fill="#93c5fd" />
+        </>
+      );
+
+    case 'underwear':
+      return (
+        <>
+          <path d="M8.5 13 L31.5 13 L31.5 18.5 C27.2 19.2 23.6 23.5 22 30 L18 30 C16.4 23.5 12.8 19.2 8.5 18.5 Z" fill="#3b82f6" stroke="#1d4ed8" strokeWidth="1.2" strokeLinejoin="round" />
+          <rect x="8.5" y="11" width="23" height="3.8" rx="1.1" fill="#1e293b" />
+          <line x1="11.5" y1="12.9" x2="28.5" y2="12.9" stroke="#93c5fd" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M10.5 19 C13.8 20 16.5 23.2 17.8 27.8 M29.5 19 C26.2 20 23.5 23.2 22.2 27.8" stroke="#93c5fd" strokeWidth="1" fill="none" opacity="0.7" />
+        </>
+      );
+
+    case 'bra':
+      return (
+        <>
+          <path d="M12.5 9.5 L12.5 17.5 M27.5 9.5 L27.5 17.5" stroke="#be185d" strokeWidth="2" strokeLinecap="round" />
+          <path d="M8.5 22.5 C8.5 18 11.8 16.2 14.8 16.5 C17.5 16.8 19.2 19.2 20 21.5 C20.8 19.2 22.5 16.8 25.2 16.5 C28.2 16.2 31.5 18 31.5 22.5 C31.5 26.8 28 29.2 24.5 29.2 C22.3 29.2 20.8 28 20 26.5 C19.2 28 17.7 29.2 15.5 29.2 C12 29.2 8.5 26.8 8.5 22.5 Z" fill="#ec4899" stroke="#be185d" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M11.5 22.8 C12.5 25.2 15 26.4 17.5 25.6 M22.5 25.6 C25 26.4 27.5 25.2 28.5 22.8" stroke="#fbcfe8" strokeWidth="1.3" strokeLinecap="round" fill="none" />
+          <circle cx="20" cy="22.8" r="1.2" fill="#fce7f3" />
+        </>
+      );
+
+    case 'undershirt':
+      return (
+        <>
+          <path d="M13 8.5 L16 8.5 C16.6 12.2 18.1 14 20 14 C21.9 14 23.4 12.2 24 8.5 L27 8.5 L27 14 C27 15.6 28.2 16.8 29 17.5 L28.5 32.5 C28.5 33.4 27.8 34 26.8 34 L13.2 34 C12.2 34 11.5 33.4 11.5 32.5 L11 17.5 C11.8 16.8 13 15.6 13 14 Z" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.3" strokeLinejoin="round" />
+          <line x1="15.5" y1="18" x2="15.5" y2="30.5" stroke="#cbd5e1" strokeWidth="1" strokeLinecap="round" />
+          <line x1="20" y1="18.5" x2="20" y2="30.5" stroke="#cbd5e1" strokeWidth="1" strokeLinecap="round" />
+          <line x1="24.5" y1="18" x2="24.5" y2="30.5" stroke="#cbd5e1" strokeWidth="1" strokeLinecap="round" />
+        </>
+      );
+
+    case 'tshirt':
+      return (
+        <>
+          <path d="M14.5 9.5 L9.2 12 L6.5 18.2 L11.5 20.5 L13 17.5 L13 32.5 C13 33.4 13.7 34 14.6 34 L25.4 34 C26.3 34 27 33.4 27 32.5 L27 17.5 L28.5 20.5 L33.5 18.2 L30.8 12 L25.5 9.5 C24.4 11.8 22.4 13 20 13 C17.6 13 15.6 11.8 14.5 9.5 Z" fill="#0ea5e9" stroke="#0369a1" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M14.8 9.8 C16 12.2 17.8 13.3 20 13.3 C22.2 13.3 24 12.2 25.2 9.8" stroke="#bae6fd" strokeWidth="1.4" fill="none" />
+          <line x1="15.5" y1="30.5" x2="24.5" y2="30.5" stroke="#7dd3fc" strokeWidth="1.2" strokeLinecap="round" />
+        </>
+      );
+
+    case 'polo':
+      return (
+        <>
+          <path d="M14.5 9.5 L9 12 L6.5 18.2 L11.5 20.5 L13 17.5 L13 32.5 C13 33.4 13.7 34 14.6 34 L25.4 34 C26.3 34 27 33.4 27 32.5 L27 17.5 L28.5 20.5 L33.5 18.2 L31 12 L25.5 9.5 Z" fill="#10b981" stroke="#047857" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M14.2 9.5 L17.8 13.8 L20 11.2 L22.2 13.8 L25.8 9.5" fill="#ecfdf5" stroke="#047857" strokeWidth="1.1" strokeLinejoin="round" />
+          <rect x="19" y="12.5" width="2" height="7" rx="0.8" fill="#d1fae5" />
+          <circle cx="20" cy="15" r="0.85" fill="#047857" />
+          <circle cx="20" cy="17.8" r="0.85" fill="#047857" />
+        </>
+      );
+
+    case 'shirt':
+      return (
+        <>
+          <path d="M14.5 9 L9.5 11.2 L6.8 25.2 L10.8 26 L12.5 17.5 L12.5 32.5 C12.5 33.4 13.2 34 14.2 34 L25.8 34 C26.8 34 27.5 33.4 27.5 32.5 L27.5 17.5 L29.2 26 L33.2 25.2 L30.5 11.2 L25.5 9 Z" fill="#e2e8f0" stroke="#64748b" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M14.5 9 L18 14 L20 11 L22 14 L25.5 9" fill="#ffffff" stroke="#64748b" strokeWidth="1.1" strokeLinejoin="round" />
+          <line x1="20" y1="11.5" x2="20" y2="33" stroke="#94a3b8" strokeWidth="1.2" />
+          <circle cx="20" cy="17.5" r="0.85" fill="#475569" />
+          <circle cx="20" cy="22.5" r="0.85" fill="#475569" />
+          <circle cx="20" cy="27.5" r="0.85" fill="#475569" />
+          <rect x="22" y="17" width="3.5" height="4" rx="0.7" fill="#cbd5e1" />
+        </>
+      );
+
+    case 'sweater':
+      return (
+        <>
+          <path d="M14.5 9.2 L9.2 11.5 L6.5 25.5 L10.8 26.5 L12.6 17.8 L12.6 32 C12.6 33 13.3 33.8 14.3 33.8 L25.7 33.8 C26.7 33.8 27.4 33 27.4 32 L27.4 17.8 L29.2 26.5 L33.5 25.5 L30.8 11.5 L25.5 9.2 C24.3 11.2 22.3 12.2 20 12.2 C17.7 12.2 15.7 11.2 14.5 9.2 Z" fill="#ea580c" stroke="#9a3412" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M15 9.4 C16.2 11.6 18 12.6 20 12.6 C22 12.6 23.8 11.6 25 9.4" stroke="#fed7aa" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+          <rect x="12.8" y="30.4" width="14.4" height="3.2" rx="1" fill="#c2410c" />
+          <path d="M13 18.5 L27 18.5 M13 22 L27 22" stroke="#fdba74" strokeWidth="1.6" opacity="0.85" />
+        </>
+      );
+
+    case 'jeans':
+      return (
+        <>
+          <path d="M11.5 8.5 L28.5 8.5 L30.2 33.2 C30.2 33.8 29.7 34.2 29 34.2 L23 34.2 C22.3 34.2 21.8 33.8 21.7 33.1 L20 19.5 L18.3 33.1 C18.2 33.8 17.7 34.2 17 34.2 L11 34.2 C10.3 34.2 9.8 33.8 9.8 33.2 Z" fill="#2563eb" stroke="#1e40af" strokeWidth="1.2" strokeLinejoin="round" />
+          <line x1="11.5" y1="11.8" x2="28.5" y2="11.8" stroke="#fbbf24" strokeWidth="1.2" />
+          <line x1="20" y1="11.8" x2="20" y2="18.2" stroke="#fbbf24" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M12 13.5 C14.5 13.8 15.8 15.2 16 17.5 M28 13.5 C25.5 13.8 24.2 15.2 24 17.5" stroke="#fbbf24" strokeWidth="1.1" fill="none" strokeLinecap="round" />
+          <circle cx="20" cy="10.2" r="0.9" fill="#f59e0b" />
+        </>
+      );
+
+    case 'pants':
+      return (
+        <>
+          <path d="M11.5 8.5 L28.5 8.5 L30.2 33.2 C30.2 33.8 29.7 34.2 29 34.2 L23 34.2 C22.3 34.2 21.8 33.8 21.7 33.1 L20 19.5 L18.3 33.1 C18.2 33.8 17.7 34.2 17 34.2 L11 34.2 C10.3 34.2 9.8 33.8 9.8 33.2 Z" fill="#475569" stroke="#334155" strokeWidth="1.2" strokeLinejoin="round" />
+          <rect x="11.3" y="8.5" width="17.4" height="3.2" rx="0.8" fill="#334155" />
+          <line x1="20" y1="12" x2="20" y2="18" stroke="#94a3b8" strokeWidth="1.1" strokeLinecap="round" />
+          <line x1="15" y1="16" x2="14.2" y2="31" stroke="#64748b" strokeWidth="1.1" strokeLinecap="round" />
+          <line x1="25" y1="16" x2="25.8" y2="31" stroke="#64748b" strokeWidth="1.1" strokeLinecap="round" />
+        </>
+      );
+
+    case 'skirt':
+      return (
+        <>
+          <rect x="12.5" y="9" width="15" height="3.8" rx="1.1" fill="#7e22ce" />
+          <path d="M12.8 12.8 L27.2 12.8 L32.2 31.5 C32.4 32.3 31.8 33 30.8 33 L9.2 33 C8.2 33 7.6 32.3 7.8 31.5 Z" fill="#a855f7" stroke="#7e22ce" strokeWidth="1.2" strokeLinejoin="round" />
+          <line x1="16.8" y1="13.5" x2="14.2" y2="31.5" stroke="#e9d5ff" strokeWidth="1.2" strokeLinecap="round" />
+          <line x1="20" y1="13.5" x2="20" y2="31.5" stroke="#e9d5ff" strokeWidth="1.2" strokeLinecap="round" />
+          <line x1="23.2" y1="13.5" x2="25.8" y2="31.5" stroke="#e9d5ff" strokeWidth="1.2" strokeLinecap="round" />
+        </>
+      );
+
+    case 'dress':
+      return (
+        <>
+          <path d="M14.5 8 L14.5 12 M25.5 8 L25.5 12" stroke="#be123c" strokeWidth="2" strokeLinecap="round" />
+          <path d="M13 11.5 L16 11.5 C16.8 13.8 18.2 15 20 15 C21.8 15 23.2 13.8 24 11.5 L27 11.5 L25.8 19.5 L31.2 32.5 C31.5 33.3 30.9 34 30 34 L10 34 C9.1 34 8.5 33.3 8.8 32.5 L14.2 19.5 Z" fill="#f43f5e" stroke="#be123c" strokeWidth="1.2" strokeLinejoin="round" />
+          <line x1="14.2" y1="19.5" x2="25.8" y2="19.5" stroke="#fda4af" strokeWidth="1.6" />
+          <path d="M16 22.5 L14 31 M24 22.5 L26 31" stroke="#fecdd3" strokeWidth="1.1" strokeLinecap="round" opacity="0.8" />
+        </>
+      );
+
+    case 'jacket':
+      return (
+        <>
+          <path d="M14.2 8.8 L9 11.2 L6.5 25.8 L10.8 26.8 L12.8 18 L12.8 32.6 C12.8 33.4 13.5 34 14.4 34 L25.6 34 C26.5 34 27.2 33.4 27.2 32.6 L27.2 18 L29.2 26.8 L33.5 25.8 L31 11.2 L25.8 8.8 Z" fill="#1e3a8a" stroke="#172554" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M14.2 8.8 L17.6 14 L20 11.2 L22.4 14 L25.8 8.8" fill="#3b82f6" stroke="#172554" strokeWidth="1.1" strokeLinejoin="round" />
+          <line x1="20" y1="11.5" x2="20" y2="33.5" stroke="#93c5fd" strokeWidth="1.4" />
+          <rect x="14.5" y="23" width="3.2" height="4" rx="0.8" fill="#1d4ed8" stroke="#60a5fa" strokeWidth="0.9" />
+          <rect x="22.3" y="23" width="3.2" height="4" rx="0.8" fill="#1d4ed8" stroke="#60a5fa" strokeWidth="0.9" />
+        </>
+      );
+
+    case 'pajamas':
+      return (
+        <>
+          <path d="M14.2 9 L9.2 11.4 L6.8 25 L10.8 25.8 L12.5 17.5 L12.5 32.5 C12.5 33.4 13.2 34 14.2 34 L25.8 34 C26.8 34 27.5 33.4 27.5 32.5 L27.5 17.5 L29.2 25.8 L33.2 25 L30.8 11.4 L25.8 9 Z" fill="#6366f1" stroke="#4338ca" strokeWidth="1.2" strokeLinejoin="round" />
+          <line x1="15.5" y1="13" x2="15.5" y2="32.5" stroke="#c7d2fe" strokeWidth="1.2" opacity="0.7" />
+          <line x1="24.5" y1="13" x2="24.5" y2="32.5" stroke="#c7d2fe" strokeWidth="1.2" opacity="0.7" />
+          <path d="M14.5 9 L18 13.8 L20 11.2 L22 13.8 L25.5 9" fill="#e0e7ff" stroke="#4338ca" strokeWidth="1" strokeLinejoin="round" />
+          <line x1="20" y1="11.5" x2="20" y2="33" stroke="#e0e7ff" strokeWidth="1.2" />
+          <circle cx="20" cy="17.5" r="0.85" fill="#ffffff" />
+          <circle cx="20" cy="22.5" r="0.85" fill="#ffffff" />
+          <circle cx="20" cy="27.5" r="0.85" fill="#ffffff" />
+        </>
+      );
+
+    case 'swimwear':
+      return (
+        <>
+          <path d="M10 12.5 L30 12.5 L32 29.5 C32 30.3 31.4 30.8 30.6 30.8 L22.5 30.8 C21.8 30.8 21.3 30.3 21.2 29.6 L20 22.8 L18.8 29.6 C18.7 30.3 18.2 30.8 17.5 30.8 L9.4 30.8 C8.6 30.8 8 30.3 8 29.5 Z" fill="#06b6d4" stroke="#0e7490" strokeWidth="1.2" strokeLinejoin="round" />
+          <rect x="10" y="10.5" width="20" height="3.2" rx="1" fill="#0891b2" />
+          <path d="M18.5 13.5 L17.5 17.5 M21.5 13.5 L22.5 17.5" stroke="#fef08a" strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M10.5 23 L17.5 23 M22.5 23 L29.5 23" stroke="#f97316" strokeWidth="2.2" />
+        </>
+      );
+
+    case 'hat':
+      return (
+        <>
+          <circle cx="20" cy="9.2" r="2.6" fill="#fef3c7" stroke="#d97706" strokeWidth="1" />
+          <path d="M10.5 24 C10.5 15.8 14.5 10.8 20 10.8 C25.5 10.8 29.5 15.8 29.5 24 Z" fill="#f59e0b" stroke="#b45309" strokeWidth="1.2" />
+          <path d="M15.5 12.5 C14.5 16 14.5 20 14.5 23.5 M20 11.5 L20 23.5 M24.5 12.5 C25.5 16 25.5 20 25.5 23.5" stroke="#fde68a" strokeWidth="1.1" fill="none" opacity="0.75" />
+          <rect x="8.8" y="23.5" width="22.4" height="5.8" rx="2.4" fill="#d97706" stroke="#b45309" strokeWidth="1.1" />
+          <line x1="13" y1="24.5" x2="13" y2="28.3" stroke="#fde68a" strokeWidth="1" />
+          <line x1="20" y1="24.5" x2="20" y2="28.3" stroke="#fde68a" strokeWidth="1" />
+          <line x1="27" y1="24.5" x2="27" y2="28.3" stroke="#fde68a" strokeWidth="1" />
+        </>
+      );
+
+    case 'scarf':
+      return (
+        <>
+          <path d="M21 15 L27.5 15 L28.5 32.5 L22 32.5 Z" fill="#b91c1c" stroke="#991b1b" strokeWidth="1.1" strokeLinejoin="round" />
+          <path d="M12.5 16.5 L19 16.5 L18 33.5 L11.5 33.5 Z" fill="#ef4444" stroke="#991b1b" strokeWidth="1.1" strokeLinejoin="round" />
+          <rect x="10" y="9.5" width="20" height="8.5" rx="3.8" fill="#dc2626" stroke="#991b1b" strokeWidth="1.2" />
+          <line x1="13.5" y1="13.5" x2="26.5" y2="13.5" stroke="#fecaca" strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M12.5 33.5 L12.5 35.5 M14.8 33.5 L14.8 35.5 M17 33.5 L17 35.5" stroke="#fca5a5" strokeWidth="1.2" strokeLinecap="round" />
+        </>
+      );
+
+    case 'gloves':
+      return (
+        <>
+          <path d="M10.5 28 L10.5 17 C10.5 15.8 11.4 15 12.4 15 C13.3 15 14 15.7 14 16.8 L14 12 C14 10.8 14.9 10 15.9 10 C16.9 10 17.8 10.8 17.8 12 L17.8 18 L19.2 16.5 C19.9 15.8 21 15.9 21.6 16.6 C22.2 17.3 22.1 18.4 21.4 19.2 L18.5 22.8 L18.5 28 Z" fill="#8b5cf6" stroke="#5b21b6" strokeWidth="1.1" strokeLinejoin="round" />
+          <rect x="10" y="27.2" width="9" height="4.2" rx="1.2" fill="#6d28d9" />
+          <path d="M29.5 29.5 L29.5 18.5 C29.5 17.3 28.6 16.5 27.6 16.5 C26.7 16.5 26 17.2 26 18.3 L26 13.5 C26 12.3 25.1 11.5 24.1 11.5 C23.1 11.5 22.2 12.3 22.2 13.5 L22.2 19.5 L20.8 18 C20.1 17.3 19 17.4 18.4 18.1 C17.8 18.8 17.9 19.9 18.6 20.7 L21.5 24.3 L21.5 29.5 Z" fill="#a78bfa" stroke="#5b21b6" strokeWidth="1.1" strokeLinejoin="round" />
+          <rect x="21" y="28.7" width="9" height="4.2" rx="1.2" fill="#7c3aed" />
+        </>
+      );
+
+    case 'belt':
+      return (
+        <>
+          <rect x="6.5" y="16" width="27" height="8" rx="2.5" fill="#92400e" stroke="#78350f" strokeWidth="1.2" />
+          <line x1="9" y1="20" x2="14.5" y2="20" stroke="#d97706" strokeWidth="1" strokeDasharray="1.8 1.5" strokeLinecap="round" />
+          <circle cx="26.5" cy="20" r="0.9" fill="#451a03" />
+          <circle cx="29.8" cy="20" r="0.9" fill="#451a03" />
+          <rect x="15.5" y="14.2" width="8.5" height="11.6" rx="2" fill="none" stroke="#cbd5e1" strokeWidth="2.4" />
+          <line x1="16" y1="20" x2="20.2" y2="20" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      );
+
+    case 'shoes':
+      return (
+        <>
+          <path d="M8.5 25 L10 15.5 C10.3 14.5 11.2 14.2 12.1 14.8 C13.8 16.1 16.5 16.3 18.5 15.2 L23.5 18.8 C26.2 20.5 30 21 31.8 22.8 C32.5 23.5 32.6 25 31.8 25.8 L8.5 25.8 Z" fill="#2563eb" stroke="#1e40af" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M8 25.8 L32.2 25.8 C32.5 27.6 31.5 29.2 29.6 29.2 L10.2 29.2 C8.7 29.2 7.8 28 8 25.8 Z" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.1" />
+          <path d="M19.5 17 L21.8 15.8 M21.8 18.6 L24.1 17.4" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M13 21.5 L18 22.8" stroke="#93c5fd" strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      );
+
+    case 'slippers':
+      return (
+        <>
+          <rect x="9.5" y="10" width="9" height="20" rx="4.5" fill="#99f6e4" stroke="#0f766e" strokeWidth="1.2" />
+          <path d="M9.5 16.2 C11.5 15 16.5 15 18.5 16.2 L18.5 21.5 C16.5 20.6 11.5 20.6 9.5 21.5 Z" fill="#0d9488" />
+          <rect x="21.5" y="11" width="9" height="20" rx="4.5" fill="#99f6e4" stroke="#0f766e" strokeWidth="1.2" />
+          <path d="M21.5 17.2 C23.5 16 28.5 16 30.5 17.2 L30.5 22.5 C28.5 21.6 23.5 21.6 21.5 22.5 Z" fill="#0d9488" />
         </>
       );
 

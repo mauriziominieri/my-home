@@ -9423,8 +9423,20 @@ export default function App() {
   }
 
   async function handleDeleteLinkedDocument(docId: string) {
-    if (!user || !dataOwnerUid || !/^[a-zA-Z0-9_-]+$/.test(docId)) return;
-    const targetDoc = homeDocuments.find((d) => d.id === docId);
+    if (!user || !dataOwnerUid) {
+      throw new Error('Autenticazione richiesta per eliminare l’allegato.');
+    }
+    if (!docId || docId.includes('/')) {
+      throw new Error('Identificativo allegato non valido.');
+    }
+    const targetDoc =
+      homeDocuments.find((d) => d.id === docId) ||
+      (() => {
+        const rawArt = latestHomeArticlesRef.current.find(
+          (a) => a.id === docId && a.room === SYSTEM_ROOM_DOCUMENTS
+        );
+        return rawArt ? articleToHomeDocument(rawArt) : undefined;
+      })();
     const path = `users/${dataOwnerUid}/homeArticles/${docId}`;
     const resRef = targetDoc ? parseResearchDocumentRef(targetDoc.referenceCode) : null;
     const artRef = targetDoc ? parseArticleDocumentRef(targetDoc.referenceCode) : null;
@@ -9478,20 +9490,37 @@ export default function App() {
     }
     try {
       await deleteDoc(doc(db, path));
-      if (targetDoc?.attachmentKey) {
-        await deleteVaultFiles([targetDoc.attachmentKey], dataOwnerUid, {
-          ...effectiveGroupHint,
-          actionLabel: 'File allegato rimosso',
-          displayTitle: resolveDocumentDisplayFileName(
-            targetDoc.fileName,
-            targetDoc.title,
-            'Allegato'
-          ),
-        });
+      latestHomeArticlesRef.current = latestHomeArticlesRef.current.filter((a) => a.id !== docId);
+      setHomeArticles((prev) => prev.filter((a) => a.id !== docId));
+      if (!isFirestoreWritesDisabled() && !isFirestoreQuotaExceededActive()) {
+        if (rawSnapshotsRef.current.homeArticles) {
+          rawSnapshotsRef.current.homeArticles = rawSnapshotsRef.current.homeArticles.filter(
+            (d) => d.id !== docId
+          );
+        }
+        try {
+          localStorage.setItem(
+            `myhome_articles_cache_${dataOwnerUid}`,
+            JSON.stringify(latestHomeArticlesRef.current)
+          );
+        } catch {
+          // ignore localStorage write errors
+        }
       }
-      if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
-        latestHomeArticlesRef.current = latestHomeArticlesRef.current.filter((a) => a.id !== docId);
-        setHomeArticles((prev) => prev.filter((a) => a.id !== docId));
+      if (targetDoc?.attachmentKey) {
+        try {
+          await deleteVaultFiles([targetDoc.attachmentKey], dataOwnerUid, {
+            ...effectiveGroupHint,
+            actionLabel: 'File allegato rimosso',
+            displayTitle: resolveDocumentDisplayFileName(
+              targetDoc.fileName,
+              targetDoc.title,
+              'Allegato'
+            ),
+          });
+        } catch (vaultErr) {
+          console.warn('Pulizia file allegato dal vault non riuscita:', vaultErr);
+        }
       }
       // Clean up dangling references on any reminder that pointed to this deleted document
       const linkedRems = latestHomeArticlesRef.current
@@ -9861,6 +9890,9 @@ export default function App() {
 
   return (
     <div
+      data-mobile-locked-shell={
+        activeNav === 'spesa' || activeNav === 'documenti' ? 'true' : undefined
+      }
       className={`min-h-screen flex bg-[var(--surface-canvas)] text-slate-900 dark:text-slate-100 transition-colors duration-150 ${
         activeNav === 'spesa' || activeNav === 'documenti'
           ? 'max-md:min-h-0 max-md:h-dvh max-md:overflow-hidden'
