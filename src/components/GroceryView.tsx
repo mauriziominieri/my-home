@@ -92,6 +92,8 @@ import {
 } from '../utils/grocerySmartSearch';
 import { triggerHaptic } from '../utils/haptics';
 import {
+  acquireOverlayScrollLock,
+  attachOverlayTouchScrollContainment,
   attachOverlayVisualViewportSync,
   scheduleKeyboardScrollIntoView,
   scheduleResetLockedMobileViewportScroll,
@@ -1121,6 +1123,7 @@ export function GroceryView({
   const [formDragOffsetY, setFormDragOffsetY] = useState(0);
   const [formIsDragging, setFormIsDragging] = useState(false);
   const [formPlayEnterAnim, setFormPlayEnterAnim] = useState(false);
+  const [formKbOpen, setFormKbOpen] = useState(false);
   const formBackdropRef = useRef<HTMLDivElement | null>(null);
   const formSheetRef = useRef<HTMLFormElement | null>(null);
   const formBodyRef = useRef<HTMLDivElement | null>(null);
@@ -1801,6 +1804,7 @@ export function GroceryView({
     }
     setShowForm(false);
     setFormPlayEnterAnim(false);
+    setFormKbOpen(false);
     setFormDragOffsetY(0);
     setFormIsDragging(false);
     formTouchStartYRef.current = null;
@@ -1819,12 +1823,18 @@ export function GroceryView({
     return attachOverlayVisualViewportSync(backdropEl, sheetEl, {
       mobileBreakpoint: 'sm',
       expandWhenKeyboardOpen: true,
+      onKeyboardStateChange: setFormKbOpen,
     });
   }, [showForm, readOnly]);
 
-  // Deactivate underlying page & bottom searchbar while product modal is open
+  // Deactivate underlying page & bottom searchbar and lock background scrolling while product modal is open
   useEffect(() => {
     if (!showForm || readOnly || typeof document === 'undefined') return;
+    const releaseScrollLock = acquireOverlayScrollLock();
+    const backdropEl = formBackdropRef.current;
+    const detachTouchContainment = backdropEl
+      ? attachOverlayTouchScrollContainment(backdropEl)
+      : undefined;
     const targets: HTMLElement[] = [];
     const rootEl = document.getElementById('root');
     if (rootEl) targets.push(rootEl);
@@ -1841,6 +1851,8 @@ export function GroceryView({
       el.setAttribute('aria-hidden', 'true');
     }
     return () => {
+      detachTouchContainment?.();
+      releaseScrollLock();
       for (const { el, inert, ariaHidden } of prevStates) {
         el.inert = inert;
         if (ariaHidden === null) {
@@ -7546,7 +7558,22 @@ export function GroceryView({
               onTouchCancel={handleFormSwipeEnd}
               className="relative touch-none select-none shrink-0 border-b border-slate-200/80 dark:border-spesa-border bg-gradient-to-b from-slate-50/90 to-white dark:from-spesa-canvas/60 dark:to-spesa-card"
             >
-              <div className="w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto mt-2.5 sm:hidden" />
+              <div className={`w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto sm:hidden ${formKbOpen ? 'mt-1.5' : 'mt-2.5'}`} />
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = products.find((p) => p.id === editingId) || null;
+                    closeForm();
+                    if (target) setPendingDelete(target);
+                  }}
+                  aria-label="Elimina prodotto"
+                  title="Elimina prodotto"
+                  className="absolute top-2 left-2.5 sm:top-3 sm:left-3 z-10 min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-rose-500 dark:text-rose-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 rounded-xl transition-colors"
+                >
+                  <Trash2 className="w-[18px] h-[18px] sm:w-4 sm:h-4" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={closeForm}
@@ -7556,12 +7583,24 @@ export function GroceryView({
                 <X className="w-5 h-5 sm:w-4 sm:h-4" />
               </button>
 
-              <div className="px-5 pt-2.5 pb-3.5 sm:pt-4 sm:pb-4 flex flex-col items-center gap-2.5">
+              <div
+                className={
+                  formKbOpen
+                    ? `${
+                        editingId ? 'pl-14 pr-14' : 'pl-3.5 pr-14'
+                      } pt-1 pb-2 sm:px-5 sm:pt-4 sm:pb-4 flex flex-row sm:flex-col items-center gap-2 sm:gap-2.5`
+                    : 'px-5 pt-2.5 pb-3.5 sm:pt-4 sm:pb-4 flex flex-col items-center gap-2.5'
+                }
+              >
                 <div
                   onTouchStart={(e) => e.stopPropagation()}
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
-                  className="relative w-[72px] h-[72px] sm:w-[76px] sm:h-[76px] rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center overflow-hidden shrink-0"
+                  className={
+                    formKbOpen
+                      ? 'relative w-10 h-10 sm:w-[76px] sm:h-[76px] rounded-xl sm:rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center overflow-hidden shrink-0'
+                      : 'relative w-[72px] h-[72px] sm:w-[76px] sm:h-[76px] rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center overflow-hidden shrink-0'
+                  }
                 >
                   {photoDataUrl ? (
                     <button
@@ -7584,7 +7623,11 @@ export function GroceryView({
                         draggable={false}
                         className="w-full h-full object-cover"
                       />
-                      <span className="absolute bottom-1 right-1 w-5 h-5 rounded-md bg-stone-950/70 text-white flex items-center justify-center shadow-xs">
+                      <span
+                        className={`absolute bottom-1 right-1 w-5 h-5 rounded-md bg-stone-950/70 text-white flex items-center justify-center shadow-xs ${
+                          formKbOpen ? 'max-sm:hidden' : ''
+                        }`}
+                      >
                         <ZoomIn className="w-3 h-3" />
                       </span>
                     </button>
@@ -7593,7 +7636,11 @@ export function GroceryView({
                       name={name || 'Prodotto'}
                       category={modalEffectiveCategory}
                       notes={notes}
-                      className="w-14 h-14 sm:w-[60px] sm:h-[60px]"
+                      className={
+                        formKbOpen
+                          ? 'w-8 h-8 sm:w-[60px] sm:h-[60px]'
+                          : 'w-14 h-14 sm:w-[60px] sm:h-[60px]'
+                      }
                     />
                   )}
                 </div>
@@ -7602,7 +7649,11 @@ export function GroceryView({
                   onTouchStart={(e) => e.stopPropagation()}
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
-                  className="w-full max-w-md select-text touch-auto"
+                  className={
+                    formKbOpen
+                      ? 'flex-1 min-w-0 sm:w-full sm:max-w-md select-text touch-auto'
+                      : 'w-full max-w-md select-text touch-auto'
+                  }
                 >
                   <input
                     type="text"
@@ -7612,7 +7663,11 @@ export function GroceryView({
                     aria-label="Nome prodotto"
                     value={name}
                     onChange={(e) => handleNameChange(e.target.value)}
-                    className="w-full min-h-[40px] sm:min-h-[38px] px-3 py-1 text-center text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-stone-50 bg-slate-100/65 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.07] focus:bg-white dark:focus:bg-spesa-canvas border border-transparent focus:border-emerald-500/65 dark:focus:border-emerald-400/65 focus:ring-4 focus:ring-emerald-500/10 rounded-xl focus:outline-none placeholder:font-semibold placeholder:text-slate-400 dark:placeholder:text-stone-500 transition-all cursor-text"
+                    className={`w-full min-h-[40px] sm:min-h-[38px] px-3 py-1 font-bold tracking-tight text-slate-900 dark:text-stone-50 bg-slate-100/65 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.07] focus:bg-white dark:focus:bg-spesa-canvas border border-transparent focus:border-emerald-500/65 dark:focus:border-emerald-400/65 focus:ring-4 focus:ring-emerald-500/10 rounded-xl focus:outline-none placeholder:font-semibold placeholder:text-slate-400 dark:placeholder:text-stone-500 transition-all cursor-text ${
+                      formKbOpen
+                        ? 'text-left sm:text-center text-base sm:text-xl'
+                        : 'text-center text-lg sm:text-xl'
+                    }`}
                   />
                 </div>
               </div>
@@ -7620,7 +7675,9 @@ export function GroceryView({
 
             <div
               ref={formBodyRef}
-              className="flex-1 min-h-0 p-3 sm:p-4 pb-8 sm:pb-5 overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y"
+              className={`flex-1 min-h-0 p-3 sm:p-4 ${
+                formKbOpen ? 'pb-4 sm:pb-5' : 'pb-6 sm:pb-5'
+              } overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y`}
             >
               {!editingId && promotingQuickId && (
                 <div className="rounded-xl border border-sky-200 dark:border-sky-500/35 bg-sky-50/90 dark:bg-sky-950/35 px-3 py-1.5 text-[11px] leading-snug text-sky-900 dark:text-sky-100">
@@ -8834,40 +8891,13 @@ export function GroceryView({
               })()}
             </div>
 
-            <div
-              className={`px-4 sm:px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/60 shrink-0 ${
-                editingId ? 'grid grid-cols-2 gap-2.5' : 'flex'
-              }`}
-            >
-              {editingId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = products.find((p) => p.id === editingId) || null;
-                    closeForm();
-                    if (target) setPendingDelete(target);
-                  }}
-                  aria-label="Elimina prodotto"
-                  className="w-full min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/80 dark:border-rose-500/25 rounded-xl transition-colors"
-                >
-                  <Trash2 className="w-4 h-4 shrink-0" />
-                  <span>Elimina</span>
-                </button>
-              )}
-              {(() => {
-                if (!editingId) {
-                  return (
-                    <button
-                      type="submit"
-                      disabled={saving || photoLoading}
-                      className="w-full min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-stone-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl whitespace-nowrap disabled:opacity-60 transition-colors"
-                    >
-                      {saving ? 'Salvataggio...' : 'Salva prodotto'}
-                    </button>
-                  );
-                }
+            {(() => {
+              let submitLabel = 'Salva prodotto';
+              let hideFooter = false;
 
-                const { catalogSignature, isLooseTarget: modalLooseTarget } = buildFormCatalogState();
+              if (editingId) {
+                const { catalogSignature, isLooseTarget: modalLooseTarget } =
+                  buildFormCatalogState();
                 const currentListState = computeFormListState(modalLooseTarget);
                 const readyBaseline =
                   editBaseline && editBaseline.productId === editingId ? editBaseline : null;
@@ -8879,7 +8909,8 @@ export function GroceryView({
                     ? !currentListState.effectiveInShoppingList ||
                       (currentListState.nextQty ?? null) !== readyBaseline.origQty ||
                       (currentListState.nextPieceCount ?? null) !== readyBaseline.origPieceCount ||
-                      (currentListState.nextWeighedPrice ?? null) !== readyBaseline.origWeighedPrice
+                      (currentListState.nextWeighedPrice ?? null) !==
+                        readyBaseline.origWeighedPrice
                     : currentListState.effectiveInShoppingList
                   : false;
 
@@ -8890,33 +8921,47 @@ export function GroceryView({
                   currentListState.effectiveInShoppingList;
 
                 if (isNoChangesMode && !saving) {
-                  return (
-                    <button
-                      type="button"
-                      onClick={closeForm}
-                      disabled={photoLoading}
-                      className="w-full min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-slate-700 dark:text-stone-200 bg-slate-200/80 hover:bg-slate-300/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.12] border border-slate-300/70 dark:border-spesa-border-strong rounded-xl whitespace-nowrap disabled:opacity-60 transition-colors"
-                    >
-                      Annulla
-                    </button>
-                  );
+                  hideFooter = true;
+                } else {
+                  submitLabel = isOnlyAddToBuyMode ? 'Da comprare' : 'Salva modifiche';
                 }
+              }
 
-                return (
+              if (hideFooter) {
+                return null;
+              }
+
+              return (
+                <div
+                  className={`px-3.5 sm:px-5 pt-2 sm:pt-3 border-t border-slate-200/80 dark:border-spesa-border bg-white/95 dark:bg-spesa-card shrink-0 flex items-center gap-2 ${
+                    formKbOpen ? 'pb-2' : 'pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3'
+                  }`}
+                >
                   <button
                     type="submit"
                     disabled={saving || photoLoading}
-                    className="w-full min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-stone-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl whitespace-nowrap disabled:opacity-60 transition-colors"
+                    className="flex-1 min-h-[42px] sm:min-h-[40px] inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-stone-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl whitespace-nowrap disabled:opacity-60 shadow-xs transition-colors"
                   >
-                    {saving
-                      ? 'Salvataggio...'
-                      : isOnlyAddToBuyMode
-                        ? 'Da comprare'
-                        : 'Salva modifiche'}
+                    {saving ? 'Salvataggio...' : submitLabel}
                   </button>
-                );
-              })()}
-            </div>
+                  {formKbOpen && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const active = document.activeElement as HTMLElement | null;
+                        if (active && typeof active.blur === 'function') {
+                          active.blur();
+                        }
+                      }}
+                      aria-label="Chiudi tastiera"
+                      className="sm:hidden min-h-[42px] px-3.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-100/85 dark:bg-white/[0.06] text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+                    >
+                      Fine
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
           </form>
         </div>
         );

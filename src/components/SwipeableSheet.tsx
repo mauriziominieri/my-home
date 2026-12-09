@@ -1,7 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { triggerHaptic } from '../utils/haptics';
-import { attachOverlayVisualViewportSync } from '../utils/mobileKeyboardScroll';
+import {
+  acquireOverlayScrollLock,
+  attachOverlayTouchScrollContainment,
+  attachOverlayVisualViewportSync,
+} from '../utils/mobileKeyboardScroll';
 
 export type SwipeMobileBreakpoint = 'sm' | 'md' | 'always';
 
@@ -332,6 +336,18 @@ export const SwipeableSheet: React.FC<SwipeableSheetProps> = ({
       expandWhenKeyboardOpen: true,
     });
   }, [mobileBreakpoint]);
+
+  useEffect(() => {
+    const backdropEl = backdropRef.current;
+    const releaseLock = acquireOverlayScrollLock();
+    const detachTouch = backdropEl
+      ? attachOverlayTouchScrollContainment(backdropEl)
+      : undefined;
+    return () => {
+      detachTouch?.();
+      releaseLock();
+    };
+  }, []);
 
   const handleBackdropClick = () => {
     if (disabled) return;

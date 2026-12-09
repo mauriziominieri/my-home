@@ -52,7 +52,6 @@ import {
   Sparkles,
   Trash2,
   TrendingUp,
-  Unlock,
   Utensils,
   X,
 } from 'lucide-react';
@@ -66,7 +65,6 @@ import {
   WorkProfileFieldLock,
   WorkRalHistoryItem,
 } from '../types/home';
-import { useVaultCryptoState } from '../hooks/useVaultCryptoState';
 import { useReorderableSections } from '../hooks/useReorderableSections';
 import {
   detectPayslipHolderFromText,
@@ -87,10 +85,8 @@ import {
 import {
   computeLockedProfileFromPayslips,
   computeWorkCareerAnalytics,
-  CURRENT_OFFICIAL_CAREER_SYNC_VERSION,
   formatContractTypeLabel,
   formatPayslipPeriodLabel,
-  payslipNeedsDeepUpgrade,
 } from '../utils/workCareerStore';
 import {
   explainPayslipLineItem,
@@ -104,7 +100,6 @@ import { PayslipInteractiveModal, PayslipInteractiveTarget } from './PayslipInte
 import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
-import { VaultLockModal, VaultLockModalMode } from './VaultLockModal';
 import { WorkCareerMobileView } from './WorkCareerMobileView';
 
 interface WorkCareerViewProps {
@@ -219,7 +214,6 @@ export function WorkCareerView({
   cedolinoDocuments,
   officialCareerDocuments = [],
   ownerUid,
-  userEmail,
   readOnly = false,
   onSignIn,
   onSaveProfile,
@@ -230,8 +224,6 @@ export function WorkCareerView({
   onUploadOfficialCareerDocument,
   onOpenDocuments,
 }: WorkCareerViewProps) {
-  const vaultState = useVaultCryptoState();
-
   const [activeHolder, setActiveHolder] = useState<WorkHolderId>('maurizio');
   const [selectedWorkYear, setSelectedWorkYear] = useState<'all' | number>('all');
   const [selectedMonthlyYear, setSelectedMonthlyYear] = useState<'all' | number>('all');
@@ -295,7 +287,6 @@ export function WorkCareerView({
   // Direct official career & cedolino multi-PDF uploader
   const officialUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadingOfficialDocs, setUploadingOfficialDocs] = useState(false);
-  const [pendingOfficialUploadFiles, setPendingOfficialUploadFiles] = useState<File[]>([]);
 
   // Full payslip & CU inspection modals (Radiografia Completa)
   const [inspectingPayslipId, setInspectingPayslipId] = useState<string | null>(null);
@@ -314,11 +305,6 @@ export function WorkCareerView({
   const [showGlossaryModal, setShowGlossaryModal] = useState(false);
   const [glossaryCategory, setGlossaryCategory] = useState<'all' | PayslipGlossaryCategory>('all');
   const [glossaryQuery, setGlossaryQuery] = useState('');
-
-  // Vault unlock modal integration
-  const [vaultModalOpen, setVaultModalOpen] = useState(false);
-  const [vaultModalMode, setVaultModalMode] = useState<VaultLockModalMode>('unlock');
-  const pendingVaultUnlockCbRef = useRef<(() => void) | null>(null);
 
   // Reset what-if overrides & year filter when switching holder
   useEffect(() => {
@@ -605,29 +591,6 @@ export function WorkCareerView({
     }
     return map;
   }, [holderPayslips]);
-
-  const pendingAutoSyncCount = useMemo(() => {
-    const cedolinoPending = holderCedolinoDocs.filter((d) => {
-      if (!d.attachmentKey) return false;
-      const existing = payslipBySourceDocId.get(d.id);
-      return !existing || payslipNeedsDeepUpgrade(existing);
-    }).length;
-    const syncedSet = new Set(savedProfile.syncedCareerDocIds || []);
-    const needsCuUpgrade =
-      (savedProfile.officialCareerSyncVersion || 0) < CURRENT_OFFICIAL_CAREER_SYNC_VERSION;
-    const officialPending = holderOfficialCareerDocs.filter((d) => {
-      if (!d.attachmentKey) return false;
-      if (!syncedSet.has(d.id)) return true;
-      return needsCuUpgrade && getOfficialCareerDocKind(d) === 'cu_cud';
-    }).length;
-    return cedolinoPending + officialPending;
-  }, [
-    holderCedolinoDocs,
-    holderOfficialCareerDocs,
-    payslipBySourceDocId,
-    savedProfile.syncedCareerDocIds,
-    savedProfile.officialCareerSyncVersion,
-  ]);
 
   const availableMonthlyYears = useMemo(() => {
     const set = new Set<number>();
@@ -1335,15 +1298,8 @@ export function WorkCareerView({
           const { config } = await createGoogleAccountVaultSetup({ uid: ownerUid });
           await onSaveVaultE2eeConfig(config);
         } catch {
-          // fallback cleanly to modal below
+          // proceed cleanly without blocking upload
         }
-      }
-      if (!canEncryptVaultFilesNow(ownerUid)) {
-        const latestSnap = getVaultCryptoState();
-        setPendingOfficialUploadFiles(list);
-        setVaultModalMode(latestSnap.configured ? 'unlock' : 'setup');
-        setVaultModalOpen(true);
-        return;
       }
     }
     await processOfficialCareerFiles(list);
@@ -5291,14 +5247,6 @@ export function WorkCareerView({
         onSaveWhatIfToProfile={handleSaveWhatIfToProfile}
         uploadingOfficialDocs={uploadingOfficialDocs}
         onTriggerOfficialUpload={triggerOfficialCareerFilePicker}
-        pendingAutoSyncCount={pendingAutoSyncCount}
-        vaultConfigured={vaultState.configured}
-        vaultUnlocked={vaultState.unlocked}
-        vaultAccountAutoUnlock={vaultState.accountAutoUnlock}
-        onOpenVaultUnlock={() => {
-          setVaultModalMode('unlock');
-          setVaultModalOpen(true);
-        }}
         notice={notice}
         onDismissNotice={() => setNotice(null)}
         onOpenGlossary={() => {
@@ -5481,42 +5429,6 @@ export function WorkCareerView({
           )}
         </div>
       )}
-
-      {/* Vault Locked Callout when encrypted PDFs await automatic catch-up sync */}
-      {!readOnly &&
-        pendingAutoSyncCount > 0 &&
-        vaultState.configured &&
-        !vaultState.unlocked && (
-          <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/80 dark:bg-amber-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-            <div className="flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
-              <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-              <div>
-                <div className="font-semibold">
-                  {pendingAutoSyncCount}{' '}
-                  {pendingAutoSyncCount === 1
-                    ? 'documento PDF (Cedolino / INPS / CU) in attesa di sincronizzazione automatica'
-                    : 'documenti PDF (Cedolini / INPS / CU) in attesa di sincronizzazione automatica'}
-                </div>
-                <div className="text-[11px] opacity-90">
-                  {vaultState.accountAutoUnlock
-                    ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google e sincronizzare automaticamente i dati dai tuoi PDF (dalla prossima volta sarà automatico).'
-                    : 'Sblocca il Vault per decifrare in RAM ed estrarre automaticamente tutte le voci, lo storico RAL e i dati INPS in Lavoro senza alcuna operazione manuale.'}
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setVaultModalMode('unlock');
-                setVaultModalOpen(true);
-              }}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl sm:rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold inline-flex items-center justify-center gap-1.5 shrink-0"
-            >
-              <Unlock className="w-3.5 h-3.5 shrink-0" />
-              <span>{vaultState.accountAutoUnlock ? 'Conferma chiave (1 volta)' : 'Sblocca Vault'}</span>
-            </button>
-          </div>
-        )}
 
       {/* Feedback Notice */}
       {notice && (
@@ -6348,26 +6260,6 @@ export function WorkCareerView({
                             {showLineExplanations ? 'Nascondi spiegazioni' : 'Mostra spiegazioni'}
                           </button>
                         )}
-                        {inspectingPayslip.parsedFromPdf &&
-                          payslipNeedsDeepUpgrade(inspectingPayslip) &&
-                          !readOnly &&
-                          vaultState.configured &&
-                          !vaultState.unlocked && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setInspectingPayslipId(null);
-                                setVaultModalMode('unlock');
-                                setVaultModalOpen(true);
-                              }}
-                              className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline inline-flex items-center gap-1"
-                            >
-                              <Unlock className="w-3 h-3" />
-                              {vaultState.accountAutoUnlock
-                                ? 'Conferma chiave (1 volta) per aggiornare'
-                                : 'Sblocca Vault per aggiornare tutte le voci'}
-                            </button>
-                          )}
                       </div>
                     </div>
 
@@ -6584,7 +6476,7 @@ export function WorkCareerView({
                       {allLines.length > 0
                         ? 'Nessuna voce in questo filtro.'
                         : inspectingPayslip.parsedFromPdf
-                          ? 'Le voci analitiche vengono sincronizzate automaticamente dal PDF quando il Vault è sbloccato.'
+                          ? 'Nessuna voce analitica di dettaglio salvata per questo PDF.'
                           : 'Busta paga inserita manualmente: carica il Cedolino PDF in Documenti per estrarre in automatico ogni singola voce.'}
                     </div>
                   )}
@@ -7656,47 +7548,6 @@ export function WorkCareerView({
         </div>
       )}
 
-      {/* Vault Unlock Modal (for encrypted PDFs awaiting sync or direct encrypted uploads) */}
-      {!readOnly && onSaveVaultE2eeConfig && (
-        <VaultLockModal
-          open={vaultModalOpen}
-          mode={vaultModalMode}
-          uid={ownerUid}
-          userEmail={userEmail}
-          reasonMessage={
-            pendingOfficialUploadFiles.length > 0
-              ? vaultState.accountAutoUnlock
-                ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google e cifrare i documenti.'
-                : 'Sblocca il Vault per cifrare in sicurezza i tuoi documenti prima di archiviarli.'
-              : vaultState.accountAutoUnlock
-                ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google (dalla prossima volta sarà automatico).'
-                : 'Sblocca il Vault per decifrare in RAM e sincronizzare automaticamente i dati dai tuoi PDF.'
-          }
-          onSaveConfig={onSaveVaultE2eeConfig}
-          onUnlocked={() => {
-            setVaultModalOpen(false);
-            if (pendingVaultUnlockCbRef.current) {
-              const cb = pendingVaultUnlockCbRef.current;
-              pendingVaultUnlockCbRef.current = null;
-              cb();
-            } else if (pendingOfficialUploadFiles.length > 0) {
-              const queued = [...pendingOfficialUploadFiles];
-              setPendingOfficialUploadFiles([]);
-              void processOfficialCareerFiles(queued);
-            } else {
-              setNotice({
-                tone: 'ok',
-                text: 'Vault sbloccato: sincronizzazione automatica dei documenti in corso.',
-              });
-            }
-          }}
-          onClose={() => {
-            setVaultModalOpen(false);
-            pendingVaultUnlockCbRef.current = null;
-            setPendingOfficialUploadFiles([]);
-          }}
-        />
-      )}
       {/* Modal: Guida Voci Cedolino */}
       {showGlossaryModal && (
         <SwipeableSheet
@@ -7844,15 +7695,6 @@ export function WorkCareerView({
                   setInspectingCuDocId(id);
                 }
               : undefined
-        }
-        onRequestVaultUnlock={
-          !readOnly && onSaveVaultE2eeConfig
-            ? (reason, onUnlocked) => {
-                pendingVaultUnlockCbRef.current = onUnlocked;
-                setVaultModalMode(reason === 'setup_required' ? 'setup' : 'unlock');
-                setVaultModalOpen(true);
-              }
-            : undefined
         }
       />
     </div>

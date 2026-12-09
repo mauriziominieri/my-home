@@ -8,12 +8,9 @@ import {
   ExternalLink,
   FileText,
   Loader2,
-  Lock,
   Maximize2,
   Minimize2,
-  ShieldCheck,
   Sparkles,
-  Unlock,
   X,
   ZoomIn,
   ZoomOut,
@@ -27,7 +24,6 @@ import {
   ShareableItemPayload,
   triggerBlobDownload,
 } from '../utils/documentVault';
-import { getVaultCryptoState, isVaultLockedError, VaultLockedReason } from '../utils/vaultCrypto';
 import { resolveApiUrl } from '../utils/apiBase';
 import { PayslipInteractiveModal } from './PayslipInteractiveModal';
 
@@ -51,7 +47,6 @@ export interface DocumentPreviewTarget {
 interface DocumentPreviewModalProps {
   target: DocumentPreviewTarget | null;
   onClose: () => void;
-  onRequestVaultUnlock?: (reason: VaultLockedReason, onUnlocked: () => void) => void;
 }
 
 type PreviewContent =
@@ -230,12 +225,9 @@ function looksLikePdfBytes(bytes: Uint8Array): boolean {
 export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   target,
   onClose,
-  onRequestVaultUnlock,
 }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lockedReason, setLockedReason] = useState<VaultLockedReason | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
   const [isEncryptedFile, setIsEncryptedFile] = useState(false);
   const [content, setContent] = useState<PreviewContent | null>(null);
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
@@ -273,7 +265,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     if (!target) {
       setContent(null);
       setError(null);
-      setLockedReason(null);
       setIsEncryptedFile(false);
       setLoading(false);
       setZoom(1);
@@ -287,7 +278,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 
     setLoading(true);
     setError(null);
-    setLockedReason(null);
     setIsEncryptedFile(false);
     setContent(null);
     setZoom(1);
@@ -458,16 +448,11 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         }
       } catch (err) {
         if (!cancelled) {
-          if (isVaultLockedError(err)) {
-            setLockedReason(err.reason);
-            setError(null);
-          } else {
-            setError(
-              err instanceof Error
-                ? err.message
-                : 'Impossibile caricare il documento per l’anteprima.'
-            );
-          }
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Impossibile caricare il documento per l’anteprima.'
+          );
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -480,7 +465,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         URL.revokeObjectURL(createdObjectUrl);
       }
     };
-  }, [target, reloadToken]);
+  }, [target]);
 
   useEffect(() => {
     if (!content || content.kind !== 'pdf') {
@@ -676,43 +661,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 {isEncryptedFile ? 'Decifratura sicura in corso...' : 'Caricamento documento in corso...'}
               </span>
             </div>
-          ) : lockedReason ? (
-            <div className="max-w-md mx-auto my-8 p-6 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl text-center space-y-3.5 shadow-sm">
-              <div className="w-11 h-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
-                <Lock className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center justify-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>Documento cifrato AES-256 sul database</span>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  {lockedReason === 'setup_required'
-                    ? 'Attiva la cifratura automatica AES-256-GCM legata al tuo Account Google.'
-                    : getVaultCryptoState().accountAutoUnlock
-                      ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google (dalla prossima volta si aprirà in automatico).'
-                      : 'Blocco manuale attivo. Inserisci la tua Chiave Segreta per decifrare e aprire il documento.'}
-                </p>
-              </div>
-              {onRequestVaultUnlock && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onRequestVaultUnlock(lockedReason, () => setReloadToken((n) => n + 1))
-                  }
-                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors"
-                >
-                  <Unlock className="w-4 h-4" />
-                  <span>
-                    {lockedReason === 'setup_required'
-                      ? 'Attiva cifratura Google'
-                      : getVaultCryptoState().accountAutoUnlock
-                        ? 'Conferma chiave (1 volta)'
-                        : 'Sblocca Vault ora'}
-                  </span>
-                </button>
-              )}
-            </div>
           ) : error ? (
             <div className="max-w-md mx-auto my-8 p-5 bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800/60 rounded-2xl text-center space-y-3">
               <AlertTriangle className="w-7 h-7 text-rose-500 mx-auto" />
@@ -822,7 +770,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               : 'payslip')
           }
           onClose={() => setInteractivePayslipOpen(false)}
-          onRequestVaultUnlock={onRequestVaultUnlock}
         />
       )}
     </div>

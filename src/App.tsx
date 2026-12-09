@@ -42,6 +42,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  applyBatchOpsToRawDocs,
   auth,
   clearGmailAccessToken,
   clearSimulatedFirestoreOps,
@@ -81,6 +82,7 @@ import {
   subscribeDailyFirestoreUsage,
   subscribeFirestoreQuotaExceeded,
   subscribeFirestoreWriteStats,
+  subscribeSimulatedDocsCommitted,
   subscribeSimulatedFirestoreOps,
   subscribeSimulatedFlushState,
   trackedGetDoc as getDoc,
@@ -124,7 +126,6 @@ import {
   WorkPayslipEntry,
   WorkProfileFieldLock,
 } from './types/home';
-import { useVaultCryptoState } from './hooks/useVaultCryptoState';
 import { diffResearchSpecs, diffVariantOptionLists } from './utils/researchDiff';
 import {
   formatFileSize,
@@ -624,7 +625,6 @@ import {
   buildRecurringDocumentRef,
   extractMonthAndYearFromDoc,
   formatCedolinoHolderLabel,
-  formatCedolinoTitle,
   getCedolinoHolder,
   getOfficialCareerDocKind,
   isCedolinoDocument,
@@ -741,7 +741,6 @@ import {
   isWorkProfileArticle,
   parseOfficialCareerDocumentText,
   parsePayslipFinancialsFromText,
-  payslipNeedsDeepUpgrade,
   resolveLatestMealVoucherUnitEur,
   SYSTEM_ROOM_LAVORO,
   workPayslipToArticlePayload,
@@ -756,7 +755,6 @@ import {
   SimulatedOpsQueueList,
   SimulatedQueueContext,
 } from './components/SimulatedOpsQueueList';
-import { VaultCloudNotice } from './components/VaultCloudNotice';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallPrompt';
 import {
   readSpesaOfflineSnapshotFromIdb,
@@ -1440,7 +1438,7 @@ export default function App() {
     lastResult: null,
   });
   const [showSimulatedQueuePanel, setShowSimulatedQueuePanel] = useState(false);
-  const [pendingDbActionModal, setPendingDbActionModal] = useState<'reenable' | 'flush' | null>(null);
+  const [pendingDbActionModal, setPendingDbActionModal] = useState<'reenable' | null>(null);
   const simulatedBatchPlan = useMemo(
     () => getSimulatedBatchPlan(simulatedOps),
     [simulatedOps]
@@ -1466,6 +1464,229 @@ export default function App() {
 
   useEffect(() => {
     return subscribeFirestoreWriteStats(setWriteStats);
+  }, []);
+
+  useEffect(() => {
+    return subscribeSimulatedDocsCommitted((committedOps) => {
+      const raw = rawSnapshotsRef.current;
+      const uid = raw.uid;
+      if (uid) {
+        if (raw.energyReadings) {
+          const res = applyBatchOpsToRawDocs(
+            `users/${uid}/energyReadings`,
+            raw.energyReadings,
+            committedOps
+          );
+          if (res.changed) {
+            raw.energyReadings = res.docs;
+            try {
+              const serialized = JSON.stringify(mapRawReadings(res.docs, uid));
+              localStorage.setItem(`myhome_readings_cache_${uid}`, serialized);
+              localStorage.setItem('myhome_readings_cache_last', serialized);
+            } catch {
+              // ignore storage quota
+            }
+          }
+        }
+        if (raw.homeConfig) {
+          const res = applyBatchOpsToRawDocs(
+            `users/${uid}/homeConfig`,
+            raw.homeConfig,
+            committedOps
+          );
+          if (res.changed) {
+            raw.homeConfig = res.docs;
+            try {
+              localStorage.setItem(
+                `myhome_config_cache_${uid}`,
+                JSON.stringify(mapRawHomeConfig(res.docs, uid))
+              );
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (raw.climateLogs) {
+          const res = applyBatchOpsToRawDocs(
+            `users/${uid}/climateLogs`,
+            raw.climateLogs,
+            committedOps
+          );
+          if (res.changed) {
+            raw.climateLogs = res.docs;
+            try {
+              localStorage.setItem(
+                `myhome_climate_cache_${uid}`,
+                JSON.stringify(mapRawClimateLogs(res.docs, uid))
+              );
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (raw.electricityBills) {
+          const res = applyBatchOpsToRawDocs(
+            `users/${uid}/electricityBills`,
+            raw.electricityBills,
+            committedOps
+          );
+          if (res.changed) {
+            raw.electricityBills = res.docs;
+            try {
+              localStorage.setItem(
+                `myhome_elec_bills_cache_${uid}`,
+                JSON.stringify(mapRawElectricityBills(res.docs))
+              );
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (raw.waterBills) {
+          const res = applyBatchOpsToRawDocs(
+            `users/${uid}/waterBills`,
+            raw.waterBills,
+            committedOps
+          );
+          if (res.changed) {
+            raw.waterBills = res.docs;
+            try {
+              localStorage.setItem(
+                `myhome_water_bills_cache_${uid}`,
+                JSON.stringify(mapRawWaterBills(res.docs))
+              );
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (raw.tariBills) {
+          const res = applyBatchOpsToRawDocs(
+            `users/${uid}/tariBills`,
+            raw.tariBills,
+            committedOps
+          );
+          if (res.changed) {
+            raw.tariBills = res.docs;
+            try {
+              localStorage.setItem(
+                `myhome_tari_bills_cache_${uid}`,
+                JSON.stringify(mapRawTariBills(res.docs))
+              );
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (raw.gsePayments) {
+          const res = applyBatchOpsToRawDocs(
+            `users/${uid}/gsePayments`,
+            raw.gsePayments,
+            committedOps
+          );
+          if (res.changed) {
+            raw.gsePayments = res.docs;
+            try {
+              localStorage.setItem(
+                `myhome_gse_payments_cache_${uid}`,
+                JSON.stringify(mapRawGsePayments(res.docs))
+              );
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (raw.homeArticles) {
+          const res = applyBatchOpsToRawDocs(
+            `users/${uid}/homeArticles`,
+            raw.homeArticles,
+            committedOps
+          );
+          if (res.changed) {
+            raw.homeArticles = res.docs;
+            const nextList = mapRawHomeArticles(res.docs);
+            latestHomeArticlesRef.current = nextList;
+            syncVaultE2eeContextFromArticles(uid, nextList);
+            try {
+              localStorage.setItem(`myhome_articles_cache_${uid}`, JSON.stringify(nextList));
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (raw.vmcDays) {
+          const res = applyBatchOpsToRawDocs(
+            `users/${uid}/vmcDays`,
+            raw.vmcDays,
+            committedOps
+          );
+          if (res.changed) {
+            raw.vmcDays = res.docs;
+            try {
+              localStorage.setItem(
+                `myhome_vmc_cache_${uid}`,
+                JSON.stringify(mapRawVmcDays(res.docs, uid))
+              );
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (raw.productResearches) {
+          const res = applyBatchOpsToRawDocs(
+            `users/${uid}/productResearches`,
+            raw.productResearches,
+            committedOps
+          );
+          if (res.changed) {
+            raw.productResearches = res.docs;
+            try {
+              localStorage.setItem(
+                `myhome_ricerche_cache_${uid}`,
+                JSON.stringify(mapRawProductResearches(res.docs, uid))
+              );
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+
+      const rawSpesaOwnerUid = raw.spesaOwnerUid;
+      if (raw.spesaArticles && rawSpesaOwnerUid) {
+        const res = applyBatchOpsToRawDocs(
+          `users/${rawSpesaOwnerUid}/homeArticles`,
+          raw.spesaArticles,
+          committedOps,
+          (docId, subOp, existingDoc) => {
+            if (existingDoc) return true;
+            if (subOp.op === 'delete') return true;
+            if (docId === GROCERY_SHOPPING_LIST_DOC_ID) return true;
+            return subOp.data?.room === SYSTEM_ROOM_GROCERY;
+          }
+        );
+        if (res.changed) {
+          const filteredRawSpesa = res.docs.filter(
+            (d) =>
+              d.id === GROCERY_SHOPPING_LIST_DOC_ID ||
+              d.data?.room === SYSTEM_ROOM_GROCERY
+          );
+          raw.spesaArticles = filteredRawSpesa;
+          const listStateDoc = filteredRawSpesa.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID);
+          if (listStateDoc) {
+            writeCachedCloudShoppingListState(parseGroceryShoppingListDoc(listStateDoc.data));
+          }
+          const nextSpesaList = mapRawHomeArticles(filteredRawSpesa).filter(
+            (a) =>
+              a.room === SYSTEM_ROOM_GROCERY &&
+              a.id !== GROCERY_SHOPPING_LIST_DOC_ID &&
+              a.id !== 'grocery_seed_v1_done' &&
+              Boolean(a.name)
+          );
+          writeCachedSpesaArticles(nextSpesaList);
+        }
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -1850,14 +2071,8 @@ export default function App() {
   }, [authReady, user, canEdit, appSettings.firestoreWritesDisabled, quotaPendingOpsCount]);
 
   const cloudSettingsSeededRef = useRef<string | null>(null);
-  const vaultCryptoState = useVaultCryptoState();
   const [vaultRevision, setVaultRevision] = useState(0);
-  const cedolinoAutoSyncAttemptedRef = useRef<Set<string>>(new Set());
-  const cedolinoAutoSyncInFlightRef = useRef(false);
-  const officialCareerDocSyncAttemptedRef = useRef<Set<string>>(new Set());
-  const officialCareerDocSyncInFlightRef = useRef(false);
   const autoVaultInitAttemptedRef = useRef<string | null>(null);
-  const prevVaultUnlockedRef = useRef(vaultCryptoState.unlocked);
   const [detectedBillPod, setDetectedBillPod] = useState<{
     invoiceNumber: string;
     podCode: string;
@@ -7230,7 +7445,6 @@ export default function App() {
     source?: { file?: File; extractedText?: string; denseText?: string }
   ): Promise<{ synced: boolean; entry?: WorkPayslipEntry }> {
     if (!user || !dataOwnerUid || !isCedolinoDocument(docRecord)) return { synced: false };
-    cedolinoAutoSyncAttemptedRef.current.add(docRecord.id);
     const built = await buildDeepPayslipFromSource(docRecord, source);
     if (!built) return { synced: false };
     await handleUpsertWorkPayslip(built.entry, built.id, { fromPdfParser: true });
@@ -7247,7 +7461,6 @@ export default function App() {
     }
   ) {
     if (!user || !dataOwnerUid || !isOfficialCareerDocument(docRecord)) return null;
-    officialCareerDocSyncAttemptedRef.current.add(docRecord.id);
 
     let rawText = source?.extractedText || '';
     let denseText = source?.denseText || '';
@@ -7417,7 +7630,6 @@ export default function App() {
     if (isCedolinoDocument(updatedDocRecord)) {
       if (options?.extractedText || options?.denseText) {
         try {
-          cedolinoAutoSyncAttemptedRef.current.add(updatedDocRecord.id);
           const built = await buildDeepPayslipFromSource(updatedDocRecord, {
             extractedText: options.extractedText,
             denseText: options.denseText,
@@ -8682,205 +8894,6 @@ export default function App() {
     homeArticles,
   ]);
 
-  // Automatic catch-up & deep upgrade of Vault cedolini & official career docs into Lavoro whenever Vault is unlocked
-  const prevVaultRevisionForSyncRef = useRef<number>(vaultRevision);
-  useEffect(() => {
-    const unlockedNow = vaultCryptoState.unlocked && !prevVaultUnlockedRef.current;
-    const vaultChanged = vaultRevision !== prevVaultRevisionForSyncRef.current;
-    if (unlockedNow || vaultChanged) {
-      cedolinoAutoSyncAttemptedRef.current.clear();
-      officialCareerDocSyncAttemptedRef.current.clear();
-    }
-    prevVaultUnlockedRef.current = vaultCryptoState.unlocked;
-    prevVaultRevisionForSyncRef.current = vaultRevision;
-  }, [vaultCryptoState.unlocked, vaultRevision]);
-
-  useEffect(() => {
-    if (
-      !authReady ||
-      !user ||
-      !canEdit ||
-      !homeArticlesLoaded ||
-      cedolinoDocuments.length === 0 ||
-      isFirestoreQuotaExceededActive()
-    ) {
-      return;
-    }
-    if (vaultCryptoState.configured && !vaultCryptoState.unlocked) {
-      return;
-    }
-    if (cedolinoAutoSyncInFlightRef.current) return;
-
-    const payslipBySourceId = new Map<string, WorkPayslipEntry>();
-    for (const p of workPayslips) {
-      if (p.sourceDocId) payslipBySourceId.set(p.sourceDocId, p);
-    }
-
-    const candidates = cedolinoDocuments.filter((d) => {
-      if (!d.attachmentKey) return false;
-      if (cedolinoAutoSyncAttemptedRef.current.has(d.id)) return false;
-      if (isCorruptedPayslipCompanyLabel(d.provider)) return true;
-      const existing = payslipBySourceId.get(d.id);
-      if (!existing) return true;
-      return payslipNeedsDeepUpgrade(existing);
-    });
-
-    if (candidates.length === 0) return;
-
-    cedolinoAutoSyncInFlightRef.current = true;
-    for (const c of candidates) {
-      cedolinoAutoSyncAttemptedRef.current.add(c.id);
-    }
-
-    void (async () => {
-      try {
-        const batchItems: { entry: Omit<WorkPayslipEntry, 'id'>; id?: string }[] = [];
-        const docMetaUpgrades: {
-          docRec: HomeDocumentRecord;
-          nextTitle?: string;
-          nextProvider?: string;
-        }[] = [];
-        for (const docRec of candidates) {
-          const built = await buildDeepPayslipFromSource(docRec);
-          if (built) {
-            batchItems.push(built);
-            let nextTitle: string | undefined;
-            if (
-              (built.entry.specialTag === 'Tredicesima' ||
-                built.entry.specialTag === 'Quattordicesima') &&
-              /^cedolino\s+(?:dicembre|giugno|luglio)\s+\d{4}(?:\s*[·\-–]\s*(?:maurizio|roberta))?$/i.test(
-                (docRec.title || '').trim()
-              )
-            ) {
-              const candTitle = formatCedolinoTitle({
-                month: built.entry.month,
-                year: built.entry.year,
-                specialTag: built.entry.specialTag,
-                holder: built.entry.holder,
-              });
-              if (candTitle && candTitle !== docRec.title) {
-                nextTitle = candTitle;
-              }
-            }
-            let nextProvider: string | undefined;
-            const builtCompany = built.entry.company;
-            const validBuiltCompany =
-              builtCompany &&
-              builtCompany !== 'Datore di Lavoro' &&
-              !isCorruptedPayslipCompanyLabel(builtCompany)
-                ? builtCompany
-                : undefined;
-            if (isCorruptedPayslipCompanyLabel(docRec.provider)) {
-              nextProvider = validBuiltCompany || 'Datore di Lavoro';
-            } else if (docRec.provider === 'Datore di Lavoro' && validBuiltCompany) {
-              nextProvider = validBuiltCompany;
-            }
-            if (nextTitle || nextProvider) {
-              docMetaUpgrades.push({ docRec, nextTitle, nextProvider });
-            }
-          }
-        }
-        if (batchItems.length > 0) {
-          await handleBatchUpsertWorkPayslips(batchItems);
-        }
-        for (const upg of docMetaUpgrades) {
-          const { id: docId, ...docRest } = upg.docRec;
-          await handleUpdateArticle(
-            docId,
-            homeDocumentToArticlePayload({
-              ...docRest,
-              ...(upg.nextTitle ? { title: upg.nextTitle } : {}),
-              ...(upg.nextProvider ? { provider: upg.nextProvider } : {}),
-            })
-          );
-        }
-      } catch (err) {
-        console.warn('Sync automatico cedolini Vault → Lavoro:', err);
-      } finally {
-        cedolinoAutoSyncInFlightRef.current = false;
-      }
-    })();
-  }, [
-    authReady,
-    user,
-    canEdit,
-    homeArticlesLoaded,
-    cedolinoDocuments,
-    workPayslips,
-    vaultCryptoState.configured,
-    vaultCryptoState.unlocked,
-    vaultRevision,
-  ]);
-
-  // Automatic catch-up of INPS / CU / Fondo Pensione official docs from Vault into Lavoro
-  useEffect(() => {
-    if (
-      !authReady ||
-      !user ||
-      !canEdit ||
-      !homeArticlesLoaded ||
-      officialCareerDocuments.length === 0 ||
-      isFirestoreQuotaExceededActive()
-    ) {
-      return;
-    }
-    if (vaultCryptoState.configured && !vaultCryptoState.unlocked) {
-      return;
-    }
-    if (officialCareerDocSyncInFlightRef.current) return;
-
-    const syncedIds = new Set<string>([
-      ...(workProfiles.maurizio.syncedCareerDocIds || []),
-      ...(workProfiles.roberta.syncedCareerDocIds || []),
-    ]);
-    const cuUpgradeNeededIds = new Set<string>();
-    if ((workProfiles.maurizio.officialCareerSyncVersion || 0) < CURRENT_OFFICIAL_CAREER_SYNC_VERSION) {
-      for (const sid of workProfiles.maurizio.syncedCareerDocIds || []) cuUpgradeNeededIds.add(sid);
-    }
-    if ((workProfiles.roberta.officialCareerSyncVersion || 0) < CURRENT_OFFICIAL_CAREER_SYNC_VERSION) {
-      for (const sid of workProfiles.roberta.syncedCareerDocIds || []) cuUpgradeNeededIds.add(sid);
-    }
-
-    const candidates = officialCareerDocuments.filter((d) => {
-      if (!d.attachmentKey) return false;
-      if (officialCareerDocSyncAttemptedRef.current.has(d.id)) return false;
-      if (!syncedIds.has(d.id)) return true;
-      return getOfficialCareerDocKind(d) === 'cu_cud' && cuUpgradeNeededIds.has(d.id);
-    });
-
-    if (candidates.length === 0) return;
-
-    officialCareerDocSyncInFlightRef.current = true;
-    for (const c of candidates) {
-      officialCareerDocSyncAttemptedRef.current.add(c.id);
-    }
-
-    void (async () => {
-      try {
-        for (const docRec of candidates) {
-          await syncUploadedOfficialCareerDocToWork(docRec);
-        }
-      } catch (err) {
-        console.warn('Sync automatico documenti ufficiali Vault → Lavoro:', err);
-      } finally {
-        officialCareerDocSyncInFlightRef.current = false;
-      }
-    })();
-  }, [
-    authReady,
-    user,
-    canEdit,
-    homeArticlesLoaded,
-    officialCareerDocuments,
-    workProfiles.maurizio.syncedCareerDocIds,
-    workProfiles.roberta.syncedCareerDocIds,
-    workProfiles.maurizio.officialCareerSyncVersion,
-    workProfiles.roberta.officialCareerSyncVersion,
-    vaultCryptoState.configured,
-    vaultCryptoState.unlocked,
-    vaultRevision,
-  ]);
-
   const recurringDocsConfig = useMemo(
     () => articleToRecurringConfig(homeArticles),
     [homeArticles]
@@ -9549,8 +9562,6 @@ export default function App() {
         );
       }
       // Clean up linked payslips & career document references in Lavoro
-      cedolinoAutoSyncAttemptedRef.current.delete(docId);
-      officialCareerDocSyncAttemptedRef.current.delete(docId);
       const linkedPayslips = latestHomeArticlesRef.current
         .filter((a) => isWorkPayslipArticle(a))
         .map(articleToWorkPayslip)
@@ -9895,7 +9906,7 @@ export default function App() {
       }
       className={`min-h-screen flex bg-[var(--surface-canvas)] text-slate-900 dark:text-slate-100 transition-colors duration-150 ${
         activeNav === 'spesa' || activeNav === 'documenti'
-          ? 'max-md:min-h-0 max-md:h-dvh max-md:overflow-hidden'
+          ? 'max-md:fixed max-md:inset-0 max-md:min-h-0 max-md:overflow-hidden'
           : ''
       }`}
     >
@@ -10137,7 +10148,7 @@ export default function App() {
             onClick={() => setMobileMenuOpen(false)}
           />
           <div className="relative w-72 max-w-[82vw] h-full flex flex-col border-r rounded-r-3xl shadow-2xl backdrop-blur-xl z-[96] bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-stone-200/80 dark:border-white/[0.08]">
-            <div className="min-h-[calc(3.25rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 flex items-center justify-between border-b border-stone-200/70 dark:border-white/[0.08]">
+            <div className="min-h-[calc(3.625rem+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+0.375rem)] pb-1.5 px-4 flex items-center justify-between border-b border-stone-200/70 dark:border-white/[0.08]">
               <div className="inline-flex items-center gap-2">
                 <span className="w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 bg-brand-500/15 text-brand-600 dark:text-brand-400">
                   <Home className="w-3.5 h-3.5" strokeWidth={2.2} />
@@ -10340,11 +10351,11 @@ export default function App() {
           sidebarPinned ? 'md:pl-60' : 'md:pl-14'
         } ${
           activeNav === 'spesa' || activeNav === 'documenti'
-            ? 'max-md:min-h-0 max-md:overflow-hidden'
+            ? 'max-md:min-h-0 max-md:h-full max-md:overflow-hidden'
             : ''
         }`}
       >
-        <header className="min-h-[calc(3.25rem+env(safe-area-inset-top))] md:min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] border-b px-3.5 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-xl transition-colors bg-white/85 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_85%,transparent)] border-stone-200/75 dark:border-white/[0.08]">
+        <header className="shrink-0 min-h-[calc(3.75rem+env(safe-area-inset-top))] md:min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+0.45rem)] pb-1.5 md:pt-[env(safe-area-inset-top)] md:pb-0 border-b px-3.5 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-md transition-colors bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_95%,transparent)] border-stone-200/75 dark:border-white/[0.08]">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -10445,7 +10456,7 @@ export default function App() {
           flushState.lastResult ||
           showQuotaBanner ||
           (hasWhatsappBotAlert && activeNav !== 'promemoria')) && (
-          <div className="sticky top-[calc(3.25rem+env(safe-area-inset-top))] md:top-[calc(3.5rem+env(safe-area-inset-top))] z-30 shadow-xs">
+          <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top))] md:top-[calc(3.5rem+env(safe-area-inset-top))] z-30 shrink-0 shadow-xs">
             {hasWhatsappBotAlert && activeNav !== 'promemoria' && (
               <div className="px-4 sm:px-6 py-1.5 sm:py-2 bg-rose-100/95 border-b border-rose-300 dark:border-rose-500/45 text-xs text-rose-950 dark:bg-rose-950/95 backdrop-blur-md dark:text-rose-100 flex items-center justify-between gap-2 sm:gap-3 flex-nowrap transition-colors">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -10602,7 +10613,7 @@ export default function App() {
                     disabled={flushState.flushing || !canEdit}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setPendingDbActionModal('flush');
+                      void flushSimulatedFirestoreOps();
                     }}
                     className="min-h-[36px] md:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-slate-950 transition-colors whitespace-nowrap disabled:opacity-50"
                   >
@@ -10804,8 +10815,6 @@ export default function App() {
             </button>
           </div>
         )}
-
-        <VaultCloudNotice />
 
         {user && canEdit && !readingsLoading && homeArticlesLoaded && !migrationCompleted && !migrationDismissed && (
           <div className="px-5 py-2.5 bg-sky-50 border-b border-sky-200 text-sky-900 dark:bg-sky-500/10 dark:border-sky-500/30 text-xs dark:text-sky-100 flex flex-wrap items-center justify-between gap-3">
@@ -11225,7 +11234,7 @@ export default function App() {
               onConnectOrSyncGmail={handleManualGmailSync}
               onExportBackup={handleExportFullBackup}
               onRequestEnableFirestoreWrites={() => setPendingDbActionModal('reenable')}
-              onRequestFlushFirestoreOps={() => setPendingDbActionModal('flush')}
+              onRequestFlushFirestoreOps={() => void flushSimulatedFirestoreOps()}
               queueContext={simulatedQueueContext}
               telemetryArticles={telemetryArticles}
               countsSummary={{
@@ -11275,9 +11284,7 @@ export default function App() {
                   id="db-confirm-modal-title"
                   className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate"
                 >
-                  {pendingDbActionModal === 'reenable'
-                    ? 'Conferma riattivazione scritture DB'
-                    : 'Conferma salvataggio in blocco su Firestore'}
+                  Conferma riattivazione scritture DB
                 </h3>
               </div>
               <button
@@ -11295,9 +11302,7 @@ export default function App() {
               {simulatedOps.length > 0 ? (
                 <>
                   <p className="leading-relaxed">
-                    {pendingDbActionModal === 'reenable'
-                      ? 'Riattivando le scritture su Firestore, tutte le operazioni simulate in coda verranno salvate automaticamente in '
-                      : 'Tutte le operazioni simulate in coda verranno salvate su Firestore in '}
+                    Riattivando le scritture su Firestore, tutte le operazioni simulate in coda verranno salvate automaticamente in{' '}
                     <strong className="text-slate-900 dark:text-slate-100">
                       {simulatedBatchPlan.batchCommitsCount <= 1
                         ? 'un unico blocco batch'
@@ -11319,14 +11324,6 @@ export default function App() {
                             } allegati Vault`
                           : ''}
                         ).
-                      </>
-                    )}
-                    {pendingDbActionModal === 'flush' && appSettings.firestoreWritesDisabled && (
-                      <>
-                        {' '}
-                        <span className="font-semibold text-amber-700 dark:text-amber-300">
-                          La Modalità Test Browser resterà attiva.
-                        </span>
                       </>
                     )}
                   </p>
@@ -11368,22 +11365,15 @@ export default function App() {
                   (simulatedOps.length > 0 && !canEdit)
                 }
                 onClick={() => {
-                  const action = pendingDbActionModal;
                   setPendingDbActionModal(null);
-                  if (action === 'reenable') {
-                    updateAppSettings({ firestoreWritesDisabled: false });
-                  } else if (action === 'flush') {
-                    void flushSimulatedFirestoreOps();
-                  }
+                  updateAppSettings({ firestoreWritesDisabled: false });
                 }}
                 className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 sm:py-1.5 text-xs font-semibold rounded-xl sm:rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-slate-950 transition-colors disabled:opacity-50"
               >
                 <CloudUpload className="w-3.5 h-3.5" />
                 <span>
                   {simulatedOps.length > 0
-                    ? pendingDbActionModal === 'reenable'
-                      ? `Conferma e salva tutto (${simulatedOps.length})`
-                      : `Salva (${simulatedOps.length})`
+                    ? `Conferma e salva tutto (${simulatedOps.length})`
                     : 'Conferma e riattiva DB'}
                 </span>
               </button>

@@ -386,13 +386,6 @@ function clearIdleTimer(): void {
 
 function scheduleIdleAutoLock(): void {
   clearIdleTimer();
-  if (!activeMasterKey) return;
-  if (activeConfig?.accountAutoUnlock !== false) return;
-  const mins = activeConfig?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES;
-  if (!Number.isFinite(mins) || mins <= 0) return;
-  idleTimerId = setTimeout(() => {
-    lockVaultCrypto();
-  }, mins * 60_000);
 }
 
 export function touchVaultCryptoActivity(): void {
@@ -453,7 +446,9 @@ export function getVaultCryptoState(): VaultCryptoStateSnapshot {
     configured: Boolean(activeConfig),
     unlocked: Boolean(activeMasterKey),
     canEncryptWhileLocked: hasCompleteSealConfig(activeConfig),
-    accountAutoUnlock: activeConfig ? activeConfig.accountAutoUnlock !== false : true,
+    accountAutoUnlock: activeConfig
+      ? hasCompleteAccountWrap(activeConfig) || activeConfig.accountAutoUnlock !== false
+      : true,
     hasPassphrase: hasPassphraseProtection(activeConfig),
     uid: currentUid,
     autoLockMinutes: activeConfig?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES,
@@ -496,7 +491,6 @@ async function tryAutoUnlockVaultForAccount(
   cfg: VaultE2eeConfig
 ): Promise<boolean> {
   if (activeMasterKey && activeKeyUid === uid) return true;
-  if (cfg.accountAutoUnlock === false) return false;
   if (pendingAutoUnlockPromise && pendingAutoUnlockUid === uid) {
     return pendingAutoUnlockPromise;
   }
@@ -558,7 +552,7 @@ export async function waitForPendingAccountAutoUnlock(uid?: string | null): Prom
   if (pendingAutoUnlockPromise && pendingAutoUnlockUid === targetUid) {
     return pendingAutoUnlockPromise;
   }
-  if (activeConfig && activeConfigUid === targetUid && activeConfig.accountAutoUnlock !== false) {
+  if (activeConfig && activeConfigUid === targetUid) {
     return tryAutoUnlockVaultForAccount(targetUid, activeConfig);
   }
   return false;
@@ -608,7 +602,7 @@ export function syncVaultE2eeContextFromArticles(
     notifyCryptoStateChanged();
   }
 
-  if (parsed && parsed.accountAutoUnlock !== false && (!activeMasterKey || activeKeyUid !== uid)) {
+  if (parsed && (!activeMasterKey || activeKeyUid !== uid)) {
     void tryAutoUnlockVaultForAccount(uid, parsed);
   }
 

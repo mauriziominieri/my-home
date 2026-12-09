@@ -2,6 +2,8 @@ export interface OverlayVisualViewportOptions {
   mobileBreakpoint?: 'sm' | 'md' | 'always';
   /** Apply when virtual keyboard shrinks visualViewport even above breakpoint (e.g. phone landscape). */
   expandWhenKeyboardOpen?: boolean;
+  /** Optional callback triggered when the virtual keyboard state toggles while overlay is active. */
+  onKeyboardStateChange?: (kbOpen: boolean) => void;
 }
 
 const NON_KEYBOARD_INPUT_TYPES = new Set([
@@ -36,6 +38,124 @@ function clearResetScrollTimers(): void {
     }
     resetScrollTimers = [];
   }
+}
+
+let overlayScrollLockCount = 0;
+let savedLockedMainEl: HTMLElement | null = null;
+let savedLockedMainScrollTop = 0;
+
+/**
+ * Ref-counted background scroll lock while a modal / bottom sheet is open so iOS Safari
+ * cannot scroll `<main>` or `document` underneath when swiping on the sheet.
+ */
+export function acquireOverlayScrollLock(): () => void {
+  if (typeof document === 'undefined') return () => {};
+  if (overlayScrollLockCount === 0) {
+    const lockedMain = document.querySelector<HTMLElement>('[data-mobile-locked-shell="true"] main');
+    savedLockedMainEl = lockedMain;
+    savedLockedMainScrollTop = lockedMain ? lockedMain.scrollTop : 0;
+    document.documentElement.dataset.overlayScrollLock = 'true';
+  }
+  overlayScrollLockCount += 1;
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    overlayScrollLockCount = Math.max(0, overlayScrollLockCount - 1);
+    if (overlayScrollLockCount === 0) {
+      delete document.documentElement.dataset.overlayScrollLock;
+      if (savedLockedMainEl && savedLockedMainEl.isConnected) {
+        if (Math.abs(savedLockedMainEl.scrollTop - savedLockedMainScrollTop) > 1) {
+          savedLockedMainEl.scrollTop = savedLockedMainScrollTop;
+        }
+      }
+      savedLockedMainEl = null;
+    }
+  };
+}
+
+/**
+ * Prevents iOS Safari touch-scroll chaining from fixed sheets/modals onto the background page
+ * when touching non-scrollable areas or hitting the top/bottom scroll boundary inside the sheet.
+ */
+export function attachOverlayTouchScrollContainment(overlayEl: HTMLElement): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  let startX = 0;
+  let startY = 0;
+
+  const findScrollableInOverlay = (
+    target: EventTarget | null,
+    isHorizontalIntent: boolean
+  ): { el: HTMLElement | null; allowDirectNative: boolean } => {
+    let cur = target as HTMLElement | null;
+    while (cur && cur !== overlayEl) {
+      if (
+        (cur.tagName === 'INPUT' && (cur as HTMLInputElement).type === 'range') ||
+        cur.tagName === 'SELECT'
+      ) {
+        return { el: null, allowDirectNative: true };
+      }
+      const style = window.getComputedStyle(cur);
+      if (isHorizontalIntent) {
+        const ox = style.overflowX;
+        if ((ox === 'auto' || ox === 'scroll') && cur.scrollWidth > cur.clientWidth + 1) {
+          return { el: cur, allowDirectNative: true };
+        }
+      }
+      const oy = style.overflowY;
+      const canScrollY =
+        (oy === 'auto' || oy === 'scroll' || oy === 'overlay' || cur.tagName === 'TEXTAREA') &&
+        cur.scrollHeight > cur.clientHeight + 1;
+      if (canScrollY) {
+        return { el: cur, allowDirectNative: false };
+      }
+      cur = cur.parentElement;
+    }
+    return { el: null, allowDirectNative: false };
+  };
+
+  const onTouchStart = (e: TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+  };
+
+  const onTouchMove = (e: TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - startX;
+    const dy = e.touches[0].clientY - startY;
+    if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+
+    const isHorizontalIntent = Math.abs(dx) > Math.abs(dy);
+    const { el, allowDirectNative } = findScrollableInOverlay(e.target, isHorizontalIntent);
+    if (allowDirectNative) return;
+
+    if (!el) {
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+      return;
+    }
+
+    if (isHorizontalIntent) return;
+
+    const atTop = el.scrollTop <= 0;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+    if ((dy > 0 && atTop) || (dy < 0 && atBottom)) {
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+    }
+  };
+
+  overlayEl.addEventListener('touchstart', onTouchStart, { passive: true });
+  overlayEl.addEventListener('touchmove', onTouchMove, { passive: false });
+  return () => {
+    overlayEl.removeEventListener('touchstart', onTouchStart);
+    overlayEl.removeEventListener('touchmove', onTouchMove);
+  };
 }
 
 export function isLockedMobileShellActive(): boolean {
@@ -432,10 +552,22 @@ export function attachOverlayVisualViewportSync(
   options: OverlayVisualViewportOptions = {}
 ): () => void {
   if (typeof window === 'undefined') return () => {};
-  const { mobileBreakpoint = 'always', expandWhenKeyboardOpen = true } = options;
+  const {
+    mobileBreakpoint = 'always',
+    expandWhenKeyboardOpen = true,
+    onKeyboardStateChange,
+  } = options;
 
   let rafId: number | null = null;
   let wasKbOpen = false;
+  let reportedKbOpen: boolean | null = null;
+
+  const notifyKbState = (kbOpen: boolean) => {
+    if (reportedKbOpen !== kbOpen) {
+      reportedKbOpen = kbOpen;
+      onKeyboardStateChange?.(kbOpen);
+    }
+  };
 
   const shouldApplyMobileLayout = () => {
     const vv = window.visualViewport;
@@ -454,6 +586,7 @@ export function attachOverlayVisualViewportSync(
       backdropEl.style.height = '';
       backdropEl.style.bottom = '';
       sheetEl.style.maxHeight = '';
+      notifyKbState(false);
       if (wasKbOpen) {
         wasKbOpen = false;
         scheduleResetLockedMobileViewportScroll();
@@ -465,6 +598,7 @@ export function attachOverlayVisualViewportSync(
     if (kbOpen) {
       lastObservedKbHeight = Math.round(window.innerHeight - vv.height);
     }
+    notifyKbState(kbOpen);
 
     // Keep underlying locked mobile page anchored so iOS Safari cannot shift #root upward
     if (isLockedMobileShellActive() && (window.scrollY !== 0 || vv.offsetTop !== 0)) {
@@ -477,7 +611,16 @@ export function attachOverlayVisualViewportSync(
     backdropEl.style.top = `${vvTop}px`;
     backdropEl.style.height = `${vvHeight}px`;
     backdropEl.style.bottom = 'auto';
-    sheetEl.style.maxHeight = `${Math.max(200, Math.round(vvHeight * (kbOpen ? 0.96 : 0.94)))}px`;
+
+    // Subtract backdrop safe-area padding so the sheet never overflows upward into the iPhone Notch / Dynamic Island
+    const cs = window.getComputedStyle(backdropEl);
+    const padTop = Number.parseFloat(cs.paddingTop) || 0;
+    const padBottom = Number.parseFloat(cs.paddingBottom) || 0;
+    const availableInnerHeight = Math.max(180, vvHeight - padTop - padBottom);
+    const targetMaxHeight = kbOpen
+      ? Math.floor(availableInnerHeight - 4)
+      : Math.floor(availableInnerHeight * 0.96);
+    sheetEl.style.maxHeight = `${Math.max(180, targetMaxHeight)}px`;
 
     if (wasKbOpen && !kbOpen) {
       scheduleResetLockedMobileViewportScroll();
@@ -515,6 +658,7 @@ export function attachOverlayVisualViewportSync(
     backdropEl.style.height = '';
     backdropEl.style.bottom = '';
     sheetEl.style.maxHeight = '';
+    notifyKbState(false);
     const active = document.activeElement as HTMLElement | null;
     if (active && sheetEl.contains(active) && typeof active.blur === 'function') {
       active.blur();

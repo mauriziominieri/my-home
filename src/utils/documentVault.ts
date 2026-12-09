@@ -9,6 +9,7 @@ import {
 import {
   auth,
   db,
+  directWriteBatch,
   enqueueSimulatedVaultDelete,
   enqueueSimulatedVaultUpload,
   guardedWriteBatch as writeBatch,
@@ -1163,7 +1164,7 @@ async function tryUploadVaultBlobExternal(
   safeMime: string,
   uid: string,
   backend: 's3',
-  options?: { throwOnError?: boolean }
+  options?: { throwOnError?: boolean; useDirectBatch?: boolean }
 ): Promise<StoredVaultFile | null> {
   const throwOnError = Boolean(options?.throwOnError);
   const endpoint = buildVaultApiUrl('/api/vault/upload');
@@ -1255,7 +1256,7 @@ async function tryUploadVaultBlobExternal(
     const boundedMime =
       (safeMime || 'application/pdf').trim().slice(0, 80) || 'application/pdf';
 
-    const batch = writeBatch(db);
+    const batch = (options?.useDirectBatch ? directWriteBatch : writeBatch)(db);
     batch.set(metaRef, {
       ownerId: uid,
       fileKey: persistedFileKey,
@@ -1315,7 +1316,8 @@ async function uploadVaultBlobToFirestore(
   cleanKey: string,
   safeFileName: string,
   safeMime: string,
-  uid: string
+  uid: string,
+  options?: { useDirectBatch?: boolean }
 ): Promise<StoredVaultFile> {
   try {
     const payloadStr = await gzipBlobToPayload(file);
@@ -1345,9 +1347,10 @@ async function uploadVaultBlobToFirestore(
 
     // Write chunks in <= 4-op batches (~2.4 MB base64 max per commit)
     const CHUNKS_PER_BATCH = 4;
+    const resolveBatch = options?.useDirectBatch ? directWriteBatch : writeBatch;
     for (let start = 0; start < chunks.length; start += CHUNKS_PER_BATCH) {
       const slice = chunks.slice(start, start + CHUNKS_PER_BATCH);
-      const batch = writeBatch(db);
+      const batch = resolveBatch(db);
       slice.forEach((chunkData, offset) => {
         const idx = start + offset;
         const chunkId = `${cleanKey}_chunk_${idx}`;
@@ -1363,7 +1366,7 @@ async function uploadVaultBlobToFirestore(
     }
 
     // Finalize metadata doc + clean any shrinking surplus chunks
-    const finalBatch = writeBatch(db);
+    const finalBatch = resolveBatch(db);
     finalBatch.set(metaRef, {
       ownerId: uid,
       fileKey: cleanKey,
@@ -1456,7 +1459,8 @@ export async function replayVaultUploadToFirestore(params: {
       params.fileName || localRec.fileName,
       params.mimeType || localRec.mimeType,
       uid,
-      's3'
+      's3',
+      { useDirectBatch: true }
     );
     if (ext) return;
   }
@@ -1466,7 +1470,8 @@ export async function replayVaultUploadToFirestore(params: {
     cleanKey,
     params.fileName || localRec.fileName,
     params.mimeType || localRec.mimeType,
-    uid
+    uid,
+    { useDirectBatch: true }
   );
 }
 
@@ -1829,11 +1834,16 @@ export async function deleteVaultFiles(
   await deleteVaultKeysFromFirestore(cleanKeys, uid);
 }
 
-async function deleteVaultKeysFromFirestore(cleanKeys: string[], uid: string): Promise<void> {
+async function deleteVaultKeysFromFirestore(
+  cleanKeys: string[],
+  uid: string,
+  options?: { useDirectBatch?: boolean }
+): Promise<void> {
   const keysPerBatch = 23;
+  const resolveBatch = options?.useDirectBatch ? directWriteBatch : writeBatch;
   try {
     for (let start = 0; start < cleanKeys.length; start += keysPerBatch) {
-      const batch = writeBatch(db);
+      const batch = resolveBatch(db);
       for (const key of cleanKeys.slice(start, start + keysPerBatch)) {
         batch.delete(doc(db, `users/${uid}/vaultFiles`, key));
         for (let index = 0; index < 16; index++) {
@@ -1866,7 +1876,7 @@ export async function replayVaultDeleteToFirestore(params: {
     throw new Error('Autenticazione richiesta per sincronizzare le eliminazioni vault.');
   }
   await deleteExternalVaultKeys(cleanKeys);
-  await deleteVaultKeysFromFirestore(cleanKeys, uid);
+  await deleteVaultKeysFromFirestore(cleanKeys, uid, { useDirectBatch: true });
 }
 
 export async function listVaultFileMetadata(

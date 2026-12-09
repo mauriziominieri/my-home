@@ -7,13 +7,11 @@ import {
   FileUp,
   Link2,
   Loader2,
-  Lock,
   Mail,
   MessageCircle,
   Share2,
   ShieldCheck,
   Trash2,
-  Unlock,
   X,
 } from 'lucide-react';
 import {
@@ -24,7 +22,6 @@ import {
   triggerFileDownload,
   VAULT_UPDATED_EVENT,
 } from '../utils/documentVault';
-import { getVaultCryptoState, isVaultLockedError, VaultLockedReason } from '../utils/vaultCrypto';
 import { SwipeableSheet } from './SwipeableSheet';
 
 interface ShareSheetModalProps {
@@ -33,7 +30,6 @@ interface ShareSheetModalProps {
   onClose: () => void;
   onReplaceAttachment?: () => void;
   onDeleteItem?: () => Promise<void>;
-  onRequestVaultUnlock?: (reason: VaultLockedReason, onUnlocked: () => void) => void;
 }
 
 export function ShareSheetModal({
@@ -42,12 +38,9 @@ export function ShareSheetModal({
   onClose,
   onReplaceAttachment,
   onDeleteItem,
-  onRequestVaultUnlock,
 }: ShareSheetModalProps) {
   const [attachedFile, setAttachedFile] = useState<StoredVaultFile | null>(null);
   const [loadingFile, setLoadingFile] = useState(!readOnly && Boolean(item.attachmentKey));
-  const [lockedReason, setLockedReason] = useState<VaultLockedReason | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [desktopChannelHint, setDesktopChannelHint] = useState<'whatsapp' | 'email' | null>(null);
   const [deletingItem, setDeletingItem] = useState(false);
@@ -61,13 +54,11 @@ export function ShareSheetModal({
           !readOnly && item.attachmentKey ? await getVaultFile(item.attachmentKey) : null;
         if (!cancelled) {
           setAttachedFile(found);
-          setLockedReason(null);
           setLoadingFile(false);
         }
-      } catch (err) {
+      } catch {
         if (!cancelled) {
           setAttachedFile(null);
-          setLockedReason(isVaultLockedError(err) ? err.reason : null);
           setLoadingFile(false);
         }
       }
@@ -79,7 +70,7 @@ export function ShareSheetModal({
       cancelled = true;
       window.removeEventListener(VAULT_UPDATED_EVENT, refreshFile);
     };
-  }, [item.attachmentKey, readOnly, reloadToken]);
+  }, [item.attachmentKey, readOnly]);
 
   const attachedFileObj = useMemo(() => {
     if (!attachedFile || readOnly) return null;
@@ -250,25 +241,19 @@ export function ShareSheetModal({
           className={`rounded-2xl p-3.5 border ${
             attachedFile
               ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-200/80 dark:border-emerald-500/25'
-              : lockedReason
-                ? 'bg-amber-50/70 dark:bg-amber-500/10 border-amber-200/80 dark:border-amber-500/25'
-                : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200/80 dark:border-slate-800'
+              : 'bg-slate-50 dark:bg-slate-950/70 border-slate-200/80 dark:border-slate-800'
           }`}
         >
           <div className="flex items-center gap-3">
             <div
               className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                lockedReason
-                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                  : attachedFile
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                attachedFile
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
               }`}
             >
               {loadingFile ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
-              ) : lockedReason ? (
-                <Lock className="w-5 h-5" />
               ) : attachedFile ? (
                 attachedFile.encrypted ? (
                   <ShieldCheck className="w-5 h-5" />
@@ -286,57 +271,30 @@ export function ShareSheetModal({
                   ? 'PDF originale riservato'
                   : loadingFile
                     ? 'Preparazione file originale...'
-                    : lockedReason
-                      ? 'File protetto con cifratura E2EE'
-                      : attachedFile
-                        ? attachedFile.fileName
-                        : 'Nessun file allegato'}
+                    : attachedFile
+                      ? attachedFile.fileName
+                      : 'Nessun file allegato'}
               </div>
               <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
                 {readOnly
                   ? 'Accedi per condividere o scaricare il file originale.'
                   : loadingFile
                     ? 'Recupero dall’archivio sicuro in corso'
-                    : lockedReason
-                      ? lockedReason === 'setup_required'
-                        ? 'Attiva la cifratura automatica Google per accedere al file'
-                        : getVaultCryptoState().accountAutoUnlock
-                          ? 'Conferma chiave (1 volta) per collegarla a Google'
-                          : 'Sblocca il Vault per accedere al file originale'
-                      : attachedFile
-                        ? [
-                            sizeLabel,
-                            attachedFile.encrypted
-                              ? 'Cifrato E2EE'
-                              : attachedFile.origin === 'firestore' || attachedFile.origin === 'bundled'
-                                ? 'Sincronizzato'
-                                : 'Cache locale',
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')
-                        : 'Allega un PDF o una foto per condividerlo.'}
+                    : attachedFile
+                      ? [
+                          sizeLabel,
+                          attachedFile.encrypted
+                            ? 'Cifrato E2EE'
+                            : attachedFile.origin === 'firestore' || attachedFile.origin === 'bundled'
+                              ? 'Sincronizzato'
+                              : 'Cache locale',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : 'Allega un PDF o una foto per condividerlo.'}
               </div>
             </div>
           </div>
-
-          {lockedReason && onRequestVaultUnlock && (
-            <button
-              type="button"
-              onClick={() =>
-                onRequestVaultUnlock(lockedReason, () => setReloadToken((n) => n + 1))
-              }
-              className="mt-3 w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors"
-            >
-              <Unlock className="w-4 h-4" />
-              <span>
-                {lockedReason === 'setup_required'
-                  ? 'Attiva cifratura Google'
-                  : getVaultCryptoState().accountAutoUnlock
-                    ? 'Conferma chiave (1 volta)'
-                    : 'Sblocca Vault ora'}
-              </span>
-            </button>
-          )}
 
           {!readOnly && onReplaceAttachment && (
             <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center gap-2">

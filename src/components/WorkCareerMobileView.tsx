@@ -34,7 +34,6 @@ import {
   GraduationCap,
   Landmark,
   Loader2,
-  Lock,
   MoreHorizontal,
   Pencil,
   PieChart as PieChartIcon,
@@ -46,7 +45,6 @@ import {
   Sparkles,
   Trash2,
   TrendingUp,
-  Unlock,
   Utensils,
   X,
 } from 'lucide-react';
@@ -213,11 +211,6 @@ export interface WorkCareerMobileViewProps {
   onSaveWhatIfToProfile: () => Promise<void>;
   uploadingOfficialDocs: boolean;
   onTriggerOfficialUpload: () => void;
-  pendingAutoSyncCount: number;
-  vaultConfigured: boolean;
-  vaultUnlocked: boolean;
-  vaultAccountAutoUnlock: boolean;
-  onOpenVaultUnlock: () => void;
   notice: { tone: 'ok' | 'info' | 'warn'; text: string } | null;
   onDismissNotice: () => void;
   onOpenGlossary: () => void;
@@ -355,11 +348,6 @@ export function WorkCareerMobileView({
   onSaveWhatIfToProfile,
   uploadingOfficialDocs,
   onTriggerOfficialUpload,
-  pendingAutoSyncCount,
-  vaultConfigured,
-  vaultUnlocked,
-  vaultAccountAutoUnlock,
-  onOpenVaultUnlock,
   notice,
   onDismissNotice,
   onOpenGlossary,
@@ -940,36 +928,6 @@ export function WorkCareerMobileView({
           })}
         </div>
       </header>
-
-      {/* Vault Locked Callout when encrypted PDFs await catch-up sync */}
-      {!readOnly && pendingAutoSyncCount > 0 && vaultConfigured && !vaultUnlocked && (
-        <div className="rounded-2xl border border-amber-200 dark:border-amber-500/35 bg-amber-50/90 dark:bg-amber-500/10 p-3.5 space-y-2.5 text-xs">
-          <div className="flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
-            <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-            <div className="min-w-0">
-              <div className="font-semibold">
-                {pendingAutoSyncCount}{' '}
-                {pendingAutoSyncCount === 1
-                  ? 'documento PDF in attesa di sincronizzazione'
-                  : 'documenti PDF in attesa di sincronizzazione'}
-              </div>
-              <p className="text-[11px] opacity-90 mt-0.5 leading-relaxed">
-                {vaultAccountAutoUnlock
-                  ? 'Conferma un’ultima volta la tua chiave per collegarla all’Account Google.'
-                  : 'Sblocca il Vault per decifrare ed estrarre automaticamente cedolini, RAL e dati INPS.'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenVaultUnlock}
-            className="w-full min-h-[44px] rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold inline-flex items-center justify-center gap-2 text-xs"
-          >
-            <Unlock className="w-4 h-4" />
-            <span>{vaultAccountAutoUnlock ? 'Conferma chiave (1 volta)' : 'Sblocca Vault'}</span>
-          </button>
-        </div>
-      )}
 
       {/* Feedback Notice */}
       {notice && (

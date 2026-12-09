@@ -1,17 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
-import { getLocalVaultFile, getVaultFile } from '../utils/documentVault';
+import { useMemo } from 'react';
 import {
   buildPdfMultilangCacheKey,
-  detectPdfMultilingual,
   getCachedPdfMultilingual,
   isAlreadySingleItalianPdfMetadata,
-  setCachedPdfMultilingual,
 } from '../utils/pdfItalianExtractor';
-import {
-  getVaultCryptoState,
-  isEncryptedVaultBlob,
-  subscribeVaultCryptoState,
-} from '../utils/vaultCrypto';
 
 export interface MultilingualPdfCandidate {
   id: string;
@@ -27,19 +19,8 @@ export interface MultilingualPdfCandidate {
 
 export function useMultilingualPdfMap(
   candidates: MultilingualPdfCandidate[],
-  options?: { allowRemoteFetch?: boolean }
+  _options?: { allowRemoteFetch?: boolean }
 ): Record<string, boolean> {
-  const allowRemoteFetch = options?.allowRemoteFetch ?? true;
-  const [vaultUnlocked, setVaultUnlocked] = useState(
-    () => getVaultCryptoState().unlocked
-  );
-
-  useEffect(() => {
-    return subscribeVaultCryptoState(() => {
-      setVaultUnlocked(getVaultCryptoState().unlocked);
-    });
-  }, []);
-
   const candidatesSig = useMemo(
     () =>
       candidates
@@ -55,17 +36,8 @@ export function useMultilingualPdfMap(
     [candidates]
   );
 
-  const [resolvedMap, setResolvedMap] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const initialMap: Record<string, boolean> = {};
-    const pendingToInspect: Array<{
-      candidate: MultilingualPdfCandidate;
-      cacheKey: string;
-    }> = [];
-
+  return useMemo(() => {
+    const resolved: Record<string, boolean> = {};
     for (const c of candidates) {
       if (
         !c.isPdf ||
@@ -77,7 +49,7 @@ export function useMultilingualPdfMap(
           notes: c.notes,
         })
       ) {
-        initialMap[c.id] = false;
+        resolved[c.id] = false;
         continue;
       }
 
@@ -87,94 +59,9 @@ export function useMultilingualPdfMap(
         fileName: c.fileName,
       });
       const cached = getCachedPdfMultilingual(cacheKey);
-      if (cached !== undefined) {
-        initialMap[c.id] = cached;
-        continue;
-      }
-
-      if (c.isEncrypted && !vaultUnlocked) {
-        initialMap[c.id] = false;
-        continue;
-      }
-
-      pendingToInspect.push({ candidate: c, cacheKey });
+      resolved[c.id] = cached ?? false;
     }
-
-    setResolvedMap(initialMap);
-
-    if (pendingToInspect.length === 0) {
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    void (async () => {
-      for (const { candidate, cacheKey } of pendingToInspect) {
-        if (cancelled) return;
-        let isMulti = false;
-        let inspectedSuccessfully = false;
-
-        try {
-          let blob: Blob | null = null;
-          let resolvedFileName = candidate.fileName;
-          const localRec = await getLocalVaultFile(candidate.fileKey!);
-          if (localRec?.blob && localRec.blob.size > 0) {
-            const localEncrypted =
-              Boolean(localRec.encrypted) || (await isEncryptedVaultBlob(localRec.blob));
-            if (!localEncrypted) {
-              blob = localRec.blob;
-              resolvedFileName = localRec.fileName || resolvedFileName;
-            } else if (vaultUnlocked) {
-              const dec = await getVaultFile(candidate.fileKey!);
-              if (dec?.blob && dec.blob.size > 0) {
-                blob = dec.blob;
-                resolvedFileName = dec.fileName || resolvedFileName;
-              }
-            }
-          } else if (allowRemoteFetch && (!candidate.isEncrypted || vaultUnlocked)) {
-            const fetched = await getVaultFile(candidate.fileKey!);
-            if (fetched?.blob && fetched.blob.size > 0) {
-              blob = fetched.blob;
-              resolvedFileName = fetched.fileName || resolvedFileName;
-            }
-          }
-
-          if (cancelled) return;
-
-          if (blob && blob.size > 0) {
-            if (
-              isAlreadySingleItalianPdfMetadata({
-                fileName: resolvedFileName,
-                notes: candidate.notes,
-              })
-            ) {
-              isMulti = false;
-            } else {
-              isMulti = await detectPdfMultilingual(blob);
-            }
-            inspectedSuccessfully = true;
-          }
-        } catch {
-          inspectedSuccessfully = false;
-        }
-
-        if (cancelled) return;
-
-        if (inspectedSuccessfully) {
-          setCachedPdfMultilingual(cacheKey, isMulti);
-          setResolvedMap((prev) =>
-            prev[candidate.id] === isMulti
-              ? prev
-              : { ...prev, [candidate.id]: isMulti }
-          );
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [candidatesSig, vaultUnlocked, allowRemoteFetch]);
-
-  return resolvedMap;
+    return resolved;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candidatesSig]);
 }

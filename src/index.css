@@ -197,6 +197,8 @@
 
 @layer base {
   html {
+    min-height: 100%;
+    min-height: 100lvh;
     background-color: var(--surface-canvas);
     -webkit-user-select: none;
     user-select: none;
@@ -205,11 +207,20 @@
   }
 
   body {
+    min-height: 100%;
+    min-height: 100lvh;
     background-color: var(--surface-canvas);
     font-family: var(--font-sans);
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
+  }
+
+  html[data-overlay-scroll-lock="true"],
+  html[data-overlay-scroll-lock="true"] body,
+  html[data-overlay-scroll-lock="true"] [data-mobile-locked-shell="true"] main {
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
   }
 
   img,
@@ -356,13 +367,13 @@
 
 /* Keep fixed modals and bottom sheets clear of iOS Notch / Dynamic Island */
 .safe-sheet-backdrop {
-  padding-top: max(0.75rem, calc(env(safe-area-inset-top) + 0.5rem));
+  padding-top: max(0.75rem, calc(env(safe-area-inset-top) + 0.625rem));
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
 
 @media (min-width: 640px) {
   .safe-sheet-backdrop {
-    padding-top: max(1rem, calc(env(safe-area-inset-top) + 0.5rem));
+    padding-top: max(1rem, calc(env(safe-area-inset-top) + 0.625rem));
   }
 }

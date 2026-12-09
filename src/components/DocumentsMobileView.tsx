@@ -28,7 +28,6 @@ import {
   Layers,
   Link2,
   Loader2,
-  Lock,
   MoreHorizontal,
   Plus,
   Receipt,
@@ -67,7 +66,6 @@ import {
   RecurringDocumentsConfig,
   ResolvedRecurringTemplate,
 } from '../utils/recurringDocuments';
-import { VaultCryptoStateSnapshot } from '../utils/vaultCrypto';
 import { triggerHaptic } from '../utils/haptics';
 import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { RecurringDocumentsSection } from './RecurringDocumentsSection';
@@ -343,11 +341,9 @@ export interface DocumentsMobileViewProps {
   isPdfDocumentCandidate: (doc: HomeDocumentRecord, localFile?: VaultFileMeta) => boolean;
   renderBillIcon: (kind: UnifiedBillShareItem['kind'], sizeClass?: string) => React.ReactNode;
   getBillIconBg: (kind: UnifiedBillShareItem['kind']) => string;
-  vaultCryptoState: VaultCryptoStateSnapshot;
   unencryptedSensitiveCount: number;
   unencryptedSensitiveDocIds: Set<string>;
   batchEncrypting: boolean;
-  onOpenVaultModal: () => void;
   onEncryptSensitiveDocuments: () => void;
 }
 
@@ -454,11 +450,9 @@ export function DocumentsMobileView({
   isPdfDocumentCandidate,
   renderBillIcon,
   getBillIconBg,
-  vaultCryptoState,
   unencryptedSensitiveCount,
   unencryptedSensitiveDocIds,
   batchEncrypting,
-  onOpenVaultModal,
   onEncryptSensitiveDocuments,
 }: DocumentsMobileViewProps) {
   const [activePicker, setActivePicker] = useState<'category' | 'sort' | 'add' | 'link' | null>(
@@ -2485,44 +2479,6 @@ export function DocumentsMobileView({
           </h1>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onOpenVaultModal();
-                }}
-                aria-label={
-                  !vaultCryptoState.configured
-                    ? 'Cifratura automatica AES-256-GCM attiva sul database'
-                    : vaultCryptoState.unlocked
-                      ? 'File cifrati AES-256-GCM sul database · Tocca per dettagli'
-                      : vaultCryptoState.accountAutoUnlock
-                        ? 'Conferma chiave precedente una sola volta per collegarla a Google'
-                        : vaultCryptoState.biometricsEnrolled
-                          ? 'Vault bloccato: sblocca con Face ID / Touch ID'
-                          : 'Vault bloccato: inserisci chiave'
-                }
-                className={`relative min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-2xl border active:scale-95 transition-transform ${
-                  !vaultCryptoState.configured || vaultCryptoState.unlocked
-                    ? 'bg-emerald-50/90 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-sky-50/90 dark:bg-sky-500/15 border-sky-200 dark:border-sky-500/35 text-sky-700 dark:text-sky-300'
-                }`}
-              >
-                {!vaultCryptoState.configured || vaultCryptoState.unlocked ? (
-                  <ShieldCheck className="w-4.5 h-4.5" />
-                ) : (
-                  <Lock className="w-4.5 h-4.5" />
-                )}
-                {unencryptedSensitiveCount > 0 && (
-                  <span
-                    className="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-slate-900"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => {

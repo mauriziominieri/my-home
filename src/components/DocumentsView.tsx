@@ -31,7 +31,6 @@ import {
   Link2,
   List,
   Loader2,
-  Lock,
   MoreHorizontal,
   Paperclip,
   Pencil,
@@ -117,18 +116,13 @@ import {
 import { useVaultCryptoState } from '../hooks/useVaultCryptoState';
 import {
   canEncryptVaultFilesNow,
-  canPromptVaultBiometricsNow,
   classifySensitiveDocumentLocally,
   createGoogleAccountVaultSetup,
   getVaultCryptoState,
   isSensitiveDocumentCandidate,
-  isVaultLockedError,
   needsVaultAccountAutoUpgrade,
-  unlockVaultWithBiometrics,
   upgradeUnlockedVaultToAccountAuto,
-  VaultBiometricCancelledError,
   VaultE2eeConfig,
-  VaultLockedReason,
   waitForPendingAccountAutoUnlock,
 } from '../utils/vaultCrypto';
 import {
@@ -157,7 +151,6 @@ import { PdfItalianTrimModal, PdfItalianTrimTarget } from './PdfItalianTrimModal
 import { RecurringDocumentsSection } from './RecurringDocumentsSection';
 import { SwipeableSheet } from './SwipeableSheet';
 import { DocumentsMobileView } from './DocumentsMobileView';
-import { VaultLockModal, VaultLockModalMode } from './VaultLockModal';
 import {
   applyCedolinoHolderToTitle,
   buildRecurringDocumentRef,
@@ -868,7 +861,6 @@ export function DocumentsView({
   onDeleteTariBill,
   onDeleteGsePayment,
   ownerUid = null,
-  ownerEmail = null,
   onSaveVaultE2eeConfig,
 }: DocumentsViewProps) {
   const carPlate = carPlateProp || carProfile?.plate || 'EA218ES';
@@ -1005,13 +997,6 @@ export function DocumentsView({
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const vaultCryptoState = useVaultCryptoState();
-  const [vaultModalState, setVaultModalState] = useState<{
-    open: boolean;
-    mode: VaultLockModalMode;
-    reasonMessage?: string | null;
-  }>({ open: false, mode: 'manage' });
-  const vaultUnlockResolverRef = useRef<((unlocked: boolean) => void) | null>(null);
-  const vaultUnlockCallbackRef = useRef<(() => void) | null>(null);
 
   // Smart Auto-Import states (Files + Link)
   const [autoImporting, setAutoImporting] = useState(false);
@@ -1096,14 +1081,6 @@ export function DocumentsView({
       return;
     }
     const meta = vaultMeta[activeKey];
-    const isEnc = Boolean(
-      meta?.encrypted ||
-        (mobileActionTarget?.kind === 'doc' && mobileActionTarget.row.doc.encrypted) ||
-        (showForm && editingDoc?.encrypted)
-    );
-    if (isEnc && (!vaultCryptoState.configured || !vaultCryptoState.unlocked)) {
-      return;
-    }
     if (prewarmedDownloadRef.current?.key === activeKey) return;
     let cancelled = false;
     void getVaultFile(activeKey)
@@ -1129,8 +1106,6 @@ export function DocumentsView({
     editingDoc,
     removeCurrentAttachment,
     vaultMeta,
-    vaultCryptoState.configured,
-    vaultCryptoState.unlocked,
   ]);
 
   const sectionOrderRef = useRef<DomainSectionId[]>(sectionOrder);
@@ -1581,145 +1556,23 @@ export function DocumentsView({
     }
   }
 
-  function resolvePendingVaultUnlock(unlocked: boolean) {
-    const resolver = vaultUnlockResolverRef.current;
-    vaultUnlockResolverRef.current = null;
-    if (resolver) resolver(unlocked);
-    if (unlocked) {
-      const cb = vaultUnlockCallbackRef.current;
-      vaultUnlockCallbackRef.current = null;
-      cb?.();
-    } else {
-      vaultUnlockCallbackRef.current = null;
-    }
-  }
-
-  function openVaultModal(
-    preferredMode?: VaultLockModalMode,
-    reasonMessage?: string | null,
-    onUnlocked?: () => void
-  ) {
-    const snap = getVaultCryptoState();
-    const activeVaultUid = ownerUid || auth.currentUser?.uid || snap.uid || null;
-    const mode: VaultLockModalMode =
-      preferredMode || (!snap.configured ? 'setup' : !snap.unlocked ? 'unlock' : 'manage');
-
-    if (
-      mode === 'unlock' &&
-      !snap.unlocked &&
-      snap.configured &&
-      activeVaultUid &&
-      canPromptVaultBiometricsNow(activeVaultUid)
-    ) {
-      // Trigger Face ID / Touch ID immediately from the user click gesture before opening any keyboard sheet
-      void (async () => {
-        try {
-          await unlockVaultWithBiometrics({ uid: activeVaultUid });
-          setStatusNotice('Vault Documenti sbloccato con Face ID / Touch ID.');
-          onUnlocked?.();
-        } catch (err) {
-          const fallbackMsg =
-            err instanceof VaultBiometricCancelledError
-              ? reasonMessage ||
-                (snap.accountAutoUnlock
-                  ? 'Verifica biometrica non completata: conferma la tua chiave precedente per collegarla a Google.'
-                  : 'Verifica biometrica non completata: inserisci la Chiave Segreta Vault.')
-              : err instanceof Error
-                ? err.message
-                : reasonMessage || null;
-          vaultUnlockCallbackRef.current = onUnlocked || null;
-          setVaultModalState({
-            open: true,
-            mode: 'unlock',
-            reasonMessage: fallbackMsg,
-          });
-        }
-      })();
-      return;
-    }
-
-    vaultUnlockCallbackRef.current = onUnlocked || null;
-    setVaultModalState({ open: true, mode, reasonMessage: reasonMessage || null });
-  }
-
-  function requestVaultUnlockAsync(
-    reason: VaultLockedReason,
-    reasonMessage?: string
-  ): Promise<boolean> {
-    const snap = getVaultCryptoState();
-    if (snap.configured && snap.unlocked) return Promise.resolve(true);
-
-    const activeVaultUid = ownerUid || auth.currentUser?.uid || snap.uid || null;
-    if (
-      reason === 'locked' &&
-      snap.configured &&
-      !snap.unlocked &&
-      activeVaultUid &&
-      canPromptVaultBiometricsNow(activeVaultUid)
-    ) {
-      return (async () => {
-        try {
-          await unlockVaultWithBiometrics({ uid: activeVaultUid });
-          return true;
-        } catch (err) {
-          const fallbackMsg =
-            err instanceof VaultBiometricCancelledError
-              ? reasonMessage ||
-                (snap.accountAutoUnlock
-                  ? 'Verifica biometrica non completata: conferma la tua chiave precedente per collegarla a Google.'
-                  : 'Verifica biometrica non completata: inserisci la Chiave Segreta Vault.')
-              : err instanceof Error
-                ? err.message
-                : reasonMessage;
-          if (vaultUnlockResolverRef.current) {
-            vaultUnlockResolverRef.current(false);
-          }
-          return new Promise<boolean>((resolve) => {
-            vaultUnlockResolverRef.current = resolve;
-            setVaultModalState({
-              open: true,
-              mode: 'unlock',
-              reasonMessage:
-                fallbackMsg ||
-                (snap.accountAutoUnlock
-                  ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google.'
-                  : 'Inserisci la tua Chiave Segreta Vault per sbloccare questo documento cifrato.'),
-            });
-          });
-        }
-      })();
-    }
-
-    if (vaultUnlockResolverRef.current) {
-      vaultUnlockResolverRef.current(false);
-    }
-    return new Promise<boolean>((resolve) => {
-      vaultUnlockResolverRef.current = resolve;
-      setVaultModalState({
-        open: true,
-        mode: reason === 'setup_required' || !snap.configured ? 'setup' : 'unlock',
-        reasonMessage:
-          reasonMessage ||
-          (reason === 'setup_required' || !snap.configured
-            ? 'Attiva la cifratura automatica AES-256-GCM legata al tuo Account Google.'
-            : 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google.'),
-      });
-    });
-  }
-
-  async function ensureCanEncryptVaultFile(reasonMessage: string): Promise<boolean> {
+  async function ensureCanEncryptVaultFile(_reasonMessage?: string): Promise<boolean> {
     const activeVaultUid = ownerUid || auth.currentUser?.uid || getVaultCryptoState().uid || null;
     await waitForPendingAccountAutoUnlock(activeVaultUid);
     if (canEncryptVaultFilesNow(activeVaultUid)) return true;
 
     const snap = getVaultCryptoState();
     if (!snap.configured && activeVaultUid && onSaveVaultE2eeConfig) {
-      const { config } = await createGoogleAccountVaultSetup({ uid: activeVaultUid });
-      await onSaveVaultE2eeConfig(config);
-      return true;
+      try {
+        const { config } = await createGoogleAccountVaultSetup({ uid: activeVaultUid });
+        await onSaveVaultE2eeConfig(config);
+        return true;
+      } catch {
+        return false;
+      }
     }
 
-    return requestVaultUnlockAsync(snap.configured ? 'locked' : 'setup_required', reasonMessage);
+    return false;
   }
 
   const autoSensitiveDetected = useMemo(
@@ -2847,25 +2700,9 @@ export function DocumentsView({
         );
       }
     } catch (err) {
-      if (isVaultLockedError(err)) {
-        const unlockedOk = await requestVaultUnlockAsync(err.reason);
-        if (unlockedOk) {
-          try {
-            const retried = await openVaultFileInNewTab(attachmentKey, cloudUrlValue, fallbackName);
-            if (!retried) {
-              setStatusNotice('Allegato originale non disponibile in archivio.');
-            }
-          } catch (retryErr) {
-            setStatusNotice(
-              retryErr instanceof Error ? retryErr.message : 'Impossibile aprire il file in una nuova scheda.'
-            );
-          }
-        }
-      } else {
-        setStatusNotice(
-          err instanceof Error ? err.message : 'Impossibile aprire il file in una nuova scheda.'
-        );
-      }
+      setStatusNotice(
+        err instanceof Error ? err.message : 'Impossibile aprire il file in una nuova scheda.'
+      );
     } finally {
       setOpeningAttachmentKey(null);
     }
@@ -2948,22 +2785,9 @@ export function DocumentsView({
     try {
       await downloadShareableItem(effectivePayload);
     } catch (err) {
-      if (isVaultLockedError(err)) {
-        const unlockedOk = await requestVaultUnlockAsync(err.reason);
-        if (unlockedOk) {
-          try {
-            await downloadShareableItem(effectivePayload);
-          } catch (retryErr) {
-            setStatusNotice(
-              retryErr instanceof Error ? retryErr.message : 'Impossibile scaricare il file.'
-            );
-          }
-        }
-      } else {
-        setStatusNotice(
-          err instanceof Error ? err.message : 'Impossibile scaricare il file.'
-        );
-      }
+      setStatusNotice(
+        err instanceof Error ? err.message : 'Impossibile scaricare il file.'
+      );
     } finally {
       setDownloadingKey((prev) => (prev === key ? null : prev));
     }
@@ -5302,7 +5126,6 @@ export function DocumentsView({
         return candidate;
       };
 
-      let promptDeclinedInZip = false;
       for (const entry of selectedVisibleEntries) {
         let addedBinary = false;
         if (!readOnly && entry.payload.attachmentKey) {
@@ -5316,32 +5139,7 @@ export function DocumentsView({
               zip.file(path, await stored.blob.arrayBuffer());
               addedBinary = true;
             }
-          } catch (entryErr) {
-            if (isVaultLockedError(entryErr) && !promptDeclinedInZip) {
-              const unlockedOk = await requestVaultUnlockAsync(
-                entryErr.reason,
-                vaultCryptoState.accountAutoUnlock
-                  ? 'Conferma un’ultima volta la tua chiave precedente per includere i file cifrati nello ZIP.'
-                  : 'Inserisci la Chiave Segreta Vault per includere i file protetti nello ZIP.'
-              );
-              if (unlockedOk) {
-                try {
-                  const storedRetry = await getVaultFile(entry.payload.attachmentKey);
-                  if (storedRetry) {
-                    const path = reserveUniquePath(
-                      entry.folder,
-                      storedRetry.fileName || entry.payload.fallbackFileName
-                    );
-                    zip.file(path, await storedRetry.blob.arrayBuffer());
-                    addedBinary = true;
-                  }
-                } catch {
-                  // fallback cleanly below
-                }
-              } else {
-                promptDeclinedInZip = true;
-              }
-            }
+          } catch {
             // fallback cleanly to HTML summary below
           }
         }
@@ -5773,11 +5571,9 @@ export function DocumentsView({
         isPdfDocumentCandidate={isPdfDocumentCandidate}
         renderBillIcon={renderBillIcon}
         getBillIconBg={getBillIconBg}
-        vaultCryptoState={vaultCryptoState}
         unencryptedSensitiveCount={unencryptedSensitiveRows.length}
         unencryptedSensitiveDocIds={unencryptedSensitiveDocIds}
         batchEncrypting={batchEncrypting}
-        onOpenVaultModal={() => openVaultModal()}
         onEncryptSensitiveDocuments={() => void handleEncryptSensitiveDocuments()}
       />
 
@@ -5931,53 +5727,30 @@ export function DocumentsView({
                 </button>
               )}
 
-              <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
-                |
-              </span>
-
               {unencryptedSensitiveRows.length > 0 && (
-                <button
-                  type="button"
-                  disabled={batchEncrypting}
-                  onClick={() => void handleEncryptSensitiveDocuments()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 font-semibold transition-colors disabled:opacity-50 whitespace-nowrap"
-                >
-                  {batchEncrypting ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Shield className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {batchEncrypting
-                      ? 'Cifratura...'
-                      : `Cifra ${unencryptedSensitiveRows.length} sensibili`}
+                <>
+                  <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                    |
                   </span>
-                </button>
+                  <button
+                    type="button"
+                    disabled={batchEncrypting}
+                    onClick={() => void handleEncryptSensitiveDocuments()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 font-semibold transition-colors disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {batchEncrypting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Shield className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {batchEncrypting
+                        ? 'Cifratura...'
+                        : `Cifra ${unencryptedSensitiveRows.length} sensibili`}
+                    </span>
+                  </button>
+                </>
               )}
-
-              <button
-                type="button"
-                onClick={() => openVaultModal()}
-                title="I documenti sensibili sono cifrati AES-256-GCM sul database e protetti dal tuo accesso Google"
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold transition-colors whitespace-nowrap ${
-                  !vaultCryptoState.configured || vaultCryptoState.unlocked
-                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-300 dark:border-emerald-500/30'
-                    : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200/80 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:text-sky-300 dark:border-sky-500/30'
-                }`}
-              >
-                {!vaultCryptoState.configured || vaultCryptoState.unlocked ? (
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                ) : (
-                  <Lock className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {!vaultCryptoState.configured
-                    ? 'Cifratura AES-256 · Attiva'
-                    : vaultCryptoState.unlocked
-                      ? `Dati cifrati AES-256${vaultStats.encryptedCount > 0 ? ` (${vaultStats.encryptedCount})` : ''}`
-                      : 'Conferma chiave (1 volta)'}
-                </span>
-              </button>
             </div>
           )}
         </div>
@@ -10379,38 +10152,6 @@ export function DocumentsView({
                   </span>
                 </div>
               )}
-              {!readOnly && (
-                <div className="py-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 text-slate-700 dark:text-slate-200">
-                    {!vaultCryptoState.configured || vaultCryptoState.unlocked ? (
-                      <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    ) : (
-                      <Lock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                    )}
-                    <span>Cifratura DB AES-256</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileStorageSheetOpen(false);
-                      openVaultModal();
-                    }}
-                    className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold ${
-                      !vaultCryptoState.configured || vaultCryptoState.unlocked
-                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                        : 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'
-                    }`}
-                  >
-                    {!vaultCryptoState.configured
-                      ? 'Automatica'
-                      : vaultCryptoState.unlocked
-                        ? vaultCryptoState.accountAutoUnlock
-                          ? 'Attiva · Google'
-                          : 'Attiva · Manuale'
-                        : 'Conferma 1 volta'}
-                  </button>
-                </div>
-              )}
             </div>
 
             {precacheProgress && precacheProgress.total > 0 && (
@@ -10807,34 +10548,12 @@ export function DocumentsView({
           item={shareItem}
           readOnly={readOnly}
           onClose={() => setShareItem(null)}
-          onRequestVaultUnlock={(reason, onUnlocked) => {
-            openVaultModal(
-              reason === 'setup_required' ? 'setup' : 'unlock',
-              reason === 'setup_required'
-                ? 'Attiva la cifratura automatica AES-256-GCM legata al tuo Account Google.'
-                : vaultCryptoState.accountAutoUnlock
-                  ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google e condividere il file.'
-                  : 'Inserisci la Chiave Segreta Vault per condividere questo documento protetto.',
-              onUnlocked
-            );
-          }}
         />
       )}
 
       <DocumentPreviewModal
         target={previewTarget}
         onClose={() => setPreviewTarget(null)}
-        onRequestVaultUnlock={(reason, onUnlocked) => {
-          openVaultModal(
-            reason === 'setup_required' ? 'setup' : 'unlock',
-            reason === 'setup_required'
-              ? 'Attiva la cifratura automatica AES-256-GCM legata al tuo Account Google.'
-              : vaultCryptoState.accountAutoUnlock
-                ? 'Conferma un’ultima volta la tua chiave precedente per collegarla all’Account Google e aprire l’anteprima.'
-                : 'Inserisci la Chiave Segreta Vault per decifrare in memoria l’anteprima.',
-            onUnlocked
-          );
-        }}
       />
 
       <PdfItalianTrimModal
@@ -10842,34 +10561,6 @@ export function DocumentsView({
         onClose={() => setTrimPdfModal(null)}
         onSaveTrimmedFile={handleSaveTrimmedDocument}
       />
-
-      {!readOnly && (
-        <VaultLockModal
-          open={vaultModalState.open}
-          mode={vaultModalState.mode}
-          uid={ownerUid || auth.currentUser?.uid || null}
-          userEmail={ownerEmail || auth.currentUser?.email || null}
-          unencryptedSensitiveCount={unencryptedSensitiveRows.length}
-          reasonMessage={vaultModalState.reasonMessage}
-          onSaveConfig={async (cfg) => {
-            if (!onSaveVaultE2eeConfig) {
-              throw new Error('Salvataggio configurazione Vault non disponibile in questa sessione.');
-            }
-            await onSaveVaultE2eeConfig(cfg);
-          }}
-          onUnlocked={() => {
-            setVaultModalState((prev) => ({ ...prev, open: false }));
-            resolvePendingVaultUnlock(true);
-          }}
-          onEncryptSensitiveBatch={
-            unencryptedSensitiveRows.length > 0 ? handleEncryptSensitiveDocuments : undefined
-          }
-          onClose={() => {
-            setVaultModalState((prev) => ({ ...prev, open: false }));
-            resolvePendingVaultUnlock(Boolean(getVaultCryptoState().unlocked));
-          }}
-        />
-      )}
 
       {pendingDelete && (
         <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm p-4 safe-sheet-backdrop">

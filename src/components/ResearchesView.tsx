@@ -76,11 +76,7 @@ import {
   ShareableItemPayload,
   triggerFileDownload,
 } from '../utils/documentVault';
-import {
-  getVaultCryptoState,
-  isVaultLockedError,
-  subscribeVaultCryptoState,
-} from '../utils/vaultCrypto';
+import { isVaultLockedError } from '../utils/vaultCrypto';
 import {
   computeMissingLiveOptions,
   DEFAULT_RESEARCH_ROOM_ORDER,
@@ -1543,13 +1539,6 @@ export function ResearchesView({
   const [vaultDocFormatById, setVaultDocFormatById] = useState<
     Record<string, 'image' | 'pdf' | 'file'>
   >({});
-  const [vaultUnlocked, setVaultUnlocked] = useState(() => getVaultCryptoState().unlocked);
-
-  useEffect(() => {
-    return subscribeVaultCryptoState(() => {
-      setVaultUnlocked(getVaultCryptoState().unlocked);
-    });
-  }, []);
   const [pendingRefresh, setPendingRefresh] = useState<ProductResearchRecord | null>(null);
   const [pendingEditSave, setPendingEditSave] = useState<{
     item: ProductResearchRecord;
@@ -1908,59 +1897,6 @@ export function ResearchesView({
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    const createdUrls: string[] = [];
-
-    async function hydrateVaultDocUrls() {
-      const next: Record<string, string> = {};
-      const nextFormats: Record<string, 'image' | 'pdf' | 'file'> = {};
-      for (const docItem of researchDocuments) {
-        const isLinkOnlyDoc = !docItem.fileSize && Boolean(docItem.cloudUrl);
-        if (isLinkOnlyDoc || !docItem.attachmentKey) continue;
-        try {
-          // Local cache only during passive mount/list render -> 0 Firestore reads
-          const stored = await getLocalVaultFile(docItem.attachmentKey);
-          if (cancelled || !stored?.blob) continue;
-          const presentation = await resolveVaultBlobPresentation(
-            stored.blob,
-            stored.fileName || docItem.fileName,
-            stored.mimeType || docItem.fileMime,
-            docItem.title
-          );
-          if (cancelled) continue;
-          const baseMime = presentation.mimeType.split(';')[0].trim().toLowerCase();
-          nextFormats[docItem.id] = baseMime.startsWith('image/')
-            ? 'image'
-            : baseMime === 'application/pdf'
-              ? 'pdf'
-              : 'file';
-          if (!presentation.isPreviewableInBrowser) {
-            continue;
-          }
-          const objUrl = URL.createObjectURL(presentation.typedBlob);
-          createdUrls.push(objUrl);
-          next[docItem.id] = objUrl;
-        } catch {
-          // fallback to on-demand fetch when user clicks
-        }
-      }
-      if (!cancelled) {
-        setVaultDocUrls(next);
-        setVaultDocFormatById(nextFormats);
-      } else {
-        createdUrls.forEach((u) => URL.revokeObjectURL(u));
-      }
-    }
-
-    void hydrateVaultDocUrls();
-
-    return () => {
-      cancelled = true;
-      createdUrls.forEach((u) => URL.revokeObjectURL(u));
-    };
-  }, [researchDocuments, vaultUnlocked]);
-
-  useEffect(() => {
     if (!pendingDeleteDoc) return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape' && deletingDocId !== pendingDeleteDoc?.doc.id) {
@@ -2017,9 +1953,10 @@ export function ResearchesView({
           (d) =>
             Boolean(d.attachmentKey) &&
             (Boolean(d.fileMime?.startsWith('image/')) ||
-              Boolean(d.encrypted) ||
-              !d.fileMime ||
-              d.fileMime === 'application/octet-stream')
+              ((!d.fileMime || d.fileMime === 'application/octet-stream') &&
+                /\.(?:png|jpe?g|webp|gif|bmp|svg|avif|heic|heif)$/i.test(
+                  d.fileName || d.title || ''
+                )))
         );
         for (const candidateDoc of candidates) {
           if (!candidateDoc.attachmentKey) continue;
@@ -2057,7 +1994,7 @@ export function ResearchesView({
       cancelled = true;
       createdUrls.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [allResearches, researchDocuments, brokenImages, vaultUnlocked]);
+  }, [allResearches, researchDocuments, brokenImages]);
 
   async function inspectProductLink(
     validUrl: string,
@@ -5165,7 +5102,7 @@ export function ResearchesView({
     } catch (err) {
       if (isVaultLockedError(err)) {
         setLinkError(
-          'Allegato protetto con cifratura E2EE: sblocca il Vault nella sezione Documenti per aprirlo.'
+          'Allegato protetto con cifratura E2EE: impossibile decifrarlo in questa sessione.'
         );
       } else {
         setLinkError(err instanceof Error ? err.message : 'Impossibile aprire il file allegato.');

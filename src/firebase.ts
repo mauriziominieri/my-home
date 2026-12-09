@@ -573,7 +573,23 @@ let simulatedFlushState: SimulatedFlushState = {
   lastResult: null,
 };
 const simulatedFlushListeners = new Set<(state: SimulatedFlushState) => void>();
+const simulatedDocsCommittedListeners = new Set<(ops: SimulatedBatchWriteOp[]) => void>();
 let activeFlushPromise: Promise<SimulatedFlushResult> | null = null;
+
+function emitSimulatedDocsCommitted(ops: SimulatedBatchWriteOp[]): void {
+  if (ops.length === 0) return;
+  const snapshot = ops.map((op) => ({ ...op }));
+  simulatedDocsCommittedListeners.forEach((listener) => listener(snapshot));
+}
+
+export function subscribeSimulatedDocsCommitted(
+  listener: (ops: SimulatedBatchWriteOp[]) => void
+): () => void {
+  simulatedDocsCommittedListeners.add(listener);
+  return () => {
+    simulatedDocsCommittedListeners.delete(listener);
+  };
+}
 
 function persistAndEmitSimulatedOps(): void {
   if (typeof window !== 'undefined') {
@@ -2401,6 +2417,56 @@ export function mergeSimulatedOpsIntoRawDocs(
   return Array.from(map.entries()).map(([id, data]) => ({ id, data }));
 }
 
+export function applyBatchOpsToRawDocs(
+  collectionPath: string,
+  baseDocs: { id: string; data: DocumentData }[],
+  committedOps: SimulatedBatchWriteOp[],
+  filterSubOp?: (
+    docId: string,
+    subOp: SimulatedBatchWriteOp,
+    existingDoc?: Record<string, unknown>
+  ) => boolean
+): { changed: boolean; docs: { id: string; data: DocumentData }[] } {
+  if (committedOps.length === 0) {
+    return { changed: false, docs: baseDocs };
+  }
+  const cleanColPath = collectionPath.replace(/\/+$/, '');
+  const prefix = `${cleanColPath}/`;
+  const map = new Map<string, Record<string, unknown>>();
+  for (const item of baseDocs) {
+    map.set(item.id, { ...item.data });
+  }
+
+  let matchedAny = false;
+  const nowMs = Date.now();
+  for (const sub of committedOps) {
+    const cleanOpPath = sub.path.replace(/^\/+|\/+$/g, '');
+    if (!cleanOpPath.startsWith(prefix)) continue;
+    const docId = cleanOpPath.slice(prefix.length);
+    if (!docId || docId.includes('/')) continue;
+    const existing = map.get(docId);
+    if (filterSubOp && !filterSubOp(docId, sub, existing)) continue;
+    matchedAny = true;
+    if (sub.op === 'delete') {
+      map.delete(docId);
+      continue;
+    }
+    const isMerge = sub.op === 'update' || Boolean(sub.merge);
+    map.set(
+      docId,
+      applySerializedPatchToRawDoc(existing, sub.data || {}, isMerge, nowMs)
+    );
+  }
+
+  if (!matchedAny) {
+    return { changed: false, docs: baseDocs };
+  }
+  return {
+    changed: true,
+    docs: Array.from(map.entries()).map(([id, data]) => ({ id, data })),
+  };
+}
+
 const MAX_FIRESTORE_BATCH_OPS = 450;
 
 function stripDeleteFieldSentinels(
@@ -2750,6 +2816,7 @@ export async function flushSimulatedFirestoreOps(options?: {
       if (allDocChunksCommitted) {
         const flushedIds = new Set(plan.docSourceOps.map((op) => op.id));
         flushed += plan.docSourceOps.length;
+        emitSimulatedDocsCommitted(plan.docBatchChunks.flat());
         simulatedFirestoreOps = simulatedFirestoreOps.filter((item) => !flushedIds.has(item.id));
         persistAndEmitSimulatedOps();
         if (docWrites > 0) {
