@@ -205,13 +205,13 @@ export function attachSwipeDownDismiss(
 
     const elapsed = Math.max(1, Date.now() - startTime);
     const velocity = lastOffset / elapsed;
-    const dismissThreshold = Math.min(
-      110,
-      Math.max(56, sheetEl.offsetHeight * 0.24)
+    const dismissThreshold = Math.max(
+      145,
+      Math.min(220, Math.round(sheetEl.offsetHeight * 0.32))
     );
     const shouldClose =
       !isDisabled?.() &&
-      (lastOffset > dismissThreshold || (lastOffset > 22 && velocity > 0.35));
+      (lastOffset > dismissThreshold || (lastOffset > 96 && velocity > 0.58));
 
     if (shouldClose) {
       isClosing = true;

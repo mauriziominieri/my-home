@@ -1827,6 +1827,17 @@ export function GroceryView({
     });
   }, [showForm, readOnly]);
 
+  useEffect(() => {
+    if (!showForm || !formKbOpen || typeof document === 'undefined') return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active && formSheetRef.current?.contains(active)) {
+      const timerId = window.setTimeout(() => {
+        scheduleKeyboardScrollIntoView(active);
+      }, 60);
+      return () => window.clearTimeout(timerId);
+    }
+  }, [showForm, formKbOpen]);
+
   // Deactivate underlying page & bottom searchbar and lock background scrolling while product modal is open
   useEffect(() => {
     if (!showForm || readOnly || typeof document === 'undefined') return;
@@ -2139,7 +2150,8 @@ export function GroceryView({
       setFormIsDragging(true);
     }
     if (dy > 0) {
-      setFormDragOffsetY(Math.min(dy, 320));
+      const maxDrag = Math.max(420, Math.round((formSheetRef.current?.offsetHeight || 520) * 0.9));
+      setFormDragOffsetY(Math.min(dy, maxDrag));
     } else {
       setFormDragOffsetY(0);
     }
@@ -2158,7 +2170,10 @@ export function GroceryView({
     }
     const elapsed = Math.max(1, Date.now() - formTouchStartTimeRef.current);
     const velocity = formDragOffsetY / elapsed;
-    const shouldClose = formDragOffsetY > 64 || (formDragOffsetY > 24 && velocity > 0.35);
+    const sheetHeight = formSheetRef.current?.offsetHeight || 520;
+    const dismissThreshold = Math.max(175, Math.min(250, Math.round(sheetHeight * 0.36)));
+    const shouldClose =
+      formDragOffsetY > dismissThreshold || (formDragOffsetY > 125 && velocity > 0.65);
 
     formTouchStartYRef.current = null;
     formTouchStartXRef.current = null;
@@ -7544,12 +7559,14 @@ export function GroceryView({
             }}
             style={
               formDragOffsetY > 0
-                ? { transform: `translateY(${formDragOffsetY}px)` }
-                : undefined
+                ? { transform: `translate3d(0, ${formDragOffsetY}px, 0)` }
+                : !formPlayEnterAnim
+                  ? { transform: 'translate3d(0, 0, 0)' }
+                  : undefined
             }
             className={`w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden ${
               formPlayEnterAnim ? 'animate-sheet-slide-up ' : ''
-            }${formIsDragging ? '' : 'transition-transform duration-200 ease-out'}`}
+            }${formIsDragging ? '' : 'transition-transform duration-250 ease-out'}`}
           >
             <div
               onTouchStart={handleFormSwipeStart}
@@ -7676,7 +7693,7 @@ export function GroceryView({
             <div
               ref={formBodyRef}
               className={`flex-1 min-h-0 p-3 sm:p-4 ${
-                formKbOpen ? 'pb-4 sm:pb-5' : 'pb-6 sm:pb-5'
+                formKbOpen ? 'pb-24 sm:pb-5' : 'pb-6 sm:pb-5'
               } overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y`}
             >
               {!editingId && promotingQuickId && (
