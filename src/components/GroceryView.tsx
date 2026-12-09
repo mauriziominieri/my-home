@@ -7595,7 +7595,7 @@ export function GroceryView({
               onTouchMove={handleFormSwipeMove}
               onTouchEnd={handleFormSwipeEnd}
               onTouchCancel={handleFormSwipeEnd}
-              className="relative touch-none select-none shrink-0 border-b border-slate-200/80 dark:border-spesa-border bg-gradient-to-b from-slate-50/90 to-white dark:from-spesa-canvas/60 dark:to-spesa-card"
+              className="relative touch-none select-none shrink-0"
             >
               <div className="w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto sm:hidden pointer-events-none mt-2 sm:mt-0" />
               <button
@@ -7610,7 +7610,7 @@ export function GroceryView({
                 <X className="w-5 h-5 sm:w-4 sm:h-4" />
               </button>
 
-              <div className="px-5 pt-2 pb-3 sm:pt-4 sm:pb-4 flex flex-col items-center gap-2 sm:gap-2.5">
+              <div className="px-5 pt-2 pb-1.5 sm:pt-4 sm:pb-2 flex flex-col items-center gap-1.5 sm:gap-2">
                 <div
                   onTouchStart={(e) => e.stopPropagation()}
                   onTouchMove={(e) => e.stopPropagation()}
@@ -7666,7 +7666,11 @@ export function GroceryView({
                     aria-label="Nome prodotto"
                     value={name}
                     onChange={(e) => handleNameChange(e.target.value)}
-                    className="w-full min-h-[40px] sm:min-h-[38px] px-3 py-1 font-bold tracking-tight text-slate-900 dark:text-stone-50 bg-slate-100/65 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.07] focus:bg-white dark:focus:bg-spesa-canvas border border-transparent focus:border-emerald-500/65 dark:focus:border-emerald-400/65 focus:ring-4 focus:ring-emerald-500/10 rounded-xl focus:outline-none placeholder:font-semibold placeholder:text-slate-400 dark:placeholder:text-stone-500 transition-all cursor-text text-center text-lg sm:text-xl"
+                    className={`w-full min-h-[40px] sm:min-h-[38px] px-3 py-1 font-bold tracking-tight text-slate-900 dark:text-stone-50 hover:bg-slate-100/70 dark:hover:bg-white/[0.05] focus:bg-white dark:focus:bg-spesa-canvas border border-transparent focus:border-emerald-500/65 dark:focus:border-emerald-400/65 focus:ring-4 focus:ring-emerald-500/10 rounded-xl focus:outline-none placeholder:font-semibold placeholder:text-slate-400 dark:placeholder:text-stone-500 transition-all cursor-text text-center text-lg sm:text-xl ${
+                      name.trim()
+                        ? 'bg-transparent'
+                        : 'bg-slate-100/65 dark:bg-white/[0.04]'
+                    }`}
                   />
                 </div>
               </div>
@@ -7674,7 +7678,7 @@ export function GroceryView({
 
             <div
               ref={formBodyRef}
-              className="flex-1 min-h-0 p-3 sm:p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y"
+              className="flex-1 min-h-0 px-3 pt-1.5 sm:px-4 sm:pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y"
             >
               {!editingId && promotingQuickId && (
                 <div className="rounded-xl border border-sky-200 dark:border-sky-500/35 bg-sky-50/90 dark:bg-sky-950/35 px-3 py-1.5 text-[11px] leading-snug text-sky-900 dark:text-sky-100">
@@ -7697,11 +7701,9 @@ export function GroceryView({
                         ? 'Categoria rilevata automaticamente'
                         : 'Categoria prodotto'
                     }
-                    className="relative min-h-[46px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/65 hover:border-slate-300 dark:hover:border-spesa-border-strong focus-within:border-sky-500/70 focus-within:bg-white dark:focus-within:bg-spesa-canvas flex items-center gap-2 min-w-0 transition-colors cursor-pointer"
+                    className="relative min-h-[44px] px-3 py-1.5 hover:bg-white/60 dark:hover:bg-white/[0.03] focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 flex items-center gap-2.5 min-w-0 transition-colors cursor-pointer"
                   >
-                    <span className="w-7 h-7 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center shrink-0">
-                      <Tag className="w-3.5 h-3.5" />
-                    </span>
+                    <Tag className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
                     <div className="relative flex-1 min-w-0 flex items-center">
                       <select
                         aria-label="Categoria prodotto"
@@ -7767,7 +7769,7 @@ export function GroceryView({
                     label: "IN'S",
                     ref: priceInsInputRef,
                     pillBg:
-                      'bg-amber-200 dark:bg-amber-400 text-amber-950 dark:text-stone-950 border-amber-400 dark:border-amber-300',
+                      'bg-amber-50/90 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200/90 dark:border-amber-500/35',
                     colHighlight: 'focus:border-amber-500',
                   },
                   {
@@ -7775,7 +7777,7 @@ export function GroceryView({
                     label: 'CONAD',
                     ref: priceConadInputRef,
                     pillBg:
-                      'bg-orange-200 dark:bg-orange-500 text-orange-950 dark:text-stone-950 border-orange-400 dark:border-orange-300',
+                      'bg-orange-50/90 dark:bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-200/90 dark:border-orange-500/35',
                     colHighlight: 'focus:border-orange-500',
                   },
                   {
@@ -7783,7 +7785,7 @@ export function GroceryView({
                     label: 'MD',
                     ref: priceMdInputRef,
                     pillBg:
-                      'bg-sky-200 dark:bg-sky-600 text-sky-950 dark:text-white border-sky-400 dark:border-sky-400/90',
+                      'bg-sky-50/90 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200/90 dark:border-sky-500/35',
                     colHighlight: 'focus:border-sky-500',
                   },
                 ];
@@ -7822,19 +7824,20 @@ export function GroceryView({
                       </div>
                     )}
 
-                    {/* Row 1: Categoria + Foto (card coordinate) */}
-                    <div className="space-y-1.5">
-                      <input
-                        ref={photoInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePhotoFileChange}
-                        className="hidden"
-                      />
-                      <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-2">
+                    {/* Dettagli prodotto (card unificata stile iOS) */}
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoFileChange}
+                      className="hidden"
+                    />
+                    <div className="rounded-2xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/80 dark:bg-spesa-canvas/70 divide-y divide-slate-200/80 dark:divide-spesa-border overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
+                      {/* Row 1: Categoria + Foto */}
+                      <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] divide-x divide-slate-200/80 dark:divide-spesa-border">
                         {categorySelectField}
                         {photoDataUrl ? (
-                          <div className="min-h-[46px] pl-2.5 pr-1.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/65 flex items-center justify-between gap-1 min-w-0">
+                          <div className="min-h-[44px] pl-3 pr-1.5 py-1.5 hover:bg-white/60 dark:hover:bg-white/[0.03] flex items-center justify-between gap-1 min-w-0 transition-colors">
                             <button
                               type="button"
                               disabled={photoLoading}
@@ -7842,9 +7845,7 @@ export function GroceryView({
                               aria-label="Cambia foto"
                               className="flex-1 min-w-0 flex items-center gap-2 text-left disabled:opacity-60 active:scale-[0.98] transition-transform"
                             >
-                              <span className="w-7 h-7 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center shrink-0">
-                                <Camera className="w-3.5 h-3.5" />
-                              </span>
+                              <Camera className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
                               <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
                                 {photoLoading ? (
                                   '...'
@@ -7875,12 +7876,10 @@ export function GroceryView({
                             disabled={photoLoading}
                             onClick={() => photoInputRef.current?.click()}
                             aria-label="Aggiungi foto"
-                            className="min-h-[46px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/65 hover:border-slate-300 dark:hover:border-spesa-border-strong hover:bg-slate-100/70 dark:hover:bg-spesa-card/70 flex items-center justify-between gap-2 min-w-0 disabled:opacity-60 active:scale-[0.985] transition-all"
+                            className="min-h-[44px] px-3 py-1.5 hover:bg-white/60 dark:hover:bg-white/[0.03] flex items-center justify-between gap-2 min-w-0 disabled:opacity-60 active:scale-[0.985] transition-colors"
                           >
                             <span className="flex items-center gap-2 min-w-0">
-                              <span className="w-7 h-7 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center shrink-0">
-                                <Camera className="w-3.5 h-3.5" />
-                              </span>
+                              <Camera className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
                               <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
                                 {photoLoading ? 'Caricamento...' : 'Foto'}
                               </span>
@@ -7889,249 +7888,243 @@ export function GroceryView({
                           </button>
                         )}
                       </div>
-                      {photoError && (
-                        <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
-                          {photoError}
-                        </p>
-                      )}
-                    </div>
 
-                    {/* Row 2: Note */}
-                    <label className="w-full flex items-start gap-2.5 min-h-[46px] px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/65 focus-within:border-sky-500/70 focus-within:bg-white dark:focus-within:bg-spesa-canvas transition-colors cursor-text">
-                      <span className="h-7 flex items-center gap-2.5 shrink-0">
-                        <span className="w-7 h-7 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center shrink-0">
-                          <FileText className="w-3.5 h-3.5" />
-                        </span>
-                        <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
-                          Note
-                        </span>
-                        <span
-                          className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
-                          aria-hidden="true"
-                        />
-                      </span>
-                      <textarea
-                        ref={notesInputRef}
-                        rows={1}
-                        maxLength={240}
-                        placeholder=""
-                        aria-label="Note"
-                        value={notes}
-                        onChange={(e) => {
-                          const nextVal = e.target.value;
-                          setNotes(nextVal);
-                          const el = e.currentTarget;
-                          el.style.height = '0px';
-                          el.style.height = `${Math.max(28, el.scrollHeight)}px`;
-                        }}
-                        className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium leading-[22px] sm:leading-[20px] py-[3px] sm:py-[4px] text-slate-900 dark:text-stone-100 resize-none overflow-hidden focus:outline-none"
-                      />
-                    </label>
-
-                    {!nonFood && !modalIsLiquid && modalIsProduce && (
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={isModalLooseWeighable}
-                        onClick={() => {
-                          triggerHaptic('selection');
-                          const nextLoose = !loose;
-                          setLoose(nextLoose);
-                          setLooseManuallyPicked(true);
-                          if (nextLoose) {
-                            setUnit('1 kg');
-                          }
-                        }}
-                        className="w-full flex items-center justify-between gap-2.5 min-h-[46px] px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/65 hover:bg-slate-100/80 dark:hover:bg-spesa-card/70 text-left transition-colors active:scale-[0.99]"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-7 h-7 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center shrink-0">
-                            <Scale className="w-3.5 h-3.5" />
+                      {/* Row 2: Note */}
+                      <label className="w-full flex items-start gap-2.5 min-h-[44px] px-3 py-2 focus-within:bg-white/85 dark:focus-within:bg-spesa-card/50 transition-colors cursor-text">
+                        <span className="h-7 flex items-center gap-2.5 shrink-0">
+                          <FileText className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+                          <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 shrink-0">
+                            Note
                           </span>
-                          <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
-                            Prodotto da pesare
-                          </span>
-                        </div>
-                        <span
-                          aria-hidden="true"
-                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors ${
-                            isModalLooseWeighable
-                              ? 'bg-emerald-600 dark:bg-emerald-400 border-emerald-600 dark:border-emerald-300 shadow-[0_1px_2px_rgba(16,185,129,0.1)]'
-                              : 'bg-neutral-300/90 dark:bg-neutral-700/90 border-neutral-300 dark:border-neutral-600 shadow-xs'
-                          }`}
-                        >
                           <span
-                            className={`h-4 w-4 rounded-full shadow-xs transition-transform ${
+                            className="h-4 w-px bg-slate-200 dark:bg-spesa-border shrink-0"
+                            aria-hidden="true"
+                          />
+                        </span>
+                        <textarea
+                          ref={notesInputRef}
+                          rows={1}
+                          maxLength={240}
+                          placeholder="Aggiungi una nota..."
+                          aria-label="Note"
+                          value={notes}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            setNotes(nextVal);
+                            const el = e.currentTarget;
+                            el.style.height = '0px';
+                            el.style.height = `${Math.max(28, el.scrollHeight)}px`;
+                          }}
+                          className="flex-1 min-w-0 bg-transparent text-base sm:text-xs font-medium leading-[22px] sm:leading-[20px] py-[3px] sm:py-[4px] text-slate-900 dark:text-stone-100 placeholder:text-slate-400/90 dark:placeholder:text-stone-500 resize-none overflow-hidden focus:outline-none"
+                        />
+                      </label>
+
+                      {!nonFood && !modalIsLiquid && modalIsProduce && (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isModalLooseWeighable}
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            const nextLoose = !loose;
+                            setLoose(nextLoose);
+                            setLooseManuallyPicked(true);
+                            if (nextLoose) {
+                              setUnit('1 kg');
+                            }
+                          }}
+                          className="w-full flex items-center justify-between gap-2.5 min-h-[44px] px-3 py-1.5 hover:bg-white/60 dark:hover:bg-white/[0.03] text-left transition-colors active:scale-[0.995]"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Scale className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+                            <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
+                              Prodotto da pesare
+                            </span>
+                          </div>
+                          <span
+                            aria-hidden="true"
+                            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors ${
                               isModalLooseWeighable
-                                ? 'translate-x-5 bg-white dark:bg-spesa-canvas'
-                                : 'translate-x-0.5 bg-white dark:bg-neutral-200'
+                                ? 'bg-emerald-600 dark:bg-emerald-400 border-emerald-600 dark:border-emerald-300 shadow-[0_1px_2px_rgba(16,185,129,0.1)]'
+                                : 'bg-neutral-300/90 dark:bg-neutral-700/90 border-neutral-300 dark:border-neutral-600 shadow-xs'
                             }`}
-                          />
-                        </span>
-                      </button>
-                    )}
-
-                    {/* Quantità (sempre visibile: peso se da pesare, pezzi altrimenti) */}
-                    <div className="w-full flex items-center justify-between gap-2.5 min-h-[46px] px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/85 dark:bg-spesa-canvas/65">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-7 h-7 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/80 dark:border-spesa-border text-slate-700 dark:text-stone-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center justify-center shrink-0">
-                          <ShoppingBasket className="w-3.5 h-3.5" />
-                        </span>
-                        <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
-                          Quantità
-                        </span>
-                      </div>
-
-                      {isModalLooseWeighable ? (
-                        (() => {
-                          const defaultLooseLabel = modalIsLiquid ? '1 L' : '1 kg';
-                          const effectiveKg = parsedLooseModalWeight ?? 1;
-                          const canStepDown = effectiveKg > 0.255;
-                          const displayValue =
-                            looseStepperDraft !== null
-                              ? looseStepperDraft
-                              : listLooseWeightInput.trim()
-                                ? listLooseWeightInput
-                                : listLoosePiecesInput.trim()
-                                  ? `${listLoosePiecesInput.trim()} pz`
-                                  : listLoosePriceInput.trim()
-                                    ? `${listLoosePriceInput.trim()} €`
-                                    : defaultLooseLabel;
-                          return (
-                            <div className="inline-flex items-center rounded-xl border border-emerald-500/40 dark:border-emerald-500/35 bg-emerald-50/85 dark:bg-emerald-950/45 shadow-[0_1px_2px_rgba(16,185,129,0.1)] p-0.5 shrink-0">
-                              <button
-                                type="button"
-                                disabled={!canStepDown}
-                                onClick={() => {
-                                  triggerHaptic('selection');
-                                  const nextKg =
-                                    effectiveKg > 1.005
-                                      ? Math.max(1, Math.round((effectiveKg - 0.5) * 100) / 100)
-                                      : effectiveKg > 0.505
-                                        ? 0.5
-                                        : 0.25;
-                                  setListLooseWeightInput(
-                                    formatWeightInputFromKg(nextKg, modalIsLiquid)
-                                  );
-                                  setListLoosePiecesInput('');
-                                  setListLoosePriceInput('');
-                                  setLooseStepperDraft(null);
-                                }}
-                                aria-label="Diminuisci quantità"
-                                className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 disabled:opacity-35 active:scale-95 transition-all"
-                              >
-                                <Minus className="w-3.5 h-3.5" />
-                              </button>
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                aria-label="Quantità in kg o grammi"
-                                value={displayValue}
-                                onFocus={(e) => {
-                                  const startVal =
-                                    listLooseWeightInput.trim() || defaultLooseLabel;
-                                  setLooseStepperDraft(startVal);
-                                  window.requestAnimationFrame(() => {
-                                    e.target.select();
-                                  });
-                                }}
-                                onChange={(e) => {
-                                  const nextVal = e.target.value;
-                                  setLooseStepperDraft(nextVal);
-                                  const parsed = parseSmartMeasureToBaseUnit(nextVal);
-                                  if (parsed !== null && parsed > 0) {
-                                    setListLooseWeightInput(
-                                      formatWeightInputFromKg(parsed, modalIsLiquid)
-                                    );
-                                    setListLoosePiecesInput('');
-                                    setListLoosePriceInput('');
-                                  }
-                                }}
-                                onBlur={() => {
-                                  const raw = (looseStepperDraft ?? '').trim();
-                                  setLooseStepperDraft(null);
-                                  if (!raw) return;
-                                  const parsed = parseSmartMeasureToBaseUnit(raw);
-                                  if (parsed !== null && parsed > 0) {
-                                    if (
-                                      !listLooseWeightInput.trim() &&
-                                      Math.abs(parsed - 1) < 0.0005
-                                    ) {
-                                      return;
-                                    }
-                                    setListLooseWeightInput(
-                                      formatWeightInputFromKg(parsed, modalIsLiquid)
-                                    );
-                                    setListLoosePiecesInput('');
-                                    setListLoosePriceInput('');
-                                  }
-                                }}
-                                className="w-[74px] h-8 sm:h-7 px-1 text-center text-base sm:text-xs font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-white focus:outline-none"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  triggerHaptic('selection');
-                                  const nextKg =
-                                    effectiveKg < 0.495
-                                      ? 0.5
-                                      : effectiveKg < 0.995
-                                        ? 1
-                                        : Math.min(20, Math.round((effectiveKg + 0.5) * 100) / 100);
-                                  setListLooseWeightInput(
-                                    formatWeightInputFromKg(nextKg, modalIsLiquid)
-                                  );
-                                  setListLoosePiecesInput('');
-                                  setListLoosePriceInput('');
-                                  setLooseStepperDraft(null);
-                                }}
-                                aria-label="Aumenta quantità"
-                                className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 active:scale-95 transition-all"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          );
-                        })()
-                      ) : (
-                        <div className="inline-flex items-center rounded-xl border border-emerald-500/40 dark:border-emerald-500/35 bg-emerald-50/85 dark:bg-emerald-950/45 shadow-[0_1px_2px_rgba(16,185,129,0.1)] p-0.5 shrink-0">
-                          <button
-                            type="button"
-                            disabled={parsedNormalModalQty <= 1}
-                            onClick={() => {
-                              triggerHaptic('selection');
-                              setListQtyInput(String(Math.max(1, parsedNormalModalQty - 1)));
-                            }}
-                            aria-label="Diminuisci quantità"
-                            className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 disabled:opacity-35 active:scale-95 transition-all"
                           >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            aria-label="Quantità pezzi"
-                            value={listQtyInput}
-                            onChange={(e) => setListQtyInput(e.target.value)}
-                            onBlur={() => {
-                              setListQtyInput(String(parsedNormalModalQty));
-                            }}
-                            className="w-11 h-8 sm:h-7 text-center text-base sm:text-xs font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-white focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('selection');
-                              setListQtyInput(String(Math.min(99, parsedNormalModalQty + 1)));
-                            }}
-                            aria-label="Aumenta quantità"
-                            className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-900 dark:hover:text-emerald-100 active:scale-95 transition-all"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                            <span
+                              className={`h-4 w-4 rounded-full shadow-xs transition-transform ${
+                                isModalLooseWeighable
+                                  ? 'translate-x-5 bg-white dark:bg-spesa-canvas'
+                                  : 'translate-x-0.5 bg-white dark:bg-neutral-200'
+                              }`}
+                            />
+                          </span>
+                        </button>
                       )}
+
+                      {/* Quantità */}
+                      <div className="w-full flex items-center justify-between gap-2.5 min-h-[44px] px-3 py-1.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ShoppingBasket className="w-4 h-4 text-slate-400 dark:text-stone-400 shrink-0" />
+                          <span className="text-xs font-semibold text-slate-900 dark:text-stone-100 truncate">
+                            Quantità
+                          </span>
+                        </div>
+
+                        {isModalLooseWeighable ? (
+                          (() => {
+                            const defaultLooseLabel = modalIsLiquid ? '1 L' : '1 kg';
+                            const effectiveKg = parsedLooseModalWeight ?? 1;
+                            const canStepDown = effectiveKg > 0.255;
+                            const displayValue =
+                              looseStepperDraft !== null
+                                ? looseStepperDraft
+                                : listLooseWeightInput.trim()
+                                  ? listLooseWeightInput
+                                  : listLoosePiecesInput.trim()
+                                    ? `${listLoosePiecesInput.trim()} pz`
+                                    : listLoosePriceInput.trim()
+                                      ? `${listLoosePriceInput.trim()} €`
+                                      : defaultLooseLabel;
+                            return (
+                              <div className="inline-flex items-center rounded-xl border border-slate-200/95 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-2xs p-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={!canStepDown}
+                                  onClick={() => {
+                                    triggerHaptic('selection');
+                                    const nextKg =
+                                      effectiveKg > 1.005
+                                        ? Math.max(1, Math.round((effectiveKg - 0.5) * 100) / 100)
+                                        : effectiveKg > 0.505
+                                          ? 0.5
+                                          : 0.25;
+                                    setListLooseWeightInput(
+                                      formatWeightInputFromKg(nextKg, modalIsLiquid)
+                                    );
+                                    setListLoosePiecesInput('');
+                                    setListLoosePriceInput('');
+                                    setLooseStepperDraft(null);
+                                  }}
+                                  aria-label="Diminuisci quantità"
+                                  className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white disabled:opacity-30 active:scale-95 transition-all"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  aria-label="Quantità in kg o grammi"
+                                  value={displayValue}
+                                  onFocus={(e) => {
+                                    const startVal =
+                                      listLooseWeightInput.trim() || defaultLooseLabel;
+                                    setLooseStepperDraft(startVal);
+                                    window.requestAnimationFrame(() => {
+                                      e.target.select();
+                                    });
+                                  }}
+                                  onChange={(e) => {
+                                    const nextVal = e.target.value;
+                                    setLooseStepperDraft(nextVal);
+                                    const parsed = parseSmartMeasureToBaseUnit(nextVal);
+                                    if (parsed !== null && parsed > 0) {
+                                      setListLooseWeightInput(
+                                        formatWeightInputFromKg(parsed, modalIsLiquid)
+                                      );
+                                      setListLoosePiecesInput('');
+                                      setListLoosePriceInput('');
+                                    }
+                                  }}
+                                  onBlur={() => {
+                                    const raw = (looseStepperDraft ?? '').trim();
+                                    setLooseStepperDraft(null);
+                                    if (!raw) return;
+                                    const parsed = parseSmartMeasureToBaseUnit(raw);
+                                    if (parsed !== null && parsed > 0) {
+                                      if (
+                                        !listLooseWeightInput.trim() &&
+                                        Math.abs(parsed - 1) < 0.0005
+                                      ) {
+                                        return;
+                                      }
+                                      setListLooseWeightInput(
+                                        formatWeightInputFromKg(parsed, modalIsLiquid)
+                                      );
+                                      setListLoosePiecesInput('');
+                                      setListLoosePriceInput('');
+                                    }
+                                  }}
+                                  className="w-[74px] h-8 sm:h-7 px-1 text-center text-base sm:text-xs font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-white focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    triggerHaptic('selection');
+                                    const nextKg =
+                                      effectiveKg < 0.495
+                                        ? 0.5
+                                        : effectiveKg < 0.995
+                                          ? 1
+                                          : Math.min(20, Math.round((effectiveKg + 0.5) * 100) / 100);
+                                    setListLooseWeightInput(
+                                      formatWeightInputFromKg(nextKg, modalIsLiquid)
+                                    );
+                                    setListLoosePiecesInput('');
+                                    setListLoosePriceInput('');
+                                    setLooseStepperDraft(null);
+                                  }}
+                                  aria-label="Aumenta quantità"
+                                  className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white active:scale-95 transition-all"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })()
+                        ) : (
+                          <div className="inline-flex items-center rounded-xl border border-slate-200/95 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-2xs p-0.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={parsedNormalModalQty <= 1}
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setListQtyInput(String(Math.max(1, parsedNormalModalQty - 1)));
+                              }}
+                              aria-label="Diminuisci quantità"
+                              className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white disabled:opacity-30 active:scale-95 transition-all"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-label="Quantità pezzi"
+                              value={listQtyInput}
+                              onChange={(e) => setListQtyInput(e.target.value)}
+                              onBlur={() => {
+                                setListQtyInput(String(parsedNormalModalQty));
+                              }}
+                              className="w-11 h-8 sm:h-7 text-center text-base sm:text-xs font-mono tabular-nums font-bold bg-transparent text-slate-900 dark:text-white focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setListQtyInput(String(Math.min(99, parsedNormalModalQty + 1)));
+                              }}
+                              aria-label="Aumenta quantità"
+                              className="w-8 h-8 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-stone-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white active:scale-95 transition-all"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
+                    {photoError && (
+                      <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium px-1">
+                        {photoError}
+                      </p>
+                    )}
 
                     {/* Unified Transposed Supermarket-Rows Price Matrix + Inline Add Store */}
                     {(() => {
@@ -8174,16 +8167,15 @@ export function GroceryView({
                         sortedCustomStoreRows.map((r) => r.place)
                       );
                       const hasBestModalRow = bestModalRowKeys.size > 0;
-                      const bestRowWrapClass =
-                        'bg-emerald-50/90 border-emerald-400/75 ring-1 ring-emerald-500/20 shadow-[0_4px_14px_-4px_rgba(16,185,129,0.22)] dark:bg-emerald-950/60 dark:border-emerald-400/45 dark:ring-1 dark:ring-emerald-400/20 dark:shadow-[0_6px_18px_-4px_rgba(16,185,129,0.22)]';
-                      const dimmedRowWrapClass =
-                        'border-transparent opacity-40 saturate-50 hover:opacity-80 hover:saturate-100 focus-within:opacity-100 focus-within:saturate-100';
+                      const bestRowWrapClass = 'border-transparent';
+                      const dimmedRowWrapClass = 'border-transparent';
                       const bestPillGlowClass =
-                        'shadow-[0_2px_8px_rgba(0,0,0,0.20)] ring-1 ring-black/10 dark:ring-white/35';
+                        'ring-1 ring-emerald-500/45 dark:ring-emerald-400/50 shadow-[0_2px_8px_rgba(16,185,129,0.14)]';
+                      const dimmedPillClass = 'opacity-50 saturate-50 transition-all';
                       const bestInputStateClass =
-                        'bg-white dark:bg-stone-950/70 border-emerald-400/75 dark:border-emerald-400/45 text-slate-950 dark:text-white font-bold shadow-2xs';
+                        'bg-white dark:bg-spesa-canvas/90 border-emerald-500/75 dark:border-emerald-400/70 ring-1 ring-emerald-500/15 dark:ring-emerald-400/15 text-emerald-700 dark:text-emerald-300 font-bold shadow-2xs transition-colors';
                       const defaultInputStateClass =
-                        'bg-white dark:bg-spesa-card border-slate-300 dark:border-spesa-border-strong text-slate-900 dark:text-stone-100';
+                        'bg-white dark:bg-spesa-card border-slate-300/90 dark:border-spesa-border-strong text-slate-800 dark:text-stone-100 font-medium shadow-2xs transition-colors focus:bg-white dark:focus:bg-spesa-canvas';
                       const bestSummarySuffix =
                         isSimpleSingleCol
                           ? headerUnit === 'pezzo'
@@ -8235,12 +8227,12 @@ export function GroceryView({
                             </div>
                           </div>
 
-                          <div className="p-2 space-y-1">
+                          <div className="p-2.5 space-y-1">
                             {isSimpleSingleCol ? (
                               <>
                                 {/* 2-column Header: Negozio | Prezzo */}
                                 {(visibleStoresMeta.length > 0 || sortedCustomStoreRows.length > 0) && (
-                                  <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-0.5">
+                                  <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center border border-transparent px-0 py-0.5">
                                     <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-stone-500">
                                       Negozio
                                     </span>
@@ -8257,7 +8249,7 @@ export function GroceryView({
                                   return (
                                     <div
                                       key={sid}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-all ${
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
                                         isBestRow
                                           ? bestRowWrapClass
                                           : isDimmedRow
@@ -8269,13 +8261,15 @@ export function GroceryView({
                                         className={`min-h-[36px] sm:min-h-[30px] ${
                                           nonFood ? 'pl-2.5 pr-1' : 'px-2.5'
                                         } py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${pillBg} ${
-                                          isBestRow ? bestPillGlowClass : ''
+                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
                                         }`}
                                       >
                                         <span className="text-[11px] font-bold truncate">{label}</span>
                                         <span className="flex items-center gap-0.5 shrink-0">
                                           {isBestRow && (
-                                            <Check className="w-3.5 h-3.5 shrink-0 text-current" strokeWidth={2.5} />
+                                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
+                                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                            </span>
                                           )}
                                           {nonFood && (
                                             <button
@@ -8335,7 +8329,7 @@ export function GroceryView({
                                   return (
                                     <div
                                       key={row.place}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-all ${
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
                                         isBestRow
                                           ? bestRowWrapClass
                                           : isDimmedRow
@@ -8345,7 +8339,7 @@ export function GroceryView({
                                     >
                                       <div
                                         className={`min-h-[36px] sm:min-h-[30px] pl-2.5 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${rowTone.pillClass} ${
-                                          isBestRow ? bestPillGlowClass : ''
+                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
                                         }`}
                                       >
                                         <span className="text-[11px] font-bold truncate" title={row.place}>
@@ -8353,7 +8347,9 @@ export function GroceryView({
                                         </span>
                                         <span className="flex items-center gap-0.5 shrink-0">
                                           {isBestRow && (
-                                            <Check className="w-3 h-3 shrink-0 text-current" strokeWidth={2.5} />
+                                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
+                                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                            </span>
                                           )}
                                           <button
                                             type="button"
@@ -8404,7 +8400,7 @@ export function GroceryView({
                             ) : isModalLooseWeighable ? (
                               <>
                                 {/* 2-column Header (Sfuso): Negozio | Al kg */}
-                                <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-0.5">
+                                <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center border border-transparent px-0 py-0.5">
                                   <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-stone-500">
                                     Negozio
                                   </span>
@@ -8419,7 +8415,7 @@ export function GroceryView({
                                   return (
                                     <div
                                       key={sid}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-all ${
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
                                         isBestRow
                                           ? bestRowWrapClass
                                           : isDimmedRow
@@ -8429,12 +8425,14 @@ export function GroceryView({
                                     >
                                       <div
                                         className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${pillBg} ${
-                                          isBestRow ? bestPillGlowClass : ''
+                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
                                         }`}
                                       >
                                         <span className="text-[11px] font-bold truncate">{label}</span>
                                         {isBestRow && (
-                                          <Check className="w-3.5 h-3.5 shrink-0 text-current" strokeWidth={2.5} />
+                                          <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
+                                            <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                          </span>
                                         )}
                                       </div>
                                       <input
@@ -8474,7 +8472,7 @@ export function GroceryView({
                                   return (
                                     <div
                                       key={row.place}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-1.5 py-1 rounded-xl border transition-all ${
+                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
                                         isBestRow
                                           ? bestRowWrapClass
                                           : isDimmedRow
@@ -8484,7 +8482,7 @@ export function GroceryView({
                                     >
                                       <div
                                         className={`min-h-[36px] sm:min-h-[30px] pl-2.5 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${rowTone.pillClass} ${
-                                          isBestRow ? bestPillGlowClass : ''
+                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
                                         }`}
                                       >
                                         <span className="text-[11px] font-bold truncate" title={row.place}>
@@ -8492,7 +8490,9 @@ export function GroceryView({
                                         </span>
                                         <span className="flex items-center gap-0.5 shrink-0">
                                           {isBestRow && (
-                                            <Check className="w-3 h-3 shrink-0 text-current" strokeWidth={2.5} />
+                                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
+                                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                            </span>
                                           )}
                                           <button
                                             type="button"
@@ -8535,7 +8535,7 @@ export function GroceryView({
                             ) : (
                               <>
                                 {/* 4-column Header: Negozio | Al kg/L | Pezzo | Peso/Vol. */}
-                                <div className="grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center px-1.5 py-0.5">
+                                <div className="grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center border border-transparent px-0 py-0.5">
                                   <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-stone-500">
                                     Negozio
                                   </span>
@@ -8560,7 +8560,7 @@ export function GroceryView({
                                   return (
                                     <div
                                       key={sid}
-                                      className={`grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center px-1.5 py-1 rounded-xl border transition-all ${
+                                      className={`grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
                                         isBestRow
                                           ? bestRowWrapClass
                                           : isDimmedRow
@@ -8570,14 +8570,16 @@ export function GroceryView({
                                     >
                                       <div
                                         className={`min-h-[36px] sm:min-h-[30px] px-2 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${pillBg} ${
-                                          isBestRow ? bestPillGlowClass : ''
+                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
                                         }`}
                                       >
                                         <span className="text-[11px] font-bold truncate">
                                           {label}
                                         </span>
                                         {isBestRow && (
-                                          <Check className="w-3 h-3 shrink-0 text-current" strokeWidth={2.5} />
+                                          <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
+                                            <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                          </span>
                                         )}
                                       </div>
 
@@ -8650,7 +8652,7 @@ export function GroceryView({
                                   return (
                                     <div
                                       key={row.place}
-                                      className={`grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center px-1.5 py-1 rounded-xl border transition-all ${
+                                      className={`grid grid-cols-[84px_repeat(3,minmax(0,1fr))] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
                                         isBestRow
                                           ? bestRowWrapClass
                                           : isDimmedRow
@@ -8660,7 +8662,7 @@ export function GroceryView({
                                     >
                                       <div
                                         className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-0.5 py-1 rounded-lg border flex items-center justify-between gap-0.5 min-w-0 ${rowTone.pillClass} ${
-                                          isBestRow ? bestPillGlowClass : ''
+                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
                                         }`}
                                       >
                                         <span
@@ -8671,7 +8673,9 @@ export function GroceryView({
                                         </span>
                                         <span className="flex items-center shrink-0">
                                           {isBestRow && (
-                                            <Check className="w-3 h-3 shrink-0 text-current" strokeWidth={2.5} />
+                                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
+                                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                            </span>
                                           )}
                                           <button
                                             type="button"
@@ -8742,30 +8746,30 @@ export function GroceryView({
                               </>
                             )}
 
-                            {/* Inline Add Store */}
-                            {!addingStoreOpen ? (
-                              <div className="pt-1.5 mt-1 border-t border-slate-200/70 dark:border-white/[0.06]">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    triggerHaptic('selection');
-                                    setAddingStoreOpen(true);
-                                    window.requestAnimationFrame(() => {
-                                      const input = newStoreInputRef.current;
-                                      if (input) {
-                                        input.focus({ preventScroll: true });
-                                        scheduleKeyboardScrollIntoView(input);
-                                      }
-                                    });
-                                  }}
-                                  className="group w-full min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-xl border border-dashed border-slate-300/90 dark:border-spesa-border-strong/80 bg-white/50 dark:bg-white/[0.03] hover:bg-white dark:hover:bg-white/[0.06] hover:border-slate-400 dark:hover:border-stone-400/70 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-950 dark:hover:text-white transition-all duration-150 active:scale-[0.985]"
-                                >
-                                  <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 transition-transform duration-150 group-hover:scale-110" />
-                                  <span>Aggiungi negozio</span>
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="mt-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border-strong bg-white/95 dark:bg-spesa-card/90 p-2.5 space-y-2.5 shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+                          </div>
+
+                          {/* Inline Add Store */}
+                          {!addingStoreOpen ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('selection');
+                                setAddingStoreOpen(true);
+                                window.requestAnimationFrame(() => {
+                                  const input = newStoreInputRef.current;
+                                  if (input) {
+                                    input.focus({ preventScroll: true });
+                                    scheduleKeyboardScrollIntoView(input);
+                                  }
+                                });
+                              }}
+                              className="group w-full min-h-[42px] sm:min-h-[38px] px-3 py-2 border-t border-slate-200/80 dark:border-spesa-border bg-white/55 dark:bg-spesa-card/40 hover:bg-white/90 dark:hover:bg-spesa-card/80 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white transition-colors active:scale-[0.99]"
+                            >
+                              <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 transition-transform duration-150 group-hover:scale-110" />
+                              <span>Aggiungi negozio</span>
+                            </button>
+                          ) : (
+                            <div className="border-t border-slate-200/80 dark:border-spesa-border bg-white/90 dark:bg-spesa-card/80 p-2.5 space-y-2.5">
                                 <div className="flex items-center justify-between gap-2 px-0.5">
                                   <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-stone-400">
                                     Scegli negozio
@@ -8879,7 +8883,6 @@ export function GroceryView({
                                 </div>
                               </div>
                             )}
-                          </div>
                         </div>
                       );
                     })()}
@@ -8898,7 +8901,7 @@ export function GroceryView({
                       if (target) setPendingDelete(target);
                     }}
                     aria-label="Elimina prodotto"
-                    className="min-h-[44px] sm:min-h-[40px] px-4 py-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200/85 dark:border-rose-500/25 bg-rose-50/60 hover:bg-rose-50 dark:bg-rose-500/[0.07] dark:hover:bg-rose-500/15 text-xs font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0 disabled:opacity-50 active:scale-[0.98] transition-all"
+                    className="min-h-[44px] sm:min-h-[40px] px-4 py-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 dark:border-spesa-border bg-slate-50/70 hover:bg-rose-50/80 hover:border-rose-200/80 dark:bg-white/[0.04] dark:hover:bg-rose-500/10 dark:hover:border-rose-500/30 text-xs font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0 disabled:opacity-50 active:scale-[0.98] transition-all"
                   >
                     <Trash2 className="w-4 h-4 shrink-0" />
                     <span>Elimina</span>

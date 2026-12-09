@@ -15,7 +15,7 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
   {
     // 0: Indigo (Action)
     pillClass:
-      'bg-indigo-200 dark:bg-indigo-600 text-indigo-950 dark:text-white border-indigo-400 dark:border-indigo-400/90',
+      'bg-indigo-50/90 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-200/90 dark:border-indigo-500/35',
     badgeClass:
       'bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-200 border-indigo-200 dark:border-indigo-500/35',
     cornerHighlightedClass:
@@ -26,7 +26,7 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
   {
     // 1: Fuchsia (IKEA)
     pillClass:
-      'bg-fuchsia-200 dark:bg-fuchsia-600 text-fuchsia-950 dark:text-white border-fuchsia-400 dark:border-fuchsia-400/90',
+      'bg-fuchsia-50/90 dark:bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-200/90 dark:border-fuchsia-500/35',
     badgeClass:
       'bg-fuchsia-50 dark:bg-fuchsia-500/20 text-fuchsia-700 dark:text-fuchsia-200 border-fuchsia-200 dark:border-fuchsia-500/35',
     cornerHighlightedClass:
@@ -37,7 +37,7 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
   {
     // 2: Red (Mela Rossa)
     pillClass:
-      'bg-red-200 dark:bg-red-600 text-red-950 dark:text-white border-red-400 dark:border-red-400/90',
+      'bg-red-50/90 dark:bg-red-500/15 text-red-700 dark:text-red-300 border-red-200/90 dark:border-red-500/35',
     badgeClass:
       'bg-red-50 dark:bg-red-500/20 text-red-700 dark:text-red-200 border-red-200 dark:border-red-500/35',
     cornerHighlightedClass:
@@ -48,7 +48,7 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
   {
     // 3: Teal (others)
     pillClass:
-      'bg-teal-200 dark:bg-teal-600 text-teal-950 dark:text-white border-teal-400 dark:border-teal-400/90',
+      'bg-teal-50/90 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-200/90 dark:border-teal-500/35',
     badgeClass:
       'bg-teal-50 dark:bg-teal-500/20 text-teal-700 dark:text-teal-200 border-teal-200 dark:border-teal-500/35',
     cornerHighlightedClass:
@@ -59,7 +59,7 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
   {
     // 4: Violet
     pillClass:
-      'bg-violet-200 dark:bg-violet-600 text-violet-950 dark:text-white border-violet-400 dark:border-violet-400/90',
+      'bg-violet-50/90 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-200/90 dark:border-violet-500/35',
     badgeClass:
       'bg-violet-50 dark:bg-violet-500/20 text-violet-700 dark:text-violet-200 border-violet-200 dark:border-violet-500/35',
     cornerHighlightedClass:
@@ -70,7 +70,7 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
   {
     // 5: Cyan
     pillClass:
-      'bg-cyan-200 dark:bg-cyan-500 text-cyan-950 dark:text-stone-950 border-cyan-400 dark:border-cyan-300',
+      'bg-cyan-50/90 dark:bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-200/90 dark:border-cyan-500/35',
     badgeClass:
       'bg-cyan-50 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-200 border-cyan-200 dark:border-cyan-500/35',
     cornerHighlightedClass:
@@ -81,7 +81,7 @@ const CUSTOM_STORE_TONES: CustomStoreTone[] = [
   {
     // 6: Pink
     pillClass:
-      'bg-pink-200 dark:bg-pink-600 text-pink-950 dark:text-white border-pink-400 dark:border-pink-400/90',
+      'bg-pink-50/90 dark:bg-pink-500/15 text-pink-700 dark:text-pink-300 border-pink-200/90 dark:border-pink-500/35',
     badgeClass:
       'bg-pink-50 dark:bg-pink-500/20 text-pink-700 dark:text-pink-200 border-pink-200 dark:border-pink-500/35',
     cornerHighlightedClass:
