@@ -1123,7 +1123,6 @@ export function GroceryView({
   const [formDragOffsetY, setFormDragOffsetY] = useState(0);
   const [formIsDragging, setFormIsDragging] = useState(false);
   const [formPlayEnterAnim, setFormPlayEnterAnim] = useState(false);
-  const [formKbOpen, setFormKbOpen] = useState(false);
   const formBackdropRef = useRef<HTMLDivElement | null>(null);
   const formSheetRef = useRef<HTMLFormElement | null>(null);
   const formBodyRef = useRef<HTMLDivElement | null>(null);
@@ -1804,7 +1803,6 @@ export function GroceryView({
     }
     setShowForm(false);
     setFormPlayEnterAnim(false);
-    setFormKbOpen(false);
     setFormDragOffsetY(0);
     setFormIsDragging(false);
     formTouchStartYRef.current = null;
@@ -1823,20 +1821,8 @@ export function GroceryView({
     return attachOverlayVisualViewportSync(backdropEl, sheetEl, {
       mobileBreakpoint: 'sm',
       expandWhenKeyboardOpen: true,
-      onKeyboardStateChange: setFormKbOpen,
     });
   }, [showForm, readOnly]);
-
-  useEffect(() => {
-    if (!showForm || !formKbOpen || typeof document === 'undefined') return;
-    const active = document.activeElement as HTMLElement | null;
-    if (active && formSheetRef.current?.contains(active)) {
-      const timerId = window.setTimeout(() => {
-        scheduleKeyboardScrollIntoView(active);
-      }, 60);
-      return () => window.clearTimeout(timerId);
-    }
-  }, [showForm, formKbOpen]);
 
   // Deactivate underlying page & bottom searchbar and lock background scrolling while product modal is open
   useEffect(() => {
@@ -7611,11 +7597,7 @@ export function GroceryView({
               onTouchCancel={handleFormSwipeEnd}
               className="relative touch-none select-none shrink-0 border-b border-slate-200/80 dark:border-spesa-border bg-gradient-to-b from-slate-50/90 to-white dark:from-spesa-canvas/60 dark:to-spesa-card"
             >
-              <div
-                className={`w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto sm:hidden pointer-events-none ${
-                  formKbOpen ? 'mt-1.5' : 'mt-2.5'
-                }`}
-              />
+              <div className="w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto sm:hidden pointer-events-none mt-2 sm:mt-0" />
               <button
                 type="button"
                 onClick={closeForm}
@@ -7628,22 +7610,12 @@ export function GroceryView({
                 <X className="w-5 h-5 sm:w-4 sm:h-4" />
               </button>
 
-              <div
-                className={
-                  formKbOpen
-                    ? 'pl-3.5 pr-14 pt-1 pb-2 sm:px-5 sm:pt-4 sm:pb-4 flex flex-row sm:flex-col items-center gap-2 sm:gap-2.5'
-                    : 'px-5 pt-2.5 pb-3.5 sm:pt-4 sm:pb-4 flex flex-col items-center gap-2.5'
-                }
-              >
+              <div className="px-5 pt-2 pb-3 sm:pt-4 sm:pb-4 flex flex-col items-center gap-2 sm:gap-2.5">
                 <div
                   onTouchStart={(e) => e.stopPropagation()}
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
-                  className={
-                    formKbOpen
-                      ? 'relative w-10 h-10 sm:w-[76px] sm:h-[76px] rounded-xl sm:rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center overflow-hidden shrink-0'
-                      : 'relative w-[72px] h-[72px] sm:w-[76px] sm:h-[76px] rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center overflow-hidden shrink-0'
-                  }
+                  className="relative w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center overflow-hidden shrink-0"
                 >
                   {photoDataUrl ? (
                     <button
@@ -7666,11 +7638,7 @@ export function GroceryView({
                         draggable={false}
                         className="w-full h-full object-cover"
                       />
-                      <span
-                        className={`absolute bottom-1 right-1 w-5 h-5 rounded-md bg-stone-950/70 text-white flex items-center justify-center shadow-xs ${
-                          formKbOpen ? 'max-sm:hidden' : ''
-                        }`}
-                      >
+                      <span className="absolute bottom-1 right-1 w-5 h-5 rounded-md bg-stone-950/70 text-white flex items-center justify-center shadow-xs">
                         <ZoomIn className="w-3 h-3" />
                       </span>
                     </button>
@@ -7679,11 +7647,7 @@ export function GroceryView({
                       name={name || 'Prodotto'}
                       category={modalEffectiveCategory}
                       notes={notes}
-                      className={
-                        formKbOpen
-                          ? 'w-8 h-8 sm:w-[60px] sm:h-[60px]'
-                          : 'w-14 h-14 sm:w-[60px] sm:h-[60px]'
-                      }
+                      className="w-12 h-12 sm:w-[60px] sm:h-[60px]"
                     />
                   )}
                 </div>
@@ -7692,11 +7656,7 @@ export function GroceryView({
                   onTouchStart={(e) => e.stopPropagation()}
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
-                  className={
-                    formKbOpen
-                      ? 'flex-1 min-w-0 sm:w-full sm:max-w-md select-text touch-auto'
-                      : 'w-full max-w-md select-text touch-auto'
-                  }
+                  className="w-full max-w-md select-text touch-auto"
                 >
                   <input
                     type="text"
@@ -7706,11 +7666,7 @@ export function GroceryView({
                     aria-label="Nome prodotto"
                     value={name}
                     onChange={(e) => handleNameChange(e.target.value)}
-                    className={`w-full min-h-[40px] sm:min-h-[38px] px-3 py-1 font-bold tracking-tight text-slate-900 dark:text-stone-50 bg-slate-100/65 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.07] focus:bg-white dark:focus:bg-spesa-canvas border border-transparent focus:border-emerald-500/65 dark:focus:border-emerald-400/65 focus:ring-4 focus:ring-emerald-500/10 rounded-xl focus:outline-none placeholder:font-semibold placeholder:text-slate-400 dark:placeholder:text-stone-500 transition-all cursor-text ${
-                      formKbOpen
-                        ? 'text-left sm:text-center text-base sm:text-xl'
-                        : 'text-center text-lg sm:text-xl'
-                    }`}
+                    className="w-full min-h-[40px] sm:min-h-[38px] px-3 py-1 font-bold tracking-tight text-slate-900 dark:text-stone-50 bg-slate-100/65 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.07] focus:bg-white dark:focus:bg-spesa-canvas border border-transparent focus:border-emerald-500/65 dark:focus:border-emerald-400/65 focus:ring-4 focus:ring-emerald-500/10 rounded-xl focus:outline-none placeholder:font-semibold placeholder:text-slate-400 dark:placeholder:text-stone-500 transition-all cursor-text text-center text-lg sm:text-xl"
                   />
                 </div>
               </div>
@@ -7718,11 +7674,7 @@ export function GroceryView({
 
             <div
               ref={formBodyRef}
-              className={`flex-1 min-h-0 p-3 sm:p-4 ${
-                formKbOpen
-                  ? 'pb-24 sm:pb-5'
-                  : 'pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-5'
-              } overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y`}
+              className="flex-1 min-h-0 p-3 sm:p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y"
             >
               {!editingId && promotingQuickId && (
                 <div className="rounded-xl border border-sky-200 dark:border-sky-500/35 bg-sky-50/90 dark:bg-sky-950/35 px-3 py-1.5 text-[11px] leading-snug text-sky-900 dark:text-sky-100">

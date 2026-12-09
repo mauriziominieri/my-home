@@ -485,6 +485,12 @@ function installContainerFocusScrollGuard(el: HTMLElement): void {
         item.container.scrollTop = item.top;
       }
     }
+    if (
+      isLockedMobileShellActive() &&
+      (window.scrollY !== 0 || (window.visualViewport?.offsetTop ?? 0) !== 0)
+    ) {
+      resetLockedMobileViewportScroll();
+    }
     enforcing = false;
   };
 

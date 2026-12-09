@@ -10148,8 +10148,8 @@ export default function App() {
             onClick={() => setMobileMenuOpen(false)}
           />
           <div className="relative w-72 max-w-[82vw] h-full flex flex-col border-r rounded-r-3xl shadow-2xl backdrop-blur-xl z-[96] bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-stone-200/80 dark:border-white/[0.08]">
-            <div className="min-h-[calc(3.625rem+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+0.375rem)] pb-1.5 px-4 flex items-center justify-between border-b border-stone-200/70 dark:border-white/[0.08]">
-              <div className="inline-flex items-center gap-2">
+            <div className="min-h-[calc(4.125rem+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2 px-4 flex items-center justify-between border-b border-stone-200/70 dark:border-white/[0.08]">
+              <div className="inline-flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 bg-brand-500/15 text-brand-600 dark:text-brand-400">
                   <Home className="w-3.5 h-3.5" strokeWidth={2.2} />
                 </span>
@@ -10161,7 +10161,7 @@ export default function App() {
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Chiudi menu"
-                className="w-9 h-9 inline-flex items-center justify-center rounded-xl border transition-colors active:scale-95 bg-stone-100/85 dark:bg-white/[0.06] border-stone-200/75 dark:border-white/[0.08] text-slate-600 dark:text-stone-300"
+                className="w-10 h-10 -mr-1.5 inline-flex items-center justify-center rounded-full transition-colors active:scale-95 hover:bg-stone-900/[0.06] dark:hover:bg-white/[0.08] text-slate-600 dark:text-stone-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -10355,43 +10355,43 @@ export default function App() {
             : ''
         }`}
       >
-        <header className="shrink-0 min-h-[calc(3.75rem+env(safe-area-inset-top))] md:min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+0.45rem)] pb-1.5 md:pt-[env(safe-area-inset-top)] md:pb-0 border-b px-3.5 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-md transition-colors bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_95%,transparent)] border-stone-200/75 dark:border-white/[0.08]">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="shrink-0 min-h-[calc(4.25rem+env(safe-area-inset-top))] md:min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+0.95rem)] pb-2 md:pt-[env(safe-area-inset-top)] md:pb-0 border-b px-3.5 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-xl transition-colors bg-[color-mix(in_srgb,var(--surface-canvas)_86%,white_14%)] dark:bg-[color-mix(in_srgb,var(--surface-canvas)_86%,transparent)] border-stone-900/[0.07] dark:border-white/[0.07]">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Apri menu"
-              className="md:hidden min-w-[44px] min-h-[44px] -ml-1 inline-flex items-center justify-center rounded-xl active:scale-95 transition-transform"
+              className="md:hidden relative w-11 h-11 -ml-2 inline-flex items-center justify-center rounded-full text-slate-800 dark:text-stone-100 hover:bg-stone-900/[0.06] dark:hover:bg-white/[0.08] active:scale-95 transition-all shrink-0"
             >
-              <span className="relative w-10 h-10 rounded-xl border inline-flex items-center justify-center transition-colors bg-stone-100/85 dark:bg-white/[0.06] border-stone-200/80 dark:border-white/[0.1] text-slate-800 dark:text-stone-100">
-                <svg className="w-[18px] h-[18px]" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                  <path d="M3.5 6H16.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-                  <path d="M3.5 10H12.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-                  <path d="M3.5 14H15" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-                </svg>
-                {(dueRemindersToday.length > 0 || hasWhatsappBotAlert) && (
-                  <span
-                    className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-[var(--surface-canvas)] ${
-                      hasWhatsappBotAlert ? 'bg-rose-500' : 'bg-amber-500'
-                    }`}
-                  />
-                )}
-              </span>
+              <svg className="w-[21px] h-[21px]" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M3.5 6H16.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                <path d="M3.5 10H13" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                <path d="M3.5 14H15" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+              </svg>
+              {(dueRemindersToday.length > 0 || hasWhatsappBotAlert) && (
+                <span
+                  className={`absolute top-2.5 right-2.5 w-2 h-2 rounded-full ring-2 ring-[var(--surface-canvas)] ${
+                    hasWhatsappBotAlert ? 'bg-rose-500' : 'bg-amber-500'
+                  }`}
+                />
+              )}
             </button>
 
-            <div className="hidden md:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 truncate">
-              <span>mauriziominieri.github.io</span>
-              <span>/</span>
-              <span>my-home</span>
-              <span>/</span>
-              <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+            <span className="md:hidden text-[17px] font-bold tracking-tight text-slate-900 dark:text-stone-50 truncate">
+              {activeNav === 'home' ? 'my-home' : currentNavLabel}
+            </span>
+
+            <div className="hidden md:flex items-center gap-2 text-xs min-w-0">
+              <span className="font-medium text-slate-400 dark:text-stone-400 shrink-0">my-home</span>
+              <span className="text-slate-300 dark:text-stone-600 shrink-0">/</span>
+              <span className="font-semibold text-slate-900 dark:text-stone-100 truncate">
                 {currentNavLabel}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="hidden md:block text-xs font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <div className="hidden md:block text-xs font-mono tabular-nums text-slate-500 dark:text-stone-400 whitespace-nowrap">
               POD <span className="text-brand-600 dark:text-brand-400">{effectiveHomeConfig.podCode}</span> · 6 kW
             </div>
 
@@ -10401,7 +10401,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSignIn}
-                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl sm:rounded-lg shadow-xs transition-colors whitespace-nowrap"
+                className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 dark:bg-stone-100 dark:hover:bg-white border border-slate-200 dark:border-transparent rounded-full sm:rounded-lg shadow-xs transition-colors whitespace-nowrap"
               >
                 <svg
                   className="w-3.5 h-3.5 shrink-0"
@@ -10435,17 +10435,13 @@ export default function App() {
               onClick={() => navigateToSection('home')}
               aria-label="Pagina Base"
               title="Pagina Base"
-              className="md:hidden min-w-[44px] min-h-[44px] -mr-1 inline-flex items-center justify-center rounded-xl active:scale-95 transition-transform"
+              className={`md:hidden w-11 h-11 -mr-2 inline-flex items-center justify-center rounded-full active:scale-95 transition-all shrink-0 ${
+                activeNav === 'home'
+                  ? 'bg-brand-500/12 dark:bg-brand-400/15 text-brand-600 dark:text-brand-400'
+                  : 'text-slate-700 dark:text-stone-200 hover:bg-stone-900/[0.06] dark:hover:bg-white/[0.08]'
+              }`}
             >
-              <span
-                className={`w-10 h-10 rounded-xl border inline-flex items-center justify-center transition-colors ${
-                  activeNav === 'home'
-                    ? 'bg-brand-600 text-white border-brand-600 dark:bg-brand-400 dark:text-slate-950 dark:border-brand-400'
-                    : 'bg-brand-500/12 dark:bg-brand-500/15 border-brand-500/25 dark:border-brand-400/25 text-brand-700 dark:text-brand-300'
-                }`}
-              >
-                <Home className="w-[18px] h-[18px]" strokeWidth={2.15} />
-              </span>
+              <Home className="w-[20px] h-[20px]" strokeWidth={activeNav === 'home' ? 2.25 : 1.95} />
             </button>
           </div>
         </header>
@@ -10456,7 +10452,7 @@ export default function App() {
           flushState.lastResult ||
           showQuotaBanner ||
           (hasWhatsappBotAlert && activeNav !== 'promemoria')) && (
-          <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top))] md:top-[calc(3.5rem+env(safe-area-inset-top))] z-30 shrink-0 shadow-xs">
+          <div className="sticky top-[calc(4.25rem+env(safe-area-inset-top))] md:top-[calc(3.5rem+env(safe-area-inset-top))] z-30 shrink-0 shadow-xs">
             {hasWhatsappBotAlert && activeNav !== 'promemoria' && (
               <div className="px-4 sm:px-6 py-1.5 sm:py-2 bg-rose-100/95 border-b border-rose-300 dark:border-rose-500/45 text-xs text-rose-950 dark:bg-rose-950/95 backdrop-blur-md dark:text-rose-100 flex items-center justify-between gap-2 sm:gap-3 flex-nowrap transition-colors">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
