@@ -315,7 +315,7 @@ export function scrollElementIntoVisualViewport(
       ? window.innerHeight - effectiveKbHeight
       : Number.POSITIVE_INFINITY;
   const vvBottom = Math.min(vvTop + vvHeight, predictedBottom);
-  const bottomAccessoryGuard = kbActuallyOpen || shouldPredictKb ? 68 : 16;
+  const bottomAccessoryGuard = kbActuallyOpen ? 54 : shouldPredictKb ? 68 : 16;
   const behavior: ScrollBehavior = options?.behavior ?? 'auto';
 
   const ancestors = findScrollableAncestors(el);
@@ -338,7 +338,7 @@ export function scrollElementIntoVisualViewport(
 
     if (isRoot) {
       const stickyTop = getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop);
-      bandTop = Math.max(vvTop + 12, stickyTop > 0 ? stickyTop + 10 : vvTop + 12);
+      bandTop = Math.max(vvTop + 10, stickyTop > 0 ? stickyTop + 8 : vvTop + 10);
       const guardedBottom = vvBottom - bottomAccessoryGuard;
       bandBottom = guardedBottom - bandTop >= 44 ? guardedBottom : vvBottom - 16;
     } else {
@@ -348,37 +348,46 @@ export function scrollElementIntoVisualViewport(
           ? getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop)
           : 0;
       bandTop = Math.max(
-        cRect.top + 8,
-        vvTop + 10,
-        stickyTop > 0 ? stickyTop + 8 : cRect.top + 8
+        cRect.top + (kbActuallyOpen ? 2 : 6),
+        vvTop + 6,
+        stickyTop > 0 ? stickyTop + 6 : cRect.top + (kbActuallyOpen ? 2 : 6)
       );
-      const guardedBottom = Math.min(cRect.bottom - 10, vvBottom - bottomAccessoryGuard);
+      const guardedBottom = Math.min(
+        cRect.bottom - (kbActuallyOpen ? 2 : 8),
+        vvBottom - bottomAccessoryGuard
+      );
       bandBottom =
         guardedBottom - bandTop >= 44
           ? guardedBottom
-          : Math.min(cRect.bottom - 8, vvBottom - 16);
+          : Math.min(cRect.bottom - 4, vvBottom - 16);
     }
 
     const bandHeight = bandBottom - bandTop;
     if (bandHeight < 36) continue;
 
-    const comfortTop = bandTop + 8;
-    const comfortBottom = bandBottom - 12;
+    const comfortTop = kbActuallyOpen ? bandTop : bandTop + 6;
+    const comfortBottom = kbActuallyOpen ? bandBottom : bandBottom - 10;
 
     if (elRect.top >= comfortTop && elRect.bottom <= comfortBottom) {
       continue;
     }
 
     let delta = 0;
-    if (elRect.height > bandHeight * 0.65) {
-      // Very tall control (e.g. multi-line textarea): bring top edge into view cleanly
+    if (kbActuallyOpen || elRect.height > bandHeight * 0.65) {
+      // When keyboard is already open (e.g. tapping another textfield) or control is tall,
+      // nudge minimally just enough to clear the header/keyboard+bar without jumping the sheet.
+      const padTop = kbActuallyOpen ? 6 : 0;
+      const padBottom = kbActuallyOpen ? 10 : 0;
       if (elRect.top < comfortTop) {
-        delta = elRect.top - comfortTop;
+        delta = elRect.top - (comfortTop + padTop);
       } else if (elRect.bottom > comfortBottom) {
-        delta = Math.min(elRect.top - comfortTop, elRect.bottom - comfortBottom);
+        delta = Math.min(
+          elRect.top - (comfortTop + padTop),
+          elRect.bottom - (comfortBottom - padBottom)
+        );
       }
     } else {
-      // Normal input row: place comfortably in upper-middle clear of keyboard & iOS accessory bar
+      // First focus before keyboard opens: place comfortably in upper-middle clear of keyboard & iOS bar
       const targetCenter = bandTop + bandHeight * 0.36;
       const elCenter = elRect.top + elRect.height / 2;
       delta = elCenter - targetCenter;
@@ -590,14 +599,48 @@ export function attachOverlayVisualViewportSync(
   } = options;
 
   let rafId: number | null = null;
+  let kbFalseTimerId: number | null = null;
   let wasKbOpen = false;
   let reportedKbOpen: boolean | null = null;
 
-  const notifyKbState = (kbOpen: boolean) => {
-    if (reportedKbOpen !== kbOpen) {
-      reportedKbOpen = kbOpen;
-      onKeyboardStateChange?.(kbOpen);
+  const clearKbFalseTimer = () => {
+    if (kbFalseTimerId !== null) {
+      window.clearTimeout(kbFalseTimerId);
+      kbFalseTimerId = null;
     }
+  };
+
+  const notifyKbState = (kbOpen: boolean, immediate = false) => {
+    if (kbOpen) {
+      clearKbFalseTimer();
+      if (reportedKbOpen !== true) {
+        reportedKbOpen = true;
+        onKeyboardStateChange?.(true);
+      }
+      return;
+    }
+    if (immediate) {
+      clearKbFalseTimer();
+      if (reportedKbOpen !== false) {
+        reportedKbOpen = false;
+        onKeyboardStateChange?.(false);
+      }
+      return;
+    }
+    if (reportedKbOpen === false || kbFalseTimerId !== null) return;
+    if (reportedKbOpen === null) {
+      reportedKbOpen = false;
+      onKeyboardStateChange?.(false);
+      return;
+    }
+    // Debounce true -> false briefly so swapping between inputs never flickers the sheet header
+    kbFalseTimerId = window.setTimeout(() => {
+      kbFalseTimerId = null;
+      if (reportedKbOpen !== false) {
+        reportedKbOpen = false;
+        onKeyboardStateChange?.(false);
+      }
+    }, 120);
   };
 
   const shouldApplyMobileLayout = () => {
@@ -632,11 +675,15 @@ export function attachOverlayVisualViewportSync(
     notifyKbState(kbOpen);
 
     // Keep underlying locked mobile page anchored so iOS Safari cannot shift #root upward
-    if (isLockedMobileShellActive() && (window.scrollY !== 0 || vv.offsetTop !== 0)) {
+    const lockedMobile = isLockedMobileShellActive();
+    if (lockedMobile && (window.scrollY !== 0 || vv.offsetTop !== 0)) {
       resetLockedMobileViewportScroll();
     }
 
-    const vvTop = Math.max(0, Math.round(vv.offsetTop));
+    const vvTop =
+      lockedMobile && (vv.scale ?? 1) <= 1.01 && window.scrollY <= 1
+        ? 0
+        : Math.max(0, Math.round(vv.offsetTop));
     const vvHeight = Math.max(220, Math.round(vv.height));
 
     backdropEl.style.top = `${vvTop}px`;
@@ -679,6 +726,7 @@ export function attachOverlayVisualViewportSync(
   window.addEventListener('resize', scheduleSync);
 
   return () => {
+    clearKbFalseTimer();
     if (rafId !== null) {
       window.cancelAnimationFrame(rafId);
     }
@@ -689,7 +737,7 @@ export function attachOverlayVisualViewportSync(
     backdropEl.style.height = '';
     backdropEl.style.bottom = '';
     sheetEl.style.maxHeight = '';
-    notifyKbState(false);
+    notifyKbState(false, true);
     const active = document.activeElement as HTMLElement | null;
     if (active && sheetEl.contains(active) && typeof active.blur === 'function') {
       active.blur();

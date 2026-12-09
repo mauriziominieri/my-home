@@ -7504,6 +7504,44 @@ export function GroceryView({
         })();
         const parsedLooseModalWeight = parseSmartMeasureToBaseUnit(listLooseWeightInput);
 
+        let submitLabel = 'Salva prodotto';
+        let mobileSubmitLabel = 'Salva';
+        let isNoChangesMode = false;
+
+        if (editingId) {
+          const { catalogSignature, isLooseTarget: modalLooseTarget } = buildFormCatalogState();
+          const currentListState = computeFormListState(modalLooseTarget);
+          const readyBaseline =
+            editBaseline && editBaseline.productId === editingId ? editBaseline : null;
+          const hasCatalogChanges = readyBaseline
+            ? catalogSignature !== readyBaseline.catalogSignature
+            : false;
+          const hasListChanges = readyBaseline
+            ? readyBaseline.wasInShoppingList
+              ? !currentListState.effectiveInShoppingList ||
+                (currentListState.nextQty ?? null) !== readyBaseline.origQty ||
+                (currentListState.nextPieceCount ?? null) !== readyBaseline.origPieceCount ||
+                (currentListState.nextWeighedPrice ?? null) !== readyBaseline.origWeighedPrice
+              : currentListState.effectiveInShoppingList
+            : false;
+
+          isNoChangesMode = !hasCatalogChanges && !hasListChanges;
+          const isOnlyAddToBuyMode =
+            !hasCatalogChanges &&
+            Boolean(readyBaseline && !readyBaseline.wasInShoppingList) &&
+            currentListState.effectiveInShoppingList;
+
+          submitLabel = isNoChangesMode
+            ? 'Salva modifiche'
+            : isOnlyAddToBuyMode
+              ? 'Da comprare'
+              : 'Salva modifiche';
+          mobileSubmitLabel = !isNoChangesMode && isOnlyAddToBuyMode && !formKbOpen ? 'Da comprare' : 'Salva';
+        }
+
+        const isSubmitDisabled =
+          saving || photoLoading || !name.trim() || (Boolean(editingId) && isNoChangesMode);
+
         const formModalNode = (
         <div
           ref={formBackdropRef}
@@ -7575,131 +7613,163 @@ export function GroceryView({
               onTouchCancel={handleFormSwipeEnd}
               className="relative touch-none select-none shrink-0 border-b border-slate-200/80 dark:border-spesa-border bg-gradient-to-b from-slate-50/90 to-white dark:from-spesa-canvas/60 dark:to-spesa-card"
             >
-              <div className={`w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto sm:hidden ${formKbOpen ? 'mt-1.5' : 'mt-2.5'}`} />
-              {editingId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = products.find((p) => p.id === editingId) || null;
-                    closeForm();
-                    if (target) setPendingDelete(target);
-                  }}
-                  aria-label="Elimina prodotto"
-                  title="Elimina prodotto"
-                  className="absolute top-2 left-2.5 sm:top-3 sm:left-3 z-10 min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-rose-500 dark:text-rose-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 rounded-xl transition-colors"
-                >
-                  <Trash2 className="w-[18px] h-[18px] sm:w-4 sm:h-4" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={closeForm}
-                className="absolute top-2 right-2.5 sm:top-3 sm:right-3 z-10 min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-xl transition-colors"
-                aria-label="Chiudi modale prodotto"
-              >
-                <X className="w-5 h-5 sm:w-4 sm:h-4" />
-              </button>
-
+              <div
+                className={`w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto sm:hidden pointer-events-none ${
+                  formKbOpen ? 'mt-1.5' : 'mt-2.5'
+                }`}
+              />
               <div
                 className={
                   formKbOpen
-                    ? `${
-                        editingId ? 'pl-14 pr-14' : 'pl-3.5 pr-14'
-                      } pt-1 pb-2 sm:px-5 sm:pt-4 sm:pb-4 flex flex-row sm:flex-col items-center gap-2 sm:gap-2.5`
-                    : 'px-5 pt-2.5 pb-3.5 sm:pt-4 sm:pb-4 flex flex-col items-center gap-2.5'
+                    ? 'px-2.5 pt-1 pb-2 sm:px-5 sm:pt-4 sm:pb-4 flex items-center gap-1.5 sm:block'
+                    : 'px-5 pt-2.5 pb-3.5 sm:pt-4 sm:pb-4'
                 }
               >
-                <div
+                <button
+                  type="button"
+                  onClick={closeForm}
                   onTouchStart={(e) => e.stopPropagation()}
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
-                  className={
+                  className={`inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-xl transition-colors z-10 ${
                     formKbOpen
-                      ? 'relative w-10 h-10 sm:w-[76px] sm:h-[76px] rounded-xl sm:rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center overflow-hidden shrink-0'
-                      : 'relative w-[72px] h-[72px] sm:w-[76px] sm:h-[76px] rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center overflow-hidden shrink-0'
-                  }
+                      ? 'min-w-[38px] min-h-[38px] shrink-0 sm:absolute sm:top-3 sm:left-3 sm:min-w-[34px] sm:min-h-[34px]'
+                      : 'absolute top-2 left-2.5 sm:top-3 sm:left-3 min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px]'
+                  }`}
+                  aria-label="Chiudi modale prodotto"
                 >
-                  {photoDataUrl ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPhotoPreviewTarget({
-                          name: name.trim() || 'Prodotto',
-                          category: modalEffectiveCategory,
-                          photoDataUrl,
-                          subtitle: 'Anteprima foto prodotto',
-                        })
-                      }
-                      aria-label="Ingrandisci foto prodotto"
-                      title="Tocca per ingrandire"
-                      className="relative w-full h-full block focus:outline-none active:scale-[0.98] transition-transform"
-                    >
-                      <img
-                        src={photoDataUrl}
-                        alt=""
-                        draggable={false}
-                        className="w-full h-full object-cover"
-                      />
-                      <span
-                        className={`absolute bottom-1 right-1 w-5 h-5 rounded-md bg-stone-950/70 text-white flex items-center justify-center shadow-xs ${
-                          formKbOpen ? 'max-sm:hidden' : ''
-                        }`}
-                      >
-                        <ZoomIn className="w-3 h-3" />
-                      </span>
-                    </button>
-                  ) : (
-                    <GroceryProductArt
-                      name={name || 'Prodotto'}
-                      category={modalEffectiveCategory}
-                      notes={notes}
-                      className={
-                        formKbOpen
-                          ? 'w-8 h-8 sm:w-[60px] sm:h-[60px]'
-                          : 'w-14 h-14 sm:w-[60px] sm:h-[60px]'
-                      }
-                    />
-                  )}
-                </div>
+                  <X className="w-5 h-5 sm:w-4 sm:h-4" />
+                </button>
 
                 <div
+                  className={
+                    formKbOpen
+                      ? 'flex-1 min-w-0 sm:w-full flex flex-row sm:flex-col items-center gap-2 sm:gap-2.5'
+                      : 'flex flex-col items-center gap-2.5'
+                  }
+                >
+                  <div
+                    onTouchStart={(e) => e.stopPropagation()}
+                    onTouchMove={(e) => e.stopPropagation()}
+                    onTouchEnd={(e) => e.stopPropagation()}
+                    className={
+                      formKbOpen
+                        ? 'relative w-9 h-9 sm:w-[76px] sm:h-[76px] rounded-xl sm:rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center overflow-hidden shrink-0'
+                        : 'relative w-[72px] h-[72px] sm:w-[76px] sm:h-[76px] rounded-2xl border border-slate-200/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-[0_2px_10px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.35)] flex items-center justify-center overflow-hidden shrink-0'
+                    }
+                  >
+                    {photoDataUrl ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPhotoPreviewTarget({
+                            name: name.trim() || 'Prodotto',
+                            category: modalEffectiveCategory,
+                            photoDataUrl,
+                            subtitle: 'Anteprima foto prodotto',
+                          })
+                        }
+                        aria-label="Ingrandisci foto prodotto"
+                        title="Tocca per ingrandire"
+                        className="relative w-full h-full block focus:outline-none active:scale-[0.98] transition-transform"
+                      >
+                        <img
+                          src={photoDataUrl}
+                          alt=""
+                          draggable={false}
+                          className="w-full h-full object-cover"
+                        />
+                        <span
+                          className={`absolute bottom-1 right-1 w-5 h-5 rounded-md bg-stone-950/70 text-white flex items-center justify-center shadow-xs ${
+                            formKbOpen ? 'max-sm:hidden' : ''
+                          }`}
+                        >
+                          <ZoomIn className="w-3 h-3" />
+                        </span>
+                      </button>
+                    ) : (
+                      <GroceryProductArt
+                        name={name || 'Prodotto'}
+                        category={modalEffectiveCategory}
+                        notes={notes}
+                        className={
+                          formKbOpen
+                            ? 'w-7 h-7 sm:w-[60px] sm:h-[60px]'
+                            : 'w-14 h-14 sm:w-[60px] sm:h-[60px]'
+                        }
+                      />
+                    )}
+                  </div>
+
+                  <div
+                    onTouchStart={(e) => e.stopPropagation()}
+                    onTouchMove={(e) => e.stopPropagation()}
+                    onTouchEnd={(e) => e.stopPropagation()}
+                    className={
+                      formKbOpen
+                        ? 'flex-1 min-w-0 sm:w-full sm:max-w-md select-text touch-auto'
+                        : 'w-full max-w-md select-text touch-auto'
+                    }
+                  >
+                    <input
+                      type="text"
+                      required
+                      maxLength={80}
+                      placeholder={editingId ? 'Nome prodotto' : 'Nuovo prodotto'}
+                      aria-label="Nome prodotto"
+                      value={name}
+                      onChange={(e) => handleNameChange(e.target.value)}
+                      className={`w-full min-h-[38px] px-3 py-1 font-bold tracking-tight text-slate-900 dark:text-stone-50 bg-slate-100/65 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.07] focus:bg-white dark:focus:bg-spesa-canvas border border-transparent focus:border-emerald-500/65 dark:focus:border-emerald-400/65 focus:ring-4 focus:ring-emerald-500/10 rounded-xl focus:outline-none placeholder:font-semibold placeholder:text-slate-400 dark:placeholder:text-stone-500 transition-all cursor-text ${
+                        formKbOpen
+                          ? 'text-left sm:text-center text-base sm:text-xl'
+                          : 'text-center text-lg sm:text-xl'
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmitDisabled}
                   onTouchStart={(e) => e.stopPropagation()}
                   onTouchMove={(e) => e.stopPropagation()}
                   onTouchEnd={(e) => e.stopPropagation()}
-                  className={
+                  aria-label={saving ? 'Salvataggio...' : submitLabel}
+                  className={`min-h-[36px] sm:min-h-[34px] px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-all z-10 ${
                     formKbOpen
-                      ? 'flex-1 min-w-0 sm:w-full sm:max-w-md select-text touch-auto'
-                      : 'w-full max-w-md select-text touch-auto'
-                  }
+                      ? 'shrink-0 sm:absolute sm:top-3 sm:right-3'
+                      : 'absolute top-2.5 right-2.5 sm:top-3 sm:right-3'
+                  } ${
+                    isSubmitDisabled
+                      ? 'bg-slate-200/75 dark:bg-white/[0.06] text-slate-400 dark:text-stone-500 border border-slate-200/70 dark:border-white/[0.07] cursor-not-allowed'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-stone-950 border border-transparent shadow-sm shadow-emerald-600/20 active:scale-[0.97]'
+                  }`}
                 >
-                  <input
-                    type="text"
-                    required
-                    maxLength={80}
-                    placeholder={editingId ? 'Nome prodotto' : 'Nuovo prodotto'}
-                    aria-label="Nome prodotto"
-                    value={name}
-                    onChange={(e) => handleNameChange(e.target.value)}
-                    className={`w-full min-h-[40px] sm:min-h-[38px] px-3 py-1 font-bold tracking-tight text-slate-900 dark:text-stone-50 bg-slate-100/65 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.07] focus:bg-white dark:focus:bg-spesa-canvas border border-transparent focus:border-emerald-500/65 dark:focus:border-emerald-400/65 focus:ring-4 focus:ring-emerald-500/10 rounded-xl focus:outline-none placeholder:font-semibold placeholder:text-slate-400 dark:placeholder:text-stone-500 transition-all cursor-text ${
-                      formKbOpen
-                        ? 'text-left sm:text-center text-base sm:text-xl'
-                        : 'text-center text-lg sm:text-xl'
-                    }`}
-                  />
-                </div>
+                  {!saving && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  {saving ? (
+                    <span>Salvo...</span>
+                  ) : (
+                    <>
+                      <span className="sm:hidden">{mobileSubmitLabel}</span>
+                      <span className="hidden sm:inline">{submitLabel}</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
 
             <div
               ref={formBodyRef}
               className={`flex-1 min-h-0 p-3 sm:p-4 ${
-                formKbOpen ? 'pb-24 sm:pb-5' : 'pb-6 sm:pb-5'
+                formKbOpen
+                  ? 'pb-24 sm:pb-5'
+                  : 'pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-5'
               } overflow-y-auto overscroll-contain space-y-2.5 text-xs touch-pan-y`}
             >
               {!editingId && promotingQuickId && (
                 <div className="rounded-xl border border-sky-200 dark:border-sky-500/35 bg-sky-50/90 dark:bg-sky-950/35 px-3 py-1.5 text-[11px] leading-snug text-sky-900 dark:text-sky-100">
                   <strong>Lista temporanea:</strong> premi{' '}
-                  <strong className="text-emerald-700 dark:text-emerald-300">Salva prodotto</strong> per salvarlo nel catalogo permanente.
+                  <strong className="text-emerald-700 dark:text-emerald-300">Salva</strong> per salvarlo nel catalogo permanente.
                 </div>
               )}
 
@@ -8906,79 +8976,25 @@ export function GroceryView({
                   </>
                 );
               })()}
-            </div>
 
-            {(() => {
-              let submitLabel = 'Salva prodotto';
-              let hideFooter = false;
-
-              if (editingId) {
-                const { catalogSignature, isLooseTarget: modalLooseTarget } =
-                  buildFormCatalogState();
-                const currentListState = computeFormListState(modalLooseTarget);
-                const readyBaseline =
-                  editBaseline && editBaseline.productId === editingId ? editBaseline : null;
-                const hasCatalogChanges = readyBaseline
-                  ? catalogSignature !== readyBaseline.catalogSignature
-                  : false;
-                const hasListChanges = readyBaseline
-                  ? readyBaseline.wasInShoppingList
-                    ? !currentListState.effectiveInShoppingList ||
-                      (currentListState.nextQty ?? null) !== readyBaseline.origQty ||
-                      (currentListState.nextPieceCount ?? null) !== readyBaseline.origPieceCount ||
-                      (currentListState.nextWeighedPrice ?? null) !==
-                        readyBaseline.origWeighedPrice
-                    : currentListState.effectiveInShoppingList
-                  : false;
-
-                const isNoChangesMode = !hasCatalogChanges && !hasListChanges;
-                const isOnlyAddToBuyMode =
-                  !hasCatalogChanges &&
-                  Boolean(readyBaseline && !readyBaseline.wasInShoppingList) &&
-                  currentListState.effectiveInShoppingList;
-
-                if (isNoChangesMode && !saving) {
-                  hideFooter = true;
-                } else {
-                  submitLabel = isOnlyAddToBuyMode ? 'Da comprare' : 'Salva modifiche';
-                }
-              }
-
-              if (hideFooter) {
-                return null;
-              }
-
-              return (
-                <div
-                  className={`px-3.5 sm:px-5 pt-2 sm:pt-3 border-t border-slate-200/80 dark:border-spesa-border bg-white/95 dark:bg-spesa-card shrink-0 flex items-center gap-2 ${
-                    formKbOpen ? 'pb-2' : 'pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3'
-                  }`}
-                >
+              {editingId && (
+                <div className="pt-1.5">
                   <button
-                    type="submit"
-                    disabled={saving || photoLoading}
-                    className="flex-1 min-h-[42px] sm:min-h-[40px] inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 dark:text-stone-950 dark:bg-emerald-400 dark:hover:bg-emerald-300 rounded-xl whitespace-nowrap disabled:opacity-60 shadow-xs transition-colors"
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      const target = products.find((p) => p.id === editingId) || null;
+                      closeForm();
+                      if (target) setPendingDelete(target);
+                    }}
+                    className="w-full min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-rose-200/80 dark:border-rose-500/25 bg-rose-50/50 hover:bg-rose-50 dark:bg-rose-500/[0.06] dark:hover:bg-rose-500/15 text-xs font-semibold text-rose-600 dark:text-rose-400 disabled:opacity-50 active:scale-[0.99] transition-all"
                   >
-                    {saving ? 'Salvataggio...' : submitLabel}
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <span>Elimina prodotto</span>
                   </button>
-                  {formKbOpen && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const active = document.activeElement as HTMLElement | null;
-                        if (active && typeof active.blur === 'function') {
-                          active.blur();
-                        }
-                      }}
-                      aria-label="Chiudi tastiera"
-                      className="sm:hidden min-h-[42px] px-3.5 rounded-xl border border-slate-200 dark:border-spesa-border-strong bg-slate-100/85 dark:bg-white/[0.06] text-xs font-semibold text-slate-700 dark:text-stone-200 inline-flex items-center justify-center shrink-0 active:scale-95 transition-transform"
-                    >
-                      Fine
-                    </button>
-                  )}
                 </div>
-              );
-            })()}
+              )}
+            </div>
           </form>
         </div>
         );
