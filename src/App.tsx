@@ -1116,7 +1116,7 @@ function applySimulatedOpsToSpesaArticles(
     id: item.id,
     data: { ...item },
   }));
-  const merged = mergeSimulatedOpsIntoRawDocs(spesaPath, rawDocs);
+  const merged = mergeSimulatedOpsIntoRawDocs(spesaPath, rawDocs, { registerBase: false });
   return mapRawHomeArticles(merged).filter(
     (a) =>
       a.room === SYSTEM_ROOM_GROCERY &&
@@ -1140,7 +1140,7 @@ function applySimulatedOpsToSpesaShoppingList(
         },
       ]
     : [];
-  const merged = mergeSimulatedOpsIntoRawDocs(spesaPath, rawDocs);
+  const merged = mergeSimulatedOpsIntoRawDocs(spesaPath, rawDocs, { registerBase: false });
   const docEntry = merged.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID);
   return docEntry ? parseGroceryShoppingListDoc(docEntry.data) : null;
 }
@@ -3265,7 +3265,9 @@ export default function App() {
           writeCachedPublicOwnerUid(spesaOwnerUid);
         }
 
-        const mergedDocs = mergeSimulatedOpsIntoRawDocs(spesaPath, rawDocs);
+        const mergedDocs = mergeSimulatedOpsIntoRawDocs(spesaPath, rawDocs, {
+          registerBase: 'partial',
+        });
         const listStateDoc = mergedDocs.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID);
         if (listStateDoc) {
           const parsedList = parseGroceryShoppingListDoc(listStateDoc.data);
@@ -3494,7 +3496,9 @@ export default function App() {
     const rawSpesaDocs = rawSnapshotsRef.current.spesaArticles;
     if (!rawSpesaDocs) return;
     const spesaPath = `users/${ownerUid}/homeArticles`;
-    const mergedDocs = mergeSimulatedOpsIntoRawDocs(spesaPath, rawSpesaDocs);
+    const mergedDocs = mergeSimulatedOpsIntoRawDocs(spesaPath, rawSpesaDocs, {
+      registerBase: 'partial',
+    });
     const listStateDoc = mergedDocs.find((d) => d.id === GROCERY_SHOPPING_LIST_DOC_ID);
     const parsedList = listStateDoc ? parseGroceryShoppingListDoc(listStateDoc.data) : null;
     setCloudShoppingListState(parsedList);
@@ -5708,7 +5712,8 @@ export default function App() {
     const basePath = `users/${dataOwnerUid}/electricityBills`;
     const mergedElecDocs = mergeSimulatedOpsIntoRawDocs(
       basePath,
-      rawSnapshotsRef.current.electricityBills || []
+      rawSnapshotsRef.current.electricityBills || [],
+      { registerBase: false }
     );
     const cachedMatches = mergedElecDocs.filter(
       (entry) => String(entry.data.invoiceNumber || '') === currentInvoiceNumber
@@ -5791,7 +5796,8 @@ export default function App() {
       const basePath = `users/${dataOwnerUid}/electricityBills`;
       const mergedDocs = mergeSimulatedOpsIntoRawDocs(
         basePath,
-        rawSnapshotsRef.current.electricityBills || []
+        rawSnapshotsRef.current.electricityBills || [],
+        { registerBase: false }
       ).filter((entry) => String(entry.data.invoiceNumber || '') === bill.invoiceNumber);
       for (const entry of mergedDocs) {
         if (typeof entry.data.pdfFileKey === 'string' && entry.data.pdfFileKey) {
@@ -5861,19 +5867,23 @@ export default function App() {
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         const elecEntries = mergeSimulatedOpsIntoRawDocs(
           electricityPath,
-          rawSnapshotsRef.current.electricityBills || []
+          rawSnapshotsRef.current.electricityBills || [],
+          { registerBase: false }
         );
         const waterEntries = mergeSimulatedOpsIntoRawDocs(
           waterPath,
-          rawSnapshotsRef.current.waterBills || []
+          rawSnapshotsRef.current.waterBills || [],
+          { registerBase: false }
         );
         const tariEntries = mergeSimulatedOpsIntoRawDocs(
           tariPath,
-          rawSnapshotsRef.current.tariBills || []
+          rawSnapshotsRef.current.tariBills || [],
+          { registerBase: false }
         );
         const gseEntries = mergeSimulatedOpsIntoRawDocs(
           gsePath,
-          rawSnapshotsRef.current.gsePayments || []
+          rawSnapshotsRef.current.gsePayments || [],
+          { registerBase: false }
         );
         const localVaultFiles = await listVaultFileMetadata(uid);
 
@@ -6157,7 +6167,8 @@ export default function App() {
       }
       const mergedDocs = mergeSimulatedOpsIntoRawDocs(
         basePath,
-        rawSnapshotsRef.current.waterBills || []
+        rawSnapshotsRef.current.waterBills || [],
+        { registerBase: false }
       );
       for (const entry of mergedDocs) {
         if (

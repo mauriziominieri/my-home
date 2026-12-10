@@ -200,6 +200,7 @@ export function ShareSheetModal({
 
   return (
     <SwipeableSheet
+      portal
       mobileBreakpoint="sm"
       disabled={deletingItem}
       onDismiss={onClose}

@@ -310,6 +310,7 @@ export const PdfItalianTrimModal: React.FC<PdfItalianTrimModalProps> = ({
 
   return (
     <SwipeableSheet
+      portal
       mobileBreakpoint="md"
       disabled={saving}
       onDismiss={onClose}

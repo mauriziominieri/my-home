@@ -753,7 +753,14 @@ function describePathSectionAndTitle(
   };
 }
 
-const registeredBaseCollections = new Map<string, Map<string, Record<string, unknown>>>();
+type RegisteredBaseScope = 'full' | 'partial';
+
+interface RegisteredBaseCollectionEntry {
+  scope: RegisteredBaseScope;
+  docs: Map<string, Record<string, unknown>>;
+}
+
+const registeredBaseCollections = new Map<string, RegisteredBaseCollectionEntry>();
 
 function lookupRegisteredBaseDoc(path: string): {
   known: boolean;
@@ -764,9 +771,16 @@ function lookupRegisteredBaseDoc(path: string): {
   if (lastSlash <= 0) return { known: false, baseDoc: undefined };
   const colPath = clean.slice(0, lastSlash);
   const docId = clean.slice(lastSlash + 1);
-  const colMap = registeredBaseCollections.get(colPath);
-  if (!colMap) return { known: false, baseDoc: undefined };
-  return { known: true, baseDoc: colMap.get(docId) };
+  const entry = registeredBaseCollections.get(colPath);
+  if (!entry) return { known: false, baseDoc: undefined };
+  const baseDoc = entry.docs.get(docId);
+  if (baseDoc !== undefined) {
+    return { known: true, baseDoc };
+  }
+  return {
+    known: entry.scope === 'full',
+    baseDoc: undefined,
+  };
 }
 
 export function hasRegisteredBaseDoc(path: string): boolean {
@@ -1108,7 +1122,8 @@ function extractVaultKeyFromSpecs(specs: unknown): string | null {
 
 function isVaultKeyPresentInRegisteredBase(fileKey: string): boolean {
   if (!fileKey) return false;
-  for (const [colPath, docsMap] of registeredBaseCollections.entries()) {
+  for (const [colPath, entry] of registeredBaseCollections.entries()) {
+    const docsMap = entry.docs;
     if (colPath.endsWith('/homeArticles')) {
       for (const docData of docsMap.values()) {
         if (
@@ -1353,7 +1368,7 @@ function compactSinglePathOps(
   let compactedBatchSub: SimulatedBatchSubOp | null = null;
 
   if (wasDeleted) {
-    if (!baseDoc) {
+    if (!baseDoc && hadLocalCreation) {
       // Created locally and deleted locally before flushing: net zero DB ops.
       netZero = true;
     } else {
@@ -1849,7 +1864,10 @@ function isPathNetZeroAgainstBase(
   if (!touched) return false;
   if (!known && !hadLocalCreation) return false;
   if (!baseDoc) {
-    return wasDeleted || isEmptyGroceryShoppingListStateDoc(cleanTarget, state);
+    if (wasDeleted) {
+      return hadLocalCreation;
+    }
+    return isEmptyGroceryShoppingListStateDoc(cleanTarget, state);
   }
   if (wasDeleted) return false;
   const finalState = state || {};
@@ -1905,7 +1923,7 @@ function foldOrEnqueueSimulatedOp(
 
   if (incoming.kind === 'delete') {
     const withDelete = [...currentOps, incoming];
-    const { known, baseDoc } = lookupRegisteredBaseDoc(cleanPath);
+    const { baseDoc } = lookupRegisteredBaseDoc(cleanPath);
     const hadLocalCreation = currentOps.some(
       (o) =>
         (o.kind === 'set' &&
@@ -1921,7 +1939,7 @@ function foldOrEnqueueSimulatedOp(
             )
           ))
     );
-    if ((known && !baseDoc) || (!known && hadLocalCreation)) {
+    if (!baseDoc && hadLocalCreation) {
       const pairedKeys = new Set<string>();
       for (const o of currentOps) {
         if (o.kind === 'set' && o.path?.replace(/^\/+|\/+$/g, '') === cleanPath) {
@@ -2356,14 +2374,24 @@ export function clearSimulatedFirestoreOps(): void {
 
 export function mergeSimulatedOpsIntoRawDocs(
   collectionPath: string,
-  baseDocs: { id: string; data: DocumentData }[]
+  baseDocs: { id: string; data: DocumentData }[],
+  options?: { registerBase?: RegisteredBaseScope | false }
 ): { id: string; data: DocumentData }[] {
   const cleanColPath = collectionPath.replace(/\/+$/, '');
-  const baseRecordMap = new Map<string, Record<string, unknown>>();
-  for (const item of baseDocs) {
-    baseRecordMap.set(item.id, { ...item.data });
+  const registerMode = options?.registerBase ?? 'full';
+  if (registerMode !== false) {
+    const existingEntry = registeredBaseCollections.get(cleanColPath);
+    if (registerMode === 'full' || existingEntry?.scope !== 'full') {
+      const baseRecordMap = new Map<string, Record<string, unknown>>();
+      for (const item of baseDocs) {
+        baseRecordMap.set(item.id, { ...item.data });
+      }
+      registeredBaseCollections.set(cleanColPath, {
+        scope: registerMode,
+        docs: baseRecordMap,
+      });
+    }
   }
-  registeredBaseCollections.set(cleanColPath, baseRecordMap);
 
   if (simulatedFirestoreOps.length === 0) return baseDocs;
   const prefix = `${cleanColPath}/`;

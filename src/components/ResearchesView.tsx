@@ -10600,6 +10600,7 @@ export function ResearchesView({
 
       {pendingDelete && (
         <SwipeableSheet
+          portal
           mobileBreakpoint="sm"
           disabled={deleting}
           onDismiss={() => setPendingDelete(null)}
@@ -10676,6 +10677,7 @@ export function ResearchesView({
 
       {pendingDeleteDoc && (
         <SwipeableSheet
+          portal
           mobileBreakpoint="sm"
           disabled={deletingDocId === pendingDeleteDoc.doc.id}
           onDismiss={() => setPendingDeleteDoc(null)}
@@ -10753,6 +10755,7 @@ export function ResearchesView({
 
         return (
           <SwipeableSheet
+            portal
             asForm
             mobileBreakpoint="sm"
             disabled={savingEditDoc}
@@ -11119,6 +11122,7 @@ export function ResearchesView({
 
       {pendingRefresh && (
         <SwipeableSheet
+          portal
           mobileBreakpoint="sm"
           disabled={refreshingId === pendingRefresh.id}
           onDismiss={() => setPendingRefresh(null)}
@@ -11179,6 +11183,7 @@ export function ResearchesView({
 
       {pendingEditSave && (
         <SwipeableSheet
+          portal
           mobileBreakpoint="sm"
           disabled={savingEdit}
           onDismiss={() => setPendingEditSave(null)}
