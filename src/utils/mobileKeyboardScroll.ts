@@ -1066,6 +1066,7 @@ export function attachOverlayVisualViewportSync(
   let kbCollapseLayoutTimerId: number | null = null;
   let kbReturnAnimTimerId: number | null = null;
   let numericSaveTimerId: number | null = null;
+  let kbSettleSyncTimerId: number | null = null;
   let wasKbOpen = false;
   let kbOpenedAt = 0;
   let reportedKbOpen: boolean | null = null;
@@ -1078,28 +1079,14 @@ export function attachOverlayVisualViewportSync(
   let touchMoved = false;
   let touchPreFocusSnapshot: ScrollSnapshot | null = null;
 
-  // Coordinate-space-invariant probe to detect whether `position: fixed; top: 0`
-  // already tracks visualViewport (iOS 16–18 overflow:hidden shells) or stays pinned
-  // to the layout viewport (requiring `top = vv.offsetTop`).
-  const fixedProbeEl =
-    typeof document !== 'undefined' ? document.createElement('div') : null;
-  if (fixedProbeEl && document.body) {
-    fixedProbeEl.setAttribute('aria-hidden', 'true');
-    fixedProbeEl.style.cssText =
-      'position:fixed;top:0;left:0;width:0;height:0;pointer-events:none;visibility:hidden;z-index:-1;';
-    document.body.appendChild(fixedProbeEl);
-  }
-
   const computeBackdropTop = (vvOffsetTop: number): number => {
-    const offsetTop = Math.max(0, vvOffsetTop);
-    if (offsetTop <= 0.5) return 0;
-    if (!fixedProbeEl || !fixedProbeEl.isConnected) {
-      return Math.round(offsetTop);
+    // On mobile locked shell / un-scrolled overflow:hidden overlays, iOS Safari keeps
+    // `position: fixed` anchored visually; offsetting `top` by `vv.offsetTop` double-pushes
+    // the sheet downward on Tap 1 and snaps upward on Tap 2 / Title.
+    if (isLockedMobileShellActive() || window.scrollY === 0) {
+      return 0;
     }
-    const fixedRectTop = fixedProbeEl.getBoundingClientRect().top;
-    const layoutOriginTop = document.documentElement.getBoundingClientRect().top + window.scrollY;
-    const fixedRelToLayout = fixedRectTop - layoutOriginTop;
-    return Math.max(0, Math.round(offsetTop - fixedRelToLayout));
+    return Math.max(0, Math.round(vvOffsetTop));
   };
 
   const clearKbFalseTimer = () => {
@@ -1120,6 +1107,13 @@ export function attachOverlayVisualViewportSync(
     if (numericSaveTimerId !== null) {
       window.clearTimeout(numericSaveTimerId);
       numericSaveTimerId = null;
+    }
+  };
+
+  const clearKbSettleSyncTimer = () => {
+    if (kbSettleSyncTimerId !== null) {
+      window.clearTimeout(kbSettleSyncTimerId);
+      kbSettleSyncTimerId = null;
     }
   };
 
@@ -1238,10 +1232,14 @@ export function attachOverlayVisualViewportSync(
           candidateHeight = Math.max(numericVvHeight, rawVvHeight);
         }
       } else if (isAppleTouchViewport()) {
-        const minFullLettersKb = winHeight >= 660 ? 290 : 240;
-        if (rawKbInset >= minFullLettersKb || now - kbOpenedAt >= 240) {
+        if (rawKbInset >= 250 || now - kbOpenedAt >= 240) {
           const estimatedNumKb = Math.max(180, rawKbInset - IOS_TEXT_VS_NUMERIC_KB_DELTA);
           candidateHeight = Math.max(220, Math.round(winHeight - estimatedNumKb));
+        } else if (kbSettleSyncTimerId === null) {
+          kbSettleSyncTimerId = window.setTimeout(() => {
+            kbSettleSyncTimerId = null;
+            syncNow(false);
+          }, 260);
         }
       }
     }
@@ -1271,6 +1269,7 @@ export function attachOverlayVisualViewportSync(
       }
       clearKbCollapseLayoutTimer();
       clearNumericSaveTimer();
+      clearKbSettleSyncTimer();
       clearKbReturnAnimation();
       backdropEl.style.top = '';
       backdropEl.style.height = '';
@@ -1503,6 +1502,7 @@ export function attachOverlayVisualViewportSync(
     clearKbFalseTimer();
     clearKbCollapseLayoutTimer();
     clearNumericSaveTimer();
+    clearKbSettleSyncTimer();
     clearKbReturnAnimation();
     clearScheduledScrolls();
     cancelScrollFreezeGuard();
@@ -1516,7 +1516,6 @@ export function attachOverlayVisualViewportSync(
     sheetEl.removeEventListener('touchmove', onSheetTouchMoveCapture, true);
     sheetEl.removeEventListener('touchend', onSheetTouchEndCapture, true);
     sheetEl.removeEventListener('focusin', onSheetFocusIn);
-    fixedProbeEl?.remove();
     backdropEl.style.top = '';
     backdropEl.style.height = '';
     backdropEl.style.bottom = '';
