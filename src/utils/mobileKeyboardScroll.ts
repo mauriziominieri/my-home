@@ -22,61 +22,7 @@ const NON_KEYBOARD_INPUT_TYPES = new Set([
 let activeRafId: number | null = null;
 let settleScrollTimers: number[] = [];
 let lastObservedKbHeight = 0;
-let lastNumericKbHeight = 0;
 let resetScrollTimers: number[] = [];
-
-const NUMERIC_KB_STORAGE_KEY = 'myhome_ios_num_kb_h_v2';
-const IOS_TEXT_VS_NUMERIC_KB_DELTA = 44;
-
-function isAppleTouchViewport(): boolean {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  const isAppleMobile =
-    /iPhone|iPad|iPod/i.test(ua) ||
-    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
-  return isAppleMobile && window.innerWidth < 1024;
-}
-
-function isNumericKeyboardControl(el: Element | null): boolean {
-  if (!(el instanceof HTMLInputElement)) return false;
-  const mode = (el.inputMode || '').toLowerCase();
-  if (mode === 'decimal' || mode === 'numeric' || mode === 'tel') return true;
-  const type = (el.type || '').toLowerCase();
-  return type === 'number' || type === 'tel';
-}
-
-function getStoredNumericKbHeight(): number {
-  if (lastNumericKbHeight > 160) return lastNumericKbHeight;
-  if (typeof window === 'undefined') return 0;
-  try {
-    const raw = window.localStorage.getItem(NUMERIC_KB_STORAGE_KEY);
-    if (!raw) return 0;
-    const [dims, valStr] = raw.split(':');
-    const curDims = `${window.screen?.width ?? 0}x${window.screen?.height ?? 0}`;
-    if (dims !== curDims) return 0;
-    const val = Number.parseInt(valStr, 10);
-    if (Number.isFinite(val) && val > 160 && val < window.innerHeight * 0.68) {
-      lastNumericKbHeight = val;
-      return val;
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-  return 0;
-}
-
-function saveNumericKbHeight(height: number): void {
-  if (typeof window === 'undefined') return;
-  if (!Number.isFinite(height) || height <= 160 || height >= window.innerHeight * 0.68) return;
-  const rounded = Math.round(height);
-  lastNumericKbHeight = rounded;
-  try {
-    const curDims = `${window.screen?.width ?? 0}x${window.screen?.height ?? 0}`;
-    window.localStorage.setItem(NUMERIC_KB_STORAGE_KEY, `${curDims}:${rounded}`);
-  } catch {
-    // Ignore storage access errors
-  }
-}
 
 interface OverlayFocusSession {
   sheetEl: HTMLElement;
@@ -1065,14 +1011,8 @@ export function attachOverlayVisualViewportSync(
   let kbFalseTimerId: number | null = null;
   let kbCollapseLayoutTimerId: number | null = null;
   let kbReturnAnimTimerId: number | null = null;
-  let numericSaveTimerId: number | null = null;
-  let kbSettleSyncTimerId: number | null = null;
   let wasKbOpen = false;
-  let kbOpenedAt = 0;
   let reportedKbOpen: boolean | null = null;
-  let lockedSheetVvHeight = 0;
-  let lastKbWinWidth = 0;
-  let lastKbWinHeight = 0;
 
   let touchStartX = 0;
   let touchStartY = 0;
@@ -1101,35 +1041,6 @@ export function attachOverlayVisualViewportSync(
       window.clearTimeout(kbCollapseLayoutTimerId);
       kbCollapseLayoutTimerId = null;
     }
-  };
-
-  const clearNumericSaveTimer = () => {
-    if (numericSaveTimerId !== null) {
-      window.clearTimeout(numericSaveTimerId);
-      numericSaveTimerId = null;
-    }
-  };
-
-  const clearKbSettleSyncTimer = () => {
-    if (kbSettleSyncTimerId !== null) {
-      window.clearTimeout(kbSettleSyncTimerId);
-      kbSettleSyncTimerId = null;
-    }
-  };
-
-  const scheduleSettledNumericSave = () => {
-    clearNumericSaveTimer();
-    numericSaveTimerId = window.setTimeout(() => {
-      numericSaveTimerId = null;
-      const vvCur = window.visualViewport;
-      if (!vvCur) return;
-      const active = document.activeElement;
-      if (!sheetEl.contains(active) || !isNumericKeyboardControl(active)) return;
-      const inset = Math.round(window.innerHeight - vvCur.height);
-      if (inset > 160 && inset < window.innerHeight * 0.68) {
-        saveNumericKbHeight(inset);
-      }
-    }, 320);
   };
 
   const clearKbReturnAnimation = () => {
@@ -1182,74 +1093,6 @@ export function attachOverlayVisualViewportSync(
     return true;
   };
 
-  const computeEffectiveSheetVvHeight = (
-    rawVvHeight: number,
-    winHeight: number,
-    kbOpen: boolean,
-    isNumericActive: boolean
-  ): number => {
-    if (!kbOpen) {
-      lockedSheetVvHeight = 0;
-      lastKbWinWidth = 0;
-      lastKbWinHeight = 0;
-      kbOpenedAt = 0;
-      return rawVvHeight;
-    }
-
-    const now = performance.now();
-    if (!wasKbOpen || kbOpenedAt === 0) {
-      kbOpenedAt = now;
-    }
-
-    const winChanged =
-      wasKbOpen &&
-      lockedSheetVvHeight > 0 &&
-      (Math.abs(window.innerWidth - lastKbWinWidth) > 80 ||
-        Math.abs(winHeight - lastKbWinHeight) > 120);
-    if (winChanged) {
-      lockedSheetVvHeight = 0;
-      kbOpenedAt = now;
-    }
-
-    // Once the keyboard has opened & settled (or after switching to a 2nd field),
-    // keep the sheet height strictly locked across every field type (numeric <-> text).
-    const isLocked =
-      lockedSheetVvHeight > 0 &&
-      (overlaySession.focusCount >= 2 || now - kbOpenedAt >= 480);
-    if (isLocked) {
-      return lockedSheetVvHeight;
-    }
-
-    const rawKbInset = Math.max(0, winHeight - rawVvHeight);
-    let candidateHeight = rawVvHeight;
-
-    if (!isNumericActive) {
-      const storedNumKb = getStoredNumericKbHeight();
-      if (storedNumKb > 160) {
-        const numericVvHeight = Math.max(220, Math.round(winHeight - storedNumKb));
-        if (numericVvHeight - rawVvHeight <= 110) {
-          // Track down smoothly during open animation, stopping at numeric keypad height
-          candidateHeight = Math.max(numericVvHeight, rawVvHeight);
-        }
-      } else if (isAppleTouchViewport()) {
-        if (rawKbInset >= 250 || now - kbOpenedAt >= 240) {
-          const estimatedNumKb = Math.max(180, rawKbInset - IOS_TEXT_VS_NUMERIC_KB_DELTA);
-          candidateHeight = Math.max(220, Math.round(winHeight - estimatedNumKb));
-        } else if (kbSettleSyncTimerId === null) {
-          kbSettleSyncTimerId = window.setTimeout(() => {
-            kbSettleSyncTimerId = null;
-            syncNow(false);
-          }, 260);
-        }
-      }
-    }
-
-    lockedSheetVvHeight = candidateHeight;
-    lastKbWinWidth = window.innerWidth;
-    lastKbWinHeight = winHeight;
-    return candidateHeight;
-  };
-
   const syncNow = (forceCollapseLayout = false) => {
     rafId = null;
     const vv = window.visualViewport;
@@ -1268,17 +1111,11 @@ export function attachOverlayVisualViewportSync(
         return;
       }
       clearKbCollapseLayoutTimer();
-      clearNumericSaveTimer();
-      clearKbSettleSyncTimer();
       clearKbReturnAnimation();
       backdropEl.style.top = '';
       backdropEl.style.height = '';
       backdropEl.style.bottom = '';
       sheetEl.style.maxHeight = '';
-      lockedSheetVvHeight = 0;
-      lastKbWinWidth = 0;
-      lastKbWinHeight = 0;
-      kbOpenedAt = 0;
       notifyKbState(false);
       if (wasKbOpen) {
         wasKbOpen = false;
@@ -1312,27 +1149,7 @@ export function attachOverlayVisualViewportSync(
 
     const vvTop = computeBackdropTop(vv.offsetTop);
     const rawVvHeight = Math.max(220, Math.round(vv.height));
-    const isNumericActive = isNumericKeyboardControl(document.activeElement);
-
-    if (kbOpen && isNumericActive) {
-      if (performance.now() - kbOpenedAt >= 280) {
-        const inset = Math.round(window.innerHeight - rawVvHeight);
-        if (inset > 160 && inset < window.innerHeight * 0.68) {
-          saveNumericKbHeight(inset);
-        }
-      } else {
-        scheduleSettledNumericSave();
-      }
-    } else {
-      clearNumericSaveTimer();
-    }
-
-    const effectiveSheetVvHeight = computeEffectiveSheetVvHeight(
-      rawVvHeight,
-      window.innerHeight,
-      kbOpen,
-      isNumericActive
-    );
+    const effectiveSheetVvHeight = rawVvHeight;
 
     const isReturningFromKeyboard = wasKbOpen && !kbOpen;
     if (isReturningFromKeyboard) {
@@ -1447,32 +1264,29 @@ export function attachOverlayVisualViewportSync(
     touchPreFocusSnapshot = null;
     if (touchMoved || e.changedTouches.length !== 1) return;
     if (!isMobileKeyboardEnvironment()) return;
-    if (overlaySession.focusCount < 1) return;
 
     const editable = resolveEditableKeyboardTarget(e.target, sheetEl);
     if (!editable) return;
 
-    // Never block the very first focus click while it is actively positioning
-    if (
-      overlaySession.focusCount === 1 &&
-      overlaySession.firstFocusActive &&
-      overlaySession.firstFocusedEl === editable
-    ) {
+    const isSubsequentFocus = overlaySession.focusCount >= 1;
+    if (isSubsequentFocus) {
+      const activeSnap = snap ?? captureScrollSnapshot(sheetEl);
+      lastPreFocusSnapshot = { snapshot: activeSnap, at: performance.now(), target: editable };
+
+      if (document.activeElement === editable) {
+        // Allow native caret placement inside the already-focused field, but keep scroll pinned
+        armScrollFreezeGuard(activeSnap, 320);
+        return;
+      }
+
+      // Keep scroll pinned across field switches while preventing iOS native ScrollRectToVisible
+      armScrollFreezeGuard(activeSnap, 460);
+    } else if (document.activeElement === editable) {
       return;
     }
 
-    const activeSnap = snap ?? captureScrollSnapshot(sheetEl);
-    lastPreFocusSnapshot = { snapshot: activeSnap, at: performance.now(), target: editable };
-
-    if (document.activeElement === editable) {
-      // Allow native caret placement inside the already-focused field, but keep scroll pinned
-      armScrollFreezeGuard(activeSnap, 320);
-      return;
-    }
-
-    // For all subsequent field taps in this open sheet: focus synchronously without scrolling
-    // so iOS Safari cannot run its native ScrollRectToVisible or pan visualViewport.offsetTop.
-    armScrollFreezeGuard(activeSnap, 460);
+    // Focus synchronously with preventScroll on both Tap 1 and subsequent taps so iOS Safari
+    // cannot pan visualViewport.offsetTop; on Tap 1 our focusin handler scrolls the inner body cleanly.
     if (e.cancelable) {
       e.preventDefault();
     }
@@ -1501,8 +1315,6 @@ export function attachOverlayVisualViewportSync(
   return () => {
     clearKbFalseTimer();
     clearKbCollapseLayoutTimer();
-    clearNumericSaveTimer();
-    clearKbSettleSyncTimer();
     clearKbReturnAnimation();
     clearScheduledScrolls();
     cancelScrollFreezeGuard();

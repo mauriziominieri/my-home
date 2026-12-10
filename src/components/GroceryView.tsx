@@ -7629,6 +7629,9 @@ export function GroceryView({
           <form
             ref={formSheetRef}
             onSubmit={handleSubmit}
+            onTouchStartCapture={() => {
+              sawPointerDownInFormRef.current = true;
+            }}
             onPointerDownCapture={() => {
               sawPointerDownInFormRef.current = true;
             }}
