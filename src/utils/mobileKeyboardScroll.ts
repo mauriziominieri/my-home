@@ -456,21 +456,6 @@ function getEffectiveViewportBoundsForElement(
   };
 }
 
-function isElementVisibleInOpenKeyboard(el: HTMLElement): boolean {
-  if (typeof window === 'undefined' || !el.isConnected) return true;
-  const ancestors = findScrollableAncestors(el);
-  if (ancestors.length === 0) return true;
-  const rootScroller =
-    (document.scrollingElement as HTMLElement | null) || document.documentElement;
-  const params = getEffectiveViewportBoundsForElement(el, false);
-  for (const container of ancestors) {
-    if (computeKeyboardScrollDelta(el, container, rootScroller, params) !== 0) {
-      return false;
-    }
-  }
-  return true;
-}
-
 export function scrollElementIntoVisualViewport(
   el: HTMLElement,
   options?: { behavior?: ScrollBehavior; predictKeyboard?: boolean }
@@ -512,6 +497,7 @@ let settleScrollTimers: number[] = [];
 let cleanupFocusScrollGuard: (() => void) | null = null;
 let updateFocusScrollGuardTarget: ((container: HTMLElement, nextTop: number) => void) | null = null;
 let focusScrollGuardTargetEl: HTMLElement | null = null;
+let lockedNoRepositionTargetEl: HTMLElement | null = null;
 let preTouchScrollSnapshot: {
   target: HTMLElement;
   capturedAt: number;
@@ -668,35 +654,36 @@ export function scheduleKeyboardScrollIntoView(el: HTMLElement | null | undefine
   }
   preTouchScrollSnapshot = null;
 
+  if (kbAlreadyOpenAtFocus) {
+    // Keyboard is already open from the first field tap: lock scroll position and
+    // never perform any further positioning calculations or scrolling for subsequent fields.
+    lockedNoRepositionTargetEl = el;
+    installContainerFocusScrollGuard(el, matchedSnapshotEntries);
+    return;
+  }
+
+  lockedNoRepositionTargetEl = null;
+
   const attempt = () => {
     const target = currentTargetEl;
     if (!target || !target.isConnected) return;
     if (document.activeElement !== target) return;
+    if (lockedNoRepositionTargetEl === target) return;
     const vv = window.visualViewport;
     const kbOpen = Boolean(vv && window.innerHeight - vv.height > 90);
     scrollElementIntoVisualViewport(target, { behavior: 'auto', predictKeyboard: !kbOpen });
   };
 
-  if (kbAlreadyOpenAtFocus) {
-    installContainerFocusScrollGuard(el, matchedSnapshotEntries);
-    if (isElementVisibleInOpenKeyboard(el)) {
-      // Input is already cleanly visible inside the current open-keyboard portion of the sheet;
-      // keep the scroll position locked without nudging or searching.
-      return;
-    }
-  }
   attempt();
   activeRafId = window.requestAnimationFrame(() => {
     activeRafId = null;
     attempt();
   });
-  if (!kbAlreadyOpenAtFocus) {
-    settleScrollTimers = [140, 320, 480].map((ms) =>
-      window.setTimeout(() => {
-        attempt();
-      }, ms)
-    );
-  }
+  settleScrollTimers = [140, 320, 480].map((ms) =>
+    window.setTimeout(() => {
+      attempt();
+    }, ms)
+  );
 }
 
 function updateKeyboardClearanceVar(): void {
@@ -745,11 +732,19 @@ export function installGlobalMobileKeyboardScroll(): () => void {
   let vvRafId: number | null = null;
   let prevKbOpen = false;
   let touchStartPoint: { x: number; y: number } | null = null;
+  let touchTapCandidate: HTMLElement | null = null;
+  let touchTapMoved = false;
+
+  const clearTouchTapState = () => {
+    touchStartPoint = null;
+    touchTapCandidate = null;
+    touchTapMoved = false;
+  };
 
   const onTouchStartCapture = (e: TouchEvent) => {
     if (e.touches.length !== 1 || !isMobileKeyboardEnvironment()) {
       preTouchScrollSnapshot = null;
-      touchStartPoint = null;
+      clearTouchTapState();
       return;
     }
     const rawTarget = e.target;
@@ -762,17 +757,19 @@ export function installGlobalMobileKeyboardScroll(): () => void {
         : null;
     if (!target) {
       preTouchScrollSnapshot = null;
-      touchStartPoint = null;
+      clearTouchTapState();
       return;
     }
     const vv = window.visualViewport;
     const kbOpen = Boolean(vv && window.innerHeight - vv.height > 90);
     if (!kbOpen) {
       preTouchScrollSnapshot = null;
-      touchStartPoint = null;
+      clearTouchTapState();
       return;
     }
     touchStartPoint = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    touchTapCandidate = target;
+    touchTapMoved = false;
     const rootScroller =
       (document.scrollingElement as HTMLElement | null) || document.documentElement;
     const containers = findScrollableAncestors(target).filter(
@@ -794,10 +791,50 @@ export function installGlobalMobileKeyboardScroll(): () => void {
         (entry) => entry.container.isConnected && Math.abs(entry.container.scrollTop - entry.top) > 2
       )
     );
-    if (dx > 18 || dy > 18 || containerScrolled) {
+    if (dx > 14 || dy > 14 || containerScrolled) {
+      touchTapMoved = true;
+      touchTapCandidate = null;
       preTouchScrollSnapshot = null;
       touchStartPoint = null;
     }
+  };
+
+  const onTouchEndCapture = (e: TouchEvent) => {
+    const candidate = touchTapCandidate;
+    const wasMoved = touchTapMoved;
+    touchTapCandidate = null;
+    touchTapMoved = false;
+    touchStartPoint = null;
+
+    if (
+      !candidate ||
+      wasMoved ||
+      e.changedTouches.length !== 1 ||
+      !isMobileKeyboardEnvironment() ||
+      !candidate.isConnected ||
+      !isEditableKeyboardControl(candidate)
+    ) {
+      return;
+    }
+
+    const vv = window.visualViewport;
+    const kbOpen = Boolean(vv && window.innerHeight - vv.height > 90);
+    if (!kbOpen || document.activeElement === candidate) {
+      return;
+    }
+
+    // Switch focus immediately inside touchend with preventScroll: true so WebKit
+    // does not fire its native animated ScrollRectToVisible / visualViewport.offsetTop pan.
+    try {
+      candidate.focus({ preventScroll: true });
+    } catch {
+      // ignore
+    }
+  };
+
+  const onTouchCancelCapture = () => {
+    preTouchScrollSnapshot = null;
+    clearTouchTapState();
   };
 
   const onFocusIn = (e: FocusEvent) => {
@@ -821,6 +858,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
         clearSettleScrollTimers();
         clearFocusScrollGuard();
         preTouchScrollSnapshot = null;
+        lockedNoRepositionTargetEl = null;
         currentTargetEl = null;
         resetLockedMobileViewportScroll();
       }
@@ -836,17 +874,20 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     const kbOpen = kbInset > 90;
     if (kbOpen) {
       lastObservedKbHeight = Math.max(lastObservedKbHeight, kbInset);
-    } else if (prevKbOpen) {
-      scheduleResetLockedMobileViewportScroll();
-    } else if (isLockedMobileShellActive() && window.scrollY !== 0) {
-      resetLockedMobileViewportScroll();
+    } else {
+      lockedNoRepositionTargetEl = null;
+      if (prevKbOpen) {
+        scheduleResetLockedMobileViewportScroll();
+      } else if (isLockedMobileShellActive() && window.scrollY !== 0) {
+        resetLockedMobileViewportScroll();
+      }
     }
     prevKbOpen = kbOpen;
 
     const active = document.activeElement;
     if (
       isEditableKeyboardControl(active) &&
-      !(kbOpen && focusScrollGuardTargetEl === active)
+      !(kbOpen && (focusScrollGuardTargetEl === active || lockedNoRepositionTargetEl === active))
     ) {
       scrollElementIntoVisualViewport(active, {
         behavior: 'auto',
@@ -868,6 +909,8 @@ export function installGlobalMobileKeyboardScroll(): () => void {
 
   document.addEventListener('touchstart', onTouchStartCapture, { capture: true, passive: true });
   document.addEventListener('touchmove', onTouchMoveCapture, { capture: true, passive: true });
+  document.addEventListener('touchend', onTouchEndCapture, { capture: true, passive: true });
+  document.addEventListener('touchcancel', onTouchCancelCapture, { capture: true, passive: true });
   document.addEventListener('focusin', onFocusIn, true);
   document.addEventListener('focusout', onFocusOut, true);
   const vv = window.visualViewport;
@@ -881,12 +924,16 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     clearFocusScrollGuard();
     clearResetScrollTimers();
     preTouchScrollSnapshot = null;
+    lockedNoRepositionTargetEl = null;
     currentTargetEl = null;
+    clearTouchTapState();
     if (vvRafId !== null) {
       window.cancelAnimationFrame(vvRafId);
     }
     document.removeEventListener('touchstart', onTouchStartCapture, true);
     document.removeEventListener('touchmove', onTouchMoveCapture, true);
+    document.removeEventListener('touchend', onTouchEndCapture, true);
+    document.removeEventListener('touchcancel', onTouchCancelCapture, true);
     document.removeEventListener('focusin', onFocusIn, true);
     document.removeEventListener('focusout', onFocusOut, true);
     vv?.removeEventListener('resize', scheduleViewportChange);
@@ -1090,7 +1137,7 @@ export function attachOverlayVisualViewportSync(
     if (
       isEditableKeyboardControl(active) &&
       sheetEl.contains(active) &&
-      !(kbOpen && focusScrollGuardTargetEl === active)
+      !(kbOpen && (focusScrollGuardTargetEl === active || lockedNoRepositionTargetEl === active))
     ) {
       scrollElementIntoVisualViewport(active, {
         behavior: 'auto',
