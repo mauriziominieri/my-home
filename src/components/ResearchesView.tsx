@@ -131,6 +131,7 @@ import { ResearchesMobileView } from './ResearchesMobileView';
 import { DragOverlaySectionMeta, SectionDragOverlay } from './SectionDragOverlay';
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
+import { isTendeDaSoleProduct, TendeDaSoleTaxCard } from './TendeDaSoleTaxCard';
 import { useReorderableSections } from '../hooks/useReorderableSections';
 import {
   MultilingualPdfCandidate,
@@ -9441,6 +9442,10 @@ export function ResearchesView({
                         </button>
                       )}
                     </div>
+                  )}
+
+                  {isTendeDaSoleProduct(effectiveItem.title) && (
+                    <TendeDaSoleTaxCard variant="card" isList={isList} />
                   )}
 
                   {/* 6. Bottom-pinned Attachments & Actions */}

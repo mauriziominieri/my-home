@@ -46,9 +46,15 @@ export interface AppSettings {
 }
 
 export const APP_SETTINGS_STORAGE_KEY = 'myhome_app_settings_v2';
+export const APP_SETTINGS_META_STORAGE_KEY = 'myhome_app_settings_meta_v1';
 export const DEVICE_START_SECTION_STORAGE_KEY = 'myhome_device_start_section_v1';
 export const APP_SETTINGS_DOC_ID = 'app_settings_state';
 export const SYSTEM_ROOM_APP_SETTINGS = '__app_settings__';
+
+interface AppSettingsSyncMeta {
+  updatedAt: number;
+  pendingCloudSync: boolean;
+}
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   theme: 'dark',
@@ -252,14 +258,80 @@ export function loadAppSettings(): AppSettings {
   }
 }
 
+function loadSettingsSyncMeta(settings: AppSettings): AppSettingsSyncMeta {
+  if (typeof window === 'undefined') {
+    return { updatedAt: 0, pendingCloudSync: false };
+  }
+  try {
+    const rawMeta = window.localStorage.getItem(APP_SETTINGS_META_STORAGE_KEY);
+    if (rawMeta) {
+      const parsed = JSON.parse(rawMeta) as Partial<AppSettingsSyncMeta>;
+      return {
+        updatedAt:
+          typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
+            ? parsed.updatedAt
+            : 0,
+        pendingCloudSync: Boolean(parsed.pendingCloudSync),
+      };
+    }
+    // Se il dispositivo aveva già impostazioni personalizzate salvate in localStorage
+    // prima di introdurre il versioning, proteggile dalla sovrascrittura cloud.
+    const rawSettings = window.localStorage.getItem(APP_SETTINGS_STORAGE_KEY);
+    if (rawSettings && !areCloudSyncedSettingsEqual(settings, DEFAULT_APP_SETTINGS)) {
+      const initialMeta: AppSettingsSyncMeta = {
+        updatedAt: Date.now(),
+        pendingCloudSync: true,
+      };
+      window.localStorage.setItem(APP_SETTINGS_META_STORAGE_KEY, JSON.stringify(initialMeta));
+      return initialMeta;
+    }
+  } catch {
+    // ignore storage read error
+  }
+  return { updatedAt: 0, pendingCloudSync: false };
+}
+
+function persistSettingsSyncMeta(meta: AppSettingsSyncMeta): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(APP_SETTINGS_META_STORAGE_KEY, JSON.stringify(meta));
+  } catch {
+    // ignore storage write error
+  }
+}
+
 let currentSettings: AppSettings = loadAppSettings();
+let currentSyncMeta: AppSettingsSyncMeta = loadSettingsSyncMeta(currentSettings);
 const listeners = new Set<(settings: AppSettings) => void>();
-let cloudSettingsSaver: ((settings: AppSettings) => void) | null = null;
+let cloudSettingsSaver: ((settings: AppSettings) => Promise<boolean> | boolean | void) | null = null;
 
 export function registerCloudSettingsSaver(
-  saver: ((settings: AppSettings) => void) | null
+  saver: ((settings: AppSettings) => Promise<boolean> | boolean | void) | null
 ): void {
   cloudSettingsSaver = saver;
+}
+
+export function getLocalSettingsSyncMeta(): AppSettingsSyncMeta {
+  return { ...currentSyncMeta };
+}
+
+export function hasPendingCloudSettingsSync(): boolean {
+  return currentSyncMeta.pendingCloudSync;
+}
+
+export function markCloudSettingsSynced(expectedVersionMs?: number): void {
+  if (
+    expectedVersionMs !== undefined &&
+    currentSyncMeta.updatedAt !== expectedVersionMs
+  ) {
+    return;
+  }
+  if (!currentSyncMeta.pendingCloudSync) return;
+  currentSyncMeta = {
+    updatedAt: currentSyncMeta.updatedAt || Date.now(),
+    pendingCloudSync: false,
+  };
+  persistSettingsSyncMeta(currentSyncMeta);
 }
 
 export function applyThemeToDocument(
@@ -358,6 +430,7 @@ function persistLocalAndApplySideEffects(next: AppSettings): void {
 
 export function initAppSettings(): AppSettings {
   currentSettings = loadAppSettings();
+  currentSyncMeta = loadSettingsSyncMeta(currentSettings);
   persistLocalAndApplySideEffects(currentSettings);
   return currentSettings;
 }
@@ -375,21 +448,58 @@ export function updateAppSettings(patch: Partial<AppSettings>): AppSettings {
   if (areSettingsEqual(prev, next)) {
     return prev;
   }
+  const cloudSyncedChanged = !areCloudSyncedSettingsEqual(prev, next);
+  const editVersion = cloudSyncedChanged ? Date.now() : currentSyncMeta.updatedAt;
+  if (cloudSyncedChanged) {
+    currentSyncMeta = {
+      updatedAt: editVersion,
+      pendingCloudSync: true,
+    };
+    persistSettingsSyncMeta(currentSyncMeta);
+  }
   currentSettings = next;
   persistLocalAndApplySideEffects(next);
-  if (!areCloudSyncedSettingsEqual(prev, next)) {
-    cloudSettingsSaver?.(next);
+  if (cloudSyncedChanged && cloudSettingsSaver) {
+    try {
+      const saveResult = cloudSettingsSaver(next);
+      if (saveResult && typeof (saveResult as Promise<unknown>).then === 'function') {
+        void (saveResult as Promise<unknown>).then((ok) => {
+          if (ok === true) {
+            markCloudSettingsSynced(editVersion);
+          }
+        });
+      } else if (saveResult === true) {
+        markCloudSettingsSynced(editVersion);
+      }
+    } catch {
+      // keep pendingCloudSync = true on failure
+    }
   }
   return currentSettings;
 }
 
 export function applySyncedAppSettingsFromCloud(
   rawSpecs?: string | null,
-  rawNotes?: string | null
+  rawNotes?: string | null,
+  cloudUpdatedAtMs?: number
 ): boolean {
   if (!rawSpecs) return false;
+  // Se l'utente ha modificato le impostazioni localmente (es. in Test Browser o offline),
+  // non sovrascrivere mai le scelte locali con la copia precedente su Firestore.
+  if (currentSyncMeta.pendingCloudSync) {
+    return false;
+  }
   try {
     const parsed = JSON.parse(rawSpecs) as Record<string, unknown>;
+    const cloudVersion =
+      typeof parsed.v === 'number' && Number.isFinite(parsed.v)
+        ? parsed.v
+        : typeof cloudUpdatedAtMs === 'number' && Number.isFinite(cloudUpdatedAtMs)
+          ? cloudUpdatedAtMs
+          : 0;
+    if (currentSyncMeta.updatedAt > 0 && cloudVersion <= currentSyncMeta.updatedAt) {
+      return false;
+    }
     const mergedRaw =
       typeof rawNotes === 'string' && rawNotes.trim()
         ? { ...parsed, backendApiUrl: rawNotes.trim() }
@@ -401,6 +511,12 @@ export function applySyncedAppSettingsFromCloud(
       // Non sovrascrivere mai lo stato locale della Modalità Test Browser con vecchi dati cloud.
       firestoreWritesDisabled: currentSettings.firestoreWritesDisabled,
     };
+    const nextVersion = cloudVersion > 0 ? cloudVersion : Date.now();
+    currentSyncMeta = {
+      updatedAt: nextVersion,
+      pendingCloudSync: false,
+    };
+    persistSettingsSyncMeta(currentSyncMeta);
     if (areSettingsEqual(currentSettings, next)) {
       return false;
     }
@@ -426,11 +542,17 @@ export function buildAppSettingsFirestorePayload(
     lightBgColor,
     ...baseSpecs
   } = clean;
-  const specsOnly: Record<string, unknown> = {
+  const specsBase: Record<string, unknown> = {
     ...baseSpecs,
     ...(darkBgColor !== DEFAULT_DARK_BG_COLOR ? { darkBgColor } : {}),
     ...(lightBgColor !== DEFAULT_LIGHT_BG_COLOR ? { lightBgColor } : {}),
   };
+  const versionStamp = currentSyncMeta.updatedAt || Date.now();
+  const withVersionJson = JSON.stringify({ ...specsBase, v: versionStamp });
+  const specsStr =
+    withVersionJson.length <= 240
+      ? withVersionJson
+      : JSON.stringify(specsBase).slice(0, 240);
   return {
     ownerId,
     name: 'Impostazioni App',
@@ -439,7 +561,7 @@ export function buildAppSettingsFirestorePayload(
     category: 'altro',
     room: SYSTEM_ROOM_APP_SETTINGS,
     familyWarranty: false,
-    specs: JSON.stringify(specsOnly).slice(0, 240),
+    specs: specsStr,
     ...(backendApiUrl ? { notes: backendApiUrl.slice(0, 200) } : {}),
     createdAt,
   };

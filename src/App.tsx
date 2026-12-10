@@ -675,6 +675,9 @@ import {
   applyThemeToDocument,
   buildAppSettingsFirestorePayload,
   getAppSettings,
+  getLocalSettingsSyncMeta,
+  hasPendingCloudSettingsSync,
+  markCloudSettingsSynced,
   registerCloudSettingsSaver,
   SYSTEM_ROOM_APP_SETTINGS,
   useAppSettings,
@@ -2140,24 +2143,44 @@ export default function App() {
   }, [authReady, user, dataOwnerUid, canEdit, tariBills, vaultRevision, appSettings.firestoreWritesDisabled]);
 
   useEffect(() => {
-    if (!dataOwnerUid) {
+    if (!dataOwnerUid || !canEdit) {
       registerCloudSettingsSaver(null);
       cloudSettingsSeededRef.current = null;
       return;
     }
     const settingsPath = `users/${dataOwnerUid}/homeArticles/${APP_SETTINGS_DOC_ID}`;
     registerCloudSettingsSaver((nextSettings) => {
-      void saveSystemStateDoc(
+      return saveSystemStateDoc(
         settingsPath,
         buildAppSettingsFirestorePayload(dataOwnerUid, nextSettings, serverTimestamp())
       ).catch((err) => {
         console.warn('Errore sincronizzazione impostazioni app su Firestore:', err);
+        return false;
       });
     });
     return () => {
       registerCloudSettingsSaver(null);
     };
-  }, [dataOwnerUid]);
+  }, [dataOwnerUid, canEdit]);
+
+  useEffect(() => {
+    if (!dataOwnerUid || !canEdit || appSettings.firestoreWritesDisabled) return;
+    if (!hasPendingCloudSettingsSync()) return;
+    const targetVersion = getLocalSettingsSyncMeta().updatedAt;
+    const settingsPath = `users/${dataOwnerUid}/homeArticles/${APP_SETTINGS_DOC_ID}`;
+    void saveSystemStateDoc(
+      settingsPath,
+      buildAppSettingsFirestorePayload(dataOwnerUid, getAppSettings(), serverTimestamp())
+    )
+      .then((ok) => {
+        if (ok) {
+          markCloudSettingsSynced(targetVersion);
+        }
+      })
+      .catch((err) => {
+        console.warn('Errore invio impostazioni pendenti su Firestore:', err);
+      });
+  }, [dataOwnerUid, canEdit, appSettings.firestoreWritesDisabled]);
 
   const telemetrySyncStateRef = useRef<{
     lastRenderSignature: string;
@@ -2969,16 +2992,36 @@ export default function App() {
         rawSnapshotsRef.current.homeArticles = rawDocs;
         const cloudSettingsDoc = rawDocs.find((d) => d.id === APP_SETTINGS_DOC_ID);
         if (cloudSettingsDoc && typeof cloudSettingsDoc.data?.specs === 'string') {
+          const rawCreated = cloudSettingsDoc.data?.createdAt as
+            | { toMillis?: () => number }
+            | undefined;
+          const cloudCreatedAtMs =
+            rawCreated && typeof rawCreated.toMillis === 'function'
+              ? rawCreated.toMillis()
+              : undefined;
           applySyncedAppSettingsFromCloud(
             cloudSettingsDoc.data.specs,
-            typeof cloudSettingsDoc.data?.notes === 'string' ? cloudSettingsDoc.data.notes : null
+            typeof cloudSettingsDoc.data?.notes === 'string' ? cloudSettingsDoc.data.notes : null,
+            cloudCreatedAtMs
           );
-        } else if (!snap.metadata.fromCache && cloudSettingsSeededRef.current !== dataOwnerUid) {
+        } else if (
+          !snap.metadata.fromCache &&
+          canEdit &&
+          !appSettings.firestoreWritesDisabled &&
+          cloudSettingsSeededRef.current !== dataOwnerUid
+        ) {
           cloudSettingsSeededRef.current = dataOwnerUid;
+          const targetVersion = getLocalSettingsSyncMeta().updatedAt;
           void saveSystemStateDoc(
             `${articlesPath}/${APP_SETTINGS_DOC_ID}`,
             buildAppSettingsFirestorePayload(dataOwnerUid, getAppSettings(), serverTimestamp())
-          ).catch(() => {});
+          )
+            .then((ok) => {
+              if (ok) {
+                markCloudSettingsSynced(targetVersion);
+              }
+            })
+            .catch(() => {});
         }
         const baseList = mapRawHomeArticles(rawDocs);
         const mergedDocs = mergeSimulatedOpsIntoRawDocs(articlesPath, rawDocs);

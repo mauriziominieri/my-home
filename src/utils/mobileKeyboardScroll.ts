@@ -43,6 +43,26 @@ const pageFocusSession: {
   firstFocusActive: false,
 };
 
+interface SavedScrollContainer {
+  el: HTMLElement;
+  top: number;
+  left: number;
+}
+
+interface ScrollSnapshot {
+  winX: number;
+  winY: number;
+  containers: SavedScrollContainer[];
+}
+
+let lastPreFocusSnapshot: {
+  snapshot: ScrollSnapshot;
+  at: number;
+  target: HTMLElement;
+} | null = null;
+
+let activeFreezeGuardCleanup: (() => void) | null = null;
+
 function clearScheduledScrolls(): void {
   if (activeRafId !== null && typeof window !== 'undefined') {
     window.cancelAnimationFrame(activeRafId);
@@ -89,6 +109,211 @@ function isFirstFocusScrollAllowed(el: Element | null): el is HTMLElement {
     session.firstFocusActive &&
     session.firstFocusedEl === el &&
     document.activeElement === el
+  );
+}
+
+function resolveEditableKeyboardTarget(
+  rawTarget: EventTarget | null,
+  boundaryEl?: HTMLElement | null
+): HTMLElement | null {
+  if (!rawTarget || !(rawTarget instanceof Element)) return null;
+  if (rawTarget.closest('[data-no-kb-scroll="true"]')) return null;
+
+  let cur: Element | null = rawTarget;
+  while (cur) {
+    if (cur.tagName === 'SELECT' || cur.tagName === 'BUTTON' || cur.tagName === 'A') {
+      return null;
+    }
+    if (isEditableKeyboardControl(cur)) {
+      if (!boundaryEl || boundaryEl.contains(cur)) {
+        return cur;
+      }
+      return null;
+    }
+    if (cur.tagName === 'LABEL') {
+      const control = (cur as HTMLLabelElement).control;
+      if (isEditableKeyboardControl(control) && (!boundaryEl || boundaryEl.contains(control))) {
+        return control;
+      }
+      return null;
+    }
+    if (boundaryEl && cur === boundaryEl) break;
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
+function captureScrollSnapshot(sheetEl?: HTMLElement | null): ScrollSnapshot {
+  const containers: SavedScrollContainer[] = [];
+  const seen = new Set<HTMLElement>();
+
+  const pushIfScrollable = (el: HTMLElement | null, checkStyle = true) => {
+    if (!el || seen.has(el) || !el.isConnected) return;
+    if (checkStyle) {
+      const style = window.getComputedStyle(el);
+      const oy = style.overflowY;
+      const ox = style.overflowX;
+      const hasOverflowContainerStyle =
+        oy === 'auto' ||
+        oy === 'scroll' ||
+        oy === 'overlay' ||
+        ox === 'auto' ||
+        ox === 'scroll' ||
+        el.tagName === 'TEXTAREA';
+      if (!hasOverflowContainerStyle) return;
+    } else if (el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1) {
+      return;
+    }
+    seen.add(el);
+    containers.push({ el, top: el.scrollTop, left: el.scrollLeft });
+  };
+
+  if (sheetEl && sheetEl.isConnected) {
+    pushIfScrollable(sheetEl);
+    const descendants = sheetEl.querySelectorAll<HTMLElement>('*');
+    for (const child of descendants) {
+      pushIfScrollable(child);
+    }
+  }
+
+  const lockedMain = document.querySelector<HTMLElement>('[data-mobile-locked-shell="true"] main');
+  pushIfScrollable(lockedMain, false);
+
+  const rootScroller =
+    (document.scrollingElement as HTMLElement | null) || document.documentElement;
+  pushIfScrollable(rootScroller, false);
+  pushIfScrollable(document.documentElement, false);
+  if (document.body) {
+    pushIfScrollable(document.body, false);
+  }
+
+  return {
+    winX: typeof window !== 'undefined' ? window.scrollX : 0,
+    winY: typeof window !== 'undefined' ? window.scrollY : 0,
+    containers,
+  };
+}
+
+function restoreScrollSnapshot(snapshot: ScrollSnapshot): void {
+  for (const item of snapshot.containers) {
+    if (!item.el.isConnected) continue;
+    if (Math.abs(item.el.scrollTop - item.top) > 0.5) {
+      item.el.scrollTop = item.top;
+    }
+    if (Math.abs(item.el.scrollLeft - item.left) > 0.5) {
+      item.el.scrollLeft = item.left;
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    if (isLockedMobileShellActive()) {
+      resetLockedMobileViewportScroll();
+    } else {
+      const vvOffsetTop = window.visualViewport ? window.visualViewport.offsetTop : 0;
+      if (
+        Math.abs(window.scrollX - snapshot.winX) > 0.5 ||
+        Math.abs(window.scrollY - snapshot.winY) > 0.5 ||
+        (vvOffsetTop !== 0 && snapshot.winY <= 1)
+      ) {
+        window.scrollTo({ left: snapshot.winX, top: snapshot.winY, behavior: 'auto' });
+      }
+    }
+  }
+}
+
+function cancelScrollFreezeGuard(): void {
+  if (activeFreezeGuardCleanup) {
+    activeFreezeGuardCleanup();
+    activeFreezeGuardCleanup = null;
+  }
+}
+
+function armScrollFreezeGuard(snapshot: ScrollSnapshot, durationMs = 460): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  cancelScrollFreezeGuard();
+
+  let active = true;
+  let freezeRafId: number | null = null;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let timers: number[] = [];
+
+  const enforce = () => {
+    if (!active) return;
+    restoreScrollSnapshot(snapshot);
+  };
+
+  const onAnyProgrammaticScroll = () => {
+    enforce();
+  };
+
+  const onUserTouchStart = (e: TouchEvent) => {
+    if (e.touches.length === 1) {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }
+  };
+
+  const onUserTouchMove = (e: TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    const dx = Math.abs(e.touches[0].clientX - touchStartX);
+    const dy = Math.abs(e.touches[0].clientY - touchStartY);
+    if (dx > 6 || dy > 6) {
+      cancelScrollFreezeGuard();
+    }
+  };
+
+  const onUserWheel = () => {
+    cancelScrollFreezeGuard();
+  };
+
+  const cleanup = () => {
+    if (!active) return;
+    active = false;
+    if (freezeRafId !== null) {
+      window.cancelAnimationFrame(freezeRafId);
+      freezeRafId = null;
+    }
+    for (const id of timers) {
+      window.clearTimeout(id);
+    }
+    timers = [];
+    document.removeEventListener('scroll', onAnyProgrammaticScroll, true);
+    window.removeEventListener('scroll', onAnyProgrammaticScroll, true);
+    window.visualViewport?.removeEventListener('scroll', onAnyProgrammaticScroll);
+    window.visualViewport?.removeEventListener('resize', onAnyProgrammaticScroll);
+    document.removeEventListener('touchstart', onUserTouchStart, true);
+    document.removeEventListener('touchmove', onUserTouchMove, true);
+    document.removeEventListener('wheel', onUserWheel, true);
+    if (activeFreezeGuardCleanup === cleanup) {
+      activeFreezeGuardCleanup = null;
+    }
+  };
+
+  activeFreezeGuardCleanup = cleanup;
+
+  document.addEventListener('scroll', onAnyProgrammaticScroll, true);
+  window.addEventListener('scroll', onAnyProgrammaticScroll, true);
+  window.visualViewport?.addEventListener('scroll', onAnyProgrammaticScroll);
+  window.visualViewport?.addEventListener('resize', onAnyProgrammaticScroll);
+  document.addEventListener('touchstart', onUserTouchStart, { capture: true, passive: true });
+  document.addEventListener('touchmove', onUserTouchMove, { capture: true, passive: true });
+  document.addEventListener('wheel', onUserWheel, { capture: true, passive: true });
+
+  enforce();
+  freezeRafId = window.requestAnimationFrame(() => {
+    freezeRafId = null;
+    enforce();
+  });
+
+  const checkpoints = [16, 48, 110, 200, 320, durationMs];
+  timers = checkpoints.map((ms, idx) =>
+    window.setTimeout(() => {
+      enforce();
+      if (idx === checkpoints.length - 1) {
+        cleanup();
+      }
+    }, ms)
   );
 }
 
@@ -574,6 +799,20 @@ export function installGlobalMobileKeyboardScroll(): () => void {
   let vvRafId: number | null = null;
   let prevKbOpen = false;
 
+  const capturePointerPreFocus = (e: Event) => {
+    const editable = resolveEditableKeyboardTarget(e.target);
+    if (!editable) return;
+    const overlay = findOverlaySessionForElement(editable);
+    const session = overlay ?? pageFocusSession;
+    if (session.focusCount >= 1) {
+      lastPreFocusSnapshot = {
+        snapshot: captureScrollSnapshot(overlay?.sheetEl ?? null),
+        at: performance.now(),
+        target: editable,
+      };
+    }
+  };
+
   const onFocusIn = (e: FocusEvent) => {
     const target = e.target;
     if (!isEditableKeyboardControl(target)) {
@@ -586,10 +825,12 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     }
     updateKeyboardClearanceVar();
 
-    const session = getFocusSessionForElement(target);
+    const overlay = findOverlaySessionForElement(target);
+    const session = overlay ?? pageFocusSession;
     session.focusCount += 1;
 
     if (session.focusCount === 1) {
+      cancelScrollFreezeGuard();
       session.firstFocusedEl = target;
       session.firstFocusActive = true;
       if (isMobileKeyboardEnvironment()) {
@@ -598,6 +839,13 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     } else {
       session.firstFocusActive = false;
       clearScheduledScrolls();
+      if (isMobileKeyboardEnvironment()) {
+        const recent =
+          lastPreFocusSnapshot && performance.now() - lastPreFocusSnapshot.at < 700
+            ? lastPreFocusSnapshot.snapshot
+            : captureScrollSnapshot(overlay?.sheetEl ?? null);
+        armScrollFreezeGuard(recent, 460);
+      }
     }
   };
 
@@ -669,6 +917,8 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     vvRafId = window.requestAnimationFrame(handleViewportChange);
   };
 
+  document.addEventListener('pointerdown', capturePointerPreFocus, { capture: true, passive: true });
+  document.addEventListener('touchstart', capturePointerPreFocus, { capture: true, passive: true });
   document.addEventListener('focusin', onFocusIn, true);
   document.addEventListener('focusout', onFocusOut, true);
   document.addEventListener('wheel', cancelFirstFocusOnUserScroll, { capture: true, passive: true });
@@ -680,12 +930,16 @@ export function installGlobalMobileKeyboardScroll(): () => void {
   return () => {
     clearScheduledScrolls();
     clearResetScrollTimers();
+    cancelScrollFreezeGuard();
+    lastPreFocusSnapshot = null;
     pageFocusSession.focusCount = 0;
     pageFocusSession.firstFocusedEl = null;
     pageFocusSession.firstFocusActive = false;
     if (vvRafId !== null) {
       window.cancelAnimationFrame(vvRafId);
     }
+    document.removeEventListener('pointerdown', capturePointerPreFocus, true);
+    document.removeEventListener('touchstart', capturePointerPreFocus, true);
     document.removeEventListener('focusin', onFocusIn, true);
     document.removeEventListener('focusout', onFocusOut, true);
     document.removeEventListener('wheel', cancelFirstFocusOnUserScroll, true);
@@ -738,6 +992,11 @@ export function attachOverlayVisualViewportSync(
   let kbOpenedAt = 0;
   let reportedKbOpen: boolean | null = null;
   let lastKbVvHeight = 0;
+
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchMoved = false;
+  let touchPreFocusSnapshot: ScrollSnapshot | null = null;
 
   const clearKbFalseTimer = () => {
     if (kbFalseTimerId !== null) {
@@ -926,6 +1185,75 @@ export function attachOverlayVisualViewportSync(
     rafId = window.requestAnimationFrame(() => syncNow(false));
   };
 
+  const onSheetTouchStartCapture = (e: TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+    touchMoved = false;
+    touchPreFocusSnapshot = null;
+
+    if (overlaySession.focusCount >= 1) {
+      const editable = resolveEditableKeyboardTarget(e.target, sheetEl);
+      if (editable) {
+        const snap = captureScrollSnapshot(sheetEl);
+        touchPreFocusSnapshot = snap;
+        lastPreFocusSnapshot = { snapshot: snap, at: performance.now(), target: editable };
+      }
+    }
+  };
+
+  const onSheetTouchMoveCapture = (e: TouchEvent) => {
+    if (e.touches.length !== 1 || touchMoved) return;
+    const dx = Math.abs(e.touches[0].clientX - touchStartX);
+    const dy = Math.abs(e.touches[0].clientY - touchStartY);
+    if (dx > 7 || dy > 7) {
+      touchMoved = true;
+      touchPreFocusSnapshot = null;
+      cancelScrollFreezeGuard();
+    }
+  };
+
+  const onSheetTouchEndCapture = (e: TouchEvent) => {
+    const snap = touchPreFocusSnapshot;
+    touchPreFocusSnapshot = null;
+    if (touchMoved || e.changedTouches.length !== 1) return;
+    if (!isMobileKeyboardEnvironment()) return;
+    if (overlaySession.focusCount < 1) return;
+
+    const editable = resolveEditableKeyboardTarget(e.target, sheetEl);
+    if (!editable) return;
+
+    // Never block the very first focus click while it is actively positioning
+    if (
+      overlaySession.focusCount === 1 &&
+      overlaySession.firstFocusActive &&
+      overlaySession.firstFocusedEl === editable
+    ) {
+      return;
+    }
+
+    const activeSnap = snap ?? captureScrollSnapshot(sheetEl);
+    lastPreFocusSnapshot = { snapshot: activeSnap, at: performance.now(), target: editable };
+
+    if (document.activeElement === editable) {
+      // Allow native caret placement inside the already-focused field, but keep scroll pinned
+      armScrollFreezeGuard(activeSnap, 320);
+      return;
+    }
+
+    // For all subsequent field taps in this open sheet: focus synchronously without scrolling
+    // so iOS Safari cannot run its native ScrollRectToVisible or pan visualViewport.offsetTop.
+    armScrollFreezeGuard(activeSnap, 460);
+    if (e.cancelable) {
+      e.preventDefault();
+    }
+    try {
+      editable.focus({ preventScroll: true });
+    } catch {
+      editable.focus();
+    }
+  };
+
   const onSheetFocusIn = () => {
     clearKbCollapseLayoutTimer();
     scheduleSync();
@@ -936,18 +1264,25 @@ export function attachOverlayVisualViewportSync(
   vv?.addEventListener('resize', scheduleSync);
   vv?.addEventListener('scroll', scheduleSync);
   window.addEventListener('resize', scheduleSync);
+  sheetEl.addEventListener('touchstart', onSheetTouchStartCapture, { capture: true, passive: true });
+  sheetEl.addEventListener('touchmove', onSheetTouchMoveCapture, { capture: true, passive: true });
+  sheetEl.addEventListener('touchend', onSheetTouchEndCapture, { capture: true, passive: false });
   sheetEl.addEventListener('focusin', onSheetFocusIn);
 
   return () => {
     clearKbFalseTimer();
     clearKbCollapseLayoutTimer();
     clearScheduledScrolls();
+    cancelScrollFreezeGuard();
     if (rafId !== null) {
       window.cancelAnimationFrame(rafId);
     }
     vv?.removeEventListener('resize', scheduleSync);
     vv?.removeEventListener('scroll', scheduleSync);
     window.removeEventListener('resize', scheduleSync);
+    sheetEl.removeEventListener('touchstart', onSheetTouchStartCapture, true);
+    sheetEl.removeEventListener('touchmove', onSheetTouchMoveCapture, true);
+    sheetEl.removeEventListener('touchend', onSheetTouchEndCapture, true);
     sheetEl.removeEventListener('focusin', onSheetFocusIn);
     backdropEl.style.top = '';
     backdropEl.style.height = '';

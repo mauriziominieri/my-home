@@ -5514,13 +5514,13 @@ export function GroceryView({
 
         {(totalShoppingListCount > 0 || activeCartItems.length > 0) && (
           <div
-            className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
+            className={`rounded-2xl border bg-white dark:bg-spesa-card p-3.5 space-y-2.5 transition-colors ${
               activeVoucherBreakdown.efficiency === 'suboptimal'
-                ? 'border-rose-300/90 dark:border-rose-500/40 bg-gradient-to-br from-rose-50/80 via-white to-amber-50/50 dark:from-rose-950/35 dark:via-spesa-card/90 dark:to-amber-950/25'
+                ? 'border-rose-300/80 dark:border-rose-500/35'
                 : activeVoucherBreakdown.efficiency === 'over_limit' ||
                     activeVoucherBreakdown.efficiency === 'okay'
-                  ? 'border-amber-200/90 dark:border-amber-500/35 bg-gradient-to-br from-amber-50/75 via-white to-slate-50/50 dark:from-amber-950/30 dark:via-spesa-card/90 dark:to-spesa-card/90'
-                  : 'border-emerald-200/90 dark:border-emerald-500/35 bg-gradient-to-br from-emerald-50/80 via-white to-sky-50/50 dark:from-emerald-950/35 dark:via-spesa-card/90 dark:to-spesa-card/90'
+                  ? 'border-amber-300/80 dark:border-amber-500/35'
+                  : 'border-emerald-300/75 dark:border-emerald-500/30'
             }`}
           >
             <button
@@ -5592,7 +5592,7 @@ export function GroceryView({
                 )}
 
                 <div className="grid grid-cols-3 gap-2 text-center font-sans tabular-nums">
-                  <div className="rounded-xl bg-white/80 dark:bg-spesa-card/70 border border-slate-200/70 dark:border-spesa-border-strong/70 px-2 py-1.5">
+                  <div className="rounded-xl bg-slate-50 dark:bg-spesa-subtle/55 border border-slate-200/75 dark:border-spesa-border/80 px-2 py-1.5">
                     <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-stone-400">
                       Totale
                     </div>
@@ -5600,7 +5600,7 @@ export function GroceryView({
                       {formatPriceEur(activeVoucherBreakdown.grandTotalEur)}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-emerald-500/12 dark:bg-emerald-500/20 border border-emerald-300/70 dark:border-emerald-500/35 px-2 py-1.5">
+                  <div className="rounded-xl bg-emerald-50/90 dark:bg-emerald-500/12 border border-emerald-200/80 dark:border-emerald-500/30 px-2 py-1.5">
                     <div className="text-[10px] uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                       Buoni ({activeVoucherBreakdown.vouchersUsed}×{voucherUnitText} €)
                     </div>
@@ -5608,7 +5608,7 @@ export function GroceryView({
                       −{formatPriceEur(activeVoucherBreakdown.vouchersCoveredEur)}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white/80 dark:bg-spesa-card/70 border border-slate-200/70 dark:border-spesa-border-strong/70 px-2 py-1.5">
+                  <div className="rounded-xl bg-slate-50 dark:bg-spesa-subtle/55 border border-slate-200/75 dark:border-spesa-border/80 px-2 py-1.5">
                     <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-stone-400">
                       Paghi
                     </div>
@@ -7777,7 +7777,7 @@ export function GroceryView({
                             }
                           }
                         }}
-                        className="w-full appearance-none bg-transparent pr-5 py-1 text-xs font-semibold text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none truncate cursor-pointer"
+                        className="w-full appearance-none bg-transparent pr-5 py-1 text-base sm:text-xs font-semibold text-slate-900 dark:text-stone-100 [color-scheme:light] dark:[color-scheme:dark] focus:outline-none truncate cursor-pointer"
                       >
                         {categoriesPresent.map((cat) => (
                           <option key={cat} value={cat}>

@@ -3584,9 +3584,9 @@ export const guardedSetDoc: typeof rawSetDoc = (async (...args: unknown[]) => {
 export async function saveSystemStateDoc(
   path: string,
   data: Record<string, unknown>
-): Promise<void> {
+): Promise<boolean> {
   if (firestoreWriteStats.writesDisabled || quotaExceededActive) {
-    return;
+    return false;
   }
   try {
     await raceWithFirestoreQuotaAbort(rawSetDoc(doc(db, path), data));
@@ -3594,10 +3594,11 @@ export async function saveSystemStateDoc(
       isSettingsWrite: true,
       writeUnits: bytesToWriteUnits(estimatePayloadBytes(data)),
     });
+    return true;
   } catch (err) {
     if (isFirestoreQuotaError(err) || quotaExceededActive) {
       notifyFirestoreQuotaExceeded();
-      return;
+      return false;
     }
     throw err;
   }

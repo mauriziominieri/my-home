@@ -94,6 +94,7 @@ import { AccessUnlockBanner } from './AccessUnlockBanner';
 import { PdfItalianTrimTarget } from './PdfItalianTrimModal';
 import { SplitSortControl, SplitSortOption } from './SplitSortControl';
 import { SwipeableSheet } from './SwipeableSheet';
+import { isTendeDaSoleProduct, TendeDaSoleTaxCard } from './TendeDaSoleTaxCard';
 
 export interface MobileResearchRoomGroup {
   key: ResearchRoomOrderKey;
@@ -1194,6 +1195,10 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                 )}
               </div>
             )}
+
+            {isTendeDaSoleProduct(effective.title) && (
+              <TendeDaSoleTaxCard variant="teaser" />
+            )}
           </div>
         </div>
 
@@ -2000,6 +2005,10 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
                   </div>
                 )}
               </div>
+            )}
+
+            {isTendeDaSoleProduct(effective.title) && (
+              <TendeDaSoleTaxCard variant="sheet" />
             )}
 
             {/* Attachments & Vault */}

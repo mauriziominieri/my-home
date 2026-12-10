@@ -2626,7 +2626,7 @@ export function GroceryMobileView({
                 setMobileQuery(e.target.value);
               }}
               placeholder="Cerca o aggiungi prodotto..."
-              className="flex-1 min-w-0 min-h-[38px] bg-transparent text-[15.5px] text-slate-900 dark:text-stone-50 placeholder:text-slate-600/85 dark:placeholder:text-stone-200/80 font-medium focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+              className="flex-1 min-w-0 min-h-[38px] bg-transparent text-base text-slate-900 dark:text-stone-50 placeholder:text-slate-600/85 dark:placeholder:text-stone-200/80 font-medium focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
             />
             {mobileQuery && (
               <button
@@ -4137,13 +4137,13 @@ export function GroceryMobileView({
 
           {(toBuyTotalCount > 0 || (cartItems?.length ?? 0) > 0) && activeVoucherBreakdown && (
             <div
-              className={`rounded-2xl border shadow-xs overflow-hidden transition-colors ${
+              className={`rounded-2xl border bg-white dark:bg-spesa-card shadow-xs overflow-hidden transition-colors ${
                 activeVoucherBreakdown.efficiency === 'suboptimal'
-                  ? 'border-rose-300/90 dark:border-rose-500/40 bg-gradient-to-br from-rose-50/90 via-white to-amber-50/70 dark:from-rose-950/35 dark:via-spesa-card/95 dark:to-amber-950/25'
+                  ? 'border-rose-300/80 dark:border-rose-500/35'
                   : activeVoucherBreakdown.efficiency === 'over_limit' ||
                       activeVoucherBreakdown.efficiency === 'okay'
-                    ? 'border-amber-200/90 dark:border-amber-500/35 bg-gradient-to-br from-amber-50/80 via-white to-slate-50/70 dark:from-amber-950/30 dark:via-spesa-card/95 dark:to-spesa-card/95'
-                    : 'border-emerald-200/90 dark:border-emerald-500/30 bg-gradient-to-br from-emerald-50/95 via-white to-teal-50/70 dark:from-emerald-950/40 dark:via-spesa-card/95 dark:to-teal-950/30'
+                    ? 'border-amber-300/80 dark:border-amber-500/35'
+                    : 'border-emerald-300/75 dark:border-emerald-500/30'
               }`}
             >
               <button
@@ -4155,17 +4155,19 @@ export function GroceryMobileView({
                 }}
                 className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-slate-500/10 transition-colors"
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Ticket
-                    className={`w-[18px] h-[18px] shrink-0 ${
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-8 h-8 rounded-xl inline-flex items-center justify-center shrink-0 ${
                       activeVoucherBreakdown.efficiency === 'suboptimal'
-                        ? 'text-rose-600 dark:text-rose-400'
+                        ? 'bg-rose-500/12 dark:bg-rose-400/15 text-rose-600 dark:text-rose-300'
                         : activeVoucherBreakdown.efficiency === 'okay' ||
                             activeVoucherBreakdown.efficiency === 'over_limit'
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-emerald-700 dark:text-emerald-300'
+                          ? 'bg-amber-500/12 dark:bg-amber-400/15 text-amber-700 dark:text-amber-300'
+                          : 'bg-emerald-500/12 dark:bg-emerald-400/15 text-emerald-700 dark:text-emerald-300'
                     }`}
-                  />
+                  >
+                    <Ticket className="w-[17px] h-[17px]" />
+                  </span>
                   <span className="text-[13.5px] font-bold text-slate-900 dark:text-stone-100 truncate">
                     Buoni pasto
                   </span>
@@ -4206,10 +4208,10 @@ export function GroceryMobileView({
                   ? String(voucherUnitVal)
                   : voucherUnitVal.toFixed(2);
                 return (
-                <div className="px-3.5 pb-3 pt-2.5 border-t border-slate-200/70 dark:border-spesa-border-strong/40 space-y-2.5 text-xs">
+                <div className="px-3.5 pb-3 pt-2.5 border-t border-slate-200/75 dark:border-spesa-border/75 space-y-2.5 text-xs">
 
                   <div className="grid grid-cols-3 gap-1.5 text-center font-sans tabular-nums">
-                    <div className="rounded-xl bg-white/80 dark:bg-spesa-card/70 border border-slate-200/70 dark:border-spesa-border-strong/70 px-1.5 py-2 flex flex-col justify-center">
+                    <div className="rounded-xl bg-slate-50 dark:bg-spesa-subtle/55 border border-slate-200/75 dark:border-spesa-border/80 px-1.5 py-2 flex flex-col justify-center">
                       <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-stone-400 whitespace-nowrap">
                         Totale
                       </div>
@@ -4217,7 +4219,7 @@ export function GroceryMobileView({
                         {formatPriceEur(activeVoucherBreakdown.grandTotalEur)}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-emerald-500/12 dark:bg-emerald-500/20 border border-emerald-300/70 dark:border-emerald-500/35 px-1.5 py-2 flex flex-col justify-center">
+                    <div className="rounded-xl bg-emerald-50/90 dark:bg-emerald-500/12 border border-emerald-200/80 dark:border-emerald-500/30 px-1.5 py-2 flex flex-col justify-center">
                       <div className="text-[10px] uppercase tracking-wide text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
                         Buoni ({activeVoucherBreakdown.vouchersUsed}×{voucherUnitText}€)
                       </div>
@@ -4225,7 +4227,7 @@ export function GroceryMobileView({
                         −{formatPriceEur(activeVoucherBreakdown.vouchersCoveredEur)}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-white/80 dark:bg-spesa-card/70 border border-slate-200/70 dark:border-spesa-border-strong/70 px-1.5 py-2 flex flex-col justify-center">
+                    <div className="rounded-xl bg-slate-50 dark:bg-spesa-subtle/55 border border-slate-200/75 dark:border-spesa-border/80 px-1.5 py-2 flex flex-col justify-center">
                       <div className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-stone-400 whitespace-nowrap">
                         Paghi
                       </div>
@@ -4262,7 +4264,7 @@ export function GroceryMobileView({
                             className={`h-7 rounded-lg border overflow-hidden relative flex items-center justify-center text-[11px] font-bold ${
                               filled
                                 ? 'bg-emerald-600 dark:bg-emerald-500 border-emerald-600 dark:border-emerald-400 text-white dark:text-stone-950'
-                                : 'bg-white/75 dark:bg-spesa-card/70 border-slate-200 dark:border-spesa-border-strong text-slate-400 dark:text-stone-500'
+                                : 'bg-slate-50 dark:bg-spesa-subtle/55 border-slate-200 dark:border-spesa-border text-slate-400 dark:text-stone-500'
                             }`}
                           >
                             {partial && (
@@ -4334,7 +4336,7 @@ export function GroceryMobileView({
               })()}
 
               {(cartItems?.length ?? 0) > 0 && (
-                <div className="border-t border-emerald-200/75 dark:border-emerald-500/20 bg-white/55 dark:bg-spesa-canvas/35 px-3 py-1.5 space-y-1.5">
+                <div className="border-t border-slate-200/75 dark:border-spesa-border/75 bg-slate-50/70 dark:bg-spesa-subtle/35 px-3 py-1.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
