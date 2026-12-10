@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import {
   AlertTriangle,
   Award,
@@ -8796,14 +8796,18 @@ export function GroceryView({
                               type="button"
                               onClick={() => {
                                 triggerHaptic('selection');
-                                setAddingStoreOpen(true);
-                                window.requestAnimationFrame(() => {
-                                  const input = newStoreInputRef.current;
-                                  if (input) {
-                                    input.focus({ preventScroll: true });
-                                    scheduleKeyboardScrollIntoView(input);
-                                  }
+                                flushSync(() => {
+                                  setAddingStoreOpen(true);
                                 });
+                                const input = newStoreInputRef.current;
+                                if (input) {
+                                  try {
+                                    input.focus({ preventScroll: true });
+                                  } catch {
+                                    input.focus();
+                                  }
+                                  scheduleKeyboardScrollIntoView(input, { force: true });
+                                }
                               }}
                               className="group w-full min-h-[42px] sm:min-h-[38px] px-3 py-2 border-t border-slate-200/80 dark:border-spesa-border bg-white/55 dark:bg-spesa-card/40 hover:bg-white/90 dark:hover:bg-spesa-card/80 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-stone-300 hover:text-slate-900 dark:hover:text-white transition-colors active:scale-[0.99]"
                             >

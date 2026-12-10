@@ -29,6 +29,7 @@ interface OverlayFocusSession {
   focusCount: number;
   firstFocusedEl: HTMLElement | null;
   firstFocusActive: boolean;
+  forcedScrollActive: boolean;
 }
 
 const registeredOverlays: OverlayFocusSession[] = [];
@@ -37,10 +38,12 @@ const pageFocusSession: {
   focusCount: number;
   firstFocusedEl: HTMLElement | null;
   firstFocusActive: boolean;
+  forcedScrollActive: boolean;
 } = {
   focusCount: 0,
   firstFocusedEl: null,
   firstFocusActive: false,
+  forcedScrollActive: false,
 };
 
 interface SavedScrollContainer {
@@ -105,7 +108,7 @@ function isFirstFocusScrollAllowed(el: Element | null): el is HTMLElement {
   if (!isEditableKeyboardControl(el)) return false;
   const session = getFocusSessionForElement(el);
   return (
-    session.focusCount === 1 &&
+    (session.focusCount === 1 || session.forcedScrollActive) &&
     session.firstFocusActive &&
     session.firstFocusedEl === el &&
     document.activeElement === el
@@ -595,10 +598,7 @@ export function scrollElementIntoVisualViewport(
   }
   const kbOpen = kbInset > 90;
   const insideFixedOverlay = isElementInsideFixedOverlay(el);
-  const vvTop =
-    insideFixedOverlay && isLockedMobileShellActive() && (vv?.scale ?? 1) <= 1.02
-      ? 0
-      : rawVvTop;
+  const vvTop = Math.max(0, rawVvTop);
   const shouldPredictKb = options?.predictKeyboard ?? true;
   const effectiveKbHeight = kbOpen
     ? kbInset
@@ -713,6 +713,7 @@ function runFirstFocusScroll(el: HTMLElement): void {
       const session = getFocusSessionForElement(el);
       if (session.firstFocusedEl === el) {
         session.firstFocusActive = false;
+        session.forcedScrollActive = false;
       }
     }
   };
@@ -722,7 +723,7 @@ function runFirstFocusScroll(el: HTMLElement): void {
     activeRafId = null;
     attempt(false);
   });
-  settleScrollTimers = [140, 320].map((ms, idx, arr) =>
+  settleScrollTimers = [80, 180, 320, 480].map((ms, idx, arr) =>
     window.setTimeout(() => {
       attempt(idx === arr.length - 1);
     }, ms)
@@ -730,25 +731,44 @@ function runFirstFocusScroll(el: HTMLElement): void {
 }
 
 /**
- * Triggers focus scroll logic ONLY for the very first focus in an open edit sheet/session.
- * Subsequent taps (even after dismissing and reopening the keyboard) are ignored until the sheet closes.
+ * Triggers focus scroll logic for the first focus in an open edit sheet/session,
+ * or explicitly when `force: true` is passed (e.g. clicking "Aggiungi negozio" to reveal and focus an input).
  */
-export function scheduleKeyboardScrollIntoView(el: HTMLElement | null | undefined): void {
+export function scheduleKeyboardScrollIntoView(
+  el: HTMLElement | null | undefined,
+  options?: { force?: boolean }
+): void {
   if (!el || typeof window === 'undefined') return;
   if (!isMobileKeyboardEnvironment()) return;
 
   const session = getFocusSessionForElement(el);
 
+  if (options?.force) {
+    cancelScrollFreezeGuard();
+    lastPreFocusSnapshot = null;
+    session.focusCount = Math.max(1, session.focusCount);
+    session.firstFocusedEl = el;
+    session.firstFocusActive = true;
+    session.forcedScrollActive = true;
+    runFirstFocusScroll(el);
+    return;
+  }
+
   if (session.focusCount === 0) {
     session.focusCount = 1;
     session.firstFocusedEl = el;
     session.firstFocusActive = true;
+    session.forcedScrollActive = false;
     runFirstFocusScroll(el);
     return;
   }
 
   // Allow initial duplicate setup frames (e.g. rAF/140ms) only while this exact first focus stays active
-  if (session.focusCount === 1 && session.firstFocusActive && session.firstFocusedEl === el) {
+  if (
+    (session.focusCount === 1 || session.forcedScrollActive) &&
+    session.firstFocusActive &&
+    session.firstFocusedEl === el
+  ) {
     runFirstFocusScroll(el);
   }
 }
@@ -833,11 +853,13 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       cancelScrollFreezeGuard();
       session.firstFocusedEl = target;
       session.firstFocusActive = true;
+      session.forcedScrollActive = false;
       if (isMobileKeyboardEnvironment()) {
         runFirstFocusScroll(target);
       }
     } else {
       session.firstFocusActive = false;
+      session.forcedScrollActive = false;
       clearScheduledScrolls();
       if (isMobileKeyboardEnvironment()) {
         const recent =
@@ -855,6 +877,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       const session = getFocusSessionForElement(target);
       if (session.firstFocusedEl === target) {
         session.firstFocusActive = false;
+        session.forcedScrollActive = false;
         clearScheduledScrolls();
       }
     }
@@ -870,6 +893,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     const session = getFocusSessionForElement(e.target);
     if (session.firstFocusActive) {
       session.firstFocusActive = false;
+      session.forcedScrollActive = false;
       clearScheduledScrolls();
     }
   };
@@ -891,6 +915,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
         pageFocusSession.focusCount = 0;
         pageFocusSession.firstFocusedEl = null;
         pageFocusSession.firstFocusActive = false;
+        pageFocusSession.forcedScrollActive = false;
       }
     } else if (isLockedMobileShellActive() && window.scrollY !== 0) {
       resetLockedMobileViewportScroll();
@@ -935,6 +960,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     pageFocusSession.focusCount = 0;
     pageFocusSession.firstFocusedEl = null;
     pageFocusSession.firstFocusActive = false;
+    pageFocusSession.forcedScrollActive = false;
     if (vvRafId !== null) {
       window.cancelAnimationFrame(vvRafId);
     }
@@ -976,12 +1002,14 @@ export function attachOverlayVisualViewportSync(
     pageFocusSession.focusCount = 0;
     pageFocusSession.firstFocusedEl = null;
     pageFocusSession.firstFocusActive = false;
+    pageFocusSession.forcedScrollActive = false;
   }
   const overlaySession: OverlayFocusSession = {
     sheetEl,
     focusCount: hasPreFocusedInput ? 1 : 0,
     firstFocusedEl: hasPreFocusedInput ? preFocusedActive : null,
     firstFocusActive: hasPreFocusedInput,
+    forcedScrollActive: false,
   };
   registeredOverlays.push(overlaySession);
 
@@ -1113,21 +1141,22 @@ export function attachOverlayVisualViewportSync(
       resetLockedMobileViewportScroll();
     }
 
-    const vvScale = vv.scale ?? 1;
-    const lockFixedTopZero =
-      (lockedMobile ||
-        (document.documentElement.dataset.overlayScrollLock === 'true' && window.scrollY <= 1)) &&
-      vvScale <= 1.02;
-    const vvTop = lockFixedTopZero ? 0 : Math.max(0, Math.round(vv.offsetTop));
+    // Always follow actual visualViewport.offsetTop after any scroll reset attempt:
+    // on iOS Safari with overflow:hidden scroll-lock, window.scrollTo(0,0) cannot
+    // clear visualViewport.offsetTop when iOS pans on a 2nd tap, so forcing top:0
+    // would push the fixed backdrop (and sheet top edge) upward off-screen.
+    const vvTop = Math.max(0, Math.round(vv.offsetTop));
     const rawVvHeight = Math.max(220, Math.round(vv.height));
     const kbHeightSettled =
-      wasKbOpen && kbOpenedAt > 0 && performance.now() - kbOpenedAt >= 420;
+      wasKbOpen &&
+      (overlaySession.focusCount >= 2 ||
+        (kbOpenedAt > 0 && performance.now() - kbOpenedAt >= 420));
     const vvHeight =
       kbOpen &&
       wasKbOpen &&
       lastKbVvHeight > 0 &&
-      ((kbHeightSettled && Math.abs(rawVvHeight - lastKbVvHeight) <= 84) ||
-        (rawVvHeight > lastKbVvHeight && rawVvHeight - lastKbVvHeight <= 96))
+      ((kbHeightSettled && Math.abs(rawVvHeight - lastKbVvHeight) <= 104) ||
+        (rawVvHeight > lastKbVvHeight && rawVvHeight - lastKbVvHeight <= 104))
         ? lastKbVvHeight
         : rawVvHeight;
     if (kbOpen) {
@@ -1175,10 +1204,16 @@ export function attachOverlayVisualViewportSync(
   };
 
   const scheduleSync = () => {
+    const vvCur = window.visualViewport;
     if (isLockedMobileShellActive()) {
-      const vvCur = window.visualViewport;
       if (window.scrollY !== 0 || (vvCur && vvCur.offsetTop !== 0)) {
         resetLockedMobileViewportScroll();
+      }
+    }
+    if (vvCur && backdropEl.style.bottom === 'auto' && shouldApplyMobileLayout()) {
+      const immediateTop = `${Math.max(0, Math.round(vvCur.offsetTop))}px`;
+      if (backdropEl.style.top !== immediateTop) {
+        backdropEl.style.top = immediateTop;
       }
     }
     if (rafId !== null) return;
@@ -1294,6 +1329,7 @@ export function attachOverlayVisualViewportSync(
     overlaySession.focusCount = 0;
     overlaySession.firstFocusedEl = null;
     overlaySession.firstFocusActive = false;
+    overlaySession.forcedScrollActive = false;
     const idx = registeredOverlays.indexOf(overlaySession);
     if (idx !== -1) {
       registeredOverlays.splice(idx, 1);
