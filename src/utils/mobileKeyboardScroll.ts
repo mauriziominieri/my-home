@@ -1056,6 +1056,8 @@ export function attachOverlayVisualViewportSync(
   let kbCollapseLayoutTimerId: number | null = null;
   let kbReturnAnimTimerId: number | null = null;
   let wasKbOpen = false;
+  let wasNumericActive = false;
+  let kbOpenedAt = 0;
   let reportedKbOpen: boolean | null = null;
   let lastKbVvHeight = 0;
   let lastKbWinWidth = 0;
@@ -1156,6 +1158,8 @@ export function attachOverlayVisualViewportSync(
       lastKbVvHeight = 0;
       lastKbWinWidth = 0;
       lastKbWinHeight = 0;
+      wasNumericActive = false;
+      kbOpenedAt = 0;
       notifyKbState(false);
       if (wasKbOpen) {
         wasKbOpen = false;
@@ -1210,35 +1214,61 @@ export function attachOverlayVisualViewportSync(
       lastKbVvHeight = 0;
     }
 
+    if (kbOpen && (!wasKbOpen || kbOpenedAt === 0)) {
+      kbOpenedAt = performance.now();
+    }
+
     let effectiveSheetVvHeight = rawVvHeight;
     if (kbOpen) {
       const knownNumKb = getStoredNumericKbHeight();
       if (!isNumericActive && knownNumKb > 120) {
         const numericVvHeight = Math.max(220, Math.round(window.innerHeight - knownNumKb));
-        if (numericVvHeight > rawVvHeight && numericVvHeight - rawVvHeight <= 140) {
+        if (numericVvHeight > rawVvHeight && numericVvHeight - rawVvHeight <= 160) {
           effectiveSheetVvHeight = numericVvHeight;
         }
       }
       if (wasKbOpen && lastKbVvHeight > 0) {
+        const stillOpeningFirstTap =
+          overlaySession.focusCount <= 1 && performance.now() - kbOpenedAt < 450;
         if (isNumericActive) {
-          // Always rest flush on the numeric keypad (never leave a gap/stripe below sheet)
-          if (Math.abs(rawVvHeight - lastKbVvHeight) <= 10) {
+          if (wasNumericActive) {
+            if (!(stillOpeningFirstTap && rawVvHeight < lastKbVvHeight)) {
+              effectiveSheetVvHeight = lastKbVvHeight;
+            }
+          } else if (Math.abs(rawVvHeight - lastKbVvHeight) <= 12) {
+            effectiveSheetVvHeight = lastKbVvHeight;
+          } else if (rawVvHeight < lastKbVvHeight) {
             effectiveSheetVvHeight = lastKbVvHeight;
           }
-        } else if (lastKbVvHeight > effectiveSheetVvHeight && lastKbVvHeight - effectiveSheetVvHeight <= 140) {
+        } else if (
+          lastKbVvHeight > effectiveSheetVvHeight &&
+          lastKbVvHeight - effectiveSheetVvHeight <= 160
+        ) {
           // Keep the numeric keypad height when switching to a taller text keyboard
           effectiveSheetVvHeight = lastKbVvHeight;
-        } else if (effectiveSheetVvHeight < lastKbVvHeight && lastKbVvHeight - effectiveSheetVvHeight <= 10) {
+        } else if (
+          !wasNumericActive &&
+          !stillOpeningFirstTap &&
+          Math.abs(effectiveSheetVvHeight - lastKbVvHeight) <= 80
+        ) {
+          effectiveSheetVvHeight = lastKbVvHeight;
+        } else if (
+          effectiveSheetVvHeight < lastKbVvHeight &&
+          lastKbVvHeight - effectiveSheetVvHeight <= 12
+        ) {
           effectiveSheetVvHeight = lastKbVvHeight;
         }
       }
       lastKbVvHeight = effectiveSheetVvHeight;
       lastKbWinWidth = window.innerWidth;
       lastKbWinHeight = window.innerHeight;
+      wasNumericActive = isNumericActive;
     } else {
       lastKbVvHeight = 0;
       lastKbWinWidth = 0;
       lastKbWinHeight = 0;
+      wasNumericActive = false;
+      kbOpenedAt = 0;
     }
 
     const isReturningFromKeyboard = wasKbOpen && !kbOpen;
