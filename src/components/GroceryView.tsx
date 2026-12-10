@@ -54,6 +54,8 @@ import {
   isCartLineCheckoutPriceUnknown,
   isDefaultKgUnit,
   isDefaultMeasureUnit,
+  isGroceryProductKgPriceIncomplete,
+  isGroceryProductPriceIncomplete,
   isItemLiquid,
   isLiquidGroceryProduct,
   isLiquidUnit,
@@ -151,7 +153,12 @@ export interface RecentRemovedGroceryEntry {
   removedAt: number;
 }
 
-export type GroceryPriceFilterMode = 'all' | 'no_prices' | 'missing_any' | 'non_food';
+export type GroceryPriceFilterMode =
+  | 'all'
+  | 'no_prices'
+  | 'missing_any'
+  | 'missing_kg'
+  | 'non_food';
 
 export interface GroceryUndoBanner {
   actionId: string;
@@ -4741,13 +4748,17 @@ export function GroceryView({
 
   const missingAnyPricesCount = useMemo(
     () =>
-      effectiveProducts.filter((p) => {
-        if (p.nonFood) return false;
-        if (bestStoreFilter !== 'all') {
-          return getStorePrice(p, bestStoreFilter) === null;
-        }
-        return p.priceIns === null || p.priceMd === null || p.priceConad === null;
-      }).length,
+      effectiveProducts.filter((p) =>
+        isGroceryProductPriceIncomplete(p, bestStoreFilter)
+      ).length,
+    [effectiveProducts, bestStoreFilter]
+  );
+
+  const missingKgPricesCount = useMemo(
+    () =>
+      effectiveProducts.filter((p) =>
+        isGroceryProductKgPriceIncomplete(p, bestStoreFilter)
+      ).length,
     [effectiveProducts, bestStoreFilter]
   );
 
@@ -4874,10 +4885,11 @@ export function GroceryView({
         if (priceFilter === 'no_prices') {
           if (p.nonFood || p.priceIns !== null || p.priceMd !== null || p.priceConad !== null) return false;
         } else if (priceFilter === 'missing_any') {
-          if (p.nonFood) return false;
-          if (bestStoreFilter !== 'all') {
-            if (getStorePrice(p, bestStoreFilter) !== null) return false;
-          } else if (p.priceIns !== null && p.priceMd !== null && p.priceConad !== null) {
+          if (!isGroceryProductPriceIncomplete(p, bestStoreFilter)) {
+            return false;
+          }
+        } else if (priceFilter === 'missing_kg') {
+          if (!isGroceryProductKgPriceIncomplete(p, bestStoreFilter)) {
             return false;
           }
         } else if (priceFilter === 'non_food') {
@@ -5162,6 +5174,7 @@ export function GroceryView({
         onChangePriceFilter={setPriceFilter}
         noPricesCount={noPricesCount}
         missingAnyPricesCount={missingAnyPricesCount}
+        missingKgPricesCount={missingKgPricesCount}
         nonFoodCount={nonFoodCount}
         onlyShoppingList={onlyShoppingList}
         onToggleOnlyShoppingList={() => setOnlyShoppingList((v) => !v)}
@@ -6617,8 +6630,13 @@ export function GroceryView({
               <option value="no_prices">Senza alcun prezzo ({noPricesCount})</option>
               <option value="missing_any">
                 {bestStoreFilter !== 'all'
-                  ? `Senza prezzo ${SUPERMARKET_META[bestStoreFilter].label} (${missingAnyPricesCount})`
+                  ? `Prezzi incompleti ${SUPERMARKET_META[bestStoreFilter].label} (${missingAnyPricesCount})`
                   : `Prezzi incompleti (${missingAnyPricesCount})`}
+              </option>
+              <option value="missing_kg">
+                {bestStoreFilter !== 'all'
+                  ? `Prezzi al kg incompleti ${SUPERMARKET_META[bestStoreFilter].label} (${missingKgPricesCount})`
+                  : `Prezzi al kg incompleti (${missingKgPricesCount})`}
               </option>
               <option value="non_food">Altri negozi ({nonFoodCount})</option>
             </select>

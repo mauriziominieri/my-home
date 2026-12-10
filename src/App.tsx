@@ -9895,8 +9895,6 @@ export default function App() {
     );
   }
 
-  const currentNavLabel =
-    NAV_ITEMS.find((n) => n.id === activeNav)?.label || 'Pagina Base';
   const sidebarPinned = appSettings.sidebarAlwaysExpanded;
 
   return (
@@ -10355,7 +10353,7 @@ export default function App() {
             : ''
         }`}
       >
-        <header className="shrink-0 min-h-[calc(4.25rem+env(safe-area-inset-top))] md:min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+0.95rem)] pb-2 md:pt-[env(safe-area-inset-top)] md:pb-0 border-b px-3.5 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-xl transition-colors bg-[color-mix(in_srgb,var(--surface-canvas)_86%,white_14%)] dark:bg-[color-mix(in_srgb,var(--surface-canvas)_86%,transparent)] border-stone-900/[0.07] dark:border-white/[0.07]">
+        <header className="shrink-0 min-h-[calc(4.25rem+env(safe-area-inset-top))] md:min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+0.95rem)] pb-2 md:pt-[env(safe-area-inset-top)] md:pb-0 px-3.5 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-xl transition-colors bg-[color-mix(in_srgb,var(--surface-canvas)_86%,white_14%)] dark:bg-[color-mix(in_srgb,var(--surface-canvas)_86%,transparent)]">
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
             <button
               type="button"
@@ -10377,17 +10375,17 @@ export default function App() {
               )}
             </button>
 
-            <span className="md:hidden text-[17px] font-bold tracking-tight text-slate-900 dark:text-stone-50 truncate">
-              {activeNav === 'home' ? 'my-home' : currentNavLabel}
-            </span>
+            {activeNav === 'home' && (
+              <>
+                <span className="md:hidden text-[17px] font-bold tracking-tight text-slate-900 dark:text-stone-50 truncate">
+                  my-home
+                </span>
 
-            <div className="hidden md:flex items-center gap-2 text-xs min-w-0">
-              <span className="font-medium text-slate-400 dark:text-stone-400 shrink-0">my-home</span>
-              <span className="text-slate-300 dark:text-stone-600 shrink-0">/</span>
-              <span className="font-semibold text-slate-900 dark:text-stone-100 truncate">
-                {currentNavLabel}
-              </span>
-            </div>
+                <div className="hidden md:flex items-center gap-2 text-xs min-w-0">
+                  <span className="font-medium text-slate-400 dark:text-stone-400 shrink-0">my-home</span>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">

@@ -108,6 +108,7 @@ interface GroceryMobileViewProps {
   onChangePriceFilter: (mode: GroceryPriceFilterMode) => void;
   noPricesCount: number;
   missingAnyPricesCount: number;
+  missingKgPricesCount: number;
   nonFoodCount: number;
   onlyShoppingList: boolean;
   onToggleOnlyShoppingList: () => void;
@@ -249,6 +250,7 @@ export function GroceryMobileView({
   onChangePriceFilter,
   noPricesCount,
   missingAnyPricesCount,
+  missingKgPricesCount,
   nonFoodCount,
   onlyShoppingList,
   onToggleOnlyShoppingList,
@@ -306,6 +308,24 @@ export function GroceryMobileView({
   const [isClosingSearch, setIsClosingSearch] = useState(false);
   const [recentListExpanded, setRecentListExpanded] = useState(false);
   const [notInListExpanded, setNotInListExpanded] = useState(false);
+  const autoExpandedCatalogRef = useRef(false);
+  useEffect(() => {
+    if (
+      priceFilter === 'missing_any' ||
+      priceFilter === 'missing_kg' ||
+      priceFilter === 'no_prices' ||
+      priceFilter === 'non_food'
+    ) {
+      if (!notInListExpanded) {
+        autoExpandedCatalogRef.current = true;
+        setNotInListExpanded(true);
+      }
+    } else if (autoExpandedCatalogRef.current) {
+      autoExpandedCatalogRef.current = false;
+      setNotInListExpanded(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [priceFilter]);
   const [voucherDetailsOpen, setVoucherDetailsOpen] = useState(false);
   const [cartListOpen, setCartListOpen] = useState(false);
   const [confirmClearCart, setConfirmClearCart] = useState(false);
@@ -1345,6 +1365,15 @@ export function GroceryMobileView({
   };
 
   function getMissingStoreLabels(item: GroceryProduct): string[] {
+    if (bestStoreFilter !== 'all') {
+      const storePrice =
+        bestStoreFilter === 'ins'
+          ? item.priceIns
+          : bestStoreFilter === 'conad'
+            ? item.priceConad
+            : item.priceMd;
+      return storePrice === null ? [storeMeta[bestStoreFilter].label] : [];
+    }
     const missing: string[] = [];
     if (item.priceIns === null) missing.push(storeMeta.ins.label);
     if (item.priceConad === null) missing.push(storeMeta.conad.label);
@@ -1425,11 +1454,11 @@ export function GroceryMobileView({
       );
     }
 
-    if (priceFilter === 'missing_any') {
+    if (priceFilter === 'missing_any' || priceFilter === 'missing_kg') {
       const missingStores = getMissingStoreLabels(item);
       if (missingStores.length > 0) {
         const missingText =
-          missingStores.length === 3
+          bestStoreFilter === 'all' && missingStores.length === 3
             ? readOnly
               ? 'Nessun €'
               : 'Tocca per €'
@@ -1455,7 +1484,11 @@ export function GroceryMobileView({
         }
         return (
           <span className="inline-flex items-center rounded-lg border border-amber-300/80 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200 whitespace-nowrap">
-            {missingStores.length === 3 ? (readOnly ? 'Nessun €' : 'Inserisci €') : `Manca ${missingStores.join(' · ')}`}
+            {bestStoreFilter === 'all' && missingStores.length === 3
+              ? readOnly
+                ? 'Nessun €'
+                : 'Inserisci €'
+              : `Manca ${missingStores.join(' · ')}`}
           </span>
         );
       }
@@ -3013,9 +3046,17 @@ export function GroceryMobileView({
                   id: 'missing_any' as const,
                   label:
                     bestStoreFilter !== 'all'
-                      ? `Senza prezzo ${storeMeta[bestStoreFilter].label}`
+                      ? `Prezzi incompleti ${storeMeta[bestStoreFilter].label}`
                       : 'Prezzi incompleti',
                   count: missingAnyPricesCount,
+                },
+                {
+                  id: 'missing_kg' as const,
+                  label:
+                    bestStoreFilter !== 'all'
+                      ? `Prezzi al kg incompleti ${storeMeta[bestStoreFilter].label}`
+                      : 'Prezzi al kg incompleti',
+                  count: missingKgPricesCount,
                 },
                 {
                   id: 'non_food' as const,
@@ -3265,7 +3306,10 @@ export function GroceryMobileView({
     const cornerLabels = getGridCornerStoreLabels(item);
     const hasCornerTag = cornerLabels.length > 0;
     const hasMultiCornerTag = cornerLabels.length >= 2;
-    const isMissingPriceFilter = priceFilter === 'no_prices' || priceFilter === 'missing_any';
+    const isMissingPriceFilter =
+      priceFilter === 'no_prices' ||
+      priceFilter === 'missing_any' ||
+      priceFilter === 'missing_kg';
     const directPriceEdit = isMissingPriceFilter && !readOnly;
     const showQtyStepper =
       sectionContext === 'toBuy' &&
@@ -3707,7 +3751,10 @@ export function GroceryMobileView({
       isHighlighted &&
       recentBgAddedKey !== null &&
       (recentBgAddedKey === toBuyKey || recentBgAddedKey === toBuyNameKey);
-    const isMissingPriceFilter = priceFilter === 'no_prices' || priceFilter === 'missing_any';
+    const isMissingPriceFilter =
+      priceFilter === 'no_prices' ||
+      priceFilter === 'missing_any' ||
+      priceFilter === 'missing_kg';
     const directPriceEdit = isMissingPriceFilter && !readOnly;
     const showQtyStepper =
       sectionContext === 'toBuy' &&
@@ -4746,7 +4793,11 @@ export function GroceryMobileView({
                           if (consumeLongPressSuppressClick()) return;
                           if (!readOnly) {
                             triggerHaptic('light');
-                            if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
+                            if (
+                              priceFilter === 'no_prices' ||
+                              priceFilter === 'missing_any' ||
+                              priceFilter === 'missing_kg'
+                            ) {
                               onOpenNewFormWithPrefill(qItem.name, qItem.id);
                             } else {
                               onRemoveQuickItem(qItem.id);
@@ -4756,7 +4807,11 @@ export function GroceryMobileView({
                         onKeyDown={(e) => {
                           if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
                             e.preventDefault();
-                            if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
+                            if (
+                              priceFilter === 'no_prices' ||
+                              priceFilter === 'missing_any' ||
+                              priceFilter === 'missing_kg'
+                            ) {
                               onOpenNewFormWithPrefill(qItem.name, qItem.id);
                             } else {
                               onRemoveQuickItem(qItem.id);
@@ -4848,7 +4903,11 @@ export function GroceryMobileView({
                             if (consumeLongPressSuppressClick()) return;
                             if (!readOnly) {
                               triggerHaptic('light');
-                              if (priceFilter === 'no_prices' || priceFilter === 'missing_any') {
+                              if (
+                                priceFilter === 'no_prices' ||
+                                priceFilter === 'missing_any' ||
+                                priceFilter === 'missing_kg'
+                              ) {
                                 onOpenNewFormWithPrefill(qItem.name, qItem.id);
                               } else {
                                 onRemoveQuickItem(qItem.id);
@@ -5059,6 +5118,7 @@ export function GroceryMobileView({
               type="button"
               onClick={() => {
                 triggerHaptic('light');
+                autoExpandedCatalogRef.current = false;
                 setNotInListExpanded((prev) => !prev);
               }}
               aria-expanded={notInListExpanded}

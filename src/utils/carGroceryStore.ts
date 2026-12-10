@@ -1152,6 +1152,111 @@ export function hasExplicitCheckoutPackPrice(
   return getStorePackKg(item, store) !== null;
 }
 
+export type MissingStorePriceKind = 'missing_all' | 'missing_piece' | 'missing_weight';
+
+export interface StorePriceCompleteness {
+  store: SupermarketId;
+  incomplete: boolean;
+  kind: MissingStorePriceKind | null;
+}
+
+export function getGroceryStorePriceCompleteness(
+  item: Pick<
+    GroceryProduct,
+    | 'name'
+    | 'category'
+    | 'unit'
+    | 'packKg'
+    | 'packKgByStore'
+    | 'priceIns'
+    | 'priceMd'
+    | 'priceConad'
+    | 'nonFood'
+    | 'loose'
+  >,
+  store: SupermarketId
+): StorePriceCompleteness {
+  if (item.nonFood) {
+    return { store, incomplete: false, kind: null };
+  }
+  const price =
+    store === 'ins' ? item.priceIns : store === 'md' ? item.priceMd : item.priceConad;
+  if (price === null) {
+    return { store, incomplete: true, kind: 'missing_all' };
+  }
+  const normCat = normalizeGroceryCategory(item.category, item.name);
+  const isLiquid = isLiquidGroceryProduct(item.name, normCat) || isLiquidUnit(item.unit);
+  const isLoose =
+    !isLiquid &&
+    normCat === 'Frutta & Verdura' &&
+    isWeighableLooseItem(item);
+  if (isLoose) {
+    return { store, incomplete: false, kind: null };
+  }
+  if (isDefaultMeasureUnit(item.unit)) {
+    const packKg = getStorePackKg(item, store);
+    if (packKg === null) {
+      return { store, incomplete: true, kind: 'missing_piece' };
+    }
+    return { store, incomplete: false, kind: null };
+  }
+  return { store, incomplete: true, kind: 'missing_weight' };
+}
+
+export function isGroceryProductPriceIncomplete(
+  item: Pick<
+    GroceryProduct,
+    | 'name'
+    | 'category'
+    | 'unit'
+    | 'packKg'
+    | 'packKgByStore'
+    | 'priceIns'
+    | 'priceMd'
+    | 'priceConad'
+    | 'nonFood'
+    | 'loose'
+  >,
+  bestStoreFilter: 'all' | SupermarketId = 'all'
+): boolean {
+  if (item.nonFood) return false;
+  if (bestStoreFilter !== 'all') {
+    return getGroceryStorePriceCompleteness(item, bestStoreFilter).incomplete;
+  }
+  return (
+    getGroceryStorePriceCompleteness(item, 'ins').incomplete ||
+    getGroceryStorePriceCompleteness(item, 'conad').incomplete ||
+    getGroceryStorePriceCompleteness(item, 'md').incomplete
+  );
+}
+
+export function isGroceryProductKgPriceIncomplete(
+  item: Pick<
+    GroceryProduct,
+    | 'name'
+    | 'category'
+    | 'unit'
+    | 'packKg'
+    | 'packKgByStore'
+    | 'priceIns'
+    | 'priceMd'
+    | 'priceConad'
+    | 'nonFood'
+    | 'loose'
+  >,
+  bestStoreFilter: 'all' | SupermarketId = 'all'
+): boolean {
+  if (item.nonFood) return false;
+  const isStoreKgMissing = (store: SupermarketId) => {
+    const status = getGroceryStorePriceCompleteness(item, store);
+    return status.kind === 'missing_all' || status.kind === 'missing_weight';
+  };
+  if (bestStoreFilter !== 'all') {
+    return isStoreKgMissing(bestStoreFilter);
+  }
+  return isStoreKgMissing('ins') || isStoreKgMissing('conad') || isStoreKgMissing('md');
+}
+
 export function isCartLineCheckoutPriceUnknown(
   cartItem: { quantity?: number; weighedPrice?: number; tempUnitPrice?: number; pieceCount?: number },
   product: {

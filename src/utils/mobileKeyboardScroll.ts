@@ -299,6 +299,178 @@ function findScrollableAncestors(el: HTMLElement): HTMLElement[] {
   return result;
 }
 
+function computeKeyboardScrollDelta(
+  el: HTMLElement,
+  container: HTMLElement,
+  rootScroller: HTMLElement,
+  params: {
+    vvTop: number;
+    vvBottom: number;
+    kbActuallyOpen: boolean;
+    shouldPredictKb: boolean;
+    insideFixedOverlay: boolean;
+    bottomAccessoryGuard: number;
+  }
+): number {
+  const {
+    vvTop,
+    vvBottom,
+    kbActuallyOpen,
+    insideFixedOverlay,
+    bottomAccessoryGuard,
+  } = params;
+
+  const elRect = el.getBoundingClientRect();
+  if (elRect.width === 0 && elRect.height === 0) return 0;
+
+  const isRoot =
+    container === rootScroller ||
+    container === document.documentElement ||
+    container === document.body;
+
+  let bandTop: number;
+  let bandBottom: number;
+
+  if (isRoot) {
+    const stickyTop = getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop);
+    bandTop = Math.max(vvTop + 10, stickyTop > 0 ? stickyTop + 8 : vvTop + 10);
+    const guardedBottom = vvBottom - bottomAccessoryGuard;
+    bandBottom = guardedBottom - bandTop >= 44 ? guardedBottom : vvBottom - 16;
+  } else {
+    const cRect = container.getBoundingClientRect();
+    const stickyTop =
+      container.tagName === 'MAIN'
+        ? getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop)
+        : 0;
+    const topPad = kbActuallyOpen ? 0 : 6;
+    const bottomPad = kbActuallyOpen ? (insideFixedOverlay ? 0 : 2) : 8;
+    bandTop = Math.max(
+      cRect.top + topPad,
+      vvTop + (insideFixedOverlay ? 0 : 4),
+      stickyTop > 0 ? stickyTop + 6 : cRect.top + topPad
+    );
+    const guardedBottom = Math.min(
+      cRect.bottom - bottomPad,
+      vvBottom - bottomAccessoryGuard
+    );
+    bandBottom =
+      guardedBottom - bandTop >= 44
+        ? guardedBottom
+        : Math.min(cRect.bottom, vvBottom);
+  }
+
+  const bandHeight = bandBottom - bandTop;
+  if (bandHeight < 36) return 0;
+
+  // When keyboard is already open (e.g. tapping another textfield in the same visible section),
+  // use strict container visibility with small tolerance so already-visible inputs never move the sheet.
+  const comfortTop = kbActuallyOpen ? bandTop - 2 : bandTop + 6;
+  const comfortBottom = kbActuallyOpen ? bandBottom + 2 : bandBottom - 10;
+
+  if (elRect.top >= comfortTop && elRect.bottom <= comfortBottom) {
+    return 0;
+  }
+
+  let delta = 0;
+  if (kbActuallyOpen || elRect.height > bandHeight * 0.65) {
+    const padTop = kbActuallyOpen ? (insideFixedOverlay ? 2 : 4) : 0;
+    const padBottom = kbActuallyOpen ? (insideFixedOverlay ? 2 : 6) : 0;
+    if (elRect.top < comfortTop) {
+      delta = elRect.top - (bandTop + padTop);
+    } else if (elRect.bottom > comfortBottom) {
+      delta = Math.min(
+        elRect.top - (bandTop + padTop),
+        elRect.bottom - (bandBottom - padBottom)
+      );
+    }
+  } else {
+    // First focus before keyboard opens: place comfortably in upper-middle clear of keyboard & iOS bar
+    const targetCenter = bandTop + bandHeight * 0.36;
+    const elCenter = elRect.top + elRect.height / 2;
+    delta = elCenter - targetCenter;
+    if (elRect.top - delta < comfortTop) {
+      delta = elRect.top - comfortTop;
+    }
+    if (elRect.bottom - delta > comfortBottom) {
+      delta = elRect.bottom - comfortBottom;
+    }
+  }
+
+  const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+  const targetScrollTop = Math.max(0, Math.min(maxScroll, container.scrollTop + delta));
+  const appliedDelta = targetScrollTop - container.scrollTop;
+  return Math.abs(appliedDelta) >= 2 ? appliedDelta : 0;
+}
+
+function getEffectiveViewportBoundsForElement(
+  el: HTMLElement,
+  predictKeyboard: boolean
+): {
+  vvTop: number;
+  vvBottom: number;
+  kbActuallyOpen: boolean;
+  shouldPredictKb: boolean;
+  insideFixedOverlay: boolean;
+  bottomAccessoryGuard: number;
+} {
+  const vv = window.visualViewport;
+  const rawVvTop = vv ? vv.offsetTop : 0;
+  const vvHeight = vv ? vv.height : window.innerHeight;
+  const kbInset = Math.max(0, window.innerHeight - vvHeight);
+  if (kbInset > 90) {
+    lastObservedKbHeight = Math.round(kbInset);
+  }
+  const kbActuallyOpen = kbInset > 90;
+  const insideFixedOverlay = isElementInsideFixedOverlay(el);
+  // Fixed overlays inside the locked mobile shell are pinned at layout top=0px; ignore transient
+  // WebKit focus-pan vv.offsetTop so top controls aren't misdetected as clipped.
+  const vvTop =
+    insideFixedOverlay && isLockedMobileShellActive() && (vv?.scale ?? 1) <= 1.02
+      ? 0
+      : rawVvTop;
+  const effectiveKbHeight = kbActuallyOpen
+    ? kbInset
+    : predictKeyboard
+      ? getPredictedKeyboardHeight()
+      : 0;
+  const predictedBottom =
+    predictKeyboard && !kbActuallyOpen
+      ? window.innerHeight - effectiveKbHeight
+      : Number.POSITIVE_INFINITY;
+  const vvBottom = Math.min(vvTop + vvHeight, predictedBottom);
+  const bottomAccessoryGuard = kbActuallyOpen
+    ? insideFixedOverlay
+      ? 0
+      : 18
+    : predictKeyboard
+      ? 68
+      : 16;
+
+  return {
+    vvTop,
+    vvBottom,
+    kbActuallyOpen,
+    shouldPredictKb: predictKeyboard,
+    insideFixedOverlay,
+    bottomAccessoryGuard,
+  };
+}
+
+function isElementVisibleInOpenKeyboard(el: HTMLElement): boolean {
+  if (typeof window === 'undefined' || !el.isConnected) return true;
+  const ancestors = findScrollableAncestors(el);
+  if (ancestors.length === 0) return true;
+  const rootScroller =
+    (document.scrollingElement as HTMLElement | null) || document.documentElement;
+  const params = getEffectiveViewportBoundsForElement(el, false);
+  for (const container of ancestors) {
+    if (computeKeyboardScrollDelta(el, container, rootScroller, params) !== 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function scrollElementIntoVisualViewport(
   el: HTMLElement,
   options?: { behavior?: ScrollBehavior; predictKeyboard?: boolean }
@@ -307,33 +479,8 @@ export function scrollElementIntoVisualViewport(
   if (!isMobileKeyboardEnvironment()) return;
   if (el.closest('[data-no-kb-scroll="true"]')) return;
 
-  const vv = window.visualViewport;
-  const vvTop = vv ? vv.offsetTop : 0;
-  const vvHeight = vv ? vv.height : window.innerHeight;
-  const kbInset = Math.max(0, window.innerHeight - vvHeight);
-  if (kbInset > 90) {
-    lastObservedKbHeight = Math.round(kbInset);
-  }
-  const kbActuallyOpen = kbInset > 90;
   const shouldPredictKb = options?.predictKeyboard ?? true;
-  const insideFixedOverlay = isElementInsideFixedOverlay(el);
-  const effectiveKbHeight = kbActuallyOpen
-    ? kbInset
-    : shouldPredictKb
-      ? getPredictedKeyboardHeight()
-      : 0;
-  const predictedBottom =
-    shouldPredictKb && !kbActuallyOpen
-      ? window.innerHeight - effectiveKbHeight
-      : Number.POSITIVE_INFINITY;
-  const vvBottom = Math.min(vvTop + vvHeight, predictedBottom);
-  const bottomAccessoryGuard = kbActuallyOpen
-    ? insideFixedOverlay
-      ? 4
-      : 24
-    : shouldPredictKb
-      ? 68
-      : 16;
+  const params = getEffectiveViewportBoundsForElement(el, shouldPredictKb);
   const behavior: ScrollBehavior = options?.behavior ?? 'auto';
 
   const ancestors = findScrollableAncestors(el);
@@ -343,87 +490,9 @@ export function scrollElementIntoVisualViewport(
     (document.scrollingElement as HTMLElement | null) || document.documentElement;
 
   for (const container of ancestors) {
-    const elRect = el.getBoundingClientRect();
-    if (elRect.width === 0 && elRect.height === 0) continue;
-
-    const isRoot =
-      container === rootScroller ||
-      container === document.documentElement ||
-      container === document.body;
-
-    let bandTop: number;
-    let bandBottom: number;
-
-    if (isRoot) {
-      const stickyTop = getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop);
-      bandTop = Math.max(vvTop + 10, stickyTop > 0 ? stickyTop + 8 : vvTop + 10);
-      const guardedBottom = vvBottom - bottomAccessoryGuard;
-      bandBottom = guardedBottom - bandTop >= 44 ? guardedBottom : vvBottom - 16;
-    } else {
-      const cRect = container.getBoundingClientRect();
-      const stickyTop =
-        container.tagName === 'MAIN'
-          ? getStickyHeaderObstructionBottom(vvTop, vvBottom - vvTop)
-          : 0;
-      const topPad = kbActuallyOpen && insideFixedOverlay ? 0 : kbActuallyOpen ? 2 : 6;
-      const bottomPad = kbActuallyOpen && insideFixedOverlay ? 2 : kbActuallyOpen ? 2 : 8;
-      bandTop = Math.max(
-        cRect.top + topPad,
-        vvTop + (insideFixedOverlay ? 2 : 6),
-        stickyTop > 0 ? stickyTop + 6 : cRect.top + topPad
-      );
-      const guardedBottom = Math.min(
-        cRect.bottom - bottomPad,
-        vvBottom - bottomAccessoryGuard
-      );
-      bandBottom =
-        guardedBottom - bandTop >= 44
-          ? guardedBottom
-          : Math.min(cRect.bottom - 2, vvBottom - 4);
-    }
-
-    const bandHeight = bandBottom - bandTop;
-    if (bandHeight < 36) continue;
-
-    const comfortTop = kbActuallyOpen ? bandTop : bandTop + 6;
-    const comfortBottom = kbActuallyOpen ? bandBottom : bandBottom - 10;
-
-    if (elRect.top >= comfortTop && elRect.bottom <= comfortBottom) {
-      continue;
-    }
-
-    let delta = 0;
-    if (kbActuallyOpen || elRect.height > bandHeight * 0.65) {
-      // When keyboard is already open (e.g. tapping another textfield) or control is tall,
-      // nudge minimally just enough to clear the header/keyboard without jumping the sheet.
-      const padTop = kbActuallyOpen ? 4 : 0;
-      const padBottom = kbActuallyOpen ? (insideFixedOverlay ? 4 : 8) : 0;
-      if (elRect.top < comfortTop) {
-        delta = elRect.top - (comfortTop + padTop);
-      } else if (elRect.bottom > comfortBottom) {
-        delta = Math.min(
-          elRect.top - (comfortTop + padTop),
-          elRect.bottom - (comfortBottom - padBottom)
-        );
-      }
-    } else {
-      // First focus before keyboard opens: place comfortably in upper-middle clear of keyboard & iOS bar
-      const targetCenter = bandTop + bandHeight * 0.36;
-      const elCenter = elRect.top + elRect.height / 2;
-      delta = elCenter - targetCenter;
-      if (elRect.top - delta < comfortTop) {
-        delta = elRect.top - comfortTop;
-      }
-      if (elRect.bottom - delta > comfortBottom) {
-        delta = elRect.bottom - comfortBottom;
-      }
-    }
-
-    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
-    const targetScrollTop = Math.max(0, Math.min(maxScroll, container.scrollTop + delta));
-    const appliedDelta = targetScrollTop - container.scrollTop;
-
-    if (Math.abs(appliedDelta) >= 2) {
+    const appliedDelta = computeKeyboardScrollDelta(el, container, rootScroller, params);
+    if (appliedDelta !== 0) {
+      const targetScrollTop = container.scrollTop + appliedDelta;
       updateFocusScrollGuardTarget?.(container, targetScrollTop);
       if (behavior === 'auto') {
         container.scrollTop = targetScrollTop;
@@ -497,6 +566,8 @@ function installContainerFocusScrollGuard(
 
   let active = true;
   let enforcing = false;
+  let guardRafId: number | null = null;
+  const startedAt = performance.now();
   focusScrollGuardTargetEl = el;
 
   const stop = () => {
@@ -505,6 +576,10 @@ function installContainerFocusScrollGuard(
     updateFocusScrollGuardTarget = null;
     if (focusScrollGuardTargetEl === el) {
       focusScrollGuardTargetEl = null;
+    }
+    if (guardRafId !== null) {
+      window.cancelAnimationFrame(guardRafId);
+      guardRafId = null;
     }
     window.clearTimeout(expireTimer);
     for (const { container } of locked) {
@@ -531,6 +606,15 @@ function installContainerFocusScrollGuard(
     enforcing = false;
   };
 
+  const tickGuardRaf = () => {
+    guardRafId = null;
+    if (!active) return;
+    enforce();
+    if (performance.now() - startedAt < 340) {
+      guardRafId = window.requestAnimationFrame(tickGuardRaf);
+    }
+  };
+
   const onScroll = () => {
     enforce();
   };
@@ -549,7 +633,8 @@ function installContainerFocusScrollGuard(
   };
 
   enforce();
-  const expireTimer = window.setTimeout(stop, 450);
+  guardRafId = window.requestAnimationFrame(tickGuardRaf);
+  const expireTimer = window.setTimeout(stop, 650);
   cleanupFocusScrollGuard = stop;
 }
 
@@ -571,7 +656,7 @@ export function scheduleKeyboardScrollIntoView(el: HTMLElement | null | undefine
     kbAlreadyOpenAtFocus &&
     preTouchScrollSnapshot &&
     preTouchScrollSnapshot.target === el &&
-    performance.now() - preTouchScrollSnapshot.capturedAt < 650
+    performance.now() - preTouchScrollSnapshot.capturedAt < 750
   ) {
     matchedSnapshotEntries = preTouchScrollSnapshot.entries;
     // Restore any native scroll WebKit already applied between touchend and focusin
@@ -594,6 +679,11 @@ export function scheduleKeyboardScrollIntoView(el: HTMLElement | null | undefine
 
   if (kbAlreadyOpenAtFocus) {
     installContainerFocusScrollGuard(el, matchedSnapshotEntries);
+    if (isElementVisibleInOpenKeyboard(el)) {
+      // Input is already cleanly visible inside the current open-keyboard portion of the sheet;
+      // keep the scroll position locked without nudging or searching.
+      return;
+    }
   }
   attempt();
   activeRafId = window.requestAnimationFrame(() => {
@@ -663,8 +753,8 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       return;
     }
     const rawTarget = e.target;
-    const labelControl =
-      rawTarget instanceof HTMLLabelElement ? rawTarget.control : null;
+    const labelEl = rawTarget instanceof Element ? rawTarget.closest('label') : null;
+    const labelControl = labelEl ? labelEl.control : null;
     const target = isEditableKeyboardControl(rawTarget)
       ? rawTarget
       : isEditableKeyboardControl(labelControl)
@@ -699,7 +789,12 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     if (!touchStartPoint || e.touches.length !== 1) return;
     const dx = Math.abs(e.touches[0].clientX - touchStartPoint.x);
     const dy = Math.abs(e.touches[0].clientY - touchStartPoint.y);
-    if (dx > 8 || dy > 8) {
+    const containerScrolled = Boolean(
+      preTouchScrollSnapshot?.entries.some(
+        (entry) => entry.container.isConnected && Math.abs(entry.container.scrollTop - entry.top) > 2
+      )
+    );
+    if (dx > 18 || dy > 18 || containerScrolled) {
       preTouchScrollSnapshot = null;
       touchStartPoint = null;
     }
@@ -761,6 +856,12 @@ export function installGlobalMobileKeyboardScroll(): () => void {
   };
 
   const scheduleViewportChange = () => {
+    if (isLockedMobileShellActive()) {
+      const vvCur = window.visualViewport;
+      if (window.scrollY !== 0 || (vvCur && vvCur.offsetTop !== 0)) {
+        resetLockedMobileViewportScroll();
+      }
+    }
     if (vvRafId !== null) return;
     vvRafId = window.requestAnimationFrame(handleViewportChange);
   };
@@ -945,7 +1046,7 @@ export function attachOverlayVisualViewportSync(
       kbOpen &&
       wasKbOpen &&
       lastKbVvHeight > 0 &&
-      (Math.abs(rawVvHeight - lastKbVvHeight) <= 3 ||
+      (Math.abs(rawVvHeight - lastKbVvHeight) <= 8 ||
         (rawVvHeight > lastKbVvHeight && rawVvHeight - lastKbVvHeight <= 96))
         ? lastKbVvHeight
         : rawVvHeight;
