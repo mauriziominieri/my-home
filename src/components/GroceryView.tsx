@@ -1853,6 +1853,14 @@ export function GroceryView({
   useEffect(() => () => clearFormCloseTimer(), []);
 
   useEffect(() => {
+    if (!formPlayEnterAnim) return;
+    const id = window.setTimeout(() => {
+      setFormPlayEnterAnim(false);
+    }, 320);
+    return () => window.clearTimeout(id);
+  }, [formPlayEnterAnim]);
+
+  useEffect(() => {
     if (!showForm || readOnly) return;
     const backdropEl = formBackdropRef.current;
     const sheetEl = formSheetRef.current;
@@ -1861,6 +1869,7 @@ export function GroceryView({
       mobileBreakpoint: 'sm',
       expandWhenKeyboardOpen: true,
       keepKeyboardOnNonTextTap: true,
+      extendSheetBehindKeyboard: true,
     });
   }, [showForm, readOnly]);
 
@@ -7601,7 +7610,7 @@ export function GroceryView({
                 ? { opacity: Math.max(0.35, 1 - formDragOffsetY / 380) }
                 : undefined
           }
-          className={`fixed inset-0 z-[85] pointer-events-none bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm ${
+          className={`fixed inset-0 z-[85] pointer-events-none bg-slate-900/30 dark:bg-stone-950/45 backdrop-blur-md ${
             !formIsClosing && formDragOffsetY === 0 ? 'animate-sheet-backdrop-in ' : ''
           }${formIsDragging ? '' : 'transition-opacity duration-200 ease-out'}`}
         />
@@ -7678,9 +7687,13 @@ export function GroceryView({
                     ? { transform: 'translate3d(0, 0, 0)' }
                     : undefined
             }
-            className={`w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden ${
-              formPlayEnterAnim ? 'animate-sheet-slide-up ' : ''
-            }${formIsDragging ? '' : 'transition-transform duration-200 ease-out'} ${
+            className={`w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white/95 dark:bg-spesa-card/95 backdrop-blur-xl border-x border-t border-b-0 sm:border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden ${
+              formPlayEnterAnim
+                ? 'animate-sheet-slide-up '
+                : formIsDragging
+                  ? ''
+                  : 'transition-transform duration-200 ease-out '
+            }${
               formIsClosing ? 'pointer-events-none' : ''
             }`}
           >
