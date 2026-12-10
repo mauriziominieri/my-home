@@ -8054,8 +8054,14 @@ export function GroceryView({
                                     const startVal =
                                       listLooseWeightInput.trim() || defaultLooseLabel;
                                     setLooseStepperDraft(startVal);
+                                    const targetInput = e.currentTarget;
                                     window.requestAnimationFrame(() => {
-                                      e.target.select();
+                                      const body = formBodyRef.current;
+                                      const prevScrollTop = body ? body.scrollTop : 0;
+                                      targetInput.select();
+                                      if (body && Math.abs(body.scrollTop - prevScrollTop) > 0) {
+                                        body.scrollTop = prevScrollTop;
+                                      }
                                     });
                                   }}
                                   onChange={(e) => {

@@ -498,6 +498,11 @@ let cleanupFocusScrollGuard: (() => void) | null = null;
 let updateFocusScrollGuardTarget: ((container: HTMLElement, nextTop: number) => void) | null = null;
 let focusScrollGuardTargetEl: HTMLElement | null = null;
 let lockedNoRepositionTargetEl: HTMLElement | null = null;
+let sessionActive = false;
+let sessionLocked = false;
+let sessionFirstEl: HTMLElement | null = null;
+let sessionOverlayEl: HTMLElement | null = null;
+let sessionResetTimerId: number | null = null;
 let preTouchScrollSnapshot: {
   target: HTMLElement;
   capturedAt: number;
@@ -513,6 +518,13 @@ function clearSettleScrollTimers(): void {
   }
 }
 
+function clearSessionResetTimer(): void {
+  if (sessionResetTimerId !== null && typeof window !== 'undefined') {
+    window.clearTimeout(sessionResetTimerId);
+    sessionResetTimerId = null;
+  }
+}
+
 function clearFocusScrollGuard(): void {
   if (cleanupFocusScrollGuard) {
     cleanupFocusScrollGuard();
@@ -522,11 +534,98 @@ function clearFocusScrollGuard(): void {
   focusScrollGuardTargetEl = null;
 }
 
+function resetPositioningSession(): void {
+  clearSessionResetTimer();
+  clearScheduledScrolls();
+  clearSettleScrollTimers();
+  sessionActive = false;
+  sessionLocked = false;
+  sessionFirstEl = null;
+  sessionOverlayEl = null;
+  lockedNoRepositionTargetEl = null;
+}
+
+function isVisualKeyboardOpen(): boolean {
+  if (typeof window === 'undefined') return false;
+  const vv = window.visualViewport;
+  return Boolean(vv && window.innerHeight - vv.height > 90);
+}
+
+function getFixedOverlayRoot(el: HTMLElement): HTMLElement | null {
+  let cur: HTMLElement | null = el;
+  let fixedRoot: HTMLElement | null = null;
+  while (cur && cur !== document.documentElement) {
+    if (cur.hasAttribute('data-mobile-locked-shell')) {
+      break;
+    }
+    if (window.getComputedStyle(cur).position === 'fixed') {
+      fixedRoot = cur;
+    }
+    cur = cur.parentElement;
+  }
+  return fixedRoot;
+}
+
+function findOverlayScrollContainers(el: HTMLElement): HTMLElement[] {
+  const rootScroller =
+    (document.scrollingElement as HTMLElement | null) || document.documentElement;
+  const result = findScrollableAncestors(el).filter(
+    (c) => c !== rootScroller && c !== document.documentElement && c !== document.body
+  );
+  const overlayRoot = getFixedOverlayRoot(el);
+  if (overlayRoot) {
+    const nodes = overlayRoot.querySelectorAll<HTMLElement>('*');
+    for (const node of nodes) {
+      if (result.includes(node)) continue;
+      if (node.scrollHeight <= node.clientHeight + 2) continue;
+      const oy = window.getComputedStyle(node).overflowY;
+      if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') {
+        result.push(node);
+      }
+    }
+  }
+  return result;
+}
+
+function resolveTouchOrPointerEditableTarget(rawTarget: EventTarget | null): HTMLElement | null {
+  if (isEditableKeyboardControl(rawTarget)) return rawTarget;
+  if (rawTarget instanceof Element) {
+    const labelEl = rawTarget.closest('label');
+    const labelControl = labelEl ? labelEl.control : null;
+    if (isEditableKeyboardControl(labelControl)) {
+      return labelControl;
+    }
+  }
+  return null;
+}
+
+function capturePreFocusScrollSnapshot(target: HTMLElement): void {
+  preTouchScrollSnapshot = {
+    target,
+    capturedAt: performance.now(),
+    entries: findOverlayScrollContainers(target).map((c) => ({
+      container: c,
+      top: c.scrollTop,
+    })),
+  };
+}
+
+function canRepositionFocusedElement(active: Element | null): active is HTMLElement {
+  return (
+    sessionActive &&
+    !sessionLocked &&
+    isEditableKeyboardControl(active) &&
+    active === sessionFirstEl &&
+    focusScrollGuardTargetEl !== active &&
+    lockedNoRepositionTargetEl !== active
+  );
+}
+
 /**
- * While the soft keyboard is already open and an input inside an overflow container
- * is focused, iOS Safari often fires a delayed native scrollRectToVisible that shifts
- * the sheet even when the tapped input was already cleanly visible. Hold the desired
- * container scrollTop briefly (~450ms) unless the user starts dragging/scrolling manually.
+ * While the soft keyboard is already open (or switching between inputs in a session),
+ * iOS Safari / Chrome often fire a delayed native scrollRectToVisible or visualViewport pan
+ * that shifts the sheet even when the tapped input is visible. Hold the desired container
+ * scrollTop briefly (~650ms) unless the user starts dragging/scrolling manually.
  */
 function installContainerFocusScrollGuard(
   el: HTMLElement,
@@ -535,13 +634,7 @@ function installContainerFocusScrollGuard(
   if (typeof window === 'undefined' || !el.isConnected) return;
   clearFocusScrollGuard();
 
-  const containers = findScrollableAncestors(el).filter((c) => {
-    const rootScroller =
-      (document.scrollingElement as HTMLElement | null) || document.documentElement;
-    return c !== rootScroller && c !== document.documentElement && c !== document.body;
-  });
-  if (containers.length === 0) return;
-
+  const containers = findOverlayScrollContainers(el);
   const locked = containers.map((c) => {
     const snap = initialEntries?.find((item) => item.container === c);
     return {
@@ -629,61 +722,92 @@ export function scheduleKeyboardScrollIntoView(el: HTMLElement | null | undefine
   if (!isMobileKeyboardEnvironment()) return;
 
   clearResetScrollTimers();
-  clearScheduledScrolls();
-  clearSettleScrollTimers();
-  clearFocusScrollGuard();
-  currentTargetEl = el;
+  clearSessionResetTimer();
+  const overlayRoot = getFixedOverlayRoot(el);
 
-  const vvInitial = window.visualViewport;
-  const kbAlreadyOpenAtFocus = Boolean(vvInitial && window.innerHeight - vvInitial.height > 90);
+  // Entering a distinct fixed overlay always begins a clean positioning session.
+  if (sessionActive && overlayRoot !== sessionOverlayEl) {
+    resetPositioningSession();
+  }
 
-  let matchedSnapshotEntries: Array<{ container: HTMLElement; top: number }> | undefined;
+  // Avoid resetting settle timers on duplicate calls targeting the initial field during open.
   if (
-    kbAlreadyOpenAtFocus &&
-    preTouchScrollSnapshot &&
-    preTouchScrollSnapshot.target === el &&
-    performance.now() - preTouchScrollSnapshot.capturedAt < 750
+    sessionActive &&
+    !sessionLocked &&
+    sessionFirstEl === el &&
+    currentTargetEl === el &&
+    (activeRafId !== null || settleScrollTimers.length > 0)
   ) {
-    matchedSnapshotEntries = preTouchScrollSnapshot.entries;
-    // Restore any native scroll WebKit already applied between touchend and focusin
-    for (const entry of matchedSnapshotEntries) {
-      if (entry.container.isConnected && Math.abs(entry.container.scrollTop - entry.top) > 1) {
-        entry.container.scrollTop = entry.top;
+    return;
+  }
+
+  // Any tap after the first textfield in this session is strictly locked: zero repositioning.
+  if (sessionActive) {
+    sessionLocked = true;
+    clearScheduledScrolls();
+    clearSettleScrollTimers();
+    clearFocusScrollGuard();
+    currentTargetEl = el;
+    lockedNoRepositionTargetEl = el;
+
+    let matchedSnapshotEntries: Array<{ container: HTMLElement; top: number }> | undefined;
+    if (
+      preTouchScrollSnapshot &&
+      preTouchScrollSnapshot.target === el &&
+      performance.now() - preTouchScrollSnapshot.capturedAt < 900
+    ) {
+      matchedSnapshotEntries = preTouchScrollSnapshot.entries;
+      for (const entry of matchedSnapshotEntries) {
+        if (entry.container.isConnected && Math.abs(entry.container.scrollTop - entry.top) > 1) {
+          entry.container.scrollTop = entry.top;
+        }
       }
     }
-  }
-  preTouchScrollSnapshot = null;
+    preTouchScrollSnapshot = null;
 
-  if (kbAlreadyOpenAtFocus) {
-    // Keyboard is already open from the first field tap: lock scroll position and
-    // never perform any further positioning calculations or scrolling for subsequent fields.
-    lockedNoRepositionTargetEl = el;
     installContainerFocusScrollGuard(el, matchedSnapshotEntries);
     return;
   }
 
+  clearScheduledScrolls();
+  clearSettleScrollTimers();
+  clearFocusScrollGuard();
+  preTouchScrollSnapshot = null;
+
+  sessionActive = true;
+  sessionLocked = false;
+  sessionFirstEl = el;
+  sessionOverlayEl = overlayRoot;
+  currentTargetEl = el;
   lockedNoRepositionTargetEl = null;
 
-  const attempt = () => {
+  const kbOpenAtStart = isVisualKeyboardOpen();
+
+  const attempt = (isFinalSettle: boolean) => {
     const target = currentTargetEl;
     if (!target || !target.isConnected) return;
     if (document.activeElement !== target) return;
-    if (lockedNoRepositionTargetEl === target) return;
-    const vv = window.visualViewport;
-    const kbOpen = Boolean(vv && window.innerHeight - vv.height > 90);
+    if (sessionLocked || target !== sessionFirstEl) return;
+    const kbOpen = isVisualKeyboardOpen();
     scrollElementIntoVisualViewport(target, { behavior: 'auto', predictKeyboard: !kbOpen });
+    if (isFinalSettle) {
+      sessionLocked = true;
+      lockedNoRepositionTargetEl = target;
+    }
   };
 
-  attempt();
-  activeRafId = window.requestAnimationFrame(() => {
-    activeRafId = null;
-    attempt();
-  });
-  settleScrollTimers = [140, 320, 480].map((ms) =>
-    window.setTimeout(() => {
-      attempt();
-    }, ms)
-  );
+  attempt(kbOpenAtStart);
+  if (!kbOpenAtStart) {
+    activeRafId = window.requestAnimationFrame(() => {
+      activeRafId = null;
+      attempt(false);
+    });
+    settleScrollTimers = [140, 320, 480].map((ms, idx, arr) =>
+      window.setTimeout(() => {
+        attempt(idx === arr.length - 1);
+      }, ms)
+    );
+  }
 }
 
 function updateKeyboardClearanceVar(): void {
@@ -741,28 +865,39 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     touchTapMoved = false;
   };
 
+  const scheduleSessionResetCheck = (delayMs: number) => {
+    clearSessionResetTimer();
+    sessionResetTimerId = window.setTimeout(() => {
+      sessionResetTimerId = null;
+      const active = document.activeElement;
+      const kbOpen = isVisualKeyboardOpen();
+      if (isEditableKeyboardControl(active) || kbOpen) {
+        updateKeyboardClearanceVar();
+        return;
+      }
+      resetPositioningSession();
+      clearFocusScrollGuard();
+      preTouchScrollSnapshot = null;
+      currentTargetEl = null;
+      resetLockedMobileViewportScroll();
+      updateKeyboardClearanceVar();
+    }, delayMs);
+  };
+
   const onTouchStartCapture = (e: TouchEvent) => {
     if (e.touches.length !== 1 || !isMobileKeyboardEnvironment()) {
       preTouchScrollSnapshot = null;
       clearTouchTapState();
       return;
     }
-    const rawTarget = e.target;
-    const labelEl = rawTarget instanceof Element ? rawTarget.closest('label') : null;
-    const labelControl = labelEl ? labelEl.control : null;
-    const target = isEditableKeyboardControl(rawTarget)
-      ? rawTarget
-      : isEditableKeyboardControl(labelControl)
-        ? labelControl
-        : null;
+    const target = resolveTouchOrPointerEditableTarget(e.target);
     if (!target) {
       preTouchScrollSnapshot = null;
       clearTouchTapState();
       return;
     }
-    const vv = window.visualViewport;
-    const kbOpen = Boolean(vv && window.innerHeight - vv.height > 90);
-    if (!kbOpen) {
+    const kbOpen = isVisualKeyboardOpen();
+    if (!kbOpen && !sessionActive) {
       preTouchScrollSnapshot = null;
       clearTouchTapState();
       return;
@@ -770,16 +905,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     touchStartPoint = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     touchTapCandidate = target;
     touchTapMoved = false;
-    const rootScroller =
-      (document.scrollingElement as HTMLElement | null) || document.documentElement;
-    const containers = findScrollableAncestors(target).filter(
-      (c) => c !== rootScroller && c !== document.documentElement && c !== document.body
-    );
-    preTouchScrollSnapshot = {
-      target,
-      capturedAt: performance.now(),
-      entries: containers.map((c) => ({ container: c, top: c.scrollTop })),
-    };
+    capturePreFocusScrollSnapshot(target);
   };
 
   const onTouchMoveCapture = (e: TouchEvent) => {
@@ -788,7 +914,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     const dy = Math.abs(e.touches[0].clientY - touchStartPoint.y);
     const containerScrolled = Boolean(
       preTouchScrollSnapshot?.entries.some(
-        (entry) => entry.container.isConnected && Math.abs(entry.container.scrollTop - entry.top) > 2
+        (entry) => entry.container.isConnected && Math.abs(entry.container.scrollTop - entry.top) > 6
       )
     );
     if (dx > 14 || dy > 14 || containerScrolled) {
@@ -817,9 +943,18 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       return;
     }
 
-    const vv = window.visualViewport;
-    const kbOpen = Boolean(vv && window.innerHeight - vv.height > 90);
-    if (!kbOpen || document.activeElement === candidate) {
+    const kbOpen = isVisualKeyboardOpen();
+    if (!kbOpen && !sessionActive) {
+      return;
+    }
+
+    if (document.activeElement === candidate) {
+      if (sessionLocked) {
+        const snapshotEntries =
+          preTouchScrollSnapshot?.target === candidate ? preTouchScrollSnapshot.entries : undefined;
+        preTouchScrollSnapshot = null;
+        installContainerFocusScrollGuard(candidate, snapshotEntries);
+      }
       return;
     }
 
@@ -837,6 +972,17 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     clearTouchTapState();
   };
 
+  const onPointerDownCapture = (e: PointerEvent) => {
+    if (e.pointerType === 'touch' || !isMobileKeyboardEnvironment()) return;
+    if (!isVisualKeyboardOpen() && !sessionActive) return;
+    const target = resolveTouchOrPointerEditableTarget(e.target);
+    if (!target) return;
+    capturePreFocusScrollSnapshot(target);
+    if (sessionLocked && document.activeElement === target) {
+      installContainerFocusScrollGuard(target, preTouchScrollSnapshot?.entries);
+    }
+  };
+
   const onFocusIn = (e: FocusEvent) => {
     const target = e.target;
     if (!isEditableKeyboardControl(target)) {
@@ -844,6 +990,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       return;
     }
     clearResetScrollTimers();
+    clearSessionResetTimer();
     if (isLockedMobileShellActive()) {
       resetLockedMobileViewportScroll();
     }
@@ -852,18 +999,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
   };
 
   const onFocusOut = () => {
-    window.setTimeout(() => {
-      if (!isEditableKeyboardControl(document.activeElement)) {
-        clearScheduledScrolls();
-        clearSettleScrollTimers();
-        clearFocusScrollGuard();
-        preTouchScrollSnapshot = null;
-        lockedNoRepositionTargetEl = null;
-        currentTargetEl = null;
-        resetLockedMobileViewportScroll();
-      }
-      updateKeyboardClearanceVar();
-    }, 120);
+    scheduleSessionResetCheck(320);
   };
 
   const handleViewportChange = () => {
@@ -873,11 +1009,14 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     const kbInset = vv ? Math.round(window.innerHeight - vv.height) : 0;
     const kbOpen = kbInset > 90;
     if (kbOpen) {
+      clearSessionResetTimer();
       lastObservedKbHeight = Math.max(lastObservedKbHeight, kbInset);
     } else {
-      lockedNoRepositionTargetEl = null;
       if (prevKbOpen) {
         scheduleResetLockedMobileViewportScroll();
+        if (!isEditableKeyboardControl(document.activeElement)) {
+          scheduleSessionResetCheck(280);
+        }
       } else if (isLockedMobileShellActive() && window.scrollY !== 0) {
         resetLockedMobileViewportScroll();
       }
@@ -885,10 +1024,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     prevKbOpen = kbOpen;
 
     const active = document.activeElement;
-    if (
-      isEditableKeyboardControl(active) &&
-      !(kbOpen && (focusScrollGuardTargetEl === active || lockedNoRepositionTargetEl === active))
-    ) {
+    if (canRepositionFocusedElement(active)) {
       scrollElementIntoVisualViewport(active, {
         behavior: 'auto',
         predictKeyboard: !kbOpen,
@@ -911,6 +1047,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
   document.addEventListener('touchmove', onTouchMoveCapture, { capture: true, passive: true });
   document.addEventListener('touchend', onTouchEndCapture, { capture: true, passive: true });
   document.addEventListener('touchcancel', onTouchCancelCapture, { capture: true, passive: true });
+  document.addEventListener('pointerdown', onPointerDownCapture, { capture: true, passive: true });
   document.addEventListener('focusin', onFocusIn, true);
   document.addEventListener('focusout', onFocusOut, true);
   const vv = window.visualViewport;
@@ -919,12 +1056,10 @@ export function installGlobalMobileKeyboardScroll(): () => void {
   window.addEventListener('resize', scheduleViewportChange);
 
   return () => {
-    clearScheduledScrolls();
-    clearSettleScrollTimers();
+    resetPositioningSession();
     clearFocusScrollGuard();
     clearResetScrollTimers();
     preTouchScrollSnapshot = null;
-    lockedNoRepositionTargetEl = null;
     currentTargetEl = null;
     clearTouchTapState();
     if (vvRafId !== null) {
@@ -934,6 +1069,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
     document.removeEventListener('touchmove', onTouchMoveCapture, true);
     document.removeEventListener('touchend', onTouchEndCapture, true);
     document.removeEventListener('touchcancel', onTouchCancelCapture, true);
+    document.removeEventListener('pointerdown', onPointerDownCapture, true);
     document.removeEventListener('focusin', onFocusIn, true);
     document.removeEventListener('focusout', onFocusOut, true);
     vv?.removeEventListener('resize', scheduleViewportChange);
@@ -965,6 +1101,7 @@ export function attachOverlayVisualViewportSync(
   let kbFalseTimerId: number | null = null;
   let kbCollapseLayoutTimerId: number | null = null;
   let wasKbOpen = false;
+  let kbOpenedAt = 0;
   let reportedKbOpen: boolean | null = null;
   let lastKbVvHeight = 0;
 
@@ -1048,6 +1185,7 @@ export function attachOverlayVisualViewportSync(
       backdropEl.style.bottom = '';
       sheetEl.style.maxHeight = '';
       lastKbVvHeight = 0;
+      kbOpenedAt = 0;
       notifyKbState(false);
       if (wasKbOpen) {
         wasKbOpen = false;
@@ -1059,6 +1197,9 @@ export function attachOverlayVisualViewportSync(
     const kbOpen = window.innerHeight - vv.height > 90;
     if (kbOpen) {
       clearKbCollapseLayoutTimer();
+      if (!wasKbOpen || kbOpenedAt === 0) {
+        kbOpenedAt = performance.now();
+      }
       lastObservedKbHeight = Math.round(window.innerHeight - vv.height);
     } else if (wasKbOpen && (activeInSheet || !forceCollapseLayout)) {
       // Wait before expanding back to full screen so swapping inputs on iOS/Android never bounces the sheet
@@ -1070,6 +1211,8 @@ export function attachOverlayVisualViewportSync(
         }, 260);
       }
       return;
+    } else {
+      kbOpenedAt = 0;
     }
 
     clearKbCollapseLayoutTimer();
@@ -1081,19 +1224,24 @@ export function attachOverlayVisualViewportSync(
       resetLockedMobileViewportScroll();
     }
 
-    // On a scroll-locked mobile shell at 1x zoom, vv.offsetTop > 0 is a transient focus pan
-    // being reset by window.scrollTo(0, 0); pinning top=0px prevents downward/upward bounce.
+    // On a scroll-locked page/overlay at 1x zoom, vv.offsetTop > 0 is a transient focus pan;
+    // pinning top=0px prevents downward/upward bounce when switching inputs.
     const vvScale = vv.scale ?? 1;
-    const vvTop =
-      lockedMobile && vvScale <= 1.02 ? 0 : Math.max(0, Math.round(vv.offsetTop));
+    const lockFixedTopZero =
+      (lockedMobile ||
+        (document.documentElement.dataset.overlayScrollLock === 'true' && window.scrollY <= 1)) &&
+      vvScale <= 1.02;
+    const vvTop = lockFixedTopZero ? 0 : Math.max(0, Math.round(vv.offsetTop));
     const rawVvHeight = Math.max(220, Math.round(vv.height));
-    // While keyboard stays open, keep the tighter height when switching between e.g. text and decimal pads
-    // so minor keyboard-bar height differences never bounce the sheet up and down between inputs.
+    const kbHeightSettled =
+      wasKbOpen && kbOpenedAt > 0 && performance.now() - kbOpenedAt >= 420;
+    // After initial slide-up animation finishes, keep sheet height locked across decimal/text
+    // keyboard bar switches (+/- ~44-84px) so the sheet never jumps between inputs.
     const vvHeight =
       kbOpen &&
       wasKbOpen &&
       lastKbVvHeight > 0 &&
-      (Math.abs(rawVvHeight - lastKbVvHeight) <= 8 ||
+      ((kbHeightSettled && Math.abs(rawVvHeight - lastKbVvHeight) <= 84) ||
         (rawVvHeight > lastKbVvHeight && rawVvHeight - lastKbVvHeight <= 96))
         ? lastKbVvHeight
         : rawVvHeight;
@@ -1134,11 +1282,7 @@ export function attachOverlayVisualViewportSync(
     wasKbOpen = kbOpen;
 
     const active = document.activeElement;
-    if (
-      isEditableKeyboardControl(active) &&
-      sheetEl.contains(active) &&
-      !(kbOpen && (focusScrollGuardTargetEl === active || lockedNoRepositionTargetEl === active))
-    ) {
+    if (sheetEl.contains(active) && canRepositionFocusedElement(active)) {
       scrollElementIntoVisualViewport(active, {
         behavior: 'auto',
         predictKeyboard: !kbOpen,
@@ -1187,6 +1331,12 @@ export function attachOverlayVisualViewportSync(
     const active = document.activeElement as HTMLElement | null;
     if (active && sheetEl.contains(active) && typeof active.blur === 'function') {
       active.blur();
+    }
+    if (sessionOverlayEl === backdropEl || sessionOverlayEl === sheetEl) {
+      resetPositioningSession();
+      clearFocusScrollGuard();
+      preTouchScrollSnapshot = null;
+      currentTargetEl = null;
     }
     scheduleResetLockedMobileViewportScroll();
   };
