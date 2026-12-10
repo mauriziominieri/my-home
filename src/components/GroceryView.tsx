@@ -2134,18 +2134,23 @@ export function GroceryView({
   }
 
   function handleFormSwipeStart(e: React.TouchEvent) {
-    if (e.touches.length !== 1 || saving) return;
+    if (e.touches.length !== 1 || saving || formIsClosing) return;
     const sheetEl = formSheetRef.current;
     if (!sheetEl) return;
     const target = e.target as HTMLElement | null;
-    if (target && target.closest('input, textarea, select, option, button')) {
+    if (
+      target &&
+      (target.closest('input, textarea, select, option, button') ||
+        formBodyRef.current?.contains(target))
+    ) {
       formDragAllowedRef.current = false;
       formDragLockedRef.current = false;
       return;
     }
     const touchY = e.touches[0].clientY;
     const sheetRect = sheetEl.getBoundingClientRect();
-    if (touchY - sheetRect.top > 76) {
+    const deltaFromTop = touchY - sheetRect.top;
+    if (deltaFromTop < -60 || deltaFromTop > 88) {
       formDragAllowedRef.current = false;
       formDragLockedRef.current = false;
       return;
@@ -2164,13 +2169,14 @@ export function GroceryView({
     const dx = formTouchStartXRef.current !== null ? e.touches[0].clientX - formTouchStartXRef.current : 0;
     if (!formDragLockedRef.current) {
       if (Math.abs(dy) < 7 && Math.abs(dx) < 7) return;
-      if (Math.abs(dx) > Math.abs(dy) || dy <= 0) {
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy) * 1.2) {
         formDragAllowedRef.current = false;
         formDragLockedRef.current = false;
         setFormIsDragging(false);
         setFormDragOffsetY(0);
         return;
       }
+      formBackdropPressRef.current = false;
       formDragLockedRef.current = true;
       setFormIsDragging(true);
     }
@@ -7584,22 +7590,9 @@ export function GroceryView({
           saving || photoLoading || !name.trim() || (Boolean(editingId) && isNoChangesMode);
 
         const formModalNode = (
+        <>
         <div
-          ref={formBackdropRef}
-          onPointerDown={(e) => {
-            formBackdropPressRef.current = e.target === e.currentTarget;
-          }}
-          onTouchMove={(e) => {
-            if (e.target === e.currentTarget && e.cancelable) {
-              e.preventDefault();
-            }
-          }}
-          onClick={(e) => {
-            if (formBackdropPressRef.current && e.target === e.currentTarget && !saving) {
-              dismissFormWithAnimation();
-            }
-            formBackdropPressRef.current = false;
-          }}
+          aria-hidden="true"
           style={
             formIsClosing
               ? { opacity: 0 }
@@ -7607,11 +7600,31 @@ export function GroceryView({
                 ? { opacity: Math.max(0.35, 1 - formDragOffsetY / 380) }
                 : undefined
           }
-          className={`fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 safe-sheet-backdrop ${
+          className={`fixed inset-0 z-[85] pointer-events-none bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm ${
             !formIsClosing && formDragOffsetY === 0 ? 'animate-sheet-backdrop-in ' : ''
-          }touch-none select-none ${
-            formIsDragging ? '' : 'transition-opacity duration-200 ease-out'
-          }`}
+          }${formIsDragging ? '' : 'transition-opacity duration-200 ease-out'}`}
+        />
+        <div
+          ref={formBackdropRef}
+          onPointerDown={(e) => {
+            formBackdropPressRef.current = e.target === e.currentTarget;
+          }}
+          onTouchStart={handleFormSwipeStart}
+          onTouchMove={(e) => {
+            if (e.target === e.currentTarget && e.cancelable) {
+              e.preventDefault();
+            }
+            handleFormSwipeMove(e);
+          }}
+          onTouchEnd={handleFormSwipeEnd}
+          onTouchCancel={handleFormSwipeEnd}
+          onClick={(e) => {
+            if (formBackdropPressRef.current && e.target === e.currentTarget && !saving) {
+              dismissFormWithAnimation();
+            }
+            formBackdropPressRef.current = false;
+          }}
+          className="fixed inset-0 z-[86] flex items-end sm:items-center justify-center sm:p-4 safe-sheet-backdrop touch-none select-none"
         >
           <form
             ref={formSheetRef}
@@ -7668,10 +7681,6 @@ export function GroceryView({
             }`}
           >
             <div
-              onTouchStart={handleFormSwipeStart}
-              onTouchMove={handleFormSwipeMove}
-              onTouchEnd={handleFormSwipeEnd}
-              onTouchCancel={handleFormSwipeEnd}
               className="relative touch-none select-none shrink-0"
             >
               <div className="w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto sm:hidden pointer-events-none mt-2 sm:mt-0" />
@@ -9093,6 +9102,7 @@ export function GroceryView({
             </div>
           </form>
         </div>
+        </>
         );
         return typeof document !== 'undefined'
           ? createPortal(formModalNode, document.body)

@@ -22,7 +22,51 @@ const NON_KEYBOARD_INPUT_TYPES = new Set([
 let activeRafId: number | null = null;
 let settleScrollTimers: number[] = [];
 let lastObservedKbHeight = 0;
+let lastNumericKbHeight = 0;
 let resetScrollTimers: number[] = [];
+
+const NUMERIC_KB_STORAGE_KEY = 'myhome_ios_num_kb_h';
+
+function isNumericKeyboardControl(el: Element | null): boolean {
+  if (!(el instanceof HTMLInputElement)) return false;
+  const mode = (el.inputMode || '').toLowerCase();
+  if (mode === 'decimal' || mode === 'numeric' || mode === 'tel') return true;
+  const type = (el.type || '').toLowerCase();
+  return type === 'number' || type === 'tel';
+}
+
+function getStoredNumericKbHeight(): number {
+  if (lastNumericKbHeight > 120) return lastNumericKbHeight;
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = window.localStorage.getItem(NUMERIC_KB_STORAGE_KEY);
+    if (!raw) return 0;
+    const [dims, valStr] = raw.split(':');
+    const curDims = `${window.screen?.width ?? 0}x${window.screen?.height ?? 0}`;
+    if (dims !== curDims) return 0;
+    const val = Number.parseInt(valStr, 10);
+    if (Number.isFinite(val) && val > 120 && val < window.innerHeight * 0.72) {
+      lastNumericKbHeight = val;
+      return val;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 0;
+}
+
+function saveNumericKbHeight(height: number): void {
+  if (!Number.isFinite(height) || height <= 120) return;
+  const rounded = Math.round(height);
+  lastNumericKbHeight = rounded;
+  if (typeof window === 'undefined') return;
+  try {
+    const curDims = `${window.screen?.width ?? 0}x${window.screen?.height ?? 0}`;
+    window.localStorage.setItem(NUMERIC_KB_STORAGE_KEY, `${curDims}:${rounded}`);
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 interface OverlayFocusSession {
   sheetEl: HTMLElement;
@@ -212,11 +256,9 @@ function restoreScrollSnapshot(snapshot: ScrollSnapshot): void {
     if (isLockedMobileShellActive()) {
       resetLockedMobileViewportScroll();
     } else {
-      const vvOffsetTop = window.visualViewport ? window.visualViewport.offsetTop : 0;
       if (
         Math.abs(window.scrollX - snapshot.winX) > 0.5 ||
-        Math.abs(window.scrollY - snapshot.winY) > 0.5 ||
-        (vvOffsetTop !== 0 && snapshot.winY <= 1)
+        Math.abs(window.scrollY - snapshot.winY) > 0.5
       ) {
         window.scrollTo({ left: snapshot.winX, top: snapshot.winY, behavior: 'auto' });
       }
@@ -447,8 +489,7 @@ export function isLockedMobileShellActive(): boolean {
 export function resetLockedMobileViewportScroll(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (!isLockedMobileShellActive()) return;
-  const vvOffsetTop = window.visualViewport ? window.visualViewport.offsetTop : 0;
-  if (window.scrollY !== 0 || window.scrollX !== 0 || vvOffsetTop !== 0) {
+  if (window.scrollY !== 0 || window.scrollX !== 0) {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }
   if (document.documentElement.scrollTop !== 0) {
@@ -840,7 +881,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       return;
     }
     clearResetScrollTimers();
-    if (isLockedMobileShellActive()) {
+    if (isLockedMobileShellActive() && window.scrollY !== 0) {
       resetLockedMobileViewportScroll();
     }
     updateKeyboardClearanceVar();
@@ -932,11 +973,8 @@ export function installGlobalMobileKeyboardScroll(): () => void {
   };
 
   const scheduleViewportChange = () => {
-    if (isLockedMobileShellActive()) {
-      const vvCur = window.visualViewport;
-      if (window.scrollY !== 0 || (vvCur && vvCur.offsetTop !== 0)) {
-        resetLockedMobileViewportScroll();
-      }
+    if (isLockedMobileShellActive() && window.scrollY !== 0) {
+      resetLockedMobileViewportScroll();
     }
     if (vvRafId !== null) return;
     vvRafId = window.requestAnimationFrame(handleViewportChange);
@@ -1022,7 +1060,6 @@ export function attachOverlayVisualViewportSync(
   let lastKbVvHeight = 0;
   let lastKbWinWidth = 0;
   let lastKbWinHeight = 0;
-  let appliedExtraPadBottom = 0;
 
   let touchStartX = 0;
   let touchStartY = 0;
@@ -1115,12 +1152,10 @@ export function attachOverlayVisualViewportSync(
       backdropEl.style.top = '';
       backdropEl.style.height = '';
       backdropEl.style.bottom = '';
-      backdropEl.style.paddingBottom = '';
       sheetEl.style.maxHeight = '';
       lastKbVvHeight = 0;
       lastKbWinWidth = 0;
       lastKbWinHeight = 0;
-      appliedExtraPadBottom = 0;
       notifyKbState(false);
       if (wasKbOpen) {
         wasKbOpen = false;
@@ -1148,16 +1183,23 @@ export function attachOverlayVisualViewportSync(
     notifyKbState(kbOpen);
 
     const lockedMobile = isLockedMobileShellActive();
-    if (lockedMobile && (window.scrollY !== 0 || vv.offsetTop !== 0)) {
+    if (lockedMobile && window.scrollY !== 0) {
       resetLockedMobileViewportScroll();
     }
 
-    // Always follow actual visualViewport.offsetTop after any scroll reset attempt:
+    // Always follow actual visualViewport.offsetTop:
     // on iOS Safari with overflow:hidden scroll-lock, window.scrollTo(0,0) cannot
-    // clear visualViewport.offsetTop when iOS pans on a 2nd tap, so forcing top:0
-    // would push the fixed backdrop (and sheet top edge) upward off-screen.
+    // clear visualViewport.offsetTop when iOS pans on a tap, so forcing top:0
+    // would push the fixed sheet top edge upward off-screen.
     const vvTop = Math.max(0, Math.round(vv.offsetTop));
     const rawVvHeight = Math.max(220, Math.round(vv.height));
+    const kbInset = Math.round(window.innerHeight - rawVvHeight);
+    const activeEl = document.activeElement;
+    const isNumericActive = isNumericKeyboardControl(activeEl);
+
+    if (kbOpen && isNumericActive && kbInset > 120 && kbInset < window.innerHeight * 0.72) {
+      saveNumericKbHeight(kbInset);
+    }
 
     const winChanged =
       wasKbOpen &&
@@ -1169,21 +1211,27 @@ export function attachOverlayVisualViewportSync(
     }
 
     let effectiveSheetVvHeight = rawVvHeight;
-    if (kbOpen && wasKbOpen && lastKbVvHeight > 0) {
-      if (rawVvHeight >= lastKbVvHeight) {
-        // Keyboard became shorter (e.g. iOS Letters -> Numeric) or stayed the same:
-        // keep sheet maxHeight and position locked regardless of keyboard height delta.
-        effectiveSheetVvHeight = lastKbVvHeight;
-      } else if (lastKbVvHeight - rawVvHeight <= 10) {
-        effectiveSheetVvHeight = lastKbVvHeight;
-      } else {
-        // Keyboard became noticeably taller (e.g. Numeric -> Letters):
-        // fit above the taller keyboard so footer controls remain visible.
-        effectiveSheetVvHeight = rawVvHeight;
-      }
-    }
-
     if (kbOpen) {
+      const knownNumKb = getStoredNumericKbHeight();
+      if (!isNumericActive && knownNumKb > 120) {
+        const numericVvHeight = Math.max(220, Math.round(window.innerHeight - knownNumKb));
+        if (numericVvHeight > rawVvHeight && numericVvHeight - rawVvHeight <= 140) {
+          effectiveSheetVvHeight = numericVvHeight;
+        }
+      }
+      if (wasKbOpen && lastKbVvHeight > 0) {
+        if (isNumericActive) {
+          // Always rest flush on the numeric keypad (never leave a gap/stripe below sheet)
+          if (Math.abs(rawVvHeight - lastKbVvHeight) <= 10) {
+            effectiveSheetVvHeight = lastKbVvHeight;
+          }
+        } else if (lastKbVvHeight > effectiveSheetVvHeight && lastKbVvHeight - effectiveSheetVvHeight <= 140) {
+          // Keep the numeric keypad height when switching to a taller text keyboard
+          effectiveSheetVvHeight = lastKbVvHeight;
+        } else if (effectiveSheetVvHeight < lastKbVvHeight && lastKbVvHeight - effectiveSheetVvHeight <= 10) {
+          effectiveSheetVvHeight = lastKbVvHeight;
+        }
+      }
       lastKbVvHeight = effectiveSheetVvHeight;
       lastKbWinWidth = window.innerWidth;
       lastKbWinHeight = window.innerHeight;
@@ -1193,16 +1241,14 @@ export function attachOverlayVisualViewportSync(
       lastKbWinHeight = 0;
     }
 
-    const extraPadBottom = kbOpen ? Math.max(0, rawVvHeight - effectiveSheetVvHeight) : 0;
-
     const isReturningFromKeyboard = wasKbOpen && !kbOpen;
     if (isReturningFromKeyboard) {
       const prevHeight =
         Number.parseFloat(backdropEl.style.height) || backdropEl.getBoundingClientRect().height;
-      if (prevHeight > 0 && (rawVvHeight > prevHeight + 24 || appliedExtraPadBottom > 0)) {
+      if (prevHeight > 0 && effectiveSheetVvHeight > prevHeight + 24) {
         clearKbReturnAnimation();
         backdropEl.style.transition =
-          'height 250ms cubic-bezier(0.32, 0.72, 0, 1), top 250ms cubic-bezier(0.32, 0.72, 0, 1), padding-bottom 250ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease-out';
+          'height 250ms cubic-bezier(0.32, 0.72, 0, 1), top 250ms cubic-bezier(0.32, 0.72, 0, 1)';
         sheetEl.style.transition =
           'max-height 250ms cubic-bezier(0.32, 0.72, 0, 1), transform 250ms cubic-bezier(0.32, 0.72, 0, 1)';
         void backdropEl.offsetHeight;
@@ -1218,19 +1264,10 @@ export function attachOverlayVisualViewportSync(
 
     const cs = window.getComputedStyle(backdropEl);
     const padTop = Number.parseFloat(cs.paddingTop) || 0;
-    const basePadBottom = Math.max(
-      0,
-      (Number.parseFloat(cs.paddingBottom) || 0) - appliedExtraPadBottom
-    );
-    const nextPadBottom =
-      extraPadBottom > 0 ? `${Math.round(basePadBottom + extraPadBottom)}px` : '';
-    if (backdropEl.style.paddingBottom !== nextPadBottom) {
-      backdropEl.style.paddingBottom = nextPadBottom;
-    }
-    appliedExtraPadBottom = extraPadBottom;
+    const padBottom = Number.parseFloat(cs.paddingBottom) || 0;
 
     const nextTop = `${vvTop}px`;
-    const nextHeight = `${rawVvHeight}px`;
+    const nextHeight = `${effectiveSheetVvHeight}px`;
     if (backdropEl.style.top !== nextTop) {
       backdropEl.style.top = nextTop;
     }
@@ -1241,7 +1278,7 @@ export function attachOverlayVisualViewportSync(
       backdropEl.style.bottom = 'auto';
     }
 
-    const availableInnerHeight = Math.max(180, effectiveSheetVvHeight - padTop - basePadBottom);
+    const availableInnerHeight = Math.max(180, effectiveSheetVvHeight - padTop - padBottom);
     const targetMaxHeight = kbOpen
       ? Math.floor(availableInnerHeight - 4)
       : Math.floor(availableInnerHeight * 0.96);
@@ -1266,10 +1303,8 @@ export function attachOverlayVisualViewportSync(
 
   const scheduleSync = () => {
     const vvCur = window.visualViewport;
-    if (isLockedMobileShellActive()) {
-      if (window.scrollY !== 0 || (vvCur && vvCur.offsetTop !== 0)) {
-        resetLockedMobileViewportScroll();
-      }
+    if (isLockedMobileShellActive() && window.scrollY !== 0) {
+      resetLockedMobileViewportScroll();
     }
     if (
       vvCur &&
@@ -1389,7 +1424,6 @@ export function attachOverlayVisualViewportSync(
     backdropEl.style.top = '';
     backdropEl.style.height = '';
     backdropEl.style.bottom = '';
-    backdropEl.style.paddingBottom = '';
     sheetEl.style.maxHeight = '';
     notifyKbState(false, true);
 
