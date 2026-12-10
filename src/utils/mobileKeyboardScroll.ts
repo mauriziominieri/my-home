@@ -1016,10 +1016,13 @@ export function attachOverlayVisualViewportSync(
   let rafId: number | null = null;
   let kbFalseTimerId: number | null = null;
   let kbCollapseLayoutTimerId: number | null = null;
+  let kbReturnAnimTimerId: number | null = null;
   let wasKbOpen = false;
-  let kbOpenedAt = 0;
   let reportedKbOpen: boolean | null = null;
   let lastKbVvHeight = 0;
+  let lastKbWinWidth = 0;
+  let lastKbWinHeight = 0;
+  let appliedExtraPadBottom = 0;
 
   let touchStartX = 0;
   let touchStartY = 0;
@@ -1038,6 +1041,15 @@ export function attachOverlayVisualViewportSync(
       window.clearTimeout(kbCollapseLayoutTimerId);
       kbCollapseLayoutTimerId = null;
     }
+  };
+
+  const clearKbReturnAnimation = () => {
+    if (kbReturnAnimTimerId !== null) {
+      window.clearTimeout(kbReturnAnimTimerId);
+      kbReturnAnimTimerId = null;
+    }
+    backdropEl.style.transition = '';
+    sheetEl.style.transition = '';
   };
 
   const notifyKbState = (kbOpen: boolean, immediate = false) => {
@@ -1094,17 +1106,21 @@ export function attachOverlayVisualViewportSync(
           kbCollapseLayoutTimerId = window.setTimeout(() => {
             kbCollapseLayoutTimerId = null;
             syncNow(true);
-          }, 260);
+          }, 40);
         }
         return;
       }
       clearKbCollapseLayoutTimer();
+      clearKbReturnAnimation();
       backdropEl.style.top = '';
       backdropEl.style.height = '';
       backdropEl.style.bottom = '';
+      backdropEl.style.paddingBottom = '';
       sheetEl.style.maxHeight = '';
       lastKbVvHeight = 0;
-      kbOpenedAt = 0;
+      lastKbWinWidth = 0;
+      lastKbWinHeight = 0;
+      appliedExtraPadBottom = 0;
       notifyKbState(false);
       if (wasKbOpen) {
         wasKbOpen = false;
@@ -1116,9 +1132,6 @@ export function attachOverlayVisualViewportSync(
     const kbOpen = window.innerHeight - vv.height > 90;
     if (kbOpen) {
       clearKbCollapseLayoutTimer();
-      if (!wasKbOpen || kbOpenedAt === 0) {
-        kbOpenedAt = performance.now();
-      }
       lastObservedKbHeight = Math.round(window.innerHeight - vv.height);
     } else if (wasKbOpen && (activeInSheet || !forceCollapseLayout)) {
       notifyKbState(false);
@@ -1126,11 +1139,9 @@ export function attachOverlayVisualViewportSync(
         kbCollapseLayoutTimerId = window.setTimeout(() => {
           kbCollapseLayoutTimerId = null;
           syncNow(true);
-        }, 260);
+        }, 40);
       }
       return;
-    } else {
-      kbOpenedAt = 0;
     }
 
     clearKbCollapseLayoutTimer();
@@ -1147,26 +1158,79 @@ export function attachOverlayVisualViewportSync(
     // would push the fixed backdrop (and sheet top edge) upward off-screen.
     const vvTop = Math.max(0, Math.round(vv.offsetTop));
     const rawVvHeight = Math.max(220, Math.round(vv.height));
-    const kbHeightSettled =
-      wasKbOpen &&
-      (overlaySession.focusCount >= 2 ||
-        (kbOpenedAt > 0 && performance.now() - kbOpenedAt >= 420));
-    const vvHeight =
-      kbOpen &&
+
+    const winChanged =
       wasKbOpen &&
       lastKbVvHeight > 0 &&
-      ((kbHeightSettled && Math.abs(rawVvHeight - lastKbVvHeight) <= 104) ||
-        (rawVvHeight > lastKbVvHeight && rawVvHeight - lastKbVvHeight <= 104))
-        ? lastKbVvHeight
-        : rawVvHeight;
-    if (kbOpen) {
-      lastKbVvHeight = vvHeight;
-    } else {
+      (Math.abs(window.innerWidth - lastKbWinWidth) > 80 ||
+        Math.abs(window.innerHeight - lastKbWinHeight) > 120);
+    if (winChanged) {
       lastKbVvHeight = 0;
     }
 
+    let effectiveSheetVvHeight = rawVvHeight;
+    if (kbOpen && wasKbOpen && lastKbVvHeight > 0) {
+      if (rawVvHeight >= lastKbVvHeight) {
+        // Keyboard became shorter (e.g. iOS Letters -> Numeric) or stayed the same:
+        // keep sheet maxHeight and position locked regardless of keyboard height delta.
+        effectiveSheetVvHeight = lastKbVvHeight;
+      } else if (lastKbVvHeight - rawVvHeight <= 10) {
+        effectiveSheetVvHeight = lastKbVvHeight;
+      } else {
+        // Keyboard became noticeably taller (e.g. Numeric -> Letters):
+        // fit above the taller keyboard so footer controls remain visible.
+        effectiveSheetVvHeight = rawVvHeight;
+      }
+    }
+
+    if (kbOpen) {
+      lastKbVvHeight = effectiveSheetVvHeight;
+      lastKbWinWidth = window.innerWidth;
+      lastKbWinHeight = window.innerHeight;
+    } else {
+      lastKbVvHeight = 0;
+      lastKbWinWidth = 0;
+      lastKbWinHeight = 0;
+    }
+
+    const extraPadBottom = kbOpen ? Math.max(0, rawVvHeight - effectiveSheetVvHeight) : 0;
+
+    const isReturningFromKeyboard = wasKbOpen && !kbOpen;
+    if (isReturningFromKeyboard) {
+      const prevHeight =
+        Number.parseFloat(backdropEl.style.height) || backdropEl.getBoundingClientRect().height;
+      if (prevHeight > 0 && (rawVvHeight > prevHeight + 24 || appliedExtraPadBottom > 0)) {
+        clearKbReturnAnimation();
+        backdropEl.style.transition =
+          'height 250ms cubic-bezier(0.32, 0.72, 0, 1), top 250ms cubic-bezier(0.32, 0.72, 0, 1), padding-bottom 250ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease-out';
+        sheetEl.style.transition =
+          'max-height 250ms cubic-bezier(0.32, 0.72, 0, 1), transform 250ms cubic-bezier(0.32, 0.72, 0, 1)';
+        void backdropEl.offsetHeight;
+        kbReturnAnimTimerId = window.setTimeout(() => {
+          kbReturnAnimTimerId = null;
+          backdropEl.style.transition = '';
+          sheetEl.style.transition = '';
+        }, 270);
+      }
+    } else if (kbOpen) {
+      clearKbReturnAnimation();
+    }
+
+    const cs = window.getComputedStyle(backdropEl);
+    const padTop = Number.parseFloat(cs.paddingTop) || 0;
+    const basePadBottom = Math.max(
+      0,
+      (Number.parseFloat(cs.paddingBottom) || 0) - appliedExtraPadBottom
+    );
+    const nextPadBottom =
+      extraPadBottom > 0 ? `${Math.round(basePadBottom + extraPadBottom)}px` : '';
+    if (backdropEl.style.paddingBottom !== nextPadBottom) {
+      backdropEl.style.paddingBottom = nextPadBottom;
+    }
+    appliedExtraPadBottom = extraPadBottom;
+
     const nextTop = `${vvTop}px`;
-    const nextHeight = `${vvHeight}px`;
+    const nextHeight = `${rawVvHeight}px`;
     if (backdropEl.style.top !== nextTop) {
       backdropEl.style.top = nextTop;
     }
@@ -1177,10 +1241,7 @@ export function attachOverlayVisualViewportSync(
       backdropEl.style.bottom = 'auto';
     }
 
-    const cs = window.getComputedStyle(backdropEl);
-    const padTop = Number.parseFloat(cs.paddingTop) || 0;
-    const padBottom = Number.parseFloat(cs.paddingBottom) || 0;
-    const availableInnerHeight = Math.max(180, vvHeight - padTop - padBottom);
+    const availableInnerHeight = Math.max(180, effectiveSheetVvHeight - padTop - basePadBottom);
     const targetMaxHeight = kbOpen
       ? Math.floor(availableInnerHeight - 4)
       : Math.floor(availableInnerHeight * 0.96);
@@ -1210,7 +1271,12 @@ export function attachOverlayVisualViewportSync(
         resetLockedMobileViewportScroll();
       }
     }
-    if (vvCur && backdropEl.style.bottom === 'auto' && shouldApplyMobileLayout()) {
+    if (
+      vvCur &&
+      backdropEl.style.bottom === 'auto' &&
+      shouldApplyMobileLayout() &&
+      (kbReturnAnimTimerId === null || window.innerHeight - vvCur.height > 90)
+    ) {
       const immediateTop = `${Math.max(0, Math.round(vvCur.offsetTop))}px`;
       if (backdropEl.style.top !== immediateTop) {
         backdropEl.style.top = immediateTop;
@@ -1307,6 +1373,7 @@ export function attachOverlayVisualViewportSync(
   return () => {
     clearKbFalseTimer();
     clearKbCollapseLayoutTimer();
+    clearKbReturnAnimation();
     clearScheduledScrolls();
     cancelScrollFreezeGuard();
     if (rafId !== null) {
@@ -1322,6 +1389,7 @@ export function attachOverlayVisualViewportSync(
     backdropEl.style.top = '';
     backdropEl.style.height = '';
     backdropEl.style.bottom = '';
+    backdropEl.style.paddingBottom = '';
     sheetEl.style.maxHeight = '';
     notifyKbState(false, true);
 

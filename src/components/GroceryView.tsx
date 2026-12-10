@@ -1130,6 +1130,10 @@ export function GroceryView({
   const [formDragOffsetY, setFormDragOffsetY] = useState(0);
   const [formIsDragging, setFormIsDragging] = useState(false);
   const [formPlayEnterAnim, setFormPlayEnterAnim] = useState(false);
+  const [formIsClosing, setFormIsClosing] = useState(false);
+  const formCloseTimerRef = useRef<number | null>(null);
+  const lastOtherFormInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const closeStorePressedFocusRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const formBackdropRef = useRef<HTMLDivElement | null>(null);
   const formSheetRef = useRef<HTMLFormElement | null>(null);
   const formBodyRef = useRef<HTMLDivElement | null>(null);
@@ -1791,6 +1795,7 @@ export function GroceryView({
     setVisibleNonFoodSupermarkets([]);
     setAddingStoreOpen(false);
     setNewStoreName('');
+    lastOtherFormInputRef.current = null;
     pendingCustomStoreFocusRef.current = null;
     pendingSupermarketFocusRef.current = null;
     setFormFocusTarget('none');
@@ -1803,11 +1808,20 @@ export function GroceryView({
     }
   }
 
+  function clearFormCloseTimer() {
+    if (formCloseTimerRef.current !== null) {
+      window.clearTimeout(formCloseTimerRef.current);
+      formCloseTimerRef.current = null;
+    }
+  }
+
   function closeForm() {
+    clearFormCloseTimer();
     const active = document.activeElement as HTMLElement | null;
     if (active && formSheetRef.current?.contains(active) && typeof active.blur === 'function') {
       active.blur();
     }
+    setFormIsClosing(false);
     setShowForm(false);
     setFormPlayEnterAnim(false);
     setFormDragOffsetY(0);
@@ -1819,6 +1833,24 @@ export function GroceryView({
     resetForm();
     scheduleResetLockedMobileViewportScroll();
   }
+
+  function dismissFormWithAnimation() {
+    if (saving || formIsClosing) return;
+    clearFormCloseTimer();
+    const active = document.activeElement as HTMLElement | null;
+    if (active && formSheetRef.current?.contains(active) && typeof active.blur === 'function') {
+      active.blur();
+    }
+    setFormPlayEnterAnim(false);
+    setFormIsDragging(false);
+    setFormIsClosing(true);
+    formCloseTimerRef.current = window.setTimeout(() => {
+      formCloseTimerRef.current = null;
+      closeForm();
+    }, 205);
+  }
+
+  useEffect(() => () => clearFormCloseTimer(), []);
 
   useEffect(() => {
     if (!showForm || readOnly) return;
@@ -2078,12 +2110,12 @@ export function GroceryView({
       if (pendingDelete && !deleting) {
         setPendingDelete(null);
       } else if (showForm && !saving) {
-        closeForm();
+        dismissFormWithAnimation();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showForm, saving, pendingDelete, deleting, photoPreviewTarget]);
+  }, [showForm, saving, formIsClosing, pendingDelete, deleting, photoPreviewTarget]);
 
   function openProductPhotoPreview(item: GroceryProduct) {
     if (!item.photoDataUrl) return;
@@ -2175,7 +2207,7 @@ export function GroceryView({
     setFormIsDragging(false);
 
     if (shouldClose && !saving) {
-      closeForm();
+      dismissFormWithAnimation();
     } else {
       setFormDragOffsetY(0);
     }
@@ -2269,6 +2301,8 @@ export function GroceryView({
   }
 
   function openNewForm() {
+    clearFormCloseTimer();
+    setFormIsClosing(false);
     resetForm();
     formOpenedAtRef.current = Date.now();
     sawPointerDownInFormRef.current = false;
@@ -2278,6 +2312,8 @@ export function GroceryView({
   }
 
   function openNewFormWithPrefill(prefillName: string, quickId?: string) {
+    clearFormCloseTimer();
+    setFormIsClosing(false);
     resetForm();
     formOpenedAtRef.current = Date.now();
     sawPointerDownInFormRef.current = false;
@@ -2324,6 +2360,9 @@ export function GroceryView({
   }
 
   function openEditForm(item: GroceryProduct, _options?: { focusMissingPrice?: boolean }) {
+    clearFormCloseTimer();
+    setFormIsClosing(false);
+    lastOtherFormInputRef.current = null;
     formOpenedAtRef.current = Date.now();
     sawPointerDownInFormRef.current = false;
     setEditBaseline(null);
@@ -7557,16 +7596,22 @@ export function GroceryView({
           }}
           onClick={(e) => {
             if (formBackdropPressRef.current && e.target === e.currentTarget && !saving) {
-              closeForm();
+              dismissFormWithAnimation();
             }
             formBackdropPressRef.current = false;
           }}
           style={
-            formDragOffsetY > 0
-              ? { opacity: Math.max(0.35, 1 - formDragOffsetY / 380) }
-              : undefined
+            formIsClosing
+              ? { opacity: 0 }
+              : formDragOffsetY > 0
+                ? { opacity: Math.max(0.35, 1 - formDragOffsetY / 380) }
+                : undefined
           }
-          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 safe-sheet-backdrop animate-sheet-backdrop-in touch-none select-none"
+          className={`fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-stone-950/60 dark:bg-black/75 backdrop-blur-sm sm:p-4 safe-sheet-backdrop ${
+            !formIsClosing && formDragOffsetY === 0 ? 'animate-sheet-backdrop-in ' : ''
+          }touch-none select-none ${
+            formIsDragging ? '' : 'transition-opacity duration-200 ease-out'
+          }`}
         >
           <form
             ref={formSheetRef}
@@ -7590,6 +7635,16 @@ export function GroceryView({
                 if (target && typeof target.blur === 'function') {
                   target.blur();
                 }
+                return;
+              }
+              const target = e.target;
+              if (
+                (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
+                target !== newStoreInputRef.current &&
+                !target.disabled &&
+                !target.readOnly
+              ) {
+                lastOtherFormInputRef.current = target;
               }
             }}
             onAnimationEnd={(e) => {
@@ -7598,15 +7653,19 @@ export function GroceryView({
               }
             }}
             style={
-              formDragOffsetY > 0
-                ? { transform: `translate3d(0, ${formDragOffsetY}px, 0)` }
-                : !formPlayEnterAnim
-                  ? { transform: 'translate3d(0, 0, 0)' }
-                  : undefined
+              formIsClosing
+                ? { transform: 'translate3d(0, 100%, 0)' }
+                : formDragOffsetY > 0
+                  ? { transform: `translate3d(0, ${formDragOffsetY}px, 0)` }
+                  : !formPlayEnterAnim
+                    ? { transform: 'translate3d(0, 0, 0)' }
+                    : undefined
             }
             className={`w-full sm:max-w-2xl max-h-[min(90dvh,100%)] flex flex-col bg-white dark:bg-spesa-card border border-slate-200 dark:border-spesa-border-strong rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden ${
               formPlayEnterAnim ? 'animate-sheet-slide-up ' : ''
-            }${formIsDragging ? '' : 'transition-transform duration-250 ease-out'}`}
+            }${formIsDragging ? '' : 'transition-transform duration-200 ease-out'} ${
+              formIsClosing ? 'pointer-events-none' : ''
+            }`}
           >
             <div
               onTouchStart={handleFormSwipeStart}
@@ -7618,7 +7677,7 @@ export function GroceryView({
               <div className="w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto sm:hidden pointer-events-none mt-2 sm:mt-0" />
               <button
                 type="button"
-                onClick={closeForm}
+                onClick={dismissFormWithAnimation}
                 onTouchStart={(e) => e.stopPropagation()}
                 onTouchMove={(e) => e.stopPropagation()}
                 onTouchEnd={(e) => e.stopPropagation()}
@@ -8822,9 +8881,74 @@ export function GroceryView({
                                   </span>
                                   <button
                                     type="button"
+                                    onPointerDown={(e) => {
+                                      e.preventDefault();
+                                      const cur = document.activeElement;
+                                      closeStorePressedFocusRef.current =
+                                        (cur instanceof HTMLInputElement ||
+                                          cur instanceof HTMLTextAreaElement) &&
+                                        formSheetRef.current?.contains(cur)
+                                          ? cur
+                                          : null;
+                                    }}
+                                    onMouseDown={(e) => e.preventDefault()}
                                     onClick={() => {
-                                      setAddingStoreOpen(false);
-                                      setNewStoreName('');
+                                      const pressed = closeStorePressedFocusRef.current;
+                                      closeStorePressedFocusRef.current = null;
+                                      const activeEl = document.activeElement;
+                                      const fallbackInput =
+                                        lastOtherFormInputRef.current &&
+                                        lastOtherFormInputRef.current.isConnected
+                                          ? lastOtherFormInputRef.current
+                                          : null;
+                                      let keepFocusTarget:
+                                        | HTMLInputElement
+                                        | HTMLTextAreaElement
+                                        | null = null;
+                                      if (
+                                        activeEl === newStoreInputRef.current ||
+                                        pressed === newStoreInputRef.current
+                                      ) {
+                                        keepFocusTarget = fallbackInput;
+                                      } else if (
+                                        pressed &&
+                                        pressed !== newStoreInputRef.current &&
+                                        pressed.isConnected
+                                      ) {
+                                        keepFocusTarget = pressed;
+                                      } else if (
+                                        (activeEl instanceof HTMLInputElement ||
+                                          activeEl instanceof HTMLTextAreaElement) &&
+                                        activeEl !== newStoreInputRef.current &&
+                                        formSheetRef.current?.contains(activeEl)
+                                      ) {
+                                        keepFocusTarget = activeEl;
+                                      }
+                                      if (
+                                        keepFocusTarget &&
+                                        document.activeElement !== keepFocusTarget
+                                      ) {
+                                        try {
+                                          keepFocusTarget.focus({ preventScroll: true });
+                                        } catch {
+                                          keepFocusTarget.focus();
+                                        }
+                                      }
+                                      flushSync(() => {
+                                        setAddingStoreOpen(false);
+                                        setNewStoreName('');
+                                      });
+                                      if (
+                                        keepFocusTarget &&
+                                        keepFocusTarget.isConnected &&
+                                        document.activeElement !== keepFocusTarget
+                                      ) {
+                                        try {
+                                          keepFocusTarget.focus({ preventScroll: true });
+                                        } catch {
+                                          keepFocusTarget.focus();
+                                        }
+                                      }
                                     }}
                                     aria-label="Chiudi aggiunta negozio"
                                     className="w-7 h-7 rounded-lg text-slate-400 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] inline-flex items-center justify-center transition-colors"
