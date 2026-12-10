@@ -662,8 +662,15 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       touchStartPoint = null;
       return;
     }
-    const target = e.target;
-    if (!isEditableKeyboardControl(target)) {
+    const rawTarget = e.target;
+    const labelControl =
+      rawTarget instanceof HTMLLabelElement ? rawTarget.control : null;
+    const target = isEditableKeyboardControl(rawTarget)
+      ? rawTarget
+      : isEditableKeyboardControl(labelControl)
+        ? labelControl
+        : null;
+    if (!target) {
       preTouchScrollSnapshot = null;
       touchStartPoint = null;
       return;
@@ -705,6 +712,9 @@ export function installGlobalMobileKeyboardScroll(): () => void {
       return;
     }
     clearResetScrollTimers();
+    if (isLockedMobileShellActive()) {
+      resetLockedMobileViewportScroll();
+    }
     updateKeyboardClearanceVar();
     scheduleKeyboardScrollIntoView(target);
   };
@@ -720,7 +730,7 @@ export function installGlobalMobileKeyboardScroll(): () => void {
         resetLockedMobileViewportScroll();
       }
       updateKeyboardClearanceVar();
-    }, 60);
+    }, 120);
   };
 
   const handleViewportChange = () => {
@@ -869,14 +879,18 @@ export function attachOverlayVisualViewportSync(
   const syncNow = (forceCollapseLayout = false) => {
     rafId = null;
     const vv = window.visualViewport;
+    const activeInSheet =
+      isEditableKeyboardControl(document.activeElement) &&
+      sheetEl.contains(document.activeElement);
+
     if (!shouldApplyMobileLayout() || !vv) {
-      if (wasKbOpen && !forceCollapseLayout) {
+      if (wasKbOpen && (activeInSheet || !forceCollapseLayout)) {
         // Hold current sheet height briefly so input-to-input focus transfers never drop & raise the sheet
-        if (kbCollapseLayoutTimerId === null) {
+        if (!activeInSheet && kbCollapseLayoutTimerId === null) {
           kbCollapseLayoutTimerId = window.setTimeout(() => {
             kbCollapseLayoutTimerId = null;
             syncNow(true);
-          }, 150);
+          }, 260);
         }
         return;
       }
@@ -898,14 +912,14 @@ export function attachOverlayVisualViewportSync(
     if (kbOpen) {
       clearKbCollapseLayoutTimer();
       lastObservedKbHeight = Math.round(window.innerHeight - vv.height);
-    } else if (wasKbOpen && !forceCollapseLayout) {
-      // Wait briefly before expanding back to full screen so swapping inputs on iOS never bounces the sheet
+    } else if (wasKbOpen && (activeInSheet || !forceCollapseLayout)) {
+      // Wait before expanding back to full screen so swapping inputs on iOS/Android never bounces the sheet
       notifyKbState(false);
-      if (kbCollapseLayoutTimerId === null) {
+      if (!activeInSheet && kbCollapseLayoutTimerId === null) {
         kbCollapseLayoutTimerId = window.setTimeout(() => {
           kbCollapseLayoutTimerId = null;
           syncNow(true);
-        }, 150);
+        }, 260);
       }
       return;
     }
@@ -925,8 +939,14 @@ export function attachOverlayVisualViewportSync(
     const vvTop =
       lockedMobile && vvScale <= 1.02 ? 0 : Math.max(0, Math.round(vv.offsetTop));
     const rawVvHeight = Math.max(220, Math.round(vv.height));
+    // While keyboard stays open, keep the tighter height when switching between e.g. text and decimal pads
+    // so minor keyboard-bar height differences never bounce the sheet up and down between inputs.
     const vvHeight =
-      kbOpen && wasKbOpen && lastKbVvHeight > 0 && Math.abs(rawVvHeight - lastKbVvHeight) <= 3
+      kbOpen &&
+      wasKbOpen &&
+      lastKbVvHeight > 0 &&
+      (Math.abs(rawVvHeight - lastKbVvHeight) <= 3 ||
+        (rawVvHeight > lastKbVvHeight && rawVvHeight - lastKbVvHeight <= 96))
         ? lastKbVvHeight
         : rawVvHeight;
     if (kbOpen) {
@@ -979,8 +999,19 @@ export function attachOverlayVisualViewportSync(
   };
 
   const scheduleSync = () => {
+    if (isLockedMobileShellActive()) {
+      const vvCur = window.visualViewport;
+      if (window.scrollY !== 0 || (vvCur && vvCur.offsetTop !== 0)) {
+        resetLockedMobileViewportScroll();
+      }
+    }
     if (rafId !== null) return;
     rafId = window.requestAnimationFrame(() => syncNow(false));
+  };
+
+  const onSheetFocusIn = () => {
+    clearKbCollapseLayoutTimer();
+    scheduleSync();
   };
 
   syncNow(true);
@@ -988,6 +1019,7 @@ export function attachOverlayVisualViewportSync(
   vv?.addEventListener('resize', scheduleSync);
   vv?.addEventListener('scroll', scheduleSync);
   window.addEventListener('resize', scheduleSync);
+  sheetEl.addEventListener('focusin', onSheetFocusIn);
 
   return () => {
     clearKbFalseTimer();
@@ -998,6 +1030,7 @@ export function attachOverlayVisualViewportSync(
     vv?.removeEventListener('resize', scheduleSync);
     vv?.removeEventListener('scroll', scheduleSync);
     window.removeEventListener('resize', scheduleSync);
+    sheetEl.removeEventListener('focusin', onSheetFocusIn);
     backdropEl.style.top = '';
     backdropEl.style.height = '';
     backdropEl.style.bottom = '';

@@ -3396,6 +3396,33 @@ export function GroceryMobileView({
             </button>
           )}
 
+          {item.photoDataUrl && (
+            <button
+              type="button"
+              data-no-longpress="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPreviewPhoto(item);
+              }}
+              aria-label={`Vedi foto grande di ${item.name}`}
+              className={`absolute ${
+                hasCornerTag ? (hasMultiCornerTag ? 'top-[36px]' : 'top-[28px]') : 'top-1'
+              } left-1 z-10 p-1 rounded-xl active:scale-95`}
+            >
+              <span className="block w-9 h-9 rounded-xl overflow-hidden border border-white/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-xs ring-1 ring-slate-900/10 dark:ring-white/15">
+                <img
+                  src={item.photoDataUrl}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                  className="w-full h-full object-cover"
+                />
+              </span>
+            </button>
+          )}
+
           <GroceryProductArt
             name={item.name}
             category={item.category}
