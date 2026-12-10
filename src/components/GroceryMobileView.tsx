@@ -1443,13 +1443,13 @@ export function GroceryMobileView({
       if (mode === 'grid') {
         return (
           <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 truncate pt-0.5">
-            {readOnly ? 'Nessun €' : 'Tocca per €'}
+            Nessun €
           </div>
         );
       }
       return (
         <span className="inline-flex items-center rounded-lg border border-amber-300/80 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200 whitespace-nowrap">
-          {readOnly ? 'Nessun €' : 'Inserisci €'}
+          Nessun €
         </span>
       );
     }
@@ -1459,9 +1459,7 @@ export function GroceryMobileView({
       if (missingStores.length > 0) {
         const missingText =
           bestStoreFilter === 'all' && missingStores.length === 3
-            ? readOnly
-              ? 'Nessun €'
-              : 'Tocca per €'
+            ? 'Nessun €'
             : `Manca ${missingStores.join('·')}`;
         if (mode === 'grid') {
           return (
@@ -1485,9 +1483,7 @@ export function GroceryMobileView({
         return (
           <span className="inline-flex items-center rounded-lg border border-amber-300/80 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200 whitespace-nowrap">
             {bestStoreFilter === 'all' && missingStores.length === 3
-              ? readOnly
-                ? 'Nessun €'
-                : 'Inserisci €'
+              ? 'Nessun €'
               : `Manca ${missingStores.join(' · ')}`}
           </span>
         );
@@ -3310,12 +3306,10 @@ export function GroceryMobileView({
       priceFilter === 'no_prices' ||
       priceFilter === 'missing_any' ||
       priceFilter === 'missing_kg';
-    const directPriceEdit = isMissingPriceFilter && !readOnly;
     const showQtyStepper =
       sectionContext === 'toBuy' &&
       isHighlighted &&
       !readOnly &&
-      priceFilter === 'all' &&
       Boolean(onSetItemQuantity);
     const gridBest = getBestSupermarkets(item);
     const gridActiveStore =
@@ -3390,21 +3384,13 @@ export function GroceryMobileView({
             if (consumeLongPressSuppressClick()) return;
             if (!readOnly) {
               triggerHaptic('light');
-              if (directPriceEdit) {
-                onOpenEditForm(item, { focusMissingPrice: true });
-              } else {
-                onToggleShoppingList(item);
-              }
+              onToggleShoppingList(item);
             }
           }}
           onKeyDown={(e) => {
             if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
               e.preventDefault();
-              if (directPriceEdit) {
-                onOpenEditForm(item, { focusMissingPrice: true });
-              } else {
-                onToggleShoppingList(item);
-              }
+              onToggleShoppingList(item);
             }
           }}
           className={`relative overflow-hidden min-h-[120px] rounded-2xl ${getCardStoreVisualClass(
@@ -3497,7 +3483,7 @@ export function GroceryMobileView({
             </div>
           ) : isMissingPriceFilter ? (
             <div className="mt-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 truncate">
-              {readOnly ? 'Nessun €' : 'Tocca per €'}
+              Nessun €
             </div>
           ) : null}
 
@@ -3530,21 +3516,13 @@ export function GroceryMobileView({
           if (consumeLongPressSuppressClick()) return;
           if (!readOnly) {
             triggerHaptic('light');
-            if (directPriceEdit) {
-              onOpenEditForm(item, { focusMissingPrice: true });
-            } else {
-              onToggleShoppingList(item);
-            }
+            onToggleShoppingList(item);
           }
         }}
         onKeyDown={(e) => {
           if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
             e.preventDefault();
-            if (directPriceEdit) {
-              onOpenEditForm(item, { focusMissingPrice: true });
-            } else {
-              onToggleShoppingList(item);
-            }
+            onToggleShoppingList(item);
           }
         }}
         className={`relative overflow-hidden ${
@@ -3755,12 +3733,10 @@ export function GroceryMobileView({
       priceFilter === 'no_prices' ||
       priceFilter === 'missing_any' ||
       priceFilter === 'missing_kg';
-    const directPriceEdit = isMissingPriceFilter && !readOnly;
     const showQtyStepper =
       sectionContext === 'toBuy' &&
       isHighlighted &&
       !readOnly &&
-      priceFilter === 'all' &&
       Boolean(onSetItemQuantity);
     const liquidItem = isItemLiquid(item);
     const defaultMeasure = isDefaultMeasureUnit(item.unit);
@@ -3946,11 +3922,7 @@ export function GroceryMobileView({
             onClick={() => {
               if (consumeLongPressSuppressClick()) return;
               triggerHaptic('light');
-              if (directPriceEdit) {
-                onOpenEditForm(item, { focusMissingPrice: true });
-              } else {
-                onToggleShoppingList(item);
-              }
+              onToggleShoppingList(item);
             }}
             className="flex-1 min-w-0 min-h-[44px] flex flex-col justify-center gap-0.5 text-left active:scale-[0.99] touch-manipulation select-none [-webkit-touch-callout:none]"
           >
@@ -3988,7 +3960,9 @@ export function GroceryMobileView({
           {!readOnly && (
             <button
               type="button"
-              onClick={() => onOpenEditForm(item)}
+              onClick={() =>
+                onOpenEditForm(item, isMissingPriceFilter ? { focusMissingPrice: true } : undefined)
+              }
               aria-label={`Modifica ${item.name}`}
               className={`min-w-[44px] min-h-[44px] -mr-2 inline-flex items-center justify-center rounded-xl shrink-0 ${
                 isHighlighted
@@ -4795,29 +4769,13 @@ export function GroceryMobileView({
                           if (consumeLongPressSuppressClick()) return;
                           if (!readOnly) {
                             triggerHaptic('light');
-                            if (
-                              priceFilter === 'no_prices' ||
-                              priceFilter === 'missing_any' ||
-                              priceFilter === 'missing_kg'
-                            ) {
-                              onOpenNewFormWithPrefill(qItem.name, qItem.id);
-                            } else {
-                              onRemoveQuickItem(qItem.id);
-                            }
+                            onRemoveQuickItem(qItem.id);
                           }
                         }}
                         onKeyDown={(e) => {
                           if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
                             e.preventDefault();
-                            if (
-                              priceFilter === 'no_prices' ||
-                              priceFilter === 'missing_any' ||
-                              priceFilter === 'missing_kg'
-                            ) {
-                              onOpenNewFormWithPrefill(qItem.name, qItem.id);
-                            } else {
-                              onRemoveQuickItem(qItem.id);
-                            }
+                            onRemoveQuickItem(qItem.id);
                           }
                         }}
                         className={`relative overflow-hidden min-h-[120px] rounded-2xl border-dashed px-2 pt-7 pb-2.5 flex flex-col items-center justify-start text-center transition-all duration-300 select-none [-webkit-touch-callout:none] ${
@@ -4905,15 +4863,7 @@ export function GroceryMobileView({
                             if (consumeLongPressSuppressClick()) return;
                             if (!readOnly) {
                               triggerHaptic('light');
-                              if (
-                                priceFilter === 'no_prices' ||
-                                priceFilter === 'missing_any' ||
-                                priceFilter === 'missing_kg'
-                              ) {
-                                onOpenNewFormWithPrefill(qItem.name, qItem.id);
-                              } else {
-                                onRemoveQuickItem(qItem.id);
-                              }
+                              onRemoveQuickItem(qItem.id);
                             }
                           }}
                           className={`flex-1 min-w-[165px] min-h-[44px] flex items-center gap-3 text-left select-none [-webkit-touch-callout:none] ${

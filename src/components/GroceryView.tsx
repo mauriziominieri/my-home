@@ -1860,6 +1860,7 @@ export function GroceryView({
     return attachOverlayVisualViewportSync(backdropEl, sheetEl, {
       mobileBreakpoint: 'sm',
       expandWhenKeyboardOpen: true,
+      keepKeyboardOnNonTextTap: true,
     });
   }, [showForm, readOnly]);
 
@@ -7689,6 +7690,7 @@ export function GroceryView({
               <div className="w-10 h-1 bg-slate-300 dark:bg-spesa-control rounded-full mx-auto sm:hidden pointer-events-none mt-2 sm:mt-0" />
               <button
                 type="button"
+                data-allow-kb-blur="true"
                 onClick={dismissFormWithAnimation}
                 onTouchStart={(e) => e.stopPropagation()}
                 onTouchMove={(e) => e.stopPropagation()}
@@ -7710,6 +7712,7 @@ export function GroceryView({
                     {photoDataUrl ? (
                       <button
                         type="button"
+                        data-allow-kb-blur="true"
                         onClick={() =>
                           setPhotoPreviewTarget({
                             name: name.trim() || 'Prodotto',
@@ -7947,6 +7950,7 @@ export function GroceryView({
                           <div className="min-h-[44px] pl-3 pr-1.5 py-1.5 hover:bg-white/60 dark:hover:bg-white/[0.03] flex items-center justify-between gap-1 min-w-0 transition-colors">
                             <button
                               type="button"
+                              data-allow-kb-blur="true"
                               disabled={photoLoading}
                               onClick={() => photoInputRef.current?.click()}
                               aria-label="Cambia foto"
@@ -7980,6 +7984,7 @@ export function GroceryView({
                         ) : (
                           <button
                             type="button"
+                            data-allow-kb-blur="true"
                             disabled={photoLoading}
                             onClick={() => photoInputRef.current?.click()}
                             aria-label="Aggiungi foto"
@@ -9076,6 +9081,7 @@ export function GroceryView({
                 {editingId && (
                   <button
                     type="button"
+                    data-allow-kb-blur="true"
                     disabled={saving}
                     onClick={() => {
                       const target = products.find((p) => p.id === editingId) || null;

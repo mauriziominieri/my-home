@@ -4,6 +4,8 @@ export interface OverlayVisualViewportOptions {
   expandWhenKeyboardOpen?: boolean;
   /** Optional callback triggered when the virtual keyboard state toggles while overlay is active. */
   onKeyboardStateChange?: (kbOpen: boolean) => void;
+  /** Keep currently focused input/textarea open when tapping non-textfield areas inside the sheet. */
+  keepKeyboardOnNonTextTap?: boolean;
 }
 
 const NON_KEYBOARD_INPUT_TYPES = new Set([
@@ -144,6 +146,32 @@ function resolveEditableKeyboardTarget(
     cur = cur.parentElement;
   }
   return null;
+}
+
+function isKbBlurAllowedTarget(rawTarget: EventTarget | null, sheetEl: HTMLElement): boolean {
+  if (!rawTarget || !(rawTarget instanceof Element)) return false;
+  if (rawTarget.closest('[data-allow-kb-blur="true"]')) return true;
+  const submitCtrl = rawTarget.closest('button[type="submit"], input[type="submit"]');
+  if (submitCtrl && sheetEl.contains(submitCtrl)) return true;
+  const nativePickerOrLink = rawTarget.closest('select, option, input[type="file"], a[href]');
+  if (nativePickerOrLink && sheetEl.contains(nativePickerOrLink)) return true;
+  const labelEl = rawTarget.closest('label');
+  if (labelEl && sheetEl.contains(labelEl)) {
+    const control = (labelEl as HTMLLabelElement).control;
+    if (
+      control instanceof HTMLSelectElement ||
+      (control instanceof HTMLInputElement && control.type === 'file')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isClickableNonTextControl(rawTarget: EventTarget | null, sheetEl: HTMLElement): boolean {
+  if (!rawTarget || !(rawTarget instanceof Element)) return false;
+  const ctrl = rawTarget.closest('button, [role="button"], [role="switch"]');
+  return Boolean(ctrl && sheetEl.contains(ctrl));
 }
 
 function captureScrollSnapshot(sheetEl?: HTMLElement | null): ScrollSnapshot {
@@ -986,6 +1014,7 @@ export function attachOverlayVisualViewportSync(
     mobileBreakpoint = 'always',
     expandWhenKeyboardOpen = true,
     onKeyboardStateChange,
+    keepKeyboardOnNonTextTap = false,
   } = options;
 
   // Register this sheet/modal with a fresh count = 0
@@ -1018,6 +1047,9 @@ export function attachOverlayVisualViewportSync(
   let touchStartY = 0;
   let touchMoved = false;
   let touchPreFocusSnapshot: ScrollSnapshot | null = null;
+  let touchStartFocusedEditable: HTMLElement | null = null;
+  let pendingRestoreFromTapAt = 0;
+  let pendingRestoreTarget: HTMLElement | null = null;
 
   const computeBackdropTop = (vvOffsetTop: number): number => {
     // On mobile locked shell / un-scrolled overflow:hidden overlays, iOS Safari keeps
@@ -1238,6 +1270,16 @@ export function attachOverlayVisualViewportSync(
     touchMoved = false;
     touchPreFocusSnapshot = null;
 
+    const activeAtTouchStart = document.activeElement;
+    touchStartFocusedEditable =
+      keepKeyboardOnNonTextTap &&
+      isEditableKeyboardControl(activeAtTouchStart) &&
+      sheetEl.contains(activeAtTouchStart)
+        ? activeAtTouchStart
+        : null;
+    pendingRestoreFromTapAt = 0;
+    pendingRestoreTarget = null;
+
     if (overlaySession.focusCount >= 1) {
       const editable = resolveEditableKeyboardTarget(e.target, sheetEl);
       if (editable) {
@@ -1261,12 +1303,50 @@ export function attachOverlayVisualViewportSync(
 
   const onSheetTouchEndCapture = (e: TouchEvent) => {
     const snap = touchPreFocusSnapshot;
+    const prevFocusedEditable = touchStartFocusedEditable;
     touchPreFocusSnapshot = null;
+    touchStartFocusedEditable = null;
     if (touchMoved || e.changedTouches.length !== 1) return;
     if (!isMobileKeyboardEnvironment()) return;
 
     const editable = resolveEditableKeyboardTarget(e.target, sheetEl);
-    if (!editable) return;
+    if (!editable) {
+      if (keepKeyboardOnNonTextTap) {
+        const activeNow = document.activeElement;
+        const targetEditable =
+          (isEditableKeyboardControl(activeNow) && sheetEl.contains(activeNow)
+            ? activeNow
+            : null) ??
+          (prevFocusedEditable &&
+          prevFocusedEditable.isConnected &&
+          sheetEl.contains(prevFocusedEditable)
+            ? prevFocusedEditable
+            : null);
+
+        if (targetEditable && !isKbBlurAllowedTarget(e.target, sheetEl)) {
+          if (isClickableNonTextControl(e.target, sheetEl)) {
+            pendingRestoreTarget = targetEditable;
+            pendingRestoreFromTapAt = performance.now();
+          } else {
+            if (e.cancelable) {
+              e.preventDefault();
+            }
+            if (document.activeElement !== targetEditable) {
+              const nonTextSnap = captureScrollSnapshot(sheetEl);
+              if (overlaySession.focusCount >= 1) {
+                armScrollFreezeGuard(nonTextSnap, 320);
+              }
+              try {
+                targetEditable.focus({ preventScroll: true });
+              } catch {
+                targetEditable.focus();
+              }
+            }
+          }
+        }
+      }
+      return;
+    }
 
     const isSubsequentFocus = overlaySession.focusCount >= 1;
     if (isSubsequentFocus) {
@@ -1297,6 +1377,38 @@ export function attachOverlayVisualViewportSync(
     }
   };
 
+  const onSheetMouseDownCapture = (e: MouseEvent) => {
+    if (!keepKeyboardOnNonTextTap || e.button !== 0) return;
+    if (resolveEditableKeyboardTarget(e.target, sheetEl)) return;
+    if (isKbBlurAllowedTarget(e.target, sheetEl)) return;
+    const activeNow = document.activeElement;
+    if (isEditableKeyboardControl(activeNow) && sheetEl.contains(activeNow)) {
+      e.preventDefault();
+    }
+  };
+
+  const onSheetClick = (e: MouseEvent) => {
+    if (!keepKeyboardOnNonTextTap) return;
+    const targetEditable = pendingRestoreTarget;
+    const armedAt = pendingRestoreFromTapAt;
+    pendingRestoreTarget = null;
+    pendingRestoreFromTapAt = 0;
+    if (!targetEditable || performance.now() - armedAt > 750) return;
+    if (!targetEditable.isConnected || !sheetEl.contains(targetEditable)) return;
+    if (isKbBlurAllowedTarget(e.target, sheetEl)) return;
+    const activeNow = document.activeElement;
+    if (isEditableKeyboardControl(activeNow) && sheetEl.contains(activeNow)) return;
+    const snap = captureScrollSnapshot(sheetEl);
+    if (overlaySession.focusCount >= 1) {
+      armScrollFreezeGuard(snap, 320);
+    }
+    try {
+      targetEditable.focus({ preventScroll: true });
+    } catch {
+      targetEditable.focus();
+    }
+  };
+
   const onSheetFocusIn = () => {
     clearKbCollapseLayoutTimer();
     scheduleSync();
@@ -1310,6 +1422,8 @@ export function attachOverlayVisualViewportSync(
   sheetEl.addEventListener('touchstart', onSheetTouchStartCapture, { capture: true, passive: true });
   sheetEl.addEventListener('touchmove', onSheetTouchMoveCapture, { capture: true, passive: true });
   sheetEl.addEventListener('touchend', onSheetTouchEndCapture, { capture: true, passive: false });
+  sheetEl.addEventListener('mousedown', onSheetMouseDownCapture, { capture: true, passive: false });
+  sheetEl.addEventListener('click', onSheetClick);
   sheetEl.addEventListener('focusin', onSheetFocusIn);
 
   return () => {
@@ -1327,6 +1441,8 @@ export function attachOverlayVisualViewportSync(
     sheetEl.removeEventListener('touchstart', onSheetTouchStartCapture, true);
     sheetEl.removeEventListener('touchmove', onSheetTouchMoveCapture, true);
     sheetEl.removeEventListener('touchend', onSheetTouchEndCapture, true);
+    sheetEl.removeEventListener('mousedown', onSheetMouseDownCapture, true);
+    sheetEl.removeEventListener('click', onSheetClick);
     sheetEl.removeEventListener('focusin', onSheetFocusIn);
     backdropEl.style.top = '';
     backdropEl.style.height = '';
