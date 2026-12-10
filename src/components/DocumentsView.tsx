@@ -129,8 +129,10 @@ import {
   BillImportIdentityCandidate,
   extractPdfTextAndMetadataFromBytes,
   extractPdfTextFromBytes,
+  fingerprintBillFile,
   getBillImportIdentityKeys,
   ImportedBillDraft,
+  isValidTariNoticeToken,
   parseBillText,
 } from '../utils/billImporter';
 import {
@@ -3053,13 +3055,24 @@ export function DocumentsView({
       };
     }
 
+    const sourceFileFingerprint = await fingerprintBillFile(file);
+    const fallbackYear = Number(aiBill?.year) > 2000 ? Number(aiBill?.year) : new Date().getFullYear();
+    const fallbackDueClean = (aiBill?.dueDate || classification?.expiryDate || '').replace(/\D/g, '');
+    const aiNoticeClean = aiBill?.invoiceOrNoticeNumber?.trim() || '';
+    const validAiNotice = isValidTariNoticeToken(aiNoticeClean) ? aiNoticeClean : '';
+    const syntheticSuffix =
+      sourceFileFingerprint?.slice(0, 8) || Date.now().toString(36).slice(-6);
+
     const baseData: Omit<TariBillRecord, 'id'> = parsedDraft && parsedDraft.kind === 'tari'
       ? { ...parsedDraft.data }
       : {
-          noticeNumber: (aiBill?.invoiceOrNoticeNumber || `TARI_${Date.now().toString().slice(-6)}`).slice(0, 50),
+          noticeNumber: (
+            validAiNotice ||
+            `TARI_${fallbackYear}_${fallbackDueClean || 'ND'}_${syntheticSuffix}`
+          ).slice(0, 50),
           issueDate: (aiBill?.issueDate || classification?.issueDate || new Date().toLocaleDateString('it-IT')).slice(0, 20),
           dueDate: (aiBill?.dueDate || classification?.expiryDate || new Date().toLocaleDateString('it-IT')).slice(0, 20),
-          year: Number(aiBill?.year) > 2000 ? Number(aiBill?.year) : new Date().getFullYear(),
+          year: fallbackYear,
           period: (aiBill?.period || classification?.title || file.name.replace(/\.[^.]+$/, '')).slice(0, 80),
           supplier: (aiBill?.supplier || classification?.provider || 'AcegasApsAmga / TARI').slice(0, 80),
           totalPaid: Number(aiBill?.totalPaid) > 0 ? Number(aiBill?.totalPaid) : 0,
@@ -3070,12 +3083,16 @@ export function DocumentsView({
 
     if (aiBill) {
       if (baseData.totalPaid <= 0 && Number(aiBill.totalPaid) > 0) baseData.totalPaid = Number(aiBill.totalPaid);
-      if (aiBill.invoiceOrNoticeNumber && /^TARI_/i.test(baseData.noticeNumber)) {
-        baseData.noticeNumber = aiBill.invoiceOrNoticeNumber.slice(0, 50);
+      if (validAiNotice && /^TARI_/i.test(baseData.noticeNumber)) {
+        baseData.noticeNumber = validAiNotice.slice(0, 50);
       }
     }
 
-    const keys = getBillImportIdentityKeys({ kind: 'tari', data: baseData });
+    const keys = getBillImportIdentityKeys({
+      kind: 'tari',
+      data: baseData,
+      sourceFileFingerprint,
+    });
     if (keys.some((k) => seenBillKeys.has(k))) {
       return { saved: false, duplicate: true, label: 'Bollette TARI & Documenti', detail: `Avviso #${baseData.noticeNumber} già presente.` };
     }

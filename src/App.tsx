@@ -6228,8 +6228,16 @@ export default function App() {
     if (!pdfFile) throw new Error('Per registrare una bolletta è necessario caricare il PDF originale.');
     const basePath = `users/${dataOwnerUid}/tariBills`;
     const cleanNotice = bill.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '');
-    const docId = `tari_${cleanNotice || Date.now()}`;
-    const pdfFileKey = getTariBillFileKey(bill.noticeNumber);
+    const baseDocId = `tari_${cleanNotice || Date.now()}`;
+    const basePdfFileKey = getTariBillFileKey(bill.noticeNumber);
+    const hasDocCollision = latestTariBillsRef.current.some(
+      (t) => t.id === baseDocId || t.pdfFileKey === basePdfFileKey
+    );
+    const uniqueSuffix = hasDocCollision
+      ? `_${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 5)}`
+      : '';
+    const docId = `${baseDocId}${uniqueSuffix}`;
+    const pdfFileKey = `${basePdfFileKey}${uniqueSuffix}`;
     await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
     const payload: Record<string, unknown> = {
       ownerId: dataOwnerUid,

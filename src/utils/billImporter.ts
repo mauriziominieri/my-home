@@ -60,6 +60,11 @@ function amountIdentity(value: number): string {
   return (Number.isFinite(value) ? value : 0).toFixed(2);
 }
 
+function isUnhashedSyntheticTariNotice(noticeNumber: string): boolean {
+  const trimmed = noticeNumber.trim();
+  return /^tari(?:_|$)/i.test(trimmed) && !/_[0-9a-f]{8}$/i.test(trimmed);
+}
+
 export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate): string[] {
   const keys: string[] = [];
   const { kind, data, sourceFileFingerprint } = candidate;
@@ -85,12 +90,21 @@ export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate
       );
     }
   } else {
-    const supplier = normalizeBillIdentity(data.supplier);
-    const notice = normalizeBillIdentity(data.noticeNumber);
-    if (supplier && notice) keys.push(`tari:notice:${supplier}:${notice}`);
-    const period = normalizeBillIdentity(data.period || String(data.year));
-    if (supplier && period && data.totalPaid > 0) {
-      keys.push(`tari:bill:${supplier}:${data.year}:${period}:${amountIdentity(data.totalPaid)}`);
+    const supplier = normalizeBillIdentity(data.supplier) || 'tari';
+    const rawNotice = (data.noticeNumber || '').trim();
+    const notice = normalizeBillIdentity(rawNotice);
+    if (notice) keys.push(`tari:notice:${supplier}:${notice}`);
+
+    // Only use a fuzzy composite fallback key when there is no explicit or hashed notice number
+    if (!notice || isUnhashedSyntheticTariNotice(rawNotice)) {
+      const period = normalizeBillIdentity(data.period || String(data.year));
+      const due = normalizeBillIdentity(data.dueDate || '');
+      const issue = normalizeBillIdentity(data.issueDate || '');
+      if (period && due && data.totalPaid > 0) {
+        keys.push(
+          `tari:bill:${supplier}:${data.year}:${period}:${due}:${issue}:${amountIdentity(data.totalPaid)}`
+        );
+      }
     }
   }
 
@@ -789,6 +803,33 @@ export function parseEdisonPdfText(text: string, fileName = ''): BillRecord | nu
   };
 }
 
+function hashNormalizedBillText(text: string): string {
+  const normalized = text.replace(/\s+/g, ' ').trim().toLowerCase();
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+export function isValidTariNoticeToken(raw: string): boolean {
+  const cleaned = raw.trim().replace(/\s+/g, '');
+  if (!cleaned || cleaned.length < 4 || cleaned.length > 36) return false;
+  if (!/\d/.test(cleaned)) return false;
+  if (/^20\d{2}$/.test(cleaned)) return false;
+  if (/^\d{1,2}[./-]\d{1,2}[./-](?:20)?\d{2}$/.test(cleaned)) return false;
+  if (/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(cleaned)) return false;
+  if (
+    /^(?:tari20\d{2}|pag(?:ina)?\d+(?:di\d+)?|modello?f24|f24|pagopa\d*|rata\d+|allegato\d*|unica)$/i.test(
+      cleaned
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function parseTariPdfText(
   text: string,
   msgSubject = '',
@@ -798,15 +839,17 @@ export function parseTariPdfText(
   if (!text.trim()) return null;
 
   const noticePatterns = [
-    /(?:Avviso(?:\s+di\s+pagamento)?|Documento|Codice\s+Avviso)[ \t]*(?:(?:n\.?|numero|n°)[ \t]*[:#]?|[:#])[ \t]*([A-Z0-9][A-Z0-9 \t/-]{3,32})/i,
-    /\bN°?[ \t]*(?:Avviso|Documento)[ \t]*[:#]?[ \t]*([A-Z0-9][A-Z0-9/-]{3,30})/i,
+    /(?:Codice\s+Avviso(?:\s+(?:PagoPA|IUV))?|Numero\s+Avviso(?:\s+TARI)?|Avviso(?:\s+di\s+pagamento)?(?:\s+TARI)?|Documento(?:\s+TARI)?|Fattura(?:\s+TARI)?)[ \t]*(?:\([^)\n]{1,20}\))?[ \t]*(?:(?:n\.?|nr\.?|numero|n°)[ \t]*[:#]?|[:#])[ \t]*([A-Z0-9][A-Z0-9/-]{3,35})/i,
+    /\b(?:N°?|Nr\.?|Numero)[ \t]*(?:Avviso|Documento)[ \t]*[:#]?[ \t]*([A-Z0-9][A-Z0-9/-]{3,35})/i,
+    /\b(?:IUV|Codice\s+IUV)[ \t]*[:#]?[ \t]*([A-Z0-9]{8,35})/i,
+    /(?:Codice\s+Avviso(?:\s+(?:PagoPA|IUV))?|Numero\s+Avviso|Avviso\s+di\s+pagamento(?:\s+TARI)?(?:[ \t]+(?:n\.?|nr\.?|numero|n°))?)[ \t]*[:#]?\r?\n[ \t]*([A-Z0-9][A-Z0-9/-]{4,35})/i,
   ];
   let matchedNotice = '';
   for (const pat of noticePatterns) {
     const m = text.match(pat);
     if (m?.[1]) {
       const candidate = m[1].trim().replace(/\s+/g, '');
-      if (/\d/.test(candidate) && candidate.length >= 4 && candidate.length <= 32) {
+      if (isValidTariNoticeToken(candidate)) {
         matchedNotice = candidate;
         break;
       }
@@ -817,7 +860,7 @@ export function parseTariPdfText(
     /(?:data\s+(?:di\s+)?emissione|emess[ao]\s+il|data\s+documento|del)\s*[:.]?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i
   );
   const dueMatch = text.match(
-    /(?:scadenza(?:\s+unica)?|entro\s+il|pagare\s+entro\s+il)\s*[:.]?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i
+    /(?:data\s+(?:di\s+)?scadenza|scadenza(?:\s+(?:unica|\d+[°ºª]?\s*rata|rata\s*\d*))?|scad\.?|pagare\s+entro(?:\s+il(?:\s+giorno)?)?|entro\s+il(?:\s+giorno)?)\s*[:.]?\s*(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i
   );
   const allDates = extractNormalizedDatesFromText(text);
   const issueDate =
@@ -852,12 +895,19 @@ export function parseTariPdfText(
   if (totalPaid <= 0 && !matchedNotice) return null;
 
   const cleanDue = dueDate.replace(/\D/g, '');
-  const noticeNumber = matchedNotice || `TARI_${year}_${cleanDue || Math.round(totalPaid * 100)}`;
+  const textHash = hashNormalizedBillText(text);
+  const noticeNumber =
+    matchedNotice || `TARI_${year}_${cleanDue || Math.round(totalPaid * 100)}_${textHash}`;
 
-  const rataMatch = text.match(/(Rata\s+\d+|Unica\s+Soluzione|Saldo|Acconto)/i);
+  const rataSource = `${fileName} ${msgSubject}`;
+  const rataRegex =
+    /\b((?:[1-4][°ºª]?\s*rata|rata\s*[1-4]|prima\s+rata|seconda\s+rata|terza\s+rata|quarta\s+rata|rata\s+unica|unica\s+soluzione|saldo|acconto|sollecito|ravvedimento))\b/i;
+  const rataMatch = rataSource.match(rataRegex) || text.match(rataRegex);
   const rataLabel = rataMatch
     ? rataMatch[1].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
-    : 'Avviso di pagamento';
+    : dueDate !== '—'
+      ? `Scad. ${dueDate}`
+      : 'Avviso di pagamento';
 
   const period = periodInfo.hasExplicitRange
     ? normalizeCleanPeriodLabel(periodInfo.period, issueDate, periodInfo.year, fileName)
@@ -2453,6 +2503,15 @@ async function fingerprintBytes(bytes: ArrayBuffer): Promise<string | undefined>
   if (!globalThis.crypto?.subtle) return undefined;
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function fingerprintBillFile(file: File): Promise<string | undefined> {
+  try {
+    const buffer = await file.arrayBuffer();
+    return await fingerprintBytes(buffer);
+  } catch {
+    return undefined;
+  }
 }
 
 export async function parseImportedBillFilesDetailed(
