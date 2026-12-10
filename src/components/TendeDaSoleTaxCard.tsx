@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Copy,
   FileCheck2,
+  FolderCheck,
   Landmark,
   ReceiptText,
 } from 'lucide-react';
@@ -35,11 +36,17 @@ const TAX_TODO_ITEMS: TaxTodoItem[] = [
     detail:
       'Accedere con SPID/CIE della tua ragazza e verificare in "Dati per la dichiarazione precompilata" che i bonifici parlanti siano caricati a suo nome.',
   },
+  {
+    id: 'vetrate-contabile-iva10',
+    label: 'Archiviare contabile ING #3 (con TRN) e IVA 10% vetrate',
+    detail:
+      'Per le vetrate del 10/12/2026: conservare la contabile definitiva ING con TRN e CF insieme alla fattura VH FAT 2026_152 e alla dichiarazione IVA 10% firmata.',
+  },
 ];
 
 export function isTendeDaSoleProduct(title?: string | null): boolean {
   if (!title) return false;
-  return /\btend[ae]\s*(?:da\s*)?sole\b/i.test(title);
+  return /\btend[ae]\s*(?:da\s*)?sole\b|\bvetrat[ae]\b/i.test(title);
 }
 
 function readTodoState(): Record<string, boolean> {
@@ -146,7 +153,7 @@ export const TendeDaSoleTaxCard: React.FC<TendeDaSoleTaxCardProps> = ({
             <span>Detrazioni fiscali · Ecobonus 50%</span>
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-snug tabular-nums">
-            Schermature solari · 10 quote annuali · Mod. 730/2027 · NoiPA
+            Tende da sole &amp; vetrate · 3 bonifici · 10 quote annuali · Mod. 730/2027 · NoiPA
           </p>
         </div>
 
@@ -320,7 +327,61 @@ export const TendeDaSoleTaxCard: React.FC<TendeDaSoleTaxCardProps> = ({
             </dl>
           </div>
 
-          {/* 3. Da fare (Checklist interattiva persistita in localStorage) */}
+          {/* 3. Cosa conservare ora (3 bonifici = 3 contabili) */}
+          <div className="py-3 space-y-2.5">
+            <h5 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+              <FolderCheck className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+              <span>Cosa devi conservare ora (3 bonifici = 3 contabili)</span>
+            </h5>
+
+            <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              Assicurati soltanto di avere nel tuo archivio tutte e tre le contabili ufficiali ING
+              (con il codice TRN e il Codice Fiscale della tua ragazza su ciascuna):
+            </p>
+
+            <ul className="space-y-2 text-xs">
+              <li className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/40 px-3 py-2 space-y-0.5">
+                <span className="font-semibold text-slate-900 dark:text-slate-100 block">
+                  Contabile ING #1 · Acconto tende da sole
+                </span>
+                <span className="text-slate-700 dark:text-slate-300 leading-relaxed block">
+                  Contabile ufficiale ING (TRN + CF) + relativa fattura di acconto.
+                </span>
+              </li>
+
+              <li className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/40 px-3 py-2 space-y-0.5">
+                <span className="font-semibold text-slate-900 dark:text-slate-100 block tabular-nums">
+                  Contabile ING #2 · Saldo tende da sole (15/06/2026)
+                </span>
+                <span className="text-slate-700 dark:text-slate-300 leading-relaxed block">
+                  Contabile ufficiale ING (TRN + CF) + relativa fattura di saldo + ricevuta ENEA
+                  firmata.
+                </span>
+              </li>
+
+              <li className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/40 px-3 py-2 space-y-0.5">
+                <span className="font-semibold text-slate-900 dark:text-slate-100 block tabular-nums">
+                  Contabile ING #3 · Vetrate (10/12/2026)
+                </span>
+                <span className="text-slate-700 dark:text-slate-300 leading-relaxed block">
+                  Appena sarà pronta la contabile definitiva con TRN e CF + fattura{' '}
+                  <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                    VH FAT 2026_152
+                  </span>{' '}
+                  + dichiarazione IVA 10% firmata.
+                </span>
+              </li>
+            </ul>
+
+            <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+              Nel <span className="font-semibold">Modello 730/2027</span> (a fine aprile 2027) li
+              troverai caricati separatamente (o sommati per tipologia di intervento) e confluiranno
+              tutti nello stesso rimborso del <span className="font-semibold">50% in 10 rate</span>{' '}
+              sul cedolino <span className="font-semibold">NoiPA</span> della tua ragazza.
+            </p>
+          </div>
+
+          {/* 4. Da fare (Checklist interattiva persistita in localStorage) */}
           <div className="pt-3 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <h5 className="text-xs font-semibold text-slate-900 dark:text-slate-100">Da fare</h5>
