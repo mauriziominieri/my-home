@@ -60,9 +60,12 @@ function amountIdentity(value: number): string {
   return (Number.isFinite(value) ? value : 0).toFixed(2);
 }
 
-function isUnhashedSyntheticTariNotice(noticeNumber: string): boolean {
-  const trimmed = noticeNumber.trim();
-  return /^tari(?:_|$)/i.test(trimmed) && !/_[0-9a-f]{8}$/i.test(trimmed);
+export function isUnhashedSyntheticBillId(value: string): boolean {
+  const trimmed = value.trim();
+  return (
+    /^(?:tari|luce|imp|h2o|acqua|edison)(?:_|$)/i.test(trimmed) &&
+    !/_[0-9a-f]{8}$/i.test(trimmed)
+  );
 }
 
 export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate): string[] {
@@ -71,23 +74,31 @@ export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate
   if (sourceFileFingerprint) keys.push(`file:${sourceFileFingerprint}`);
 
   if (kind === 'luce') {
-    const supplier = normalizeBillIdentity(data.supplier);
-    const invoice = normalizeBillIdentity(data.invoiceNumber);
-    if (supplier && invoice) keys.push(`luce:invoice:${supplier}:${invoice}`);
-    const period = normalizeBillIdentity(data.sortKey || data.period);
-    if (supplier && period && data.kwh > 0 && data.totalPaid > 0) {
-      keys.push(
-        `luce:bill:${supplier}:${period}:${data.kwh}:${amountIdentity(data.totalPaid)}`
-      );
+    const supplier = normalizeBillIdentity(data.supplier) || 'luce';
+    const rawInvoice = (data.invoiceNumber || '').trim();
+    const invoice = normalizeBillIdentity(rawInvoice);
+    if (invoice) keys.push(`luce:invoice:${supplier}:${invoice}`);
+    if (!invoice || isUnhashedSyntheticBillId(rawInvoice)) {
+      const period = normalizeBillIdentity(data.sortKey || data.period);
+      const issue = normalizeBillIdentity(data.issueDate || '');
+      if (period && issue && data.kwh > 0 && data.totalPaid > 0) {
+        keys.push(
+          `luce:bill:${supplier}:${period}:${issue}:${data.kwh}:${amountIdentity(data.totalPaid)}`
+        );
+      }
     }
   } else if (kind === 'acqua') {
-    const invoice = normalizeBillIdentity(data.invoiceNumber);
+    const rawInvoice = (data.invoiceNumber || '').trim();
+    const invoice = normalizeBillIdentity(rawInvoice);
     if (invoice) keys.push(`acqua:invoice:${invoice}`);
-    const period = normalizeBillIdentity(data.period || String(data.year));
-    if (period && data.cubicMeters > 0 && data.totalPaid > 0) {
-      keys.push(
-        `acqua:bill:${period}:${data.cubicMeters}:${amountIdentity(data.totalPaid)}`
-      );
+    if (!invoice || isUnhashedSyntheticBillId(rawInvoice)) {
+      const period = normalizeBillIdentity(data.period || String(data.year));
+      const issue = normalizeBillIdentity(data.issueDate || '');
+      if (period && issue && data.cubicMeters > 0 && data.totalPaid > 0) {
+        keys.push(
+          `acqua:bill:${period}:${issue}:${data.cubicMeters}:${amountIdentity(data.totalPaid)}`
+        );
+      }
     }
   } else {
     const supplier = normalizeBillIdentity(data.supplier) || 'tari';
@@ -96,7 +107,7 @@ export function getBillImportIdentityKeys(candidate: BillImportIdentityCandidate
     if (notice) keys.push(`tari:notice:${supplier}:${notice}`);
 
     // Only use a fuzzy composite fallback key when there is no explicit or hashed notice number
-    if (!notice || isUnhashedSyntheticTariNotice(rawNotice)) {
+    if (!notice || isUnhashedSyntheticBillId(rawNotice)) {
       const period = normalizeBillIdentity(data.period || String(data.year));
       const due = normalizeBillIdentity(data.dueDate || '');
       const issue = normalizeBillIdentity(data.issueDate || '');
@@ -668,7 +679,7 @@ export function parseEdisonPdfText(text: string, fileName = ''): BillRecord | nu
       /(?:N°|Numero)\s+(?:Bolletta|Fattura)\s*[:#]?\s*([A-Z0-9/_-]{4,35})\s+del\s+(\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:20)?\d{2})/i
     );
   }
-  const hasInvDigits = invMatch && /\d/.test(invMatch[1]);
+  const hasInvDigits = Boolean(invMatch && isValidBillIdentifierToken(invMatch[1]));
 
   const docNumberMatch = !hasInvDigits
     ? text.match(
@@ -676,7 +687,7 @@ export function parseEdisonPdfText(text: string, fileName = ''): BillRecord | nu
       )
     : null;
   const fallbackDocNum =
-    docNumberMatch && /\d/.test(docNumberMatch[1]) && !/^20\d{2}$/.test(docNumberMatch[1])
+    docNumberMatch && isValidBillIdentifierToken(docNumberMatch[1])
       ? docNumberMatch[1].trim()
       : '';
 
@@ -781,7 +792,7 @@ export function parseEdisonPdfText(text: string, fileName = ''): BillRecord | nu
 
   const invoiceNumber = (
     (hasInvDigits ? invMatch![1].trim() : fallbackDocNum) ||
-    `EDISON_${sortKey.replace('-', '')}_${Math.round(totalPaid * 100)}`
+    `EDISON_${sortKey.replace('-', '')}_${Math.round(totalPaid * 100)}_${hashNormalizedBillText(text)}`
   ).slice(0, 40);
 
   const formattedPeriod = normalizeCleanPeriodLabel(rawPeriod, issueDate, year).slice(0, 80);
@@ -813,7 +824,7 @@ function hashNormalizedBillText(text: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-export function isValidTariNoticeToken(raw: string): boolean {
+export function isValidBillIdentifierToken(raw: string): boolean {
   const cleaned = raw.trim().replace(/\s+/g, '');
   if (!cleaned || cleaned.length < 4 || cleaned.length > 36) return false;
   if (!/\d/.test(cleaned)) return false;
@@ -821,13 +832,17 @@ export function isValidTariNoticeToken(raw: string): boolean {
   if (/^\d{1,2}[./-]\d{1,2}[./-](?:20)?\d{2}$/.test(cleaned)) return false;
   if (/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(cleaned)) return false;
   if (
-    /^(?:tari20\d{2}|pag(?:ina)?\d+(?:di\d+)?|modello?f24|f24|pagopa\d*|rata\d+|allegato\d*|unica)$/i.test(
+    /^(?:tari20\d{2}|luce20\d{2}|acqua20\d{2}|pag(?:ina)?\d+(?:di\d+)?|modello?f24|f24|pagopa\d*|rata\d+|allegato\d*|unica|fattura\d*|bolletta\d*)$/i.test(
       cleaned
     )
   ) {
     return false;
   }
   return true;
+}
+
+export function isValidTariNoticeToken(raw: string): boolean {
+  return isValidBillIdentifierToken(raw);
 }
 
 export function parseTariPdfText(
@@ -1431,20 +1446,20 @@ export function parseGenericElectricityPdfText(
   let invoiceNumber = '';
   for (const pat of invPatterns) {
     const m = text.match(pat);
-    if (m && /\d/.test(m[1])) {
+    if (m?.[1] && isValidBillIdentifierToken(m[1])) {
       invoiceNumber = m[1].trim();
       break;
     }
   }
 
   const issueDate = extractPreferredIssueDate(text, fileName);
+  const { year, sortKey, period } = extractSortKeyAndYear(text, issueDate, fileName, 'luce');
 
   if (!invoiceNumber) {
     const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '');
-    invoiceNumber = baseName.slice(0, 24) || `IMP_${Date.now().toString().slice(-6)}`;
+    const prefix = (baseName || `LUCE_${year}`).slice(0, 20);
+    invoiceNumber = `LUCE_${prefix}_${hashNormalizedBillText(text)}`.slice(0, 40);
   }
-
-  const { year, sortKey, period } = extractSortKeyAndYear(text, issueDate, fileName, 'luce');
 
   const totalPaid = extractBillMonetaryAmount(text);
 
@@ -1670,7 +1685,7 @@ function parseGenericWaterPdfTextDetailed(
   let matchedInvoice = '';
   for (const pat of invPatterns) {
     const m = text.match(pat);
-    if (m?.[1] && /\d/.test(m[1])) {
+    if (m?.[1] && isValidBillIdentifierToken(m[1])) {
       matchedInvoice = m[1].trim();
       break;
     }
@@ -1793,9 +1808,10 @@ function parseGenericWaterPdfTextDetailed(
   const totalPaid = extractBillMonetaryAmount(text);
 
   const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const waterPrefix = (baseName || `H2O_${year}`).slice(0, 20);
   const invoiceNumber = matchedInvoice
     ? matchedInvoice.slice(0, 40)
-    : (baseName || `H2O_${Date.now().toString().slice(-6)}`).slice(0, 40);
+    : `H2O_${waterPrefix}_${hashNormalizedBillText(text)}`.slice(0, 40);
 
   const hits = [totalPaid > 0, cubicMeters > 0, Boolean(matchedInvoice)].filter(Boolean).length;
   const note =
@@ -1881,8 +1897,18 @@ export function analyzeWaterBillPdfText(
     ? mergeWaterReadingIntoNote(existing.note, parsedInfo.readingType)
     : existing.note;
 
+  const existingWaterInvValid =
+    Boolean(existing.invoiceNumber?.trim()) &&
+    isValidBillIdentifierToken(existing.invoiceNumber) &&
+    !isUnhashedSyntheticBillId(existing.invoiceNumber);
+  const nextWaterInvoiceNumber = (
+    !existingWaterInvValid && parsed.invoiceNumber
+      ? parsed.invoiceNumber
+      : existing.invoiceNumber || parsed.invoiceNumber
+  ).slice(0, 40);
+
   const updated: Omit<WaterBillRecord, 'id'> = {
-    invoiceNumber: existing.invoiceNumber || parsed.invoiceNumber,
+    invoiceNumber: nextWaterInvoiceNumber,
     pdfFileKey: existing.pdfFileKey,
     issueDate: nextIssueDate,
     year: nextYear,
@@ -1894,12 +1920,115 @@ export function analyzeWaterBillPdfText(
   };
 
   const changed =
+    updated.invoiceNumber !== existing.invoiceNumber ||
     updated.period !== existing.period ||
     updated.issueDate !== existing.issueDate ||
     updated.year !== existing.year ||
     updated.cubicMeters !== existing.cubicMeters ||
     (existing.fixedCostEur === 0 && updated.fixedCostEur > 0) ||
     (updated.note || '') !== (existing.note || '');
+
+  return { changed, updated };
+}
+
+export function analyzeElectricityBillPdfText(
+  text: string,
+  fileName: string,
+  existing: BillRecord
+): { changed: boolean; updated: BillRecord } {
+  const { bill: parsed } = parseGenericElectricityPdfText(text, fileName);
+
+  const existingInvValid =
+    Boolean(existing.invoiceNumber?.trim()) &&
+    isValidBillIdentifierToken(existing.invoiceNumber) &&
+    !isUnhashedSyntheticBillId(existing.invoiceNumber);
+  const nextInvoiceNumber = (
+    !existingInvValid && parsed.invoiceNumber
+      ? parsed.invoiceNumber
+      : existing.invoiceNumber || parsed.invoiceNumber
+  ).slice(0, 40);
+
+  const parsedIssueValid = parseItalianDateParts(parsed.issueDate);
+  const existingIssueValid = parseItalianDateParts(existing.issueDate);
+  const nextIssueDate = (
+    !existingIssueValid && parsedIssueValid
+      ? parsedIssueValid.formatted
+      : existingIssueValid?.formatted || existing.issueDate || parsed.issueDate || '01/01/2025'
+  ).slice(0, 20);
+
+  const nextSortKey = /^[0-9]{4}-[0-9]{2}$/.test(parsed.sortKey)
+    ? existing.sortKey && /^[0-9]{4}-[0-9]{2}$/.test(existing.sortKey) && !/bolletta/i.test(existing.period || '')
+      ? existing.sortKey
+      : parsed.sortKey
+    : existing.sortKey;
+
+  const nextYear =
+    parsed.year >= 2020 && parsed.year <= 2100 && (!existing.year || existing.year < 2020 || /bolletta/i.test(existing.period || ''))
+      ? parsed.year
+      : Math.min(2100, Math.max(2020, existing.year || parsed.year || new Date().getFullYear()));
+
+  const existingNeedsPeriod =
+    !existing.period ||
+    /^bolletta\b/i.test(existing.period) ||
+    !/[a-z]{3}/i.test(existing.period);
+  const parsedHasCleanPeriod =
+    Boolean(parsed.period) && !/^bolletta\b/i.test(parsed.period);
+  const nextPeriod = (
+    existingNeedsPeriod && parsedHasCleanPeriod
+      ? parsed.period
+      : existing.period || parsed.period
+  ).slice(0, 80);
+
+  const nextTotalPaid =
+    existing.totalPaid <= 0 && parsed.totalPaid > 0 ? parsed.totalPaid : existing.totalPaid;
+  const nextKwh = existing.kwh <= 0 && parsed.kwh > 0 ? parsed.kwh : existing.kwh;
+  const nextCanoneTv =
+    existing.canoneTv <= 0 && parsed.canoneTv > 0 ? parsed.canoneTv : existing.canoneTv;
+  const nextElectricityOnly =
+    existing.electricityOnly <= 0 && parsed.electricityOnly > 0
+      ? parsed.electricityOnly
+      : existing.electricityOnly;
+  const nextVarCost =
+    existing.variableCostPerKwh <= 0 && parsed.variableCostPerKwh > 0
+      ? parsed.variableCostPerKwh
+      : existing.variableCostPerKwh;
+
+  const updated: BillRecord = {
+    ...existing,
+    invoiceNumber: nextInvoiceNumber,
+    pdfFileKey:
+      existing.pdfFileKey ||
+      `bill_elec_${existing.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '') || 'unknown'}`,
+    issueDate: nextIssueDate,
+    sortKey: nextSortKey,
+    year: nextYear,
+    period: nextPeriod,
+    supplier:
+      existing.supplier && existing.supplier !== 'Fornitore Luce'
+        ? existing.supplier
+        : parsed.supplier,
+    offerName:
+      existing.offerName && existing.offerName !== 'Importata Auto'
+        ? existing.offerName
+        : parsed.offerName,
+    kwh: nextKwh,
+    punText:
+      existing.punText && existing.punText !== '—' ? existing.punText : parsed.punText,
+    variableCostPerKwh: nextVarCost,
+    canoneTv: nextCanoneTv,
+    electricityOnly: nextElectricityOnly,
+    totalPaid: nextTotalPaid,
+  };
+
+  const changed =
+    updated.invoiceNumber !== existing.invoiceNumber ||
+    updated.period !== existing.period ||
+    updated.issueDate !== existing.issueDate ||
+    updated.sortKey !== existing.sortKey ||
+    updated.year !== existing.year ||
+    updated.supplier !== existing.supplier ||
+    updated.kwh !== existing.kwh ||
+    Math.abs(updated.totalPaid - existing.totalPaid) > 0.009;
 
   return { changed, updated };
 }
@@ -1932,19 +2061,27 @@ export function analyzeTariBillPdfText(
   const parsedHasRichPeriod =
     Boolean(parsed.period) &&
     !/avviso\s+di\s+pagamento/i.test(parsed.period) &&
-    !/^TARI\s+\d{4}\b/i.test(parsed.period);
+    !/^TARI\s+\d{4}\s*$/i.test(parsed.period);
+  const parsedHasExplicitRangeOrRata =
+    parsedHasRichPeriod &&
+    (!/^TARI\s+\d{4}\s*[–-]\s*Scad\./i.test(parsed.period) ||
+      /^TARI\s+\d{4}\s*[–-]\s*Scad\./i.test(existing.period || ''));
   const existingNeedsPeriod =
     !existing.period ||
     /avviso\s+di\s+pagamento/i.test(existing.period) ||
-    /^(?:avviso\s+)?tari\b/i.test(existing.period) ||
+    /^(?:avviso\s+)?tari(?:\s+\d{4})?\s*$/i.test(existing.period) ||
     !/[a-z]{3}/i.test(existing.period);
 
   const nextPeriod = (
     parsedHasRichPeriod && existingNeedsPeriod
       ? parsed.period
-      : parsedHasRichPeriod
+      : parsedHasExplicitRangeOrRata && !existing.period?.trim()
         ? parsed.period
-        : existing.period || parsed.period
+        : existingNeedsPeriod && existing.period
+          ? existing.period
+          : parsedHasExplicitRangeOrRata && /^TARI\s+\d{4}\s*[–-]/i.test(existing.period || '')
+            ? parsed.period
+            : existing.period || parsed.period
   ).slice(0, 80);
 
   const nextTotalPaid =
@@ -1972,9 +2109,21 @@ export function analyzeTariBillPdfText(
   const nextYear =
     parsed.year >= 2020 && parsed.year <= 2100 ? parsed.year : existing.year;
 
+  const existingNoticeValid =
+    Boolean(existing.noticeNumber?.trim()) &&
+    isValidBillIdentifierToken(existing.noticeNumber) &&
+    !isUnhashedSyntheticBillId(existing.noticeNumber);
+  const nextNoticeNumber = (
+    !existingNoticeValid && parsed.noticeNumber
+      ? parsed.noticeNumber
+      : existing.noticeNumber || parsed.noticeNumber
+  ).slice(0, 50);
+
   const updated: Omit<TariBillRecord, 'id'> = {
-    noticeNumber: existing.noticeNumber || parsed.noticeNumber,
-    pdfFileKey: existing.pdfFileKey,
+    noticeNumber: nextNoticeNumber,
+    pdfFileKey:
+      existing.pdfFileKey ||
+      `bill_tari_${existing.noticeNumber.replace(/[^a-zA-Z0-9_-]/g, '') || 'unknown'}`,
     issueDate: nextIssueDate,
     dueDate: nextDueDate,
     year: nextYear,
@@ -1990,6 +2139,7 @@ export function analyzeTariBillPdfText(
   };
 
   const changed =
+    updated.noticeNumber !== existing.noticeNumber ||
     updated.period !== existing.period ||
     Math.abs(updated.totalPaid - existing.totalPaid) > 0.009 ||
     updated.issueDate !== existing.issueDate ||

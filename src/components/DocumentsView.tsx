@@ -132,7 +132,7 @@ import {
   fingerprintBillFile,
   getBillImportIdentityKeys,
   ImportedBillDraft,
-  isValidTariNoticeToken,
+  isValidBillIdentifierToken,
   parseBillText,
 } from '../utils/billImporter';
 import {
@@ -2960,15 +2960,24 @@ export function DocumentsView({
   ): Promise<{ saved: boolean; duplicate?: boolean; label: string; detail: string }> {
     const parsedDraft = parseBillText(extractedText, file.name, kind)[0];
     const aiBill = classification?.bill;
+    const sourceFileFingerprint = await fingerprintBillFile(file);
+    const fallbackYear =
+      Number(aiBill?.year) > 2000 ? Number(aiBill?.year) : new Date().getFullYear();
+    const aiIdentifierClean = aiBill?.invoiceOrNoticeNumber?.trim() || '';
+    const validAiIdentifier = isValidBillIdentifierToken(aiIdentifierClean)
+      ? aiIdentifierClean
+      : '';
+    const syntheticSuffix =
+      sourceFileFingerprint?.slice(0, 8) || Date.now().toString(36).slice(-6);
 
     if (kind === 'luce') {
       const baseData: BillRecord = parsedDraft && parsedDraft.kind === 'luce'
         ? { ...parsedDraft.data }
         : {
-            invoiceNumber: (aiBill?.invoiceOrNoticeNumber || `LUCE_${Date.now().toString().slice(-6)}`).slice(0, 40),
+            invoiceNumber: (validAiIdentifier || `LUCE_${fallbackYear}_${syntheticSuffix}`).slice(0, 40),
             issueDate: (aiBill?.issueDate || classification?.issueDate || new Date().toLocaleDateString('it-IT')).slice(0, 20),
-            sortKey: `${aiBill?.year || new Date().getFullYear()}-01`,
-            year: Number(aiBill?.year) > 2000 ? Number(aiBill?.year) : new Date().getFullYear(),
+            sortKey: `${fallbackYear}-01`,
+            year: fallbackYear,
             period: (aiBill?.period || classification?.title || file.name.replace(/\.[^.]+$/, '')).slice(0, 80),
             supplier: (aiBill?.supplier || classification?.provider || 'Fornitore Luce').slice(0, 80),
             offerName: (aiBill?.offerName || 'Importata Auto').slice(0, 80),
@@ -2985,8 +2994,8 @@ export function DocumentsView({
         if (baseData.totalPaid <= 0 && Number(aiBill.totalPaid) > 0) baseData.totalPaid = Number(aiBill.totalPaid);
         if (baseData.kwh <= 0 && Number(aiBill.kwh) > 0) baseData.kwh = Math.round(Number(aiBill.kwh));
         if (!baseData.supplier && aiBill.supplier) baseData.supplier = aiBill.supplier.slice(0, 80);
-        if (aiBill.invoiceOrNoticeNumber && /^IMP_|^LUCE_/i.test(baseData.invoiceNumber)) {
-          baseData.invoiceNumber = aiBill.invoiceOrNoticeNumber.slice(0, 40);
+        if (validAiIdentifier && /^IMP_|^LUCE_/i.test(baseData.invoiceNumber)) {
+          baseData.invoiceNumber = validAiIdentifier.slice(0, 40);
         }
         if (aiBill.period && /^Bolletta \d{4}$/i.test(baseData.period)) {
           baseData.period = aiBill.period.slice(0, 80);
@@ -3001,7 +3010,11 @@ export function DocumentsView({
           Math.round((baseData.electricityOnly / baseData.kwh) * 1000) / 1000;
       }
 
-      const keys = getBillImportIdentityKeys({ kind: 'luce', data: baseData });
+      const keys = getBillImportIdentityKeys({
+        kind: 'luce',
+        data: baseData,
+        sourceFileFingerprint,
+      });
       if (keys.some((k) => seenBillKeys.has(k))) {
         return { saved: false, duplicate: true, label: 'Bollette Luce & Documenti', detail: `Fattura #${baseData.invoiceNumber} già presente.` };
       }
@@ -3021,9 +3034,9 @@ export function DocumentsView({
       const baseData: Omit<WaterBillRecord, 'id'> = parsedDraft && parsedDraft.kind === 'acqua'
         ? { ...parsedDraft.data }
         : {
-            invoiceNumber: (aiBill?.invoiceOrNoticeNumber || `H2O_${Date.now().toString().slice(-6)}`).slice(0, 40),
+            invoiceNumber: (validAiIdentifier || `H2O_${fallbackYear}_${syntheticSuffix}`).slice(0, 40),
             issueDate: (aiBill?.issueDate || classification?.issueDate || new Date().toLocaleDateString('it-IT')).slice(0, 20),
-            year: Number(aiBill?.year) > 2000 ? Number(aiBill?.year) : new Date().getFullYear(),
+            year: fallbackYear,
             period: (aiBill?.period || classification?.title || file.name.replace(/\.[^.]+$/, '')).slice(0, 80),
             cubicMeters: Number(aiBill?.cubicMeters) >= 0 ? Number(aiBill?.cubicMeters) : 0,
             fixedCostEur: Number(aiBill?.fixedCostEur) >= 0 ? Number(aiBill?.fixedCostEur) : 0,
@@ -3034,12 +3047,16 @@ export function DocumentsView({
       if (aiBill) {
         if (baseData.totalPaid <= 0 && Number(aiBill.totalPaid) > 0) baseData.totalPaid = Number(aiBill.totalPaid);
         if (baseData.cubicMeters <= 0 && Number(aiBill.cubicMeters) > 0) baseData.cubicMeters = Number(aiBill.cubicMeters);
-        if (aiBill.invoiceOrNoticeNumber && /^H2O_/i.test(baseData.invoiceNumber)) {
-          baseData.invoiceNumber = aiBill.invoiceOrNoticeNumber.slice(0, 40);
+        if (validAiIdentifier && /^H2O_/i.test(baseData.invoiceNumber)) {
+          baseData.invoiceNumber = validAiIdentifier.slice(0, 40);
         }
       }
 
-      const keys = getBillImportIdentityKeys({ kind: 'acqua', data: baseData });
+      const keys = getBillImportIdentityKeys({
+        kind: 'acqua',
+        data: baseData,
+        sourceFileFingerprint,
+      });
       if (keys.some((k) => seenBillKeys.has(k))) {
         return { saved: false, duplicate: true, label: 'Bollette Acqua & Documenti', detail: `Fattura #${baseData.invoiceNumber} già presente.` };
       }
@@ -3055,19 +3072,13 @@ export function DocumentsView({
       };
     }
 
-    const sourceFileFingerprint = await fingerprintBillFile(file);
-    const fallbackYear = Number(aiBill?.year) > 2000 ? Number(aiBill?.year) : new Date().getFullYear();
     const fallbackDueClean = (aiBill?.dueDate || classification?.expiryDate || '').replace(/\D/g, '');
-    const aiNoticeClean = aiBill?.invoiceOrNoticeNumber?.trim() || '';
-    const validAiNotice = isValidTariNoticeToken(aiNoticeClean) ? aiNoticeClean : '';
-    const syntheticSuffix =
-      sourceFileFingerprint?.slice(0, 8) || Date.now().toString(36).slice(-6);
 
     const baseData: Omit<TariBillRecord, 'id'> = parsedDraft && parsedDraft.kind === 'tari'
       ? { ...parsedDraft.data }
       : {
           noticeNumber: (
-            validAiNotice ||
+            validAiIdentifier ||
             `TARI_${fallbackYear}_${fallbackDueClean || 'ND'}_${syntheticSuffix}`
           ).slice(0, 50),
           issueDate: (aiBill?.issueDate || classification?.issueDate || new Date().toLocaleDateString('it-IT')).slice(0, 20),
@@ -3083,8 +3094,8 @@ export function DocumentsView({
 
     if (aiBill) {
       if (baseData.totalPaid <= 0 && Number(aiBill.totalPaid) > 0) baseData.totalPaid = Number(aiBill.totalPaid);
-      if (validAiNotice && /^TARI_/i.test(baseData.noticeNumber)) {
-        baseData.noticeNumber = validAiNotice.slice(0, 50);
+      if (validAiIdentifier && /^TARI_/i.test(baseData.noticeNumber)) {
+        baseData.noticeNumber = validAiIdentifier.slice(0, 50);
       }
     }
 

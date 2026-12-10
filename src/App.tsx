@@ -134,8 +134,12 @@ import {
 } from './utils/documentVault';
 import { autoTrimMultilingualManualPdf } from './utils/pdfItalianExtractor';
 import {
+  hasCompletedBillsCollectionReparse,
+  markBillsCollectionReparseDone,
+  needsElectricityBillRepair,
   needsTariBillRepair,
   needsWaterBillPeriodRepair,
+  repairElectricityBillsFromVault,
   repairTariBillsFromVault,
   repairWaterBillsFromVault,
 } from './utils/waterBillRepair';
@@ -2102,18 +2106,67 @@ export default function App() {
     ) {
       return;
     }
-    if (!waterBills.some(needsWaterBillPeriodRepair) || waterBillRepairInFlightRef.current) {
+    const forceMigration = !hasCompletedBillsCollectionReparse(dataOwnerUid, 'acqua');
+    if (
+      (!forceMigration && !waterBills.some(needsWaterBillPeriodRepair)) ||
+      waterBillRepairInFlightRef.current
+    ) {
       return;
     }
     waterBillRepairInFlightRef.current = true;
     void repairWaterBillsFromVault({
       bills: waterBills,
       onUpdateWaterBill: handleUpdateWaterBill,
+      forceAll: forceMigration,
       ownerUid: dataOwnerUid,
-    }).finally(() => {
-      waterBillRepairInFlightRef.current = false;
-    });
+    })
+      .then((summary) => {
+        if (forceMigration && (summary.inspectedCount > 0 || summary.skippedNoPdfCount === 0)) {
+          markBillsCollectionReparseDone(dataOwnerUid, 'acqua');
+        }
+      })
+      .finally(() => {
+        waterBillRepairInFlightRef.current = false;
+      });
   }, [authReady, user, dataOwnerUid, canEdit, waterBills, vaultRevision, appSettings.firestoreWritesDisabled]);
+
+  const elecBillRepairInFlightRef = useRef(false);
+  useEffect(() => {
+    if (
+      !authReady ||
+      !user ||
+      !dataOwnerUid ||
+      !canEdit ||
+      electricityBills.length === 0 ||
+      appSettings.firestoreWritesDisabled ||
+      isFirestoreWritesDisabled() ||
+      isFirestoreQuotaExceededActive()
+    ) {
+      return;
+    }
+    const forceMigration = !hasCompletedBillsCollectionReparse(dataOwnerUid, 'luce');
+    if (
+      (!forceMigration && !electricityBills.some(needsElectricityBillRepair)) ||
+      elecBillRepairInFlightRef.current
+    ) {
+      return;
+    }
+    elecBillRepairInFlightRef.current = true;
+    void repairElectricityBillsFromVault({
+      bills: electricityBills,
+      onUpdateElectricityBill: handleUpdateElectricityBill,
+      forceAll: forceMigration,
+      ownerUid: dataOwnerUid,
+    })
+      .then((summary) => {
+        if (forceMigration && (summary.inspectedCount > 0 || summary.skippedNoPdfCount === 0)) {
+          markBillsCollectionReparseDone(dataOwnerUid, 'luce');
+        }
+      })
+      .finally(() => {
+        elecBillRepairInFlightRef.current = false;
+      });
+  }, [authReady, user, dataOwnerUid, canEdit, electricityBills, vaultRevision, appSettings.firestoreWritesDisabled]);
 
   const tariBillRepairInFlightRef = useRef(false);
   useEffect(() => {
@@ -2129,17 +2182,28 @@ export default function App() {
     ) {
       return;
     }
-    if (!tariBills.some(needsTariBillRepair) || tariBillRepairInFlightRef.current) {
+    const forceMigration = !hasCompletedBillsCollectionReparse(dataOwnerUid, 'tari');
+    if (
+      (!forceMigration && !tariBills.some(needsTariBillRepair)) ||
+      tariBillRepairInFlightRef.current
+    ) {
       return;
     }
     tariBillRepairInFlightRef.current = true;
     void repairTariBillsFromVault({
       bills: tariBills,
       onUpdateTariBill: handleUpdateTariBill,
+      forceAll: forceMigration,
       ownerUid: dataOwnerUid,
-    }).finally(() => {
-      tariBillRepairInFlightRef.current = false;
-    });
+    })
+      .then((summary) => {
+        if (forceMigration && (summary.inspectedCount > 0 || summary.skippedNoPdfCount === 0)) {
+          markBillsCollectionReparseDone(dataOwnerUid, 'tari');
+        }
+      })
+      .finally(() => {
+        tariBillRepairInFlightRef.current = false;
+      });
   }, [authReady, user, dataOwnerUid, canEdit, tariBills, vaultRevision, appSettings.firestoreWritesDisabled]);
 
   useEffect(() => {
@@ -5664,8 +5728,18 @@ export default function App() {
     if (!pdfFile) throw new Error('Per registrare una bolletta è necessario caricare il PDF originale.');
     const basePath = `users/${dataOwnerUid}/electricityBills`;
     const cleanInv = bill.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
-    const docId = `manual_elec_${cleanInv || Date.now()}`;
-    const pdfFileKey = getElectricityBillFileKey(bill.invoiceNumber);
+    const baseDocId = `manual_elec_${cleanInv || Date.now()}`;
+    const basePdfFileKey = getElectricityBillFileKey(bill.invoiceNumber);
+    const hasDocCollision = latestElecBillsRef.current.some(
+      (b) =>
+        b.pdfFileKey === basePdfFileKey ||
+        `manual_elec_${b.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '')}` === baseDocId
+    );
+    const uniqueSuffix = hasDocCollision
+      ? `_${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 5)}`
+      : '';
+    const docId = `${baseDocId}${uniqueSuffix}`;
+    const pdfFileKey = `${basePdfFileKey}${uniqueSuffix}`;
     await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
     const payload: Record<string, unknown> = {
       ownerId: dataOwnerUid,
@@ -5692,7 +5766,7 @@ export default function App() {
       await setDoc(doc(db, basePath, docId), payload);
       if (isFirestoreWritesDisabled() || isFirestoreQuotaExceededActive()) {
         setElectricityBills((prev) =>
-          prev.some((b) => b.invoiceNumber === bill.invoiceNumber)
+          prev.some((b) => (b.pdfFileKey || getElectricityBillFileKey(b.invoiceNumber)) === pdfFileKey)
             ? prev
             : [...prev, { ...bill, pdfFileKey }]
         );
@@ -6050,8 +6124,16 @@ export default function App() {
     if (!pdfFile) throw new Error('Per registrare una bolletta è necessario caricare il PDF originale.');
     const basePath = `users/${dataOwnerUid}/waterBills`;
     const cleanInv = bill.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '');
-    const docId = `manual_water_${cleanInv || Date.now()}`;
-    const pdfFileKey = getWaterBillFileKey(bill.invoiceNumber);
+    const baseDocId = `manual_water_${cleanInv || Date.now()}`;
+    const basePdfFileKey = getWaterBillFileKey(bill.invoiceNumber);
+    const hasDocCollision = latestWaterBillsRef.current.some(
+      (w) => w.id === baseDocId || w.pdfFileKey === basePdfFileKey
+    );
+    const uniqueSuffix = hasDocCollision
+      ? `_${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 5)}`
+      : '';
+    const docId = `${baseDocId}${uniqueSuffix}`;
+    const pdfFileKey = `${basePdfFileKey}${uniqueSuffix}`;
     await saveBillPdfFile(pdfFileKey, pdfFile, dataOwnerUid);
     const payload: Record<string, unknown> = {
       ownerId: dataOwnerUid,
