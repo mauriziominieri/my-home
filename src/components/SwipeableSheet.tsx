@@ -15,19 +15,27 @@ export interface AttachSwipeDownOptions {
   isDisabled?: () => boolean;
   /** Maximum distance from top edge of sheet (px) where swipe-down can start (default 76px). */
   topZonePx?: number;
+  /** Optional distance from bottom edge of sheet (px) where swipe-down can also start (default 0px). */
+  bottomZonePx?: number;
 }
 
 /**
  * Attaches native iOS-style swipe-down-to-dismiss touch physics (120fps direct transform,
  * velocity flick, backdrop fade, and haptic detent) ONLY when the gesture starts from the
- * top handle/header zone of the sheet, preserving natural scrolling in the sheet body.
+ * top handle/header zone (or optional bottom/explicit handle zone) of the sheet, preserving
+ * natural scrolling in the sheet body.
  */
 export function attachSwipeDownDismiss(
   sheetEl: HTMLElement,
   backdropEl: HTMLElement | null,
   options: AttachSwipeDownOptions
 ): () => void {
-  const { mobileBreakpoint = 'always', isDisabled, topZonePx = 76 } = options;
+  const {
+    mobileBreakpoint = 'always',
+    isDisabled,
+    topZonePx = 76,
+    bottomZonePx = 0,
+  } = options;
 
   let gestureAllowed = false;
   let dragLocked = false;
@@ -38,6 +46,8 @@ export function attachSwipeDownDismiss(
   let lastOffset = 0;
   let snapResetTimer: number | null = null;
   let closeTimer: number | null = null;
+  let startInputEl: HTMLInputElement | null = null;
+  let wasStartInputFocused = false;
 
   const isMobileBottomSheet = () => {
     if (mobileBreakpoint === 'sm') return window.innerWidth < 640;
@@ -45,17 +55,33 @@ export function attachSwipeDownDismiss(
     return true;
   };
 
+  const hasAllowSwipeOverride = (target: EventTarget | null): boolean => {
+    let el = target as HTMLElement | null;
+    while (el && el !== sheetEl) {
+      if (el.dataset.allowSheetSwipe === 'true') return true;
+      if (el.dataset.noSheetSwipe === 'true') return false;
+      el = el.parentElement;
+    }
+    return false;
+  };
+
   const isStartedInTopZone = (target: EventTarget | null, clientY: number): boolean => {
+    const allowSwipe = hasAllowSwipeOverride(target);
     let el = target as HTMLElement | null;
     let explicitHandle = false;
     while (el && el !== sheetEl) {
       if (
-        el.tagName === 'INPUT' ||
         el.tagName === 'TEXTAREA' ||
         el.tagName === 'SELECT' ||
         el.tagName === 'OPTION' ||
-        el.dataset.noSheetSwipe === 'true'
+        (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'range')
       ) {
+        return false;
+      }
+      if (el.tagName === 'INPUT' && !allowSwipe) {
+        return false;
+      }
+      if (el.dataset.noSheetSwipe === 'true' && !allowSwipe) {
         return false;
       }
       if (el.dataset.sheetDragHandle === 'true') {
@@ -65,16 +91,20 @@ export function attachSwipeDownDismiss(
     }
     if (explicitHandle) return true;
     const sheetRect = sheetEl.getBoundingClientRect();
-    return clientY - sheetRect.top <= topZonePx;
+    const inTopZone = clientY - sheetRect.top <= topZonePx;
+    const inBottomZone =
+      bottomZonePx > 0 && sheetRect.bottom - clientY <= bottomZonePx;
+    return inTopZone || inBottomZone;
   };
 
   const hasScrolledAncestor = (target: EventTarget | null): boolean => {
+    const allowSwipe = hasAllowSwipeOverride(target);
     let el = target as HTMLElement | null;
     while (el && el !== sheetEl) {
       if (
         el.tagName === 'SELECT' ||
         (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'range') ||
-        el.dataset.noSheetSwipe === 'true'
+        (el.dataset.noSheetSwipe === 'true' && !allowSwipe)
       ) {
         return true;
       }
@@ -136,6 +166,9 @@ export function attachSwipeDownDismiss(
     startX = e.touches[0].clientX;
     startTime = Date.now();
     lastOffset = 0;
+    const targetEl = e.target as HTMLElement | null;
+    startInputEl = targetEl ? (targetEl.closest('input') as HTMLInputElement | null) : null;
+    wasStartInputFocused = Boolean(startInputEl && document.activeElement === startInputEl);
   };
 
   const onTouchMove = (e: TouchEvent) => {
@@ -174,6 +207,9 @@ export function attachSwipeDownDismiss(
       dragLocked = true;
       sheetEl.style.animation = 'none';
       sheetEl.style.willChange = 'transform';
+      if (!wasStartInputFocused && startInputEl && document.activeElement === startInputEl) {
+        startInputEl.blur();
+      }
     }
 
     if (e.cancelable) {
@@ -199,6 +235,8 @@ export function attachSwipeDownDismiss(
 
     if (!dragLocked) {
       lastOffset = 0;
+      startInputEl = null;
+      wasStartInputFocused = false;
       return;
     }
     dragLocked = false;
@@ -230,6 +268,9 @@ export function attachSwipeDownDismiss(
         options.onDismiss();
       }, 175);
     } else {
+      if (!wasStartInputFocused && startInputEl && document.activeElement === startInputEl) {
+        startInputEl.blur();
+      }
       sheetEl.style.transition = 'transform 225ms cubic-bezier(0.22, 1, 0.36, 1)';
       sheetEl.style.transform = 'translate3d(0, 0, 0)';
       if (backdropEl) {
@@ -243,6 +284,8 @@ export function attachSwipeDownDismiss(
     }
 
     lastOffset = 0;
+    startInputEl = null;
+    wasStartInputFocused = false;
   };
 
   sheetEl.addEventListener('touchstart', onTouchStart, { passive: true });
@@ -270,6 +313,10 @@ export interface SwipeableSheetProps {
   disabled?: boolean;
   /** Viewport threshold where sheet behaves as a bottom sheet ('sm' <640px, 'md' <768px, 'always' all sizes). */
   mobileBreakpoint?: SwipeMobileBreakpoint;
+  /** Optional custom top swipe-down zone height (px, default 76px). */
+  topZonePx?: number;
+  /** Optional bottom swipe-down zone height (px, default 0px). */
+  bottomZonePx?: number;
   /** Render into document.body using createPortal. */
   portal?: boolean;
   backdropClassName: string;
@@ -290,6 +337,8 @@ export const SwipeableSheet: React.FC<SwipeableSheetProps> = ({
   onDismiss,
   disabled = false,
   mobileBreakpoint = 'always',
+  topZonePx = 76,
+  bottomZonePx = 0,
   portal = false,
   backdropClassName,
   sheetClassName,
@@ -320,10 +369,12 @@ export const SwipeableSheet: React.FC<SwipeableSheetProps> = ({
 
     return attachSwipeDownDismiss(sheetEl, backdropEl, {
       mobileBreakpoint,
+      topZonePx,
+      bottomZonePx,
       isDisabled: () => disabledRef.current,
       onDismiss: () => onDismissRef.current(),
     });
-  }, [mobileBreakpoint]);
+  }, [mobileBreakpoint, topZonePx, bottomZonePx]);
 
   // Keep bottom sheets cleanly above virtual/soft keyboards on mobile browsers (iOS Safari / Android Chrome)
   useEffect(() => {

@@ -4046,10 +4046,10 @@ export function GroceryView({
       });
   }, [visibleQuickItemsUnfiltered, searchQuery, selectedCategory, sort]);
 
-  const offListCatalogItems = useMemo(() => {
+  const catalogPickerItems = useMemo(() => {
     const q = normalizeQuickNameKey(quickAddText);
     return effectiveProducts
-      .filter((p) => !p.inShoppingList && (!q || normalizeQuickNameKey(p.name).includes(q)))
+      .filter((p) => !q || normalizeQuickNameKey(p.name).includes(q))
       .sort((a, b) => compareByGrocerySort(a, b));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveProducts, quickAddText, sort, bestStoreFilter]);
@@ -6160,7 +6160,7 @@ export function GroceryView({
                 <span>Metti in lista</span>
               </button>
 
-              {offListCatalogItems.length > 0 && (
+              {catalogPickerItems.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setShowCatalogPicker((v) => !v)}
@@ -6175,7 +6175,7 @@ export function GroceryView({
                   <span>
                     {showCatalogPicker
                       ? 'Chiudi catalogo'
-                      : `Dal catalogo (${offListCatalogItems.length})`}
+                      : `Dal catalogo (${catalogPickerItems.length})`}
                   </span>
                 </button>
               )}
@@ -6349,20 +6349,20 @@ export function GroceryView({
             </div>
           )}
 
-          {/* Bring!-style 1-Tap Grid of Catalog Items Not Yet in Shopping List */}
+          {/* Bring!-style 1-Tap Grid of Catalog Items */}
           {showCatalogPicker && !quickAddText.trim() && (
             <div className="border-t border-slate-200/80 dark:border-spesa-border pt-2.5 space-y-2">
               <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-stone-400 px-0.5">
-                <span>Tocca un prodotto per aggiungerlo in tempo reale alla lista</span>
-                <span className="font-mono tabular-nums">{offListCatalogItems.length}</span>
+                <span>Tocca un prodotto per aggiungerlo alla lista</span>
+                <span className="font-mono tabular-nums">{catalogPickerItems.length}</span>
               </div>
-              {offListCatalogItems.length === 0 ? (
+              {catalogPickerItems.length === 0 ? (
                 <div className="text-xs text-slate-500 dark:text-stone-400 py-2 text-center">
-                  Tutti i prodotti del catalogo sono già nella lista da comprare!
+                  Nessun prodotto salvato nel catalogo.
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 max-h-64 overflow-y-auto pr-0.5">
-                  {offListCatalogItems.map((item) => {
+                  {catalogPickerItems.map((item) => {
                     const best = getBestSupermarkets(item);
                     const bestText =
                       best.bestOverallLabel && best.minPrice !== null
@@ -6372,34 +6372,57 @@ export function GroceryView({
                             item.buyPlace.trim().toLowerCase() !== 'dove capita'
                           ? item.buyPlace
                           : item.category;
+                    const alreadyInList = item.inShoppingList;
                     return (
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => ensureInShoppingList(item)}
-                        className="min-h-[48px] px-2.5 py-2 rounded-xl border border-slate-200 dark:border-spesa-border bg-slate-50/75 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-spesa-canvas/45 dark:hover:bg-emerald-950/35 dark:hover:border-emerald-500/40 text-left flex items-center justify-between gap-2 transition-all active:scale-[0.98]"
+                        disabled={readOnly || alreadyInList}
+                        onClick={() => {
+                          if (!alreadyInList) {
+                            ensureInShoppingList(item);
+                          }
+                        }}
+                        className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
+                          alreadyInList
+                            ? 'border-emerald-300/90 dark:border-emerald-500/45 bg-emerald-50/85 dark:bg-emerald-950/35 cursor-default opacity-90'
+                            : 'border-slate-200 dark:border-spesa-border bg-slate-50/75 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-spesa-canvas/45 dark:hover:bg-emerald-950/35 dark:hover:border-emerald-500/40 active:scale-[0.98]'
+                        }`}
                       >
                         <GroceryProductArt
                           name={item.name}
                           category={item.category}
                           notes={item.notes}
                           className="w-6 h-6"
-                          muted
+                          muted={!alreadyInList}
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-medium text-slate-700 dark:text-stone-200 truncate">
+                          <div
+                            className={`text-xs truncate ${
+                              alreadyInList
+                                ? 'font-semibold text-slate-900 dark:text-stone-100'
+                                : 'font-medium text-slate-700 dark:text-stone-200'
+                            }`}
+                          >
                             {item.name}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-stone-400 truncate font-mono tabular-nums">
                             {bestText}
                           </div>
                         </div>
-                        <span
-                          aria-hidden="true"
-                          className="w-5 h-5 rounded-full border border-slate-300 dark:border-spesa-border-strong text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0"
-                        >
-                          <Plus className="w-3 h-3" />
-                        </span>
+                        {alreadyInList ? (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-300/85 dark:border-emerald-500/40 bg-emerald-100/95 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-200 whitespace-nowrap shrink-0">
+                            <Check className="w-3 h-3 shrink-0" strokeWidth={2.75} />
+                            <span>In lista</span>
+                          </span>
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="w-5 h-5 rounded-full border border-slate-300 dark:border-spesa-border-strong text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </span>
+                        )}
                       </button>
                     );
                   })}

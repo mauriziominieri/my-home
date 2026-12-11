@@ -120,6 +120,9 @@ export type GroceryArtKey =
   | 'cookie_ritornelli'
   | 'cookie_oro'
   | 'cookie_sandwich'
+  | 'cookie_grisbi'
+  | 'cookie_coconut'
+  | 'cookie_filipinos'
   | 'biscuit_stick'
   | 'cookie'
   | 'rusk'
@@ -638,6 +641,11 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     pattern: /\b(surgelat\w*|sofficin[io]?)\b/,
     key: 'frozen',
   },
+  {
+    pattern:
+      /\b(?:biscott\w*|frollin\w*|wafer\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*|tartufin\w*)\b.*\b(?:cocco|coconut)\b|\b(?:cocco|coconut)\b.*\b(?:biscott\w*|frollin\w*|wafer\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*)\b|\b(?:happy\s+bianco|flis\s+happy|raffaello)\b/,
+    key: 'cookie_coconut',
+  },
   { pattern: /\b(togo|mikado)\b/, key: 'biscuit_stick' },
   { pattern: /\b(abbracc\w*)\b/, key: 'cookie_abbracci' },
   { pattern: /\b(gocciol\w*)\b/, key: 'cookie_gocciole' },
@@ -659,7 +667,9 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   },
   { pattern: /\b(barrett\w*(?:\s+(?:proteic\w*|cereali))?|croccante(?:\s+all?e\s+\w+)?)\b/, key: 'candy_bar' },
   { pattern: /\b(caramell\w*|chewing\s*gum|gomm[ae]\s+da\s+masticare|gomme|liquirizi[ae]|mentin[ae])\b/, key: 'candy' },
-  { pattern: /\b(baiocch[io]|ringo|grisb[iì]|oreo)\b/, key: 'cookie_sandwich' },
+  { pattern: /\b(grisb[iì])\b/, key: 'cookie_grisbi' },
+  { pattern: /\b(filipinos)\b/, key: 'cookie_filipinos' },
+  { pattern: /\b(baiocch[io]|ringo|oreo)\b/, key: 'cookie_sandwich' },
   {
     pattern: /\b(oro\s+saiwa|oro\s+ciok|petit|novellin[io]|digestive|campagnol[ae]|tarallucc[io]|gallett[io]|molinett[io]|misura|spicchi\s+di\s+sole|nascondin[io])\b/,
     key: 'cookie_oro',
@@ -1831,24 +1841,62 @@ function renderArtVector(
     case 'cookie_gocciole':
       return (
         <>
-          {/* Gocciole: classic golden teardrop biscuit studded with dark chocolate drops */}
+          {/* Gocciole Pavesi: curved golden teardrop shortbread studded with glossy dark chocolate drops */}
+          {/* Warm sandy-golden cookie base & baked rim */}
           <path
-            d="M29.5 9.5 C23.5 10.5 15.5 13 11.5 18 C7.8 22.6 9.5 29.8 15.5 32 C21.5 34.2 28.5 30 30 23.5 C31.2 18.2 31.2 13 29.5 9.5 Z"
-            fill="#f59e0b"
-            stroke="#b45309"
-            strokeWidth="1.2"
+            d="M6.4 21.8 C6.8 16.2 11.4 12.8 16.4 13.6 C19.8 14.2 22.8 14.8 26.2 12.2 C28.6 10.4 31.8 9.6 33.4 11.8 C34.8 13.7 33.8 18.2 31.4 22.4 C28 28.2 21.2 31.4 14.4 30.4 C9.2 29.6 6 26.2 6.4 21.8 Z"
+            fill="#c68642"
+            stroke="#9a5f25"
+            strokeWidth="1.05"
             strokeLinejoin="round"
           />
+          {/* Main toasted sandy-golden dough surface */}
           <path
-            d="M27.8 11.5 C22.5 12.5 16.2 14.5 13.2 18.6 C10.4 22.4 11.8 28 16.5 29.8 C21.2 31.6 26.8 28.2 28 23 C28.8 18.8 28.8 14.5 27.8 11.5 Z"
-            fill="#fbbf24"
+            d="M7.6 21.5 C8 16.8 12 13.9 16.4 14.6 C20 15.2 23.2 15.7 26.8 13.1 C28.9 11.6 31.2 11 32.3 12.6 C33.3 14.1 32.3 18.2 30.2 21.8 C27 27.1 20.8 29.9 14.6 29 C10.1 28.3 7.3 25.3 7.6 21.5 Z"
+            fill="#e5b479"
           />
-          <circle cx="23.5" cy="16" r="1.7" fill="#3f1d0b" />
-          <circle cx="17" cy="19.5" r="2" fill="#3f1d0b" />
-          <circle cx="24" cy="22.5" r="1.9" fill="#3f1d0b" />
-          <circle cx="15" cy="25.5" r="1.7" fill="#3f1d0b" />
-          <circle cx="20.5" cy="27.2" r="1.8" fill="#3f1d0b" />
-          <circle cx="26.8" cy="19.2" r="1.2" fill="#3f1d0b" />
+          {/* Soft warm top baked dome highlight */}
+          <path
+            d="M9.6 19.6 C10.4 16.3 13.4 14.8 16.8 15.3 C20 15.8 23.4 16 26.8 13.9 C28.4 12.9 30.2 12.6 31 13.5 C28.4 16.4 24.4 19.4 19.2 20.4 C15.2 21.2 11.8 21.2 9.6 19.6 Z"
+            fill="#f1ca96"
+            opacity="0.72"
+          />
+          {/* Subtle crumb speckles */}
+          <circle cx="15.2" cy="17.2" r="0.55" fill="#9c5d24" opacity="0.55" />
+          <circle cx="22.8" cy="19.6" r="0.55" fill="#9c5d24" opacity="0.55" />
+          <circle cx="12.6" cy="24.8" r="0.5" fill="#9c5d24" opacity="0.5" />
+          <circle cx="25.8" cy="22.6" r="0.5" fill="#9c5d24" opacity="0.5" />
+
+          {/* Embedded glossy 3D dark chocolate drops */}
+          <g>
+            <circle cx="12.5" cy="19.4" r="2.25" fill="#3b1908" stroke="#8f5420" strokeWidth="0.45" />
+            <circle cx="11.8" cy="18.6" r="0.65" fill="#fff7ed" opacity="0.78" />
+
+            <circle cx="21.4" cy="24.6" r="2.35" fill="#3b1908" stroke="#8f5420" strokeWidth="0.45" />
+            <circle cx="20.6" cy="23.8" r="0.7" fill="#fff7ed" opacity="0.78" />
+
+            <circle cx="26.2" cy="17.8" r="1.85" fill="#3b1908" stroke="#8f5420" strokeWidth="0.4" />
+            <circle cx="25.6" cy="17.2" r="0.52" fill="#fff7ed" opacity="0.78" />
+
+            <circle cx="16.2" cy="26.1" r="1.55" fill="#461f0b" stroke="#8f5420" strokeWidth="0.4" />
+            <circle cx="15.7" cy="25.6" r="0.42" fill="#fff7ed" opacity="0.7" />
+
+            <circle cx="29.4" cy="13.5" r="1.45" fill="#3b1908" stroke="#8f5420" strokeWidth="0.4" />
+            <circle cx="28.9" cy="13" r="0.42" fill="#fff7ed" opacity="0.75" />
+
+            <circle cx="18.8" cy="19" r="1.45" fill="#461f0b" stroke="#8f5420" strokeWidth="0.4" />
+            <circle cx="18.3" cy="18.5" r="0.4" fill="#fff7ed" opacity="0.7" />
+          </g>
+
+          {/* Iconic floating glossy chocolate drops around the biscuit */}
+          <circle cx="10.4" cy="9.4" r="1.75" fill="#431c09" stroke="#2d1104" strokeWidth="0.5" />
+          <circle cx="9.8" cy="8.8" r="0.55" fill="#fff7ed" opacity="0.82" />
+
+          <circle cx="33" cy="25.6" r="1.9" fill="#431c09" stroke="#2d1104" strokeWidth="0.5" />
+          <circle cx="32.4" cy="24.9" r="0.58" fill="#fff7ed" opacity="0.82" />
+
+          <circle cx="10.4" cy="33.1" r="1.4" fill="#431c09" stroke="#2d1104" strokeWidth="0.45" />
+          <circle cx="9.9" cy="32.6" r="0.42" fill="#fff7ed" opacity="0.78" />
         </>
       );
 
@@ -1930,6 +1978,257 @@ function renderArtVector(
           <circle cx="17.8" cy="15.5" r="1.2" fill="#92400e" />
           <circle cx="24" cy="16" r="1.2" fill="#92400e" />
           <circle cx="21" cy="20" r="1.3" fill="#92400e" />
+        </>
+      );
+
+    case 'cookie_grisbi':
+      return (
+        <>
+          {/* Grisbì: two rounded matte cocoa shortbread cushions, front one open with glossy hazelnut/chocolate cream */}
+          {/* Back-right whole Grisbì */}
+          <ellipse
+            cx="26"
+            cy="23"
+            rx="10.2"
+            ry="7.4"
+            transform="rotate(-4 26 23)"
+            fill="#8b4828"
+            stroke="#5c2a12"
+            strokeWidth="1.05"
+          />
+          <ellipse
+            cx="26.2"
+            cy="21.4"
+            rx="8.8"
+            ry="5.2"
+            transform="rotate(-4 26.2 21.4)"
+            fill="#a85e3a"
+          />
+          <path
+            d="M21 18.8 C24.5 17.6 28.5 17.8 31.4 19.2"
+            stroke="#c37b56"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            fill="none"
+            opacity="0.7"
+          />
+
+          {/* Front-left open Grisbì shell */}
+          <path
+            d="M5.8 22.5 C4.8 16.4 9.8 11.4 16.5 11 C21.5 10.7 25.6 13.5 26.6 17.6 C27.2 20 25 22.8 22.6 25.4 C19.8 28.4 14.8 30.6 10.6 29.4 C7.4 28.5 6.3 25.8 5.8 22.5 Z"
+            fill="#9c5533"
+            stroke="#5c2a12"
+            strokeWidth="1.05"
+          />
+          {/* Top matte cocoa dome highlight */}
+          <path
+            d="M7.6 21 C7 16.5 11.2 12.6 16.6 12.3 C20.4 12.1 23.6 14 24.8 16.8 C21 15.2 14.5 17.2 10.8 23 C9.2 23.2 8 22.4 7.6 21 Z"
+            fill="#b46945"
+          />
+          {/* Crumbly cut pastry rim framing the cream center */}
+          <path
+            d="M11.6 28.4 C11 24.2 13.8 18.8 18.5 16.5 C21.8 14.9 25 15.8 26.2 18.5 C27 20.4 25.2 23.8 21.8 26.8 C18.5 29.6 14 30.6 11.6 28.4 Z"
+            fill="#5e2a12"
+            stroke="#7c3a1b"
+            strokeWidth="1.2"
+          />
+          {/* Rich glossy dark chocolate cream heart */}
+          <path
+            d="M12.9 27.2 C12.8 24.2 15.2 19.9 19 18 C21.5 16.7 24.2 17.4 24.8 19.6 C25.4 21.8 23.3 24.5 20.5 26.5 C17.6 28.6 14.2 29 12.9 27.2 Z"
+            fill="#461b0b"
+          />
+          <path
+            d="M14.5 25.8 C15 23.2 17 20.4 19.8 19 C21.6 18.1 23.3 18.7 23.6 20.2 C23.8 21.7 22 23.8 19.7 25.2 C17.3 26.7 15.1 26.9 14.5 25.8 Z"
+            fill="#6b2f17"
+          />
+          {/* Glossy liquid cream highlights */}
+          <path
+            d="M19.8 19.3 C21.3 18.7 22.6 19.3 22.8 20.6"
+            stroke="#fff7ed"
+            strokeWidth="1.65"
+            strokeLinecap="round"
+            fill="none"
+            opacity="0.88"
+          />
+          <path
+            d="M15.8 24.3 C16.5 23.1 17.8 22.1 19 21.6"
+            stroke="#fde6d8"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            fill="none"
+            opacity="0.65"
+          />
+        </>
+      );
+
+    case 'cookie_coconut':
+      return (
+        <>
+          {/* Snowy coconut-flake wafer pralines (Happy Bianco / coconut cream wafer domes) */}
+          {/* Back-right whole coconut wafer dome */}
+          <path
+            d="M18 19.5 C18 12.6 21.6 9 26 9 C30.4 9 34 12.6 34 19.5 C34 21.4 31.8 22.5 26 22.5 C20.2 22.5 18 21.4 18 19.5 Z"
+            fill="#f8fafc"
+            stroke="#cbd5e1"
+            strokeWidth="1.15"
+          />
+          <path
+            d="M19.4 19.8 C22 21 30 21 32.6 19.8 C31.6 21.3 29.6 21.9 26 21.9 C22.4 21.9 20.4 21.3 19.4 19.8 Z"
+            fill="#e2e8f0"
+          />
+          {/* Shredded coconut flakes on back dome */}
+          <path
+            d="M22.2 12.2 L24.2 11.4 M27 11.5 L29.2 12.3 M21 15.2 L23.2 15.8 M25.2 14.3 L27.6 14.8 M29.5 15 L31.6 16 M23 18.2 L25.5 17.7 M28 18.2 L30.4 18.8"
+            stroke="#cbd5e1"
+            strokeWidth="1.15"
+            strokeLinecap="round"
+          />
+
+          {/* Front-left halved coconut wafer dome revealing golden wafer shell & white cream */}
+          <path
+            d="M8 25.5 C8 17.4 12.2 13.2 17.2 13.2 C22.2 13.2 26.4 17.4 26.4 25.5 C26.4 28.6 23.2 30.6 17.2 30.6 C11.2 30.6 8 28.6 8 25.5 Z"
+            fill="#ffffff"
+            stroke="#cbd5e1"
+            strokeWidth="1.2"
+          />
+          {/* Fluffy coconut flakes on upper front dome */}
+          <path
+            d="M13 15.8 L15.2 15.1 M17.5 15 L19.8 15.7 M10.8 19 L13 18.3 M15.6 17.7 L18.2 17.9 M20.6 18.1 L22.9 19 M10.2 22.3 L12.2 21.4 M22.2 21.6 L24.2 22.4"
+            stroke="#cbd5e1"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+          />
+          {/* Crispy golden wafer rim */}
+          <path
+            d="M10.2 26.2 C10.8 21.2 13.8 18.9 17.2 18.9 C20.6 18.9 23.6 21.2 24.2 26.2 C24.4 28.2 21.4 29.6 17.2 29.6 C13 29.6 10 28.2 10.2 26.2 Z"
+            fill="#f59e0b"
+            stroke="#d97706"
+            strokeWidth="1"
+          />
+          {/* Creamy white coconut mousse filling */}
+          <path
+            d="M11.6 26 C12.1 22.2 14.5 20.3 17.2 20.3 C19.9 20.3 22.3 22.2 22.8 26 C22.9 27.4 20.6 28.4 17.2 28.4 C13.8 28.4 11.5 27.4 11.6 26 Z"
+            fill="#fffdf5"
+          />
+          {/* Cream swirl detail */}
+          <path
+            d="M13.5 25.2 C15.2 23.7 19.2 23.7 20.9 25.1"
+            stroke="#e7d6b8"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M15 23 C16.4 22 18.3 22 19.5 23"
+            stroke="#efe2ca"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+            fill="none"
+          />
+
+          {/* Compact fresh coconut slice & palm leaves accent at bottom-right */}
+          <path
+            d="M27.5 27.5 C29.5 24.8 33 24 35.5 25 C33.5 26.8 31 28 28 28.5 Z"
+            fill="#16a34a"
+          />
+          <path
+            d="M28 29 C30.5 28.2 33.2 28.8 35.2 30.2 C32.8 30.8 30.5 30.6 28 29.8 Z"
+            fill="#22c55e"
+          />
+          <path
+            d="M23.5 31.8 C24 27.8 27.2 25.5 31.2 26.8 L32.2 30.5 C31.2 32.8 27.5 33.8 23.5 31.8 Z"
+            fill="#78350f"
+          />
+          <path
+            d="M24.6 31.1 C25.1 28.2 27.6 26.6 30.6 27.5 L31.2 29.9 C30.2 31.4 27.5 32.1 24.6 31.1 Z"
+            fill="#ffffff"
+          />
+          <path
+            d="M26.2 30.5 C26.8 28.8 28.4 28 30 28.5"
+            stroke="#cbd5e1"
+            strokeWidth="1"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      );
+
+    case 'cookie_filipinos':
+      return (
+        <>
+          {/* Filipinos: glossy white-chocolate coated cocoa ring biscuits (whole tilted ring + front halved arch showing dark cocoa center) */}
+          {/* Back-right standing/tilted whole white-chocolate glazed ring */}
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M26.8 6.4 C32.3 6.4 36.2 10.8 36.2 16.5 C36.2 22.2 32.3 26.6 26.8 26.6 C21.3 26.6 17.4 22.2 17.4 16.5 C17.4 10.8 21.3 6.4 26.8 6.4 Z M26.8 12.6 C24.6 12.6 23.1 14.3 23.1 16.5 C23.1 18.7 24.6 20.4 26.8 20.4 C29 20.4 30.5 18.7 30.5 16.5 C30.5 14.3 29 12.6 26.8 12.6 Z"
+            fill="#f7f1db"
+            stroke="#cfc2a4"
+            strokeWidth="1.05"
+          />
+          {/* Inner hole shading & glossy white glaze curve on back ring */}
+          <path
+            d="M24.2 13.8 C23.3 15.2 23.3 17.9 24.4 19.3"
+            stroke="#d6cab0"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M21.2 10.8 C22.8 8.8 26.2 8 29.2 8.7"
+            stroke="#ffffff"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            fill="none"
+            opacity="0.92"
+          />
+
+          {/* Front-left halved Filipinos arch coated in smooth white chocolate */}
+          <path
+            d="M4.8 26.8 C5.1 19.4 10.6 14.5 18.2 14.5 C25.8 14.5 31.3 19.4 31.6 26.8 C31.7 28.4 30.2 30.4 28 30.9 C26.2 31.3 24.2 30.7 23.3 28.9 C22.4 27 20.5 25.8 18.2 25.8 C15.9 25.8 14 27 13.1 28.9 C12.2 30.7 10.2 31.3 8.4 30.9 C6.2 30.4 4.7 28.4 4.8 26.8 Z"
+            fill="#fbf6e4"
+            stroke="#cabca0"
+            strokeWidth="1.1"
+          />
+          {/* Creamy glaze volume highlight on top arch */}
+          <path
+            d="M8.8 19.3 C11.8 16.6 16.6 15.8 21.4 16.8"
+            stroke="#ffffff"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            fill="none"
+            opacity="0.95"
+          />
+          {/* Subtle underside shadow in inner arch */}
+          <path
+            d="M13.5 25.8 C15.6 24.2 20.8 24.2 22.9 25.8"
+            stroke="#ddd2b8"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+            fill="none"
+          />
+
+          {/* Left snapped dark-cocoa biscuit cross-section */}
+          <path
+            d="M6.4 26.5 C6.8 24.6 9.8 24.6 11.4 26.1 C12.2 27 11.7 29.4 9.5 29.9 C7.2 30.3 6 28.4 6.4 26.5 Z"
+            fill="#6c3619"
+            stroke="#4c230d"
+            strokeWidth="0.95"
+          />
+          <circle cx="8.2" cy="26.8" r="0.7" fill="#461d09" />
+          <circle cx="10.1" cy="27.6" r="0.65" fill="#8b4a26" />
+          <circle cx="8.7" cy="28.6" r="0.6" fill="#461d09" />
+
+          {/* Right snapped dark-cocoa biscuit cross-section */}
+          <path
+            d="M30 26.5 C29.6 24.6 26.6 24.6 25 26.1 C24.2 27 24.7 29.4 26.9 29.9 C29.2 30.3 30.4 28.4 30 26.5 Z"
+            fill="#6c3619"
+            stroke="#4c230d"
+            strokeWidth="0.95"
+          />
+          <circle cx="28.2" cy="26.8" r="0.7" fill="#461d09" />
+          <circle cx="26.3" cy="27.6" r="0.65" fill="#8b4a26" />
+          <circle cx="27.7" cy="28.6" r="0.6" fill="#461d09" />
         </>
       );
 

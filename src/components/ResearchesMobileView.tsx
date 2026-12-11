@@ -5034,6 +5034,8 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
         return (
           <SwipeableSheet
             mobileBreakpoint="always"
+            topZonePx={164}
+            bottomZonePx={75}
             portal
             disabled={editForm.savingEdit}
             onDismiss={editForm.onClose}
@@ -5069,10 +5071,10 @@ export const ResearchesMobileView: React.FC<ResearchesMobileViewProps> = ({
             </div>
 
             <div
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 space-y-4 text-xs"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-4 space-y-4 text-xs"
               data-no-sheet-swipe="true"
             >
-              <div className="space-y-1">
+              <div className="pt-4 space-y-1" data-allow-sheet-swipe="true">
                 <label className="text-xs font-medium text-slate-600 dark:text-stone-400">
                   Titolo *
                 </label>

@@ -837,15 +837,12 @@ export function GroceryMobileView({
     }
   }
 
-  // Split main catalog into "Da comprare" (highlighted top) and "Non da comprare" (bottom)
+  // Split top "Da comprare" items while keeping the full filtered catalog visible below
   const inListProducts = useMemo(
     () => filteredProducts.filter((p) => p.inShoppingList),
     [filteredProducts]
   );
-  const notInListProducts = useMemo(
-    () => filteredProducts.filter((p) => !p.inShoppingList),
-    [filteredProducts]
-  );
+  const catalogProducts = filteredProducts;
 
   // Show quick items in "Da comprare" (including synced quick items on read-only devices)
   const visibleQuickItems = useMemo(() => {
@@ -1017,9 +1014,9 @@ export function GroceryMobileView({
     );
   }, [shouldGroupInList, sortedToBuyEntries, categoryGroupDesc]);
 
-  const groupedNotInListProducts = useMemo(
-    () => (isGroupedActive ? groupProductsByCategory(notInListProducts) : []),
-    [isGroupedActive, notInListProducts, categoryGroupDesc]
+  const groupedCatalogProducts = useMemo(
+    () => (isGroupedActive ? groupProductsByCategory(catalogProducts) : []),
+    [isGroupedActive, catalogProducts, categoryGroupDesc]
   );
 
   // When an item is added while searching, scroll the background "Da comprare" list
@@ -3289,14 +3286,17 @@ export function GroceryMobileView({
   const renderGridProductCard = (
     item: GroceryProduct,
     isHighlighted: boolean,
-    sectionContext: 'toBuy' | 'recent' | 'notInList' = isHighlighted ? 'toBuy' : 'notInList'
+    sectionContext: 'toBuy' | 'recent' | 'notInList' | 'catalog' = isHighlighted ? 'toBuy' : 'notInList'
   ) => {
+    const isToBuyHighlighted = sectionContext === 'toBuy' && isHighlighted;
+    const isCatalogAlreadyInList = sectionContext === 'catalog' && item.inShoppingList;
+    const isVisualHighlighted = isHighlighted || isCatalogAlreadyInList;
+    const isInteractiveToggle = !readOnly && !isCatalogAlreadyInList;
     const cardKey = `${sectionContext}-grid-${item.id}`;
     const toBuyKey = `cat-${item.id}`;
     const toBuyNameKey = `name-${normalizeGroceryText(item.name)}`;
     const isRecentBgAdded =
-      sectionContext === 'toBuy' &&
-      isHighlighted &&
+      isToBuyHighlighted &&
       recentBgAddedKey !== null &&
       (recentBgAddedKey === toBuyKey || recentBgAddedKey === toBuyNameKey);
     const best = getBestSupermarkets(item);
@@ -3307,11 +3307,6 @@ export function GroceryMobileView({
       priceFilter === 'no_prices' ||
       priceFilter === 'missing_any' ||
       priceFilter === 'missing_kg';
-    const showQtyStepper =
-      sectionContext === 'toBuy' &&
-      isHighlighted &&
-      !readOnly &&
-      Boolean(onSetItemQuantity);
     const gridBest = getBestSupermarkets(item);
     const gridActiveStore =
       bestStoreFilter !== 'all'
@@ -3326,33 +3321,26 @@ export function GroceryMobileView({
         (item.priceIns !== null || item.priceMd !== null || item.priceConad !== null));
     const isLooseWeighable =
       canWeightGrid && isWeighableLooseItem(item, gridActiveStore);
-    const isBulkKgItem = isLooseWeighable;
     const hasExplicitQty = quantities?.[item.id] !== undefined;
     const itemQty = quantities?.[item.id] ?? 1;
     const itemPieceCount = pieceCounts?.[item.id];
     const weighedPrice =
-      sectionContext === 'toBuy' && isHighlighted && isLooseWeighable
-        ? weighedPrices?.[item.id]
-        : undefined;
-    const minQty = isBulkKgItem ? 0.5 : 1;
-    const decrementStep = isBulkKgItem && itemQty <= 1 ? 0.5 : 1;
+      isToBuyHighlighted && isLooseWeighable ? weighedPrices?.[item.id] : undefined;
 
-    const isMinimalToBuyGrid = sectionContext === 'toBuy' && isHighlighted;
-
-    if (isMinimalToBuyGrid) {
-      const customUnit = formatCustomUnit(item.unit);
-      const unitSuffix = !customUnit
-        ? gridLiquid
+    const customUnit = formatCustomUnit(item.unit);
+    const unitSuffix = !customUnit
+      ? gridLiquid
+        ? '/L'
+        : '/kg'
+      : customUnit === 'al pezzo'
+        ? '/pz'
+        : customUnit === 'al L'
           ? '/L'
-          : '/kg'
-        : customUnit === 'al pezzo'
-          ? '/pz'
-          : customUnit === 'al L'
-            ? '/L'
-            : `/${customUnit}`;
-      const isStoreMode = isHighlighted && bestStoreFilter !== 'all';
-      const isBestHere = isStoreMode && best.bestIds.includes(bestStoreFilter);
-      const miniQtyLabel = isLooseWeighable
+          : `/${customUnit}`;
+    const isStoreMode = isVisualHighlighted && bestStoreFilter !== 'all';
+    const isBestHere = isStoreMode && best.bestIds.includes(bestStoreFilter);
+    const miniQtyLabel = isToBuyHighlighted
+      ? isLooseWeighable
         ? weighedPrice !== undefined
           ? formatPriceEur(weighedPrice)
           : itemPieceCount !== undefined
@@ -3366,154 +3354,28 @@ export function GroceryMobileView({
               : null
         : itemQty !== 1
           ? `×${String(itemQty)}`
-          : null;
-      const isHighlightQty = isLooseWeighable
-        ? miniQtyLabel !== null
-        : hasExplicitQty && itemQty !== 1;
+          : null
+      : null;
+    const isHighlightQty =
+      isToBuyHighlighted &&
+      (isLooseWeighable ? miniQtyLabel !== null : hasExplicitQty && itemQty !== 1);
 
-      return (
-        <div
-          key={item.id}
-          data-tobuy-key={toBuyKey}
-          data-tobuy-name={toBuyNameKey}
-          role="button"
-          tabIndex={readOnly ? -1 : 0}
-          {...makeLongPressHandlers(cardKey, () =>
-            onOpenEditForm(item, isMissingPriceFilter ? { focusMissingPrice: true } : undefined)
-          )}
-          onClick={() => {
-            if (consumeLongPressSuppressClick()) return;
-            if (!readOnly) {
-              triggerHaptic('light');
-              onToggleShoppingList(item);
-            }
-          }}
-          onKeyDown={(e) => {
-            if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
-              e.preventDefault();
-              onToggleShoppingList(item);
-            }
-          }}
-          className={`relative overflow-hidden min-h-[120px] rounded-2xl ${getCardStoreVisualClass(
-            item,
-            isHighlighted,
-            isRecentBgAdded
-          )} px-2 ${
-            hasMultiCornerTag ? 'pt-9' : 'pt-7'
-          } pb-2.5 flex flex-col items-center justify-start text-center active:scale-[0.96] transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
-            isRecentBgAdded ? 'animate-haptic-pop' : ''
-          } ${getHapticCardClass(cardKey)}`}
-        >
-          {renderHoldProgressBar(cardKey)}
-          {renderGridStoreCornerTag(item, isHighlighted, !readOnly)}
-          {!readOnly && (
-            <button
-              type="button"
-              data-no-longpress="true"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                triggerHaptic('light');
-                onOpenEditForm(item, isMissingPriceFilter ? { focusMissingPrice: true } : undefined);
-              }}
-              aria-label={`Modifica ${item.name}`}
-              title={`Modifica ${item.name}`}
-              className="group/edit absolute top-0 right-0 z-10 w-8 h-8 inline-flex items-center justify-center rounded-bl-xl border-b border-l border-emerald-300/60 dark:border-emerald-500/30 bg-white/75 dark:bg-emerald-950/55 text-emerald-700/75 dark:text-emerald-300/80 hover:text-emerald-800 dark:hover:text-emerald-200 hover:bg-white dark:hover:bg-emerald-900/70 active:scale-90 transition-colors touch-manipulation"
-            >
-              <Pencil
-                className="w-3.5 h-3.5 transition-transform group-hover/edit:scale-110"
-                strokeWidth={2}
-              />
-            </button>
-          )}
-
-          {item.photoDataUrl && (
-            <button
-              type="button"
-              data-no-longpress="true"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onPreviewPhoto(item);
-              }}
-              aria-label={`Vedi foto grande di ${item.name}`}
-              className={`absolute ${
-                hasCornerTag ? (hasMultiCornerTag ? 'top-[36px]' : 'top-[28px]') : 'top-1'
-              } left-1 z-10 p-1 rounded-xl active:scale-95`}
-            >
-              <span className="block w-9 h-9 rounded-xl overflow-hidden border border-white/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-xs ring-1 ring-slate-900/10 dark:ring-white/15">
-                <img
-                  src={item.photoDataUrl}
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                  draggable={false}
-                  className="w-full h-full object-cover"
-                />
-              </span>
-            </button>
-          )}
-
-          <GroceryProductArt
-            name={item.name}
-            category={item.category}
-            notes={item.notes}
-            className="w-14 h-14 shrink-0"
-          />
-
-          <div className="-mt-1 w-full text-[13.5px] font-bold leading-[1.2] text-slate-900 dark:text-stone-50 line-clamp-2 break-words">
-            {item.name}
-          </div>
-
-          {best.minPrice !== null ? (
-            <div className="mt-0.5 flex items-baseline justify-center gap-0.5 max-w-full">
-              <span
-                className={`text-[12px] font-sans tabular-nums font-bold tracking-tight whitespace-nowrap ${
-                  isStoreMode && isBestHere
-                    ? storeMeta[bestStoreFilter].colorClass
-                    : isStoreMode
-                      ? 'text-slate-600 dark:text-stone-300'
-                      : 'text-emerald-900 dark:text-emerald-100'
-                }`}
-              >
-                {formatPriceEur(best.minPrice)}
-              </span>
-              <span className="text-[10px] font-semibold text-slate-500 dark:text-stone-400 whitespace-nowrap">
-                {unitSuffix}
-              </span>
-            </div>
-          ) : isMissingPriceFilter ? (
-            <div className="mt-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 truncate">
-              Nessun €
-            </div>
-          ) : null}
-
-          {miniQtyLabel && (
-            <div
-              className={`mt-1 inline-flex items-center justify-center rounded-full px-2.5 py-[2px] text-[11px] font-mono tabular-nums font-bold leading-tight ${
-                isHighlightQty
-                  ? 'bg-emerald-600/12 dark:bg-emerald-400/18 text-emerald-800 dark:text-emerald-200'
-                  : 'bg-slate-900/5 dark:bg-white/10 text-slate-600 dark:text-stone-300'
-              }`}
-            >
-              {miniQtyLabel}
-            </div>
-          )}
-        </div>
-      );
-    }
+    const catalogInListCardClass =
+      'border border-emerald-400/75 dark:border-emerald-500/45 bg-emerald-50/75 dark:bg-emerald-950/35 shadow-[0_2px_8px_-2px_rgba(16,185,129,0.14)] opacity-90';
 
     return (
       <div
         key={item.id}
-        data-tobuy-key={sectionContext === 'toBuy' && isHighlighted ? toBuyKey : undefined}
-        data-tobuy-name={sectionContext === 'toBuy' && isHighlighted ? toBuyNameKey : undefined}
-        role="button"
-        tabIndex={readOnly ? -1 : 0}
+        data-tobuy-key={isToBuyHighlighted ? toBuyKey : undefined}
+        data-tobuy-name={isToBuyHighlighted ? toBuyNameKey : undefined}
+        role={isInteractiveToggle ? 'button' : undefined}
+        tabIndex={isInteractiveToggle ? 0 : -1}
+        aria-disabled={isCatalogAlreadyInList ? true : undefined}
         {...makeLongPressHandlers(cardKey, () =>
           onOpenEditForm(item, isMissingPriceFilter ? { focusMissingPrice: true } : undefined)
         )}
         onClick={() => {
+          if (isCatalogAlreadyInList) return;
           if (consumeLongPressSuppressClick()) return;
           if (!readOnly) {
             triggerHaptic('light');
@@ -3521,23 +3383,25 @@ export function GroceryMobileView({
           }
         }}
         onKeyDown={(e) => {
-          if (!readOnly && (e.key === 'Enter' || e.key === ' ')) {
+          if (isInteractiveToggle && (e.key === 'Enter' || e.key === ' ')) {
             e.preventDefault();
             onToggleShoppingList(item);
           }
         }}
         className={`relative overflow-hidden ${
-          isHighlighted
-            ? 'min-h-[126px]'
-            : 'min-h-[114px] [content-visibility:auto] [contain-intrinsic-size:1px_114px]'
-        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted, isRecentBgAdded)} px-2 ${
-          hasMultiCornerTag ? 'pt-9' : 'pt-7'
-        } pb-2.5 flex flex-col items-center justify-start text-center active:scale-[0.96] transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] cursor-pointer ${
-          isRecentBgAdded ? 'animate-haptic-pop' : ''
-        } ${getHapticCardClass(cardKey)}`}
+          isToBuyHighlighted
+            ? 'min-h-[120px]'
+            : 'min-h-[120px] [content-visibility:auto] [contain-intrinsic-size:1px_120px]'
+        } rounded-2xl ${
+          isCatalogAlreadyInList
+            ? catalogInListCardClass
+            : getCardStoreVisualClass(item, isHighlighted, isRecentBgAdded)
+        } px-2 ${hasMultiCornerTag ? 'pt-9' : 'pt-7'} pb-2.5 flex flex-col items-center justify-start text-center transition-all duration-300 touch-manipulation select-none [-webkit-touch-callout:none] ${
+          isInteractiveToggle ? 'active:scale-[0.96] cursor-pointer' : 'cursor-default'
+        } ${isRecentBgAdded ? 'animate-haptic-pop' : ''} ${getHapticCardClass(cardKey)}`}
       >
-        {renderHoldProgressBar(cardKey)}
-        {renderGridStoreCornerTag(item, isHighlighted, !readOnly)}
+        {!readOnly && renderHoldProgressBar(cardKey)}
+        {renderGridStoreCornerTag(item, isVisualHighlighted, !readOnly)}
         {!readOnly && (
           <button
             type="button"
@@ -3550,8 +3414,8 @@ export function GroceryMobileView({
             }}
             aria-label={`Modifica ${item.name}`}
             title={`Modifica ${item.name}`}
-            className={`group/edit absolute top-0 right-0 z-10 w-8 h-8 inline-flex items-center justify-center rounded-bl-xl border-b border-l transition-colors active:scale-90 touch-manipulation ${
-              isHighlighted
+            className={`group/edit absolute top-0 right-0 z-10 w-8 h-8 inline-flex items-center justify-center rounded-bl-xl border-b border-l active:scale-90 transition-colors touch-manipulation ${
+              isVisualHighlighted
                 ? 'border-emerald-300/60 dark:border-emerald-500/30 bg-white/75 dark:bg-emerald-950/55 text-emerald-700/75 dark:text-emerald-300/80 hover:text-emerald-800 dark:hover:text-emerald-200 hover:bg-white dark:hover:bg-emerald-900/70'
                 : 'border-slate-200/75 dark:border-spesa-border-strong/65 bg-slate-50/85 dark:bg-spesa-card/75 text-slate-400 dark:text-stone-400 hover:text-slate-700 dark:hover:text-stone-200 hover:bg-white dark:hover:bg-spesa-card'
             }`}
@@ -3562,6 +3426,7 @@ export function GroceryMobileView({
             />
           </button>
         )}
+
         {item.photoDataUrl && (
           <button
             type="button"
@@ -3574,7 +3439,7 @@ export function GroceryMobileView({
             aria-label={`Vedi foto grande di ${item.name}`}
             className={`absolute ${
               hasCornerTag ? (hasMultiCornerTag ? 'top-[36px]' : 'top-[28px]') : 'top-1'
-            } left-1 p-1 rounded-xl active:scale-95`}
+            } left-1 z-10 p-1 rounded-xl active:scale-95`}
           >
             <span className="block w-9 h-9 rounded-xl overflow-hidden border border-white/90 dark:border-spesa-border-strong bg-white dark:bg-spesa-card shadow-xs ring-1 ring-slate-900/10 dark:ring-white/15">
               <img
@@ -3593,126 +3458,63 @@ export function GroceryMobileView({
           name={item.name}
           category={item.category}
           notes={item.notes}
-          className="w-12 h-12 shrink-0"
-          muted={!isHighlighted}
+          className="w-14 h-14 shrink-0"
+          muted={!isVisualHighlighted}
         />
 
-        <div className="w-full mt-0.5 space-y-1">
+        <div
+          className={`-mt-1 w-full text-[13.5px] leading-[1.2] line-clamp-2 break-words ${
+            isVisualHighlighted
+              ? 'font-bold text-slate-900 dark:text-stone-50'
+              : 'font-semibold text-slate-800 dark:text-stone-100'
+          }`}
+        >
+          {item.name}
+        </div>
+
+        {best.minPrice !== null ? (
+          <div className="mt-0.5 flex items-baseline justify-center gap-0.5 max-w-full">
+            <span
+              className={`text-[12px] font-sans tabular-nums font-bold tracking-tight whitespace-nowrap ${
+                isStoreMode && isBestHere
+                  ? storeMeta[bestStoreFilter].colorClass
+                  : isStoreMode
+                    ? 'text-slate-600 dark:text-stone-300'
+                    : isVisualHighlighted
+                      ? 'text-emerald-900 dark:text-emerald-100'
+                      : 'text-slate-700 dark:text-stone-200'
+              }`}
+            >
+              {formatPriceEur(best.minPrice)}
+            </span>
+            <span className="text-[10px] font-semibold text-slate-500 dark:text-stone-400 whitespace-nowrap">
+              {unitSuffix}
+            </span>
+          </div>
+        ) : isMissingPriceFilter ? (
+          <div className="mt-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 truncate">
+            Nessun €
+          </div>
+        ) : null}
+
+        {miniQtyLabel && (
           <div
-            className={`text-[13.5px] leading-[1.2] line-clamp-2 break-words ${
-              isHighlighted
-                ? 'font-bold text-slate-900 dark:text-stone-50'
-                : 'font-semibold text-slate-800 dark:text-stone-100'
+            className={`mt-1 inline-flex items-center justify-center rounded-full px-2.5 py-[2px] text-[11px] font-mono tabular-nums font-bold leading-tight ${
+              isHighlightQty
+                ? 'bg-emerald-600/12 dark:bg-emerald-400/18 text-emerald-800 dark:text-emerald-200'
+                : 'bg-slate-900/5 dark:bg-white/10 text-slate-600 dark:text-stone-300'
             }`}
           >
-            {item.name}
+            {miniQtyLabel}
           </div>
-          {(() => {
-            const winningPlaceKeys = new Set(
-              best.winningPlaceLabels.map((label) => label.toLowerCase())
-            );
-            const otherPlacePrices = getGroceryPlacePrices(item)
-              .filter((pp) => !winningPlaceKeys.has(pp.place.toLowerCase()))
-              .sort((a, b) => a.place.localeCompare(b.place, 'it', { sensitivity: 'base' }));
-            if (otherPlacePrices.length === 0) return null;
-            return (
-              <div
-                className={`text-[11px] font-medium leading-snug line-clamp-2 break-words px-0.5 ${
-                  isHighlighted
-                    ? 'text-indigo-700/90 dark:text-indigo-200/90'
-                    : 'text-slate-500 dark:text-stone-400'
-                }`}
-              >
-                {otherPlacePrices
-                  .map((pp) => `${pp.place} ${formatPriceEur(pp.price)}`)
-                  .join(' · ')}
-              </div>
-            );
-          })()}
-          {renderTileBestMeta(item, isHighlighted, 'grid', showQtyStepper || (sectionContext === 'toBuy' && isHighlighted))}
+        )}
 
-          {showQtyStepper && (
-            isLooseWeighable && onOpenWeighModal ? (
-              <button
-                type="button"
-                data-no-longpress="true"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  triggerHaptic('selection');
-                  onOpenWeighModal({ kind: 'catalog', item });
-                }}
-                aria-label={`${gridLiquid ? 'Quanti litri' : 'Quanti kili'} per ${item.name}`}
-                className={`mt-1.5 w-full min-h-[36px] px-1.5 inline-flex items-center justify-center gap-1 rounded-xl border text-[11px] font-sans tabular-nums font-bold whitespace-nowrap active:scale-95 ${
-                  weighedPrice !== undefined || hasExplicitQty || itemPieceCount !== undefined
-                    ? 'border-emerald-400/75 dark:border-emerald-500/45 bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
-                    : 'border-dashed border-amber-300 dark:border-amber-500/45 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                }`}
-              >
-                <Scale className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {weighedPrice !== undefined
-                    ? formatPriceEur(weighedPrice)
-                    : itemPieceCount !== undefined
-                      ? `×${String(itemPieceCount)}`
-                      : hasExplicitQty
-                        ? itemQty < 1
-                          ? `${Math.round(itemQty * 1000)} ${gridLiquid ? 'ml' : 'g'}`
-                          : `${String(itemQty)} ${gridLiquid ? 'L' : 'kg'}`
-                        : gridLiquid
-                          ? 'Quanti litri'
-                          : 'Quanti kili'}
-                </span>
-              </button>
-            ) : onSetItemQuantity ? (
-              <div
-                data-no-longpress="true"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => e.stopPropagation()}
-                className="mt-1.5 flex items-center justify-between gap-0.5 rounded-xl border border-emerald-400/45 dark:border-emerald-500/30 bg-white/80 dark:bg-spesa-canvas/60 px-0.5 py-0.5"
-              >
-                <button
-                  type="button"
-                  data-no-longpress="true"
-                  disabled={itemQty <= minQty}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    triggerHaptic('selection');
-                    onSetItemQuantity(item.id, Math.max(minQty, itemQty - decrementStep));
-                  }}
-                  aria-label={`Diminuisci quantità ${item.name}`}
-                  className="flex-1 h-8 inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-stone-300 active:bg-emerald-500/20 disabled:opacity-30"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span
-                  className={`text-[11.5px] font-mono tabular-nums font-bold px-1 ${
-                    itemQty !== 1
-                      ? 'text-emerald-700 dark:text-emerald-300'
-                      : 'text-slate-600 dark:text-stone-300'
-                  }`}
-                >
-                  ×{String(itemQty)}
-                </span>
-                <button
-                  type="button"
-                  data-no-longpress="true"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    triggerHaptic('selection');
-                    onSetItemQuantity(item.id, itemQty + 1);
-                  }}
-                  aria-label={`Aumenta quantità ${item.name}`}
-                  className="flex-1 h-8 inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-stone-300 active:bg-emerald-500/20"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : null
-          )}
-        </div>
+        {isCatalogAlreadyInList && (
+          <div className="mt-1 inline-flex items-center justify-center gap-1 rounded-full border border-emerald-300/90 dark:border-emerald-500/45 bg-emerald-100/95 dark:bg-emerald-500/20 px-2.5 py-[2px] text-[10.5px] font-bold leading-tight text-emerald-800 dark:text-emerald-200 whitespace-nowrap">
+            <Check className="w-3 h-3 shrink-0" strokeWidth={2.75} />
+            <span>In lista</span>
+          </div>
+        )}
       </div>
     );
   };
@@ -3720,8 +3522,10 @@ export function GroceryMobileView({
   const renderListProductRow = (
     item: GroceryProduct,
     isHighlighted: boolean,
-    sectionContext: 'toBuy' | 'recent' | 'notInList' = isHighlighted ? 'toBuy' : 'notInList'
+    sectionContext: 'toBuy' | 'recent' | 'notInList' | 'catalog' = isHighlighted ? 'toBuy' : 'notInList'
   ) => {
+    const isCatalogAlreadyInList = sectionContext === 'catalog' && item.inShoppingList;
+    const isInteractiveRowToggle = !readOnly && !isCatalogAlreadyInList;
     const rowKey = `${sectionContext}-list-${item.id}`;
     const toBuyKey = `cat-${item.id}`;
     const toBuyNameKey = `name-${normalizeGroceryText(item.name)}`;
@@ -3870,6 +3674,9 @@ export function GroceryMobileView({
       ) : null
     ) : null;
 
+    const catalogInListRowClass =
+      'border border-emerald-400/75 dark:border-emerald-500/45 bg-emerald-50/75 dark:bg-emerald-950/35 shadow-[0_2px_8px_-2px_rgba(16,185,129,0.14)] opacity-90';
+
     return (
       <div
         key={item.id}
@@ -3879,11 +3686,15 @@ export function GroceryMobileView({
           isHighlighted
             ? 'min-h-[64px]'
             : 'min-h-[62px] [content-visibility:auto] [contain-intrinsic-size:1px_64px]'
-        } rounded-2xl ${getCardStoreVisualClass(item, isHighlighted, isRecentBgAdded)} px-3.5 py-2.5 flex flex-col gap-2 transition-all duration-300 ${
+        } rounded-2xl ${
+          isCatalogAlreadyInList
+            ? catalogInListRowClass
+            : getCardStoreVisualClass(item, isHighlighted, isRecentBgAdded)
+        } px-3.5 py-2.5 flex flex-col gap-2 transition-all duration-300 ${
           isRecentBgAdded ? 'animate-haptic-pop' : ''
         } ${getHapticCardClass(rowKey)}`}
       >
-        {renderHoldProgressBar(rowKey)}
+        {!readOnly && renderHoldProgressBar(rowKey)}
         <div className="flex items-center gap-2.5">
           {item.photoDataUrl ? (
             <button
@@ -3910,27 +3721,37 @@ export function GroceryMobileView({
                 category={item.category}
                 notes={item.notes}
                 className="w-10 h-10"
-                muted={!isHighlighted}
+                muted={!isHighlighted && !isCatalogAlreadyInList}
               />
             </span>
           )}
-          <button
-            type="button"
-            disabled={readOnly}
+          <div
+            role={isInteractiveRowToggle ? 'button' : undefined}
+            tabIndex={isInteractiveRowToggle ? 0 : -1}
+            aria-disabled={isCatalogAlreadyInList ? true : undefined}
             {...makeLongPressHandlers(rowKey, () =>
               onOpenEditForm(item, isMissingPriceFilter ? { focusMissingPrice: true } : undefined)
             )}
             onClick={() => {
               if (consumeLongPressSuppressClick()) return;
+              if (!isInteractiveRowToggle) return;
               triggerHaptic('light');
               onToggleShoppingList(item);
             }}
-            className="flex-1 min-w-0 min-h-[44px] flex flex-col justify-center gap-0.5 text-left active:scale-[0.99] touch-manipulation select-none [-webkit-touch-callout:none]"
+            onKeyDown={(e) => {
+              if (isInteractiveRowToggle && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                onToggleShoppingList(item);
+              }
+            }}
+            className={`flex-1 min-w-0 min-h-[44px] flex flex-col justify-center gap-0.5 text-left touch-manipulation select-none [-webkit-touch-callout:none] ${
+              isInteractiveRowToggle ? 'active:scale-[0.99] cursor-pointer' : 'cursor-default'
+            }`}
           >
             <div className="w-full flex items-center justify-between gap-2 min-w-0">
               <div
                 className={`min-w-0 flex-1 text-[15px] leading-snug line-clamp-2 ${
-                  isHighlighted
+                  isHighlighted || isCatalogAlreadyInList
                     ? 'font-bold text-slate-900 dark:text-stone-50'
                     : 'font-medium text-slate-600 dark:text-stone-300'
                 }`}
@@ -3940,7 +3761,18 @@ export function GroceryMobileView({
 
               {!qtyControlsNode && (
                 <div className="flex items-center gap-1.5 text-right shrink-0">
-                  {renderTileBestMeta(item, isHighlighted, 'list', sectionContext === 'toBuy' && isHighlighted)}
+                  {isCatalogAlreadyInList && (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-300/90 dark:border-emerald-500/45 bg-emerald-100/95 dark:bg-emerald-500/20 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800 dark:text-emerald-200 whitespace-nowrap shrink-0">
+                      <Check className="w-3 h-3 shrink-0" strokeWidth={2.75} />
+                      <span>In lista</span>
+                    </span>
+                  )}
+                  {renderTileBestMeta(
+                    item,
+                    isHighlighted || isCatalogAlreadyInList,
+                    'list',
+                    sectionContext === 'toBuy' && isHighlighted
+                  )}
                 </div>
               )}
             </div>
@@ -3948,7 +3780,7 @@ export function GroceryMobileView({
             {listSubtitle && (
               <div
                 className={`w-full text-xs leading-snug break-words ${
-                  isHighlighted
+                  isHighlighted || isCatalogAlreadyInList
                     ? 'text-slate-600 dark:text-stone-300'
                     : 'text-slate-400 dark:text-stone-500'
                 }`}
@@ -3956,7 +3788,7 @@ export function GroceryMobileView({
                 {listSubtitle}
               </div>
             )}
-          </button>
+          </div>
 
           {!readOnly && (
             <button
@@ -3966,7 +3798,7 @@ export function GroceryMobileView({
               }
               aria-label={`Modifica ${item.name}`}
               className={`min-w-[44px] min-h-[44px] -mr-2 inline-flex items-center justify-center rounded-xl shrink-0 ${
-                isHighlighted
+                isHighlighted || isCatalogAlreadyInList
                   ? 'text-slate-500 dark:text-stone-300 hover:text-sky-600 dark:hover:text-sky-300'
                   : 'text-slate-400 dark:text-stone-500 hover:text-sky-600 dark:hover:text-sky-300'
               }`}
@@ -5084,7 +4916,7 @@ export function GroceryMobileView({
                   }`}
                 />
                 <h2 className="text-[13px] font-bold uppercase tracking-wider text-slate-600 dark:text-stone-300 truncate tabular-nums">
-                  Catalogo prodotti ({notInListProducts.length})
+                  Catalogo prodotti ({catalogProducts.length})
                 </h2>
               </div>
               <span className="text-xs font-medium text-slate-500 dark:text-stone-400 shrink-0">
@@ -5093,12 +4925,12 @@ export function GroceryMobileView({
             </button>
 
             {notInListExpanded &&
-              (notInListProducts.length === 0 ? (
+              (catalogProducts.length === 0 ? (
                 <div className="rounded-2xl border border-slate-200 dark:border-spesa-border bg-white/70 dark:bg-spesa-card/50 px-4 py-6 text-center text-xs text-slate-500 dark:text-stone-400 space-y-2">
                   <p>
-                    {filteredProducts.length === 0 && hasActiveFilters
+                    {hasActiveFilters
                       ? 'Nessun prodotto corrisponde ai filtri attivi.'
-                      : 'Tutti i prodotti filtrati sono già in lista da comprare!'}
+                      : 'Nessun prodotto salvato nel catalogo.'}
                   </p>
                   {hasActiveFilters && (
                     <button
@@ -5113,34 +4945,34 @@ export function GroceryMobileView({
               ) : layoutMode === 'grid' ? (
                 isGroupedActive ? (
                   <div className="space-y-3">
-                    {groupedNotInListProducts.map(([cat, items]) => (
+                    {groupedCatalogProducts.map(([cat, items]) => (
                       <div key={`out-grid-grp-${cat}`} className="space-y-1.5">
                         {renderCategoryGroupHeader(cat, items.length, false)}
                         <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
-                          {items.map((item) => renderGridProductCard(item, false))}
+                          {items.map((item) => renderGridProductCard(item, false, 'catalog'))}
                         </div>
                       </div>
                     ))}
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-2">
-                    {notInListProducts.map((item) => renderGridProductCard(item, false))}
+                    {catalogProducts.map((item) => renderGridProductCard(item, false, 'catalog'))}
                   </div>
                 )
               ) : isGroupedActive ? (
                 <div className="space-y-2.5">
-                  {groupedNotInListProducts.map(([cat, items]) => (
+                  {groupedCatalogProducts.map(([cat, items]) => (
                     <div key={`out-list-grp-${cat}`} className="space-y-1.5">
                       {renderCategoryGroupHeader(cat, items.length, false)}
                       <div className="space-y-1.5">
-                        {items.map((item) => renderListProductRow(item, false))}
+                        {items.map((item) => renderListProductRow(item, false, 'catalog'))}
                       </div>
                     </div>
                   ))}
                 </div>
               ) : (
                 <div className="space-y-1.5">
-                  {notInListProducts.map((item) => renderListProductRow(item, false))}
+                  {catalogProducts.map((item) => renderListProductRow(item, false, 'catalog'))}
                 </div>
               ))}
           </section>
