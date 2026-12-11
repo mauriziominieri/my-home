@@ -4,10 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 import { BookOpen, Home, LogOut, Settings, X } from 'lucide-react';
 import type { NavSection } from '../types/home';
 import { triggerHaptic } from '../utils/haptics';
-import {
-  acquireOverlayScrollLock,
-  attachOverlayTouchScrollContainment,
-} from '../utils/mobileKeyboardScroll';
+import { attachOverlayTouchScrollContainment } from '../utils/mobileKeyboardScroll';
 import { PWAInstallButton } from './PWAInstallPrompt';
 
 export interface MobileDrawerNavItem {
@@ -110,17 +107,15 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
-  // Scroll lock & touch containment behind the drawer while open
+  // Touch-scroll containment behind the drawer while open (without mutating html/body height on iOS Safari)
   useEffect(() => {
     if (!rendered) return;
     const containerEl = containerRef.current;
-    const releaseLock = acquireOverlayScrollLock();
     const detachTouch = containerEl
       ? attachOverlayTouchScrollContainment(containerEl)
       : undefined;
     return () => {
       detachTouch?.();
-      releaseLock();
     };
   }, [rendered]);
 
@@ -319,7 +314,7 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Menu di navigazione"
-      className="fixed inset-0 z-[95] md:hidden flex pt-[max(0.625rem,env(safe-area-inset-top))] pb-[max(0.625rem,env(safe-area-inset-bottom))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-4"
+      className="fixed inset-0 z-[95] md:hidden flex pt-[max(1rem,calc(env(safe-area-inset-top)+0.85rem))] pb-[max(0.875rem,calc(env(safe-area-inset-bottom)+0.35rem))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-4"
     >
       {/* Dimmed blurred backdrop */}
       <div
@@ -328,7 +323,7 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
           triggerHaptic('light');
           onClose();
         }}
-        className={`fixed inset-0 bg-stone-950/38 dark:bg-black/62 backdrop-blur-[5px] transition-opacity duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        className={`fixed inset-0 touch-none bg-stone-950/40 dark:bg-black/62 backdrop-blur-[4px] transition-opacity duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           visible ? 'opacity-100' : 'opacity-0'
         }`}
       />
@@ -336,7 +331,7 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
       {/* Floating Liquid Glass Sidebar Sheet */}
       <div
         ref={drawerRef}
-        className={`relative z-[1] w-[min(19.5rem,calc(100vw-2rem))] h-full flex flex-col overflow-hidden rounded-[28px] backdrop-blur-2xl backdrop-saturate-[190%] bg-gradient-to-b from-white/92 via-white/86 to-white/82 dark:from-[#302e2b]/92 dark:via-[#292724]/90 dark:to-[#23211e]/94 border border-white/95 dark:border-white/[0.16] ring-1 ring-slate-900/[0.08] dark:ring-black/40 shadow-[0_24px_56px_-12px_rgba(15,23,42,0.28),0_8px_20px_-4px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96)] dark:shadow-[0_26px_60px_-10px_rgba(0,0,0,0.85),inset_0_1.5px_0_rgba(255,255,255,0.16)] transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        className={`relative z-[1] w-[min(19.5rem,calc(100vw-2rem))] h-full flex flex-col overflow-hidden rounded-[28px] backdrop-blur-xl bg-white/95 dark:bg-[#2a2825]/96 border border-white/95 dark:border-white/[0.14] ring-1 ring-slate-900/[0.08] dark:ring-black/40 shadow-[0_24px_56px_-12px_rgba(15,23,42,0.28),0_8px_20px_-4px_rgba(15,23,42,0.10),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_26px_60px_-10px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.14)] transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           visible ? 'translate-x-0' : '-translate-x-[calc(100%+2rem)]'
         }`}
       >
@@ -369,7 +364,7 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
         </div>
 
         {/* Scrollable Navigation Sections (no hard horizontal lines) */}
-        <nav className="flex-1 min-h-0 px-3 pt-1 pb-2 space-y-3.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <nav className="flex-1 min-h-0 px-3 pt-1 pb-2 space-y-3.5 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div className="space-y-1">
             <div className="px-2 pb-0.5 text-[11px] font-semibold tracking-tight text-slate-400 dark:text-stone-400">
               Quotidiano
