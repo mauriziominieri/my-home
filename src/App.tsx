@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { signOut, User } from 'firebase/auth';
 import {
   collection,
@@ -10082,7 +10083,7 @@ export default function App() {
     >
       {/* Desktop Sidebar */}
       <aside
-        className={`group hidden md:flex md:flex-col md:fixed md:inset-y-0 left-0 z-40 backdrop-blur-sm border-r transition-all duration-200 overflow-hidden bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-stone-200/85 dark:border-white/[0.08] ${
+        className={`group hidden md:flex md:flex-col md:fixed md:inset-y-0 left-0 z-[60] backdrop-blur-sm border-r transition-all duration-200 overflow-hidden bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-stone-200/85 dark:border-white/[0.08] ${
           sidebarPinned
             ? 'md:w-60'
             : 'md:w-14 hover:md:w-60 hover:shadow-2xl hover:shadow-slate-900/15 dark:hover:shadow-black/60'
@@ -10310,13 +10311,15 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-[95] md:hidden flex">
-          <div
-            className="fixed inset-0 z-[95] bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm"
-            onClick={() => setMobileMenuOpen(false)}
-          />
+      {/* Mobile Drawer (portaled to document.body so it sits above portaled bottom searchbars) */}
+      {mobileMenuOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[95] md:hidden flex">
+            <div
+              className="fixed inset-0 z-[95] bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm"
+              onClick={() => setMobileMenuOpen(false)}
+            />
           <div className="relative w-72 max-w-[82vw] h-full flex flex-col border-r rounded-r-3xl shadow-2xl backdrop-blur-xl z-[96] bg-white/95 dark:bg-[color-mix(in_srgb,var(--surface-canvas)_94%,#ffffff_6%)] border-stone-200/80 dark:border-white/[0.08]">
             <div className="min-h-[calc(4.125rem+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-2 px-4 flex items-center justify-between border-b border-stone-200/70 dark:border-white/[0.08]">
               <div className="inline-flex items-center gap-2.5">
@@ -10512,8 +10515,9 @@ export default function App() {
               </div>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
       {/* Main Content */}
       <div
@@ -11033,7 +11037,7 @@ export default function App() {
         )}
 
         {pendingTrashMessages.length > 0 && (
-          <div className="fixed inset-0 z-50 bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop">
+          <div className="fixed inset-0 z-[85] bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop">
             <div className="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-3xl sm:rounded-2xl max-w-lg w-full max-h-[min(92dvh,100%)] flex flex-col p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 shadow-2xl overflow-hidden">
               <div className="sm:hidden w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto -mt-1 shrink-0" />
               <div className="flex items-start justify-between gap-3 shrink-0">
@@ -11449,7 +11453,7 @@ export default function App() {
 
       {pendingDbActionModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-slate-950/60 backdrop-blur-xs"
+          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center p-0 sm:p-4 safe-sheet-backdrop bg-slate-950/60 backdrop-blur-xs"
           onClick={() => {
             if (!flushState.flushing) setPendingDbActionModal(null);
           }}

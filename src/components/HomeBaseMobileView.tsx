@@ -1318,10 +1318,10 @@ export function HomeBaseMobileView({
           onTouchEnd={() => {
             if (searchOpen) handleSwipeEnd();
           }}
-          className={`relative z-10 pointer-events-auto shrink-0 rounded-full backdrop-blur-2xl backdrop-saturate-[190%] transition-all pl-2.5 pr-2 py-1.5 ${
+          className={`relative z-10 pointer-events-auto shrink-0 rounded-full backdrop-blur-2xl backdrop-saturate-[190%] transition-all pl-2.5 pr-2 py-1.5 overflow-hidden ${
             searchOpen
               ? 'w-full bg-gradient-to-b from-white/92 via-white/82 to-white/78 dark:from-spesa-strong/82 dark:via-spesa-subtle/78 dark:to-spesa-card/88 border border-white dark:border-white/[0.26] ring-2 ring-emerald-500/35 dark:ring-emerald-400/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.26),0_4px_14px_-2px_rgba(16,185,129,0.16),inset_0_1.5px_0_rgba(255,255,255,0.98)] dark:shadow-[0_18px_40px_-6px_rgba(0,0,0,0.82),0_4px_14px_-2px_rgba(16,185,129,0.18),inset_0_1.5px_0_rgba(255,255,255,0.22)]'
-              : 'max-w-lg mx-auto bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] cursor-text touch-manipulation active:scale-[0.985]'
+              : 'w-full max-w-lg mx-auto bg-gradient-to-b from-white/88 via-white/76 to-white/70 dark:from-spesa-strong/76 dark:via-spesa-subtle/70 dark:to-spesa-card/82 border border-white/95 dark:border-white/[0.24] ring-1 ring-slate-900/[0.09] dark:ring-black/35 shadow-[0_14px_34px_-6px_rgba(15,23,42,0.24),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_1.5px_0_rgba(255,255,255,0.96),inset_0_-1px_0_rgba(15,23,42,0.05)] dark:shadow-[0_16px_38px_-6px_rgba(0,0,0,0.80),0_4px_14px_-2px_rgba(0,0,0,0.45),inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.35)] cursor-text touch-manipulation active:scale-[0.985]'
           }`}
         >
           <div className="flex items-center gap-2.5">
@@ -1338,6 +1338,7 @@ export function HomeBaseMobileView({
             <input
               ref={searchInputRef}
               type="search"
+              size={1}
               enterKeyHint="go"
               autoComplete="off"
               maxLength={60}
@@ -1387,7 +1388,7 @@ export function HomeBaseMobileView({
                 setMobileQuery(e.target.value);
               }}
               placeholder="Cerca sezione o funzione..."
-              className="flex-1 min-w-0 min-h-[38px] bg-transparent text-base text-slate-900 dark:text-stone-50 placeholder:text-slate-600/85 dark:placeholder:text-stone-200/80 font-medium focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+              className="w-0 flex-1 min-w-0 min-h-[38px] bg-transparent text-base text-slate-900 dark:text-stone-50 placeholder:text-slate-600/85 dark:placeholder:text-stone-200/80 font-medium focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
             />
             {mobileQuery && (
               <button
