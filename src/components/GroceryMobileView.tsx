@@ -1951,9 +1951,13 @@ export function GroceryMobileView({
 
                         if (entry.kind === 'catalog') {
                           const { product, matchKind } = entry;
-                          const best = getBestSupermarkets(product);
-                          const customUnit = formatCustomUnit(product.unit);
-                          const liquidItem = isItemLiquid(product);
+                          const hasMultiVariants = (product.variants?.length ?? 0) >= 2;
+                          const displayProduct = hasMultiVariants
+                            ? resolveGroceryProductVariantView(product, product.variants![0].id)
+                            : product;
+                          const best = getBestSupermarkets(displayProduct);
+                          const customUnit = formatCustomUnit(displayProduct.unit);
+                          const liquidItem = isItemLiquid(displayProduct);
                           const unitSuffix = !customUnit
                             ? liquidItem
                               ? '/L'
@@ -1964,17 +1968,16 @@ export function GroceryMobileView({
                                 ? '/L'
                                 : `/${customUnit}`;
                           const namedBuyPlace =
-                            product.nonFood &&
-                            product.buyPlace?.trim() &&
-                            product.buyPlace.trim().toLowerCase() !== 'dove capita'
-                              ? product.buyPlace.trim()
+                            displayProduct.nonFood &&
+                            displayProduct.buyPlace?.trim() &&
+                            displayProduct.buyPlace.trim().toLowerCase() !== 'dove capita'
+                              ? displayProduct.buyPlace.trim()
                               : null;
                           const searchKey = `search-cat-${product.id}`;
                           const perUnitPriceLabel =
                             best.minPrice !== null
                               ? `${formatPriceEur(best.minPrice)}${unitSuffix}`
                               : null;
-                          const hasMultiVariants = (product.variants?.length ?? 0) >= 2;
                           const selectedFlavorCount = product.variants?.length
                             ? (variantSelections?.[product.id] ?? []).filter((vid) =>
                                 product.variants!.some((v) => v.id === vid)
@@ -2016,7 +2019,7 @@ export function GroceryMobileView({
                             >
                               {renderHoldProgressBar(searchKey)}
                               {renderGridStoreCornerTag(
-                                product,
+                                displayProduct,
                                 product.inShoppingList,
                                 Boolean(product.photoDataUrl)
                               )}
@@ -2066,7 +2069,7 @@ export function GroceryMobileView({
                                   }
                                 }}
                                 className={`w-full h-full px-2 ${
-                                  getGridCornerStoreLabels(product).length >= 2 ? 'pt-9' : 'pt-7'
+                                  getGridCornerStoreLabels(displayProduct).length >= 2 ? 'pt-9' : 'pt-7'
                                 } pb-2.5 flex flex-col items-center justify-center gap-1.5 text-center select-none [-webkit-touch-callout:none] ${
                                   isSearchClickable ? 'active:scale-[0.96] cursor-pointer' : 'cursor-default'
                                 }`}
@@ -2087,19 +2090,7 @@ export function GroceryMobileView({
                                   )}
                                   {product.name}
                                 </div>
-                                {hasMultiVariants ? (
-                                  <span
-                                    className={`max-w-full truncate text-[10.5px] font-semibold leading-snug ${
-                                      selectedFlavorCount > 0
-                                        ? 'text-emerald-700 dark:text-emerald-300'
-                                        : 'text-sky-700 dark:text-sky-300'
-                                    }`}
-                                  >
-                                    {selectedFlavorCount > 0
-                                      ? `${product.variants!.length} gusti · ${selectedFlavorCount} in lista`
-                                      : `${product.variants!.length} gusti · aggiungi`}
-                                  </span>
-                                ) : perUnitPriceLabel ? (
+                                {perUnitPriceLabel ? (
                                   <span
                                     className={`max-w-full inline-flex items-center justify-center gap-0.5 truncate text-[11.5px] font-bold tabular-nums leading-snug ${
                                       product.inShoppingList
@@ -2107,10 +2098,12 @@ export function GroceryMobileView({
                                         : 'text-slate-700 dark:text-stone-200'
                                     }`}
                                   >
-                                    {product.inShoppingList && <Check className="w-3 h-3 shrink-0" />}
+                                    {product.inShoppingList && !hasMultiVariants && (
+                                      <Check className="w-3 h-3 shrink-0" />
+                                    )}
                                     <span className="truncate leading-snug">{perUnitPriceLabel}</span>
                                   </span>
-                                ) : (
+                                ) : !hasMultiVariants ? (
                                   <span
                                     className={`max-w-full truncate text-[11px] font-semibold leading-snug ${
                                       product.inShoppingList
@@ -2119,6 +2112,19 @@ export function GroceryMobileView({
                                     }`}
                                   >
                                     {product.inShoppingList ? 'In lista' : namedBuyPlace || 'Aggiungi'}
+                                  </span>
+                                ) : null}
+                                {hasMultiVariants && (
+                                  <span
+                                    className={`max-w-full truncate text-[10.5px] font-semibold leading-tight ${
+                                      selectedFlavorCount > 0
+                                        ? 'text-emerald-700 dark:text-emerald-300'
+                                        : 'text-sky-700 dark:text-sky-300'
+                                    }`}
+                                  >
+                                    {selectedFlavorCount > 0
+                                      ? `${product.variants!.length} gusti · ${selectedFlavorCount} in lista`
+                                      : `${product.variants!.length} gusti`}
                                   </span>
                                 )}
                               </div>
@@ -3522,28 +3528,30 @@ export function GroceryMobileView({
       isToBuyHighlighted &&
       recentBgAddedKey !== null &&
       (recentBgAddedKey === toBuyKey || recentBgAddedKey === toBuyNameKey);
-    const best = getBestSupermarkets(item);
-    const cornerLabels = getGridCornerStoreLabels(item);
+    const displayItem = hasMultiVariants
+      ? resolveGroceryProductVariantView(item, item.variants![0].id)
+      : item;
+    const best = getBestSupermarkets(displayItem);
+    const cornerLabels = getGridCornerStoreLabels(displayItem);
     const hasCornerTag = cornerLabels.length > 0;
     const hasMultiCornerTag = cornerLabels.length >= 2;
     const isMissingPriceFilter =
       priceFilter === 'no_prices' ||
       priceFilter === 'missing_any' ||
       priceFilter === 'missing_kg';
-    const gridBest = getBestSupermarkets(item);
     const gridActiveStore =
       bestStoreFilter !== 'all'
         ? bestStoreFilter
-        : (gridBest.bestIds[0] ?? null);
-    const gridLiquid = isItemLiquid(item);
-    const isFoodGrid = !(isNonFoodGroceryItem(item) || isExplicitNonFoodName(item.name));
+        : (best.bestIds[0] ?? null);
+    const gridLiquid = isItemLiquid(displayItem);
+    const isFoodGrid = !(isNonFoodGroceryItem(displayItem) || isExplicitNonFoodName(displayItem.name));
     const canWeightGrid =
       isFoodGrid ||
-      (!item.nonFood &&
-        isDefaultMeasureUnit(item.unit) &&
-        (item.priceIns !== null || item.priceMd !== null || item.priceConad !== null));
+      (!displayItem.nonFood &&
+        isDefaultMeasureUnit(displayItem.unit) &&
+        (displayItem.priceIns !== null || displayItem.priceMd !== null || displayItem.priceConad !== null));
     const isLooseWeighable =
-      canWeightGrid && isWeighableLooseItem(item, gridActiveStore);
+      canWeightGrid && isWeighableLooseItem(displayItem, gridActiveStore);
     const hasExplicitQty = variantContext
       ? variantQuantities?.[itemKey] !== undefined
       : quantities?.[item.id] !== undefined;
@@ -3559,7 +3567,7 @@ export function GroceryMobileView({
     const activeFlavorLabel = variantContext?.variantLabel ?? item.variants?.[0]?.label;
     const artNotes = [activeFlavorLabel, item.notes].filter(Boolean).join(' ') || undefined;
 
-    const customUnit = formatCustomUnit(item.unit);
+    const customUnit = formatCustomUnit(displayItem.unit);
     const unitSuffix = !customUnit
       ? gridLiquid
         ? '/L'
@@ -3644,7 +3652,7 @@ export function GroceryMobileView({
             ? 'min-h-[120px]'
             : 'min-h-[120px] [content-visibility:auto] [contain-intrinsic-size:1px_120px]'
         } rounded-2xl ${getCardStoreVisualClass(
-          item,
+          displayItem,
           isVisualHighlighted,
           isRecentBgAdded,
           isCatalogAlreadyInList
@@ -3653,7 +3661,7 @@ export function GroceryMobileView({
         } ${isRecentBgAdded ? 'animate-haptic-pop' : ''} ${getHapticCardClass(cardKey)}`}
       >
         {!readOnly && renderHoldProgressBar(cardKey)}
-        {renderGridStoreCornerTag(item, isHighlighted, !readOnly)}
+        {renderGridStoreCornerTag(displayItem, isHighlighted, !readOnly)}
         {!readOnly && (
           <button
             type="button"
@@ -3728,19 +3736,7 @@ export function GroceryMobileView({
           {item.name}
         </div>
 
-        {hasMultiVariants ? (
-          <div
-            className={`mt-0.5 text-[10.5px] font-semibold truncate max-w-full ${
-              selectedVariantCount > 0
-                ? 'text-emerald-700 dark:text-emerald-300'
-                : 'text-sky-700 dark:text-sky-300'
-            }`}
-          >
-            {selectedVariantCount > 0
-              ? `${item.variants!.length} gusti · ${selectedVariantCount} in lista`
-              : `${item.variants!.length} gusti`}
-          </div>
-        ) : best.minPrice !== null ? (
+        {best.minPrice !== null ? (
           <div className="mt-0.5 flex items-baseline justify-center gap-0.5 max-w-full">
             <span
               className={`text-[12px] font-sans tabular-nums font-bold tracking-tight whitespace-nowrap ${
@@ -3767,12 +3763,26 @@ export function GroceryMobileView({
           </div>
         ) : null}
 
+        {hasMultiVariants && (
+          <div
+            className={`mt-0.5 text-[10.5px] font-semibold leading-tight truncate max-w-full ${
+              selectedVariantCount > 0
+                ? 'text-emerald-700 dark:text-emerald-300'
+                : 'text-sky-700 dark:text-sky-300'
+            }`}
+          >
+            {selectedVariantCount > 0
+              ? `${item.variants!.length} gusti · ${selectedVariantCount} in lista`
+              : `${item.variants!.length} gusti`}
+          </div>
+        )}
+
         {(miniQtyLabel ||
           (isToBuyHighlighted &&
             !readOnly &&
             variantContext &&
             (variantContext.baseProduct.variants?.length ?? 0) >= 2)) && (
-          <div className="mt-1 flex items-center justify-center gap-1 max-w-full">
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-1 max-w-full">
             {miniQtyLabel && (
               <div
                 className={`inline-flex items-center justify-center rounded-full px-2.5 py-[2px] text-[11px] font-mono tabular-nums font-bold leading-tight ${

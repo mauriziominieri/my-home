@@ -9192,7 +9192,9 @@ export function GroceryView({
                   label: string;
                   ref: React.RefObject<HTMLInputElement | null>;
                   pillBg: string;
+                  textColor: string;
                   colHighlight: string;
+                  focusRing: string;
                 }> = [
                   {
                     sid: 'ins',
@@ -9200,7 +9202,9 @@ export function GroceryView({
                     ref: priceInsInputRef,
                     pillBg:
                       'bg-amber-50/90 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200/90 dark:border-amber-500/35',
+                    textColor: 'text-amber-700 dark:text-amber-300',
                     colHighlight: 'focus:border-amber-500',
+                    focusRing: 'focus:ring-amber-500/50',
                   },
                   {
                     sid: 'conad',
@@ -9208,7 +9212,9 @@ export function GroceryView({
                     ref: priceConadInputRef,
                     pillBg:
                       'bg-orange-50/90 dark:bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-200/90 dark:border-orange-500/35',
+                    textColor: 'text-orange-700 dark:text-orange-300',
                     colHighlight: 'focus:border-orange-500',
+                    focusRing: 'focus:ring-orange-500/50',
                   },
                   {
                     sid: 'md',
@@ -9216,7 +9222,9 @@ export function GroceryView({
                     ref: priceMdInputRef,
                     pillBg:
                       'bg-sky-50/90 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200/90 dark:border-sky-500/35',
+                    textColor: 'text-sky-700 dark:text-sky-300',
                     colHighlight: 'focus:border-sky-500',
+                    focusRing: 'focus:ring-sky-500/50',
                   },
                 ];
 
@@ -9675,80 +9683,82 @@ export function GroceryView({
                             </div>
 
                             {formVariants.length > 0 && (
-                              <div
-                                role="tablist"
-                                aria-label="Gusti disponibili"
-                                className={`grid ${
-                                  formVariants.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
-                                } gap-1.5 p-2.5`}
-                              >
-                                {formVariants.map((v) => {
-                                  const isSelected =
-                                    v.id === (activeFormVariant?.id ?? formVariants[0]?.id);
-                                  const isInVarList = formVariantListIds.includes(v.id);
-                                  const minVarPrice = [
-                                    v.priceIns,
-                                    v.priceMd,
-                                    v.priceConad,
-                                  ].filter((p): p is number => typeof p === 'number' && p > 0);
-                                  const bestVarPrice =
-                                    minVarPrice.length > 0 ? Math.min(...minVarPrice) : null;
-                                  return (
-                                    <div
-                                      key={v.id}
-                                      className={`flex items-center min-w-0 w-full rounded-xl border transition-all ${
-                                        isSelected
-                                          ? 'bg-white dark:bg-spesa-subtle text-slate-950 dark:text-white border-slate-700/80 dark:border-stone-200/75 ring-1 ring-slate-900/10 dark:ring-white/15 shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
-                                          : 'bg-white/60 dark:bg-white/[0.03] text-slate-600 dark:text-stone-400 border-slate-200/90 dark:border-spesa-border hover:bg-white dark:hover:bg-white/[0.06] hover:border-slate-300 dark:hover:border-spesa-border-strong hover:text-slate-900 dark:hover:text-stone-100'
-                                      }`}
-                                    >
-                                      <button
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={isSelected}
-                                        onClick={() => handleSelectFormVariant(v.id)}
-                                        className={`min-h-[38px] sm:min-h-[34px] flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-1 text-xs whitespace-nowrap transition-colors ${
+                              <div className="p-2">
+                                <div
+                                  role="tablist"
+                                  aria-label="Gusti disponibili"
+                                  className={`grid ${
+                                    formVariants.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                                  } gap-1 rounded-xl bg-slate-200/65 dark:bg-black/25 p-1`}
+                                >
+                                  {formVariants.map((v) => {
+                                    const isSelected =
+                                      v.id === (activeFormVariant?.id ?? formVariants[0]?.id);
+                                    const isInVarList = formVariantListIds.includes(v.id);
+                                    const minVarPrice = [
+                                      v.priceIns,
+                                      v.priceMd,
+                                      v.priceConad,
+                                    ].filter((p): p is number => typeof p === 'number' && p > 0);
+                                    const bestVarPrice =
+                                      minVarPrice.length > 0 ? Math.min(...minVarPrice) : null;
+                                    return (
+                                      <div
+                                        key={v.id}
+                                        className={`flex items-center min-w-0 w-full rounded-[10px] transition-all ${
                                           isSelected
-                                            ? 'pl-2.5 pr-0.5 font-semibold'
-                                            : 'px-2.5 font-medium'
+                                            ? 'bg-white dark:bg-spesa-card text-slate-950 dark:text-white shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_6px_rgba(0,0,0,0.45)]'
+                                            : 'bg-transparent text-slate-600 dark:text-stone-400 hover:bg-white/55 dark:hover:bg-white/[0.04] hover:text-slate-900 dark:hover:text-stone-100'
                                         }`}
                                       >
-                                        {isInVarList && (
-                                          <>
-                                            <span
-                                              aria-hidden="true"
-                                              className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0"
-                                            />
-                                            <span className="sr-only">in lista</span>
-                                          </>
-                                        )}
-                                        <span className="truncate">{v.label}</span>
-                                        {bestVarPrice !== null && (
-                                          <span
-                                            className={`font-mono tabular-nums text-[10.5px] font-medium shrink-0 ${
-                                              isSelected
-                                                ? 'text-slate-500 dark:text-stone-300'
-                                                : 'text-slate-400 dark:text-stone-500'
-                                            }`}
-                                          >
-                                            {formatPriceEur(bestVarPrice)}
-                                          </span>
-                                        )}
-                                      </button>
-                                      {isSelected && (
                                         <button
                                           type="button"
-                                          onClick={() => handleRemoveFormVariant(v.id)}
-                                          aria-label={`Rimuovi gusto ${v.label}`}
-                                          title="Rimuovi gusto"
-                                          className="w-5 h-5 mr-1.5 rounded-md inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
+                                          role="tab"
+                                          aria-selected={isSelected}
+                                          onClick={() => handleSelectFormVariant(v.id)}
+                                          className={`min-h-[38px] sm:min-h-[34px] flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-1 text-xs whitespace-nowrap transition-colors ${
+                                            isSelected
+                                              ? 'pl-2.5 pr-0.5 font-semibold'
+                                              : 'px-2.5 font-medium'
+                                          }`}
                                         >
-                                          <X className="w-3 h-3" />
+                                          {isInVarList && (
+                                            <>
+                                              <span
+                                                aria-hidden="true"
+                                                className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0"
+                                              />
+                                              <span className="sr-only">in lista</span>
+                                            </>
+                                          )}
+                                          <span className="truncate">{v.label}</span>
+                                          {bestVarPrice !== null && (
+                                            <span
+                                              className={`font-mono tabular-nums text-[10.5px] font-medium shrink-0 ${
+                                                isSelected
+                                                  ? 'text-slate-500 dark:text-stone-300'
+                                                  : 'text-slate-400 dark:text-stone-500'
+                                              }`}
+                                            >
+                                              {formatPriceEur(bestVarPrice)}
+                                            </span>
+                                          )}
                                         </button>
-                                      )}
-                                    </div>
-                                  );
-                                })}
+                                        {isSelected && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleRemoveFormVariant(v.id)}
+                                            aria-label={`Rimuovi gusto ${v.label}`}
+                                            title="Rimuovi gusto"
+                                            className="w-5 h-5 mr-1.5 rounded-md inline-flex items-center justify-center text-slate-400 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 shrink-0 transition-colors"
+                                          >
+                                            <X className="w-3 h-3" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
                               </div>
                             )}
 
@@ -9769,7 +9779,7 @@ export function GroceryView({
                                       key={preset}
                                       type="button"
                                       onClick={() => handleAddFormVariant(preset)}
-                                      className="min-h-[30px] sm:min-h-[26px] px-2.5 py-0.5 rounded-lg bg-white dark:bg-spesa-card border border-slate-200/85 dark:border-spesa-border-strong hover:border-slate-300 dark:hover:border-spesa-border-focus text-[11px] font-medium text-slate-700 dark:text-stone-200 shadow-[0_1px_1px_rgba(15,23,42,0.03)] inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all"
+                                      className="min-h-[30px] sm:min-h-[26px] px-2.5 py-0.5 rounded-lg bg-slate-200/65 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] text-[11px] font-medium text-slate-700 dark:text-stone-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-[0.97] transition-all"
                                     >
                                       <Plus className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
                                       <span>{preset}</span>
@@ -9921,16 +9931,12 @@ export function GroceryView({
                       const customStoreToneMap = buildCustomStoreToneMap(
                         sortedCustomStoreRows.map((r) => r.place)
                       );
-                      const hasBestModalRow = bestModalRowKeys.size > 0;
-                      const bestRowWrapClass = 'border-transparent';
-                      const dimmedRowWrapClass = 'border-transparent';
-                      const bestPillGlowClass =
-                        'ring-1 ring-emerald-500/45 dark:ring-emerald-400/50 shadow-[0_2px_8px_rgba(16,185,129,0.14)]';
-                      const dimmedPillClass = 'opacity-50 saturate-50 transition-all';
-                      const bestInputStateClass =
-                        'bg-emerald-50/60 dark:bg-emerald-950/35 border-emerald-500/75 dark:border-emerald-400/70 ring-1 ring-emerald-500/15 dark:ring-emerald-400/15 text-emerald-700 dark:text-emerald-300 font-bold shadow-2xs transition-colors';
-                      const defaultInputStateClass =
-                        'bg-white dark:bg-spesa-card border-slate-300/90 dark:border-spesa-border-strong text-slate-800 dark:text-stone-100 font-medium shadow-2xs transition-colors focus:bg-white dark:focus:bg-spesa-canvas';
+                      const bestCellInputClass =
+                        'text-emerald-700 dark:text-emerald-300 font-bold focus:ring-emerald-500/60';
+                      const defaultCellInputClass =
+                        'text-slate-800 dark:text-stone-100 font-medium';
+                      const baseTableInputClass =
+                        'w-full min-h-[44px] sm:min-h-[38px] px-1.5 py-1 text-center text-base sm:text-xs font-mono tabular-nums bg-transparent placeholder:font-sans placeholder:text-[11px] sm:placeholder:text-xs placeholder:tracking-tight placeholder:text-slate-300 dark:placeholder:text-stone-600 focus:outline-none focus:bg-white dark:focus:bg-white/[0.06] focus:ring-1 focus:ring-inset transition-colors';
                       const bestSummarySuffix =
                         isSimpleSingleCol
                           ? headerUnit === 'pezzo'
@@ -9983,522 +9989,534 @@ export function GroceryView({
                             </div>
                           </div>
 
-                          <div className="p-2.5 space-y-1">
+                          <div>
                             {isSimpleSingleCol ? (
                               <>
                                 {/* 2-column Header: Negozio | Prezzo */}
                                 {(visibleStoresMeta.length > 0 || sortedCustomStoreRows.length > 0) && (
-                                  <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center border border-transparent px-0 py-0.5">
-                                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:text-white leading-tight">
+                                  <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_156px] divide-x divide-slate-200/70 dark:divide-white/[0.06] border-b border-slate-200/80 dark:border-spesa-border bg-white/45 dark:bg-white/[0.02]">
+                                    <span className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-stone-400 leading-tight">
                                       Negozio
                                     </span>
-                                    <span className="text-center text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:text-white leading-tight">
+                                    <span className="px-2 py-1.5 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-stone-400 leading-tight">
                                       Prezzo (€/{headerUnit === 'pezzo' ? 'pz' : headerUnit})
                                     </span>
                                   </div>
                                 )}
 
-                                {visibleStoresMeta.map(({ sid, label, ref, pillBg, colHighlight }) => {
-                                  const isBestRow = bestModalRowKeys.has(`super:${sid}`);
-                                  const isDimmedRow = hasBestModalRow && !isBestRow;
-                                  const val = nonFood ? piecePrices[sid] : measurePrices[sid];
-                                  return (
-                                    <div
-                                      key={sid}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
-                                        isBestRow
-                                          ? bestRowWrapClass
-                                          : isDimmedRow
-                                            ? dimmedRowWrapClass
-                                            : 'border-transparent'
-                                      }`}
-                                    >
+                                <div className="divide-y divide-slate-200/75 dark:divide-spesa-border bg-white/40 dark:bg-transparent">
+                                  {visibleStoresMeta.map(({ sid, label, ref, textColor, focusRing }) => {
+                                    const isBestRow = bestModalRowKeys.has(`super:${sid}`);
+                                    const val = nonFood ? piecePrices[sid] : measurePrices[sid];
+                                    return (
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] ${
-                                          nonFood ? 'pl-2.5 pr-1' : 'px-2.5'
-                                        } py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${pillBg} ${
-                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
+                                        key={sid}
+                                        className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_156px] divide-x divide-slate-200/65 dark:divide-white/[0.06] items-stretch transition-colors ${
+                                          isBestRow
+                                            ? 'bg-emerald-500/[0.07] dark:bg-emerald-400/[0.09]'
+                                            : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <span className="text-[11px] font-bold truncate">{label}</span>
-                                        <span className="flex items-center gap-0.5 shrink-0">
-                                          {isBestRow && (
-                                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
-                                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center justify-between gap-1.5 min-w-0">
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <SupermarketLogo
+                                              store={sid}
+                                              className="w-5 h-5 rounded-[5px] shrink-0"
+                                            />
+                                            <span
+                                              className={`text-xs font-bold tracking-tight whitespace-nowrap truncate ${textColor}`}
+                                            >
+                                              {label}
                                             </span>
-                                          )}
+                                          </div>
                                           {nonFood && (
                                             <button
                                               type="button"
                                               onClick={() => removeNonFoodSupermarket(sid)}
                                               aria-label={`Rimuovi ${label}`}
-                                              className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 opacity-75 hover:opacity-100"
+                                              className="p-1 -mr-1 rounded-md text-slate-400 dark:text-stone-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 shrink-0 transition-colors"
                                             >
                                               <X className="w-3 h-3" />
                                             </button>
                                           )}
-                                        </span>
-                                      </div>
-                                      <input
-                                        ref={ref}
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="€"
-                                        aria-label={`Prezzo da ${label}`}
-                                        value={val}
-                                        onBlur={() => {
-                                          const normalized = normalizeLeadingZeroPriceText(val);
-                                          if (
-                                            normalized &&
-                                            normalized !== val.trim() &&
-                                            /^0\.\d+$/.test(normalized)
-                                          ) {
-                                            if (nonFood) {
-                                              handleMatrixPieceChange(sid, normalized);
-                                            } else {
-                                              handleMatrixMeasureChange(sid, normalized);
+                                        </div>
+                                        <input
+                                          ref={ref}
+                                          type="text"
+                                          inputMode="decimal"
+                                          placeholder="€"
+                                          aria-label={`Prezzo da ${label}`}
+                                          value={val}
+                                          onBlur={() => {
+                                            const normalized = normalizeLeadingZeroPriceText(val);
+                                            if (
+                                              normalized &&
+                                              normalized !== val.trim() &&
+                                              /^0\.\d+$/.test(normalized)
+                                            ) {
+                                              if (nonFood) {
+                                                handleMatrixPieceChange(sid, normalized);
+                                              } else {
+                                                handleMatrixMeasureChange(sid, normalized);
+                                              }
                                             }
+                                          }}
+                                          onChange={(e) =>
+                                            nonFood
+                                              ? handleMatrixPieceChange(sid, e.target.value)
+                                              : handleMatrixMeasureChange(sid, e.target.value)
                                           }
-                                        }}
-                                        onChange={(e) =>
-                                          nonFood
-                                            ? handleMatrixPieceChange(sid, e.target.value)
-                                            : handleMatrixMeasureChange(sid, e.target.value)
-                                        }
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-xs placeholder:text-slate-400/75 dark:placeholder:text-stone-400/60 focus:outline-none ${
-                                          isBestRow ? bestInputStateClass : defaultInputStateClass
-                                        } ${colHighlight}`}
-                                      />
-                                    </div>
-                                  );
-                                })}
+                                          className={`${baseTableInputClass} ${
+                                            isBestRow ? bestCellInputClass : `${defaultCellInputClass} ${focusRing}`
+                                          }`}
+                                        />
+                                      </div>
+                                    );
+                                  })}
 
-                                {sortedCustomStoreRows.map((row) => {
-                                  const isBestRow = bestModalRowKeys.has(
-                                    `custom:${row.place.toLowerCase()}`
-                                  );
-                                  const isDimmedRow = hasBestModalRow && !isBestRow;
-                                  const rowTone =
-                                    customStoreToneMap[row.place.trim().toLowerCase()] ??
-                                    getCustomStoreTone(row.place);
-                                  const val = nonFood ? row.piecePrice : row.measurePrice;
-                                  return (
-                                    <div
-                                      key={row.place}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
-                                        isBestRow
-                                          ? bestRowWrapClass
-                                          : isDimmedRow
-                                            ? dimmedRowWrapClass
-                                            : 'border-transparent'
-                                      }`}
-                                    >
+                                  {sortedCustomStoreRows.map((row) => {
+                                    const isBestRow = bestModalRowKeys.has(
+                                      `custom:${row.place.toLowerCase()}`
+                                    );
+                                    const rowTone =
+                                      customStoreToneMap[row.place.trim().toLowerCase()] ??
+                                      getCustomStoreTone(row.place);
+                                    const customTextColor = rowTone.pillClass
+                                      .split(' ')
+                                      .filter((c) => c.includes('text-'))
+                                      .join(' ');
+                                    const val = nonFood ? row.piecePrice : row.measurePrice;
+                                    return (
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] pl-2.5 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${rowTone.pillClass} ${
-                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
+                                        key={row.place}
+                                        className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_156px] divide-x divide-slate-200/65 dark:divide-white/[0.06] items-stretch transition-colors ${
+                                          isBestRow
+                                            ? 'bg-emerald-500/[0.07] dark:bg-emerald-400/[0.09]'
+                                            : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <span className="text-[11px] font-bold truncate" title={row.place}>
-                                          {row.place}
-                                        </span>
-                                        <span className="flex items-center gap-0.5 shrink-0">
-                                          {isBestRow && (
-                                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
-                                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center justify-between gap-1.5 min-w-0">
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <CustomStoreLogo
+                                              place={row.place}
+                                              className="w-5 h-5 rounded-[5px] shrink-0"
+                                              ikeaClassName="w-7 h-5 rounded-[4px] shrink-0"
+                                              fallback={
+                                                <span className="w-5 h-5 rounded-[5px] bg-slate-200/75 dark:bg-white/[0.08] text-slate-500 dark:text-stone-400 flex items-center justify-center shrink-0">
+                                                  <Store className="w-3 h-3" />
+                                                </span>
+                                              }
+                                            />
+                                            <span
+                                              className={`text-xs font-bold tracking-tight whitespace-nowrap truncate ${
+                                                customTextColor || 'text-slate-800 dark:text-stone-100'
+                                              }`}
+                                              title={row.place}
+                                            >
+                                              {row.place}
                                             </span>
-                                          )}
+                                          </div>
                                           <button
                                             type="button"
                                             onClick={() => removeCustomStoreRow(row.place)}
                                             aria-label={`Rimuovi ${row.place}`}
-                                            className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 opacity-75 hover:opacity-100"
+                                            className="p-1 -mr-1 rounded-md text-slate-400 dark:text-stone-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 shrink-0 transition-colors"
                                           >
                                             <X className="w-3 h-3" />
                                           </button>
-                                        </span>
-                                      </div>
-                                      <input
-                                        ref={(el) => {
-                                          customStoreInputRefs.current[row.place.toLowerCase()] = el;
-                                        }}
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="€"
-                                        aria-label={`Prezzo da ${row.place}`}
-                                        value={val}
-                                        onBlur={() => {
-                                          const normalized = normalizeLeadingZeroPriceText(val);
-                                          if (
-                                            normalized &&
-                                            normalized !== val.trim() &&
-                                            /^0\.\d+$/.test(normalized)
-                                          ) {
-                                            if (nonFood) {
-                                              handleCustomPieceChange(row.place, normalized);
-                                            } else {
-                                              handleCustomMeasureChange(row.place, normalized);
+                                        </div>
+                                        <input
+                                          ref={(el) => {
+                                            customStoreInputRefs.current[row.place.toLowerCase()] = el;
+                                          }}
+                                          type="text"
+                                          inputMode="decimal"
+                                          placeholder="€"
+                                          aria-label={`Prezzo da ${row.place}`}
+                                          value={val}
+                                          onBlur={() => {
+                                            const normalized = normalizeLeadingZeroPriceText(val);
+                                            if (
+                                              normalized &&
+                                              normalized !== val.trim() &&
+                                              /^0\.\d+$/.test(normalized)
+                                            ) {
+                                              if (nonFood) {
+                                                handleCustomPieceChange(row.place, normalized);
+                                              } else {
+                                                handleCustomMeasureChange(row.place, normalized);
+                                              }
                                             }
+                                          }}
+                                          onChange={(e) =>
+                                            nonFood
+                                              ? handleCustomPieceChange(row.place, e.target.value)
+                                              : handleCustomMeasureChange(row.place, e.target.value)
                                           }
-                                        }}
-                                        onChange={(e) =>
-                                          nonFood
-                                            ? handleCustomPieceChange(row.place, e.target.value)
-                                            : handleCustomMeasureChange(row.place, e.target.value)
-                                        }
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-xs placeholder:text-slate-400/75 dark:placeholder:text-stone-400/60 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${
-                                          isBestRow ? bestInputStateClass : defaultInputStateClass
-                                        }`}
-                                      />
-                                    </div>
-                                  );
-                                })}
+                                          className={`${baseTableInputClass} ${
+                                            isBestRow
+                                              ? bestCellInputClass
+                                              : `${defaultCellInputClass} focus:ring-slate-400/50 dark:focus:ring-stone-400/50`
+                                          }`}
+                                        />
+                                      </div>
+                                    );
+                                  })}
+                                </div>
                               </>
                             ) : isModalLooseWeighable ? (
                               <>
                                 {/* 2-column Header (Sfuso): Negozio | Al kg */}
-                                <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center border border-transparent px-0 py-0.5">
-                                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:text-white leading-tight">
+                                <div className="grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_156px] divide-x divide-slate-200/70 dark:divide-white/[0.06] border-b border-slate-200/80 dark:border-spesa-border bg-white/45 dark:bg-white/[0.02]">
+                                  <span className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-stone-400 leading-tight">
                                     Negozio
                                   </span>
-                                  <span className="text-center text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:text-white leading-tight">
+                                  <span className="px-2 py-1.5 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-stone-400 leading-tight">
                                     Al {measureUnitCode}
                                   </span>
                                 </div>
 
-                                {storesMeta.map(({ sid, label, ref, pillBg, colHighlight }) => {
-                                  const isBestRow = bestModalRowKeys.has(`super:${sid}`);
-                                  const isDimmedRow = hasBestModalRow && !isBestRow;
-                                  return (
-                                    <div
-                                      key={sid}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
-                                        isBestRow
-                                          ? bestRowWrapClass
-                                          : isDimmedRow
-                                            ? dimmedRowWrapClass
-                                            : 'border-transparent'
-                                      }`}
-                                    >
+                                <div className="divide-y divide-slate-200/75 dark:divide-spesa-border bg-white/40 dark:bg-transparent">
+                                  {storesMeta.map(({ sid, label, ref, textColor, focusRing }) => {
+                                    const isBestRow = bestModalRowKeys.has(`super:${sid}`);
+                                    return (
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${pillBg} ${
-                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
+                                        key={sid}
+                                        className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_156px] divide-x divide-slate-200/65 dark:divide-white/[0.06] items-stretch transition-colors ${
+                                          isBestRow
+                                            ? 'bg-emerald-500/[0.07] dark:bg-emerald-400/[0.09]'
+                                            : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <span className="text-[11px] font-bold truncate">{label}</span>
-                                        {isBestRow && (
-                                          <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
-                                            <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center gap-2 min-w-0">
+                                          <SupermarketLogo
+                                            store={sid}
+                                            className="w-5 h-5 rounded-[5px] shrink-0"
+                                          />
+                                          <span
+                                            className={`text-xs font-bold tracking-tight whitespace-nowrap truncate ${textColor}`}
+                                          >
+                                            {label}
                                           </span>
-                                        )}
+                                        </div>
+                                        <input
+                                          ref={ref}
+                                          type="text"
+                                          inputMode="decimal"
+                                          placeholder="€"
+                                          aria-label={`Prezzo al ${measureUnitCode} da ${label}`}
+                                          value={measurePrices[sid]}
+                                          onBlur={() => {
+                                            const normalized = normalizeLeadingZeroPriceText(measurePrices[sid]);
+                                            if (
+                                              normalized &&
+                                              normalized !== measurePrices[sid].trim() &&
+                                              /^0\.\d+$/.test(normalized)
+                                            ) {
+                                              handleMatrixMeasureChange(sid, normalized);
+                                            }
+                                          }}
+                                          onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
+                                          className={`${baseTableInputClass} ${
+                                            isBestRow ? bestCellInputClass : `${defaultCellInputClass} ${focusRing}`
+                                          }`}
+                                        />
                                       </div>
-                                      <input
-                                        ref={ref}
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="€"
-                                        aria-label={`Prezzo al ${measureUnitCode} da ${label}`}
-                                        value={measurePrices[sid]}
-                                        onBlur={() => {
-                                          const normalized = normalizeLeadingZeroPriceText(measurePrices[sid]);
-                                          if (
-                                            normalized &&
-                                            normalized !== measurePrices[sid].trim() &&
-                                            /^0\.\d+$/.test(normalized)
-                                          ) {
-                                            handleMatrixMeasureChange(sid, normalized);
-                                          }
-                                        }}
-                                        onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-xs placeholder:text-slate-400/75 dark:placeholder:text-stone-400/60 focus:outline-none ${
-                                          isBestRow ? bestInputStateClass : defaultInputStateClass
-                                        } ${colHighlight}`}
-                                      />
-                                    </div>
-                                  );
-                                })}
+                                    );
+                                  })}
 
-                                {sortedCustomStoreRows.map((row) => {
-                                  const isBestRow = bestModalRowKeys.has(
-                                    `custom:${row.place.toLowerCase()}`
-                                  );
-                                  const isDimmedRow = hasBestModalRow && !isBestRow;
-                                  const rowTone =
-                                    customStoreToneMap[row.place.trim().toLowerCase()] ??
-                                    getCustomStoreTone(row.place);
-                                  return (
-                                    <div
-                                      key={row.place}
-                                      className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_148px] gap-2 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
-                                        isBestRow
-                                          ? bestRowWrapClass
-                                          : isDimmedRow
-                                            ? dimmedRowWrapClass
-                                            : 'border-transparent'
-                                      }`}
-                                    >
+                                  {sortedCustomStoreRows.map((row) => {
+                                    const isBestRow = bestModalRowKeys.has(
+                                      `custom:${row.place.toLowerCase()}`
+                                    );
+                                    const rowTone =
+                                      customStoreToneMap[row.place.trim().toLowerCase()] ??
+                                      getCustomStoreTone(row.place);
+                                    const customTextColor = rowTone.pillClass
+                                      .split(' ')
+                                      .filter((c) => c.includes('text-'))
+                                      .join(' ');
+                                    return (
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] pl-2.5 pr-1 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${rowTone.pillClass} ${
-                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
+                                        key={row.place}
+                                        className={`grid grid-cols-[minmax(0,1fr)_124px] sm:grid-cols-[minmax(0,1fr)_156px] divide-x divide-slate-200/65 dark:divide-white/[0.06] items-stretch transition-colors ${
+                                          isBestRow
+                                            ? 'bg-emerald-500/[0.07] dark:bg-emerald-400/[0.09]'
+                                            : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <span className="text-[11px] font-bold truncate" title={row.place}>
-                                          {row.place}
-                                        </span>
-                                        <span className="flex items-center gap-0.5 shrink-0">
-                                          {isBestRow && (
-                                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
-                                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                        <div className="px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center justify-between gap-1.5 min-w-0">
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <CustomStoreLogo
+                                              place={row.place}
+                                              className="w-5 h-5 rounded-[5px] shrink-0"
+                                              ikeaClassName="w-7 h-5 rounded-[4px] shrink-0"
+                                              fallback={
+                                                <span className="w-5 h-5 rounded-[5px] bg-slate-200/75 dark:bg-white/[0.08] text-slate-500 dark:text-stone-400 flex items-center justify-center shrink-0">
+                                                  <Store className="w-3 h-3" />
+                                                </span>
+                                              }
+                                            />
+                                            <span
+                                              className={`text-xs font-bold tracking-tight whitespace-nowrap truncate ${
+                                                customTextColor || 'text-slate-800 dark:text-stone-100'
+                                              }`}
+                                              title={row.place}
+                                            >
+                                              {row.place}
                                             </span>
-                                          )}
+                                          </div>
                                           <button
                                             type="button"
                                             onClick={() => removeCustomStoreRow(row.place)}
                                             aria-label={`Rimuovi ${row.place}`}
-                                            className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 opacity-75 hover:opacity-100"
+                                            className="p-1 -mr-1 rounded-md text-slate-400 dark:text-stone-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 shrink-0 transition-colors"
                                           >
                                             <X className="w-3 h-3" />
                                           </button>
-                                        </span>
+                                        </div>
+                                        <input
+                                          ref={(el) => {
+                                            customStoreInputRefs.current[row.place.toLowerCase()] = el;
+                                          }}
+                                          type="text"
+                                          inputMode="decimal"
+                                          placeholder="€"
+                                          aria-label={`Prezzo al ${measureUnitCode} da ${row.place}`}
+                                          value={row.measurePrice}
+                                          onBlur={() => {
+                                            const normalized = normalizeLeadingZeroPriceText(row.measurePrice);
+                                            if (
+                                              normalized &&
+                                              normalized !== row.measurePrice.trim() &&
+                                              /^0\.\d+$/.test(normalized)
+                                            ) {
+                                              handleCustomMeasureChange(row.place, normalized);
+                                            }
+                                          }}
+                                          onChange={(e) => handleCustomMeasureChange(row.place, e.target.value)}
+                                          className={`${baseTableInputClass} ${
+                                            isBestRow
+                                              ? bestCellInputClass
+                                              : `${defaultCellInputClass} focus:ring-slate-400/50 dark:focus:ring-stone-400/50`
+                                          }`}
+                                        />
                                       </div>
-                                      <input
-                                        ref={(el) => {
-                                          customStoreInputRefs.current[row.place.toLowerCase()] = el;
-                                        }}
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="€"
-                                        aria-label={`Prezzo al ${measureUnitCode} da ${row.place}`}
-                                        value={row.measurePrice}
-                                        onBlur={() => {
-                                          const normalized = normalizeLeadingZeroPriceText(row.measurePrice);
-                                          if (
-                                            normalized &&
-                                            normalized !== row.measurePrice.trim() &&
-                                            /^0\.\d+$/.test(normalized)
-                                          ) {
-                                            handleCustomMeasureChange(row.place, normalized);
-                                          }
-                                        }}
-                                        onChange={(e) => handleCustomMeasureChange(row.place, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-2 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-xs placeholder:text-slate-400/75 dark:placeholder:text-stone-400/60 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${
-                                          isBestRow ? bestInputStateClass : defaultInputStateClass
-                                        }`}
-                                      />
-                                    </div>
-                                  );
-                                })}
+                                    );
+                                  })}
+                                </div>
                               </>
                             ) : (
                               <>
                                 {/* 4-column Header: Negozio | Al kg/L | Pezzo | Peso/Vol. */}
-                                <div className="grid grid-cols-[90px_minmax(0,0.88fr)_minmax(0,0.88fr)_minmax(0,1.24fr)] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center border border-transparent px-0 py-0.5">
-                                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:text-white leading-tight">
+                                <div className="grid grid-cols-[minmax(96px,1.15fr)_repeat(3,minmax(0,1fr))] sm:grid-cols-[136px_repeat(3,minmax(0,1fr))] divide-x divide-slate-200/70 dark:divide-white/[0.06] border-b border-slate-200/80 dark:border-spesa-border bg-white/45 dark:bg-white/[0.02]">
+                                  <span className="px-2.5 sm:px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-stone-400 leading-tight">
                                     Negozio
                                   </span>
-                                  <span className="text-center text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:text-white leading-tight">
+                                  <span className="px-1 py-1.5 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-stone-400 leading-tight">
                                     Al {measureUnitCode}
                                   </span>
-                                  <span className="text-center text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:text-white leading-tight">
+                                  <span className="px-1 py-1.5 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-stone-400 leading-tight">
                                     Pezzo
                                   </span>
-                                  <span className="text-center text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:text-white leading-tight">
+                                  <span className="px-1 py-1.5 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-stone-400 leading-tight">
                                     {modalIsLiquid ? 'Vol.' : 'Peso'}
                                   </span>
                                 </div>
 
-                                {/* Base supermarket rows (IN'S, CONAD, MD) */}
-                                {storesMeta.map(({ sid, label, ref, pillBg, colHighlight }) => {
-                                  const isBestRow = bestModalRowKeys.has(`super:${sid}`);
-                                  const isDimmedRow = hasBestModalRow && !isBestRow;
-                                  const rowInputBorderClass = isBestRow
-                                    ? bestInputStateClass
-                                    : defaultInputStateClass;
-                                  return (
-                                    <div
-                                      key={sid}
-                                      className={`grid grid-cols-[90px_minmax(0,0.88fr)_minmax(0,0.88fr)_minmax(0,1.24fr)] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
-                                        isBestRow
-                                          ? bestRowWrapClass
-                                          : isDimmedRow
-                                            ? dimmedRowWrapClass
-                                            : 'border-transparent'
-                                      }`}
-                                    >
+                                <div className="divide-y divide-slate-200/75 dark:divide-spesa-border bg-white/40 dark:bg-transparent">
+                                  {/* Base supermarket rows (IN'S, CONAD, MD) */}
+                                  {storesMeta.map(({ sid, label, ref, textColor, focusRing }) => {
+                                    const isBestRow = bestModalRowKeys.has(`super:${sid}`);
+                                    const rowCellClass = isBestRow
+                                      ? bestCellInputClass
+                                      : `${defaultCellInputClass} ${focusRing}`;
+                                    return (
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] px-2 py-1 rounded-lg border flex items-center justify-between gap-1 min-w-0 ${pillBg} ${
-                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
+                                        key={sid}
+                                        className={`grid grid-cols-[minmax(96px,1.15fr)_repeat(3,minmax(0,1fr))] sm:grid-cols-[136px_repeat(3,minmax(0,1fr))] divide-x divide-slate-200/65 dark:divide-white/[0.06] items-stretch transition-colors ${
+                                          isBestRow
+                                            ? 'bg-emerald-500/[0.07] dark:bg-emerald-400/[0.09]'
+                                            : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <span className="text-[11px] font-bold truncate">
-                                          {label}
-                                        </span>
-                                        {isBestRow && (
-                                          <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
-                                            <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                        <div className="px-2.5 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center gap-1.5 sm:gap-2 min-w-0">
+                                          <SupermarketLogo
+                                            store={sid}
+                                            className="w-5 h-5 rounded-[5px] shrink-0"
+                                          />
+                                          <span
+                                            className={`text-xs font-bold tracking-tight whitespace-nowrap truncate ${textColor}`}
+                                          >
+                                            {label}
                                           </span>
-                                        )}
+                                        </div>
+
+                                        <input
+                                          ref={ref}
+                                          type="text"
+                                          inputMode="decimal"
+                                          placeholder="€"
+                                          aria-label={`Prezzo al ${measureUnitCode} da ${label}`}
+                                          value={measurePrices[sid]}
+                                          onBlur={() => {
+                                            const normalized = normalizeLeadingZeroPriceText(measurePrices[sid]);
+                                            if (
+                                              normalized &&
+                                              normalized !== measurePrices[sid].trim() &&
+                                              /^0\.\d+$/.test(normalized)
+                                            ) {
+                                              handleMatrixMeasureChange(sid, normalized);
+                                            }
+                                          }}
+                                          onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
+                                          className={`${baseTableInputClass} ${rowCellClass}`}
+                                        />
+
+                                        <input
+                                          type="text"
+                                          inputMode="decimal"
+                                          placeholder="€"
+                                          aria-label={`Prezzo singolo pezzo da ${label}`}
+                                          value={piecePrices[sid]}
+                                          onBlur={() => {
+                                            const normalized = normalizeLeadingZeroPriceText(piecePrices[sid]);
+                                            if (
+                                              normalized &&
+                                              normalized !== piecePrices[sid].trim() &&
+                                              /^0\.\d+$/.test(normalized)
+                                            ) {
+                                              handleMatrixPieceChange(sid, normalized);
+                                            }
+                                          }}
+                                          onChange={(e) => handleMatrixPieceChange(sid, e.target.value)}
+                                          className={`${baseTableInputClass} ${rowCellClass}`}
+                                        />
+
+                                        <input
+                                          type="text"
+                                          inputMode="decimal"
+                                          placeholder={modalIsLiquid ? 'ml / L' : 'g / kg'}
+                                          aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${label} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
+                                          value={packGramsByStore[sid]}
+                                          onChange={(e) => handleMatrixGramsChange(sid, e.target.value)}
+                                          className={`${baseTableInputClass} ${rowCellClass}`}
+                                        />
                                       </div>
+                                    );
+                                  })}
 
-                                      <input
-                                        ref={ref}
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="€"
-                                        aria-label={`Prezzo al ${measureUnitCode} da ${label}`}
-                                        value={measurePrices[sid]}
-                                        onBlur={() => {
-                                          const normalized = normalizeLeadingZeroPriceText(measurePrices[sid]);
-                                          if (
-                                            normalized &&
-                                            normalized !== measurePrices[sid].trim() &&
-                                            /^0\.\d+$/.test(normalized)
-                                          ) {
-                                            handleMatrixMeasureChange(sid, normalized);
-                                          }
-                                        }}
-                                        onChange={(e) => handleMatrixMeasureChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-0.5 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-xs placeholder:text-slate-400/75 dark:placeholder:text-stone-400/60 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
-                                      />
-
-                                      <input
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="€"
-                                        aria-label={`Prezzo singolo pezzo da ${label}`}
-                                        value={piecePrices[sid]}
-                                        onBlur={() => {
-                                          const normalized = normalizeLeadingZeroPriceText(piecePrices[sid]);
-                                          if (
-                                            normalized &&
-                                            normalized !== piecePrices[sid].trim() &&
-                                            /^0\.\d+$/.test(normalized)
-                                          ) {
-                                            handleMatrixPieceChange(sid, normalized);
-                                          }
-                                        }}
-                                        onChange={(e) => handleMatrixPieceChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-0.5 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-xs placeholder:text-slate-400/75 dark:placeholder:text-stone-400/60 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
-                                      />
-
-                                      <input
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder={modalIsLiquid ? 'ml / L' : 'g / kg'}
-                                        aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${label} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
-                                        value={packGramsByStore[sid]}
-                                        onChange={(e) => handleMatrixGramsChange(sid, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-0.5 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-[11px] sm:placeholder:text-xs placeholder:tracking-tight placeholder:text-slate-400/75 dark:placeholder:text-stone-400/60 focus:outline-none ${rowInputBorderClass} ${colHighlight}`}
-                                      />
-                                    </div>
-                                  );
-                                })}
-
-                                {/* Custom added store rows */}
-                                {sortedCustomStoreRows.map((row) => {
-                                  const isBestRow = bestModalRowKeys.has(
-                                    `custom:${row.place.toLowerCase()}`
-                                  );
-                                  const isDimmedRow = hasBestModalRow && !isBestRow;
-                                  const rowTone =
-                                    customStoreToneMap[row.place.trim().toLowerCase()] ??
-                                    getCustomStoreTone(row.place);
-                                  const rowInputBorderClass = isBestRow
-                                    ? bestInputStateClass
-                                    : defaultInputStateClass;
-                                  return (
-                                    <div
-                                      key={row.place}
-                                      className={`grid grid-cols-[90px_minmax(0,0.88fr)_minmax(0,0.88fr)_minmax(0,1.24fr)] sm:grid-cols-[120px_repeat(3,minmax(0,1fr))] gap-1 sm:gap-1.5 items-center px-0 py-0.5 rounded-[10px] border transition-all ${
-                                        isBestRow
-                                          ? bestRowWrapClass
-                                          : isDimmedRow
-                                            ? dimmedRowWrapClass
-                                            : 'border-transparent'
-                                      }`}
-                                    >
+                                  {/* Custom added store rows */}
+                                  {sortedCustomStoreRows.map((row) => {
+                                    const isBestRow = bestModalRowKeys.has(
+                                      `custom:${row.place.toLowerCase()}`
+                                    );
+                                    const rowTone =
+                                      customStoreToneMap[row.place.trim().toLowerCase()] ??
+                                      getCustomStoreTone(row.place);
+                                    const customTextColor = rowTone.pillClass
+                                      .split(' ')
+                                      .filter((c) => c.includes('text-'))
+                                      .join(' ');
+                                    const rowCellClass = isBestRow
+                                      ? bestCellInputClass
+                                      : `${defaultCellInputClass} focus:ring-slate-400/50 dark:focus:ring-stone-400/50`;
+                                    return (
                                       <div
-                                        className={`min-h-[36px] sm:min-h-[30px] pl-2 pr-0.5 py-1 rounded-lg border flex items-center justify-between gap-0.5 min-w-0 ${rowTone.pillClass} ${
-                                          isBestRow ? bestPillGlowClass : isDimmedRow ? dimmedPillClass : ''
+                                        key={row.place}
+                                        className={`grid grid-cols-[minmax(96px,1.15fr)_repeat(3,minmax(0,1fr))] sm:grid-cols-[136px_repeat(3,minmax(0,1fr))] divide-x divide-slate-200/65 dark:divide-white/[0.06] items-stretch transition-colors ${
+                                          isBestRow
+                                            ? 'bg-emerald-500/[0.07] dark:bg-emerald-400/[0.09]'
+                                            : 'hover:bg-white/60 dark:hover:bg-white/[0.02]'
                                         }`}
                                       >
-                                        <span
-                                          className="text-[11px] font-bold truncate"
-                                          title={row.place}
-                                        >
-                                          {row.place}
-                                        </span>
-                                        <span className="flex items-center shrink-0">
-                                          {isBestRow && (
-                                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 dark:bg-emerald-400 text-white dark:text-stone-950 inline-flex items-center justify-center shrink-0 shadow-xs">
-                                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                                        <div className="px-2.5 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[38px] flex items-center justify-between gap-1 min-w-0">
+                                          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                                            <CustomStoreLogo
+                                              place={row.place}
+                                              className="w-5 h-5 rounded-[5px] shrink-0"
+                                              ikeaClassName="w-7 h-5 rounded-[4px] shrink-0"
+                                              fallback={
+                                                <span className="w-5 h-5 rounded-[5px] bg-slate-200/75 dark:bg-white/[0.08] text-slate-500 dark:text-stone-400 flex items-center justify-center shrink-0">
+                                                  <Store className="w-3 h-3" />
+                                                </span>
+                                              }
+                                            />
+                                            <span
+                                              className={`text-xs font-bold tracking-tight whitespace-nowrap truncate ${
+                                                customTextColor || 'text-slate-800 dark:text-stone-100'
+                                              }`}
+                                              title={row.place}
+                                            >
+                                              {row.place}
                                             </span>
-                                          )}
+                                          </div>
                                           <button
                                             type="button"
                                             onClick={() => removeCustomStoreRow(row.place)}
                                             aria-label={`Rimuovi ${row.place}`}
-                                            className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 opacity-75 hover:opacity-100"
+                                            className="p-0.5 -mr-1 rounded-md text-slate-400 dark:text-stone-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 shrink-0 transition-colors"
                                           >
                                             <X className="w-3 h-3" />
                                           </button>
-                                        </span>
+                                        </div>
+
+                                        <input
+                                          ref={(el) => {
+                                            customStoreInputRefs.current[row.place.toLowerCase()] = el;
+                                          }}
+                                          type="text"
+                                          inputMode="decimal"
+                                          placeholder="€"
+                                          aria-label={`Prezzo al ${measureUnitCode} da ${row.place}`}
+                                          value={row.measurePrice}
+                                          onBlur={() => {
+                                            const normalized = normalizeLeadingZeroPriceText(row.measurePrice);
+                                            if (
+                                              normalized &&
+                                              normalized !== row.measurePrice.trim() &&
+                                              /^0\.\d+$/.test(normalized)
+                                            ) {
+                                              handleCustomMeasureChange(row.place, normalized);
+                                            }
+                                          }}
+                                          onChange={(e) => handleCustomMeasureChange(row.place, e.target.value)}
+                                          className={`${baseTableInputClass} ${rowCellClass}`}
+                                        />
+
+                                        <input
+                                          type="text"
+                                          inputMode="decimal"
+                                          placeholder="€"
+                                          aria-label={`Prezzo singolo pezzo da ${row.place}`}
+                                          value={row.piecePrice}
+                                          onBlur={() => {
+                                            const normalized = normalizeLeadingZeroPriceText(row.piecePrice);
+                                            if (
+                                              normalized &&
+                                              normalized !== row.piecePrice.trim() &&
+                                              /^0\.\d+$/.test(normalized)
+                                            ) {
+                                              handleCustomPieceChange(row.place, normalized);
+                                            }
+                                          }}
+                                          onChange={(e) => handleCustomPieceChange(row.place, e.target.value)}
+                                          className={`${baseTableInputClass} ${rowCellClass}`}
+                                        />
+
+                                        <input
+                                          type="text"
+                                          inputMode="decimal"
+                                          placeholder={modalIsLiquid ? 'ml / L' : 'g / kg'}
+                                          aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${row.place} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
+                                          value={row.packGrams}
+                                          onChange={(e) => handleCustomGramsChange(row.place, e.target.value)}
+                                          className={`${baseTableInputClass} ${rowCellClass}`}
+                                        />
                                       </div>
-
-                                      <input
-                                        ref={(el) => {
-                                          customStoreInputRefs.current[row.place.toLowerCase()] = el;
-                                        }}
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="€"
-                                        aria-label={`Prezzo al ${measureUnitCode} da ${row.place}`}
-                                        value={row.measurePrice}
-                                        onBlur={() => {
-                                          const normalized = normalizeLeadingZeroPriceText(row.measurePrice);
-                                          if (
-                                            normalized &&
-                                            normalized !== row.measurePrice.trim() &&
-                                            /^0\.\d+$/.test(normalized)
-                                          ) {
-                                            handleCustomMeasureChange(row.place, normalized);
-                                          }
-                                        }}
-                                        onChange={(e) => handleCustomMeasureChange(row.place, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-0.5 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-xs placeholder:text-slate-400/75 dark:placeholder:text-stone-400/60 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
-                                      />
-
-                                      <input
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="€"
-                                        aria-label={`Prezzo singolo pezzo da ${row.place}`}
-                                        value={row.piecePrice}
-                                        onBlur={() => {
-                                          const normalized = normalizeLeadingZeroPriceText(row.piecePrice);
-                                          if (
-                                            normalized &&
-                                            normalized !== row.piecePrice.trim() &&
-                                            /^0\.\d+$/.test(normalized)
-                                          ) {
-                                            handleCustomPieceChange(row.place, normalized);
-                                          }
-                                        }}
-                                        onChange={(e) => handleCustomPieceChange(row.place, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-0.5 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-xs placeholder:text-slate-400/75 dark:placeholder:text-stone-400/60 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
-                                      />
-
-                                      <input
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder={modalIsLiquid ? 'ml / L' : 'g / kg'}
-                                        aria-label={`${modalIsLiquid ? 'Volume confezione' : 'Peso confezione'} da ${row.place} (${modalIsLiquid ? 'ml o L' : 'g o kg'})`}
-                                        value={row.packGrams}
-                                        onChange={(e) => handleCustomGramsChange(row.place, e.target.value)}
-                                        className={`w-full min-h-[36px] sm:min-h-[30px] px-0.5 sm:px-1.5 py-0.5 text-center text-base sm:text-xs font-mono tabular-nums border rounded-lg placeholder:font-sans placeholder:text-[11px] sm:placeholder:text-xs placeholder:tracking-tight placeholder:text-slate-400/75 dark:placeholder:text-stone-400/60 focus:outline-none focus:border-slate-500 dark:focus:border-stone-400 ${rowInputBorderClass}`}
-                                      />
-                                    </div>
-                                  );
-                                })}
+                                    );
+                                  })}
+                                </div>
                               </>
                             )}
 
@@ -10624,27 +10642,13 @@ export function GroceryView({
                                             : lowSug === 'md'
                                               ? 'md'
                                               : null;
-                                      const tileThemeClass =
-                                        superSid === 'ins'
-                                          ? 'bg-amber-50/75 dark:bg-amber-950/25 border-amber-200/90 dark:border-amber-500/35 hover:border-amber-400 dark:hover:border-amber-400/70 text-amber-950 dark:text-amber-100'
-                                          : superSid === 'conad'
-                                            ? 'bg-orange-50/75 dark:bg-orange-950/25 border-orange-200/90 dark:border-orange-500/35 hover:border-orange-400 dark:hover:border-orange-400/70 text-orange-950 dark:text-orange-100'
-                                            : superSid === 'md'
-                                              ? 'bg-sky-50/75 dark:bg-sky-950/25 border-sky-200/90 dark:border-sky-500/35 hover:border-sky-400 dark:hover:border-sky-400/70 text-sky-950 dark:text-sky-100'
-                                              : lowSug === 'action'
-                                                ? 'bg-indigo-50/75 dark:bg-indigo-950/25 border-indigo-200/90 dark:border-indigo-500/35 hover:border-indigo-400 dark:hover:border-indigo-400/70 text-indigo-950 dark:text-indigo-100'
-                                                : lowSug === 'ikea'
-                                                  ? 'bg-blue-50/75 dark:bg-blue-950/25 border-blue-200/90 dark:border-blue-500/35 hover:border-blue-400 dark:hover:border-blue-400/70 text-blue-950 dark:text-blue-100'
-                                                  : lowSug === 'mela rossa'
-                                                    ? 'bg-red-50/75 dark:bg-red-950/25 border-red-200/90 dark:border-red-500/35 hover:border-red-400 dark:hover:border-red-400/70 text-red-950 dark:text-red-100'
-                                                    : 'bg-teal-50/75 dark:bg-teal-950/25 border-teal-200/90 dark:border-teal-500/35 hover:border-teal-400 dark:hover:border-teal-400/70 text-teal-950 dark:text-teal-100';
 
                                       return (
                                         <button
                                           key={suggested}
                                           type="button"
                                           onClick={() => addCustomStoreRow(suggested)}
-                                          className={`min-h-[58px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1.5 text-center shadow-[0_1px_2px_rgba(15,23,42,0.03)] active:scale-[0.96] transition-all ${tileThemeClass}`}
+                                          className="min-h-[58px] px-1.5 py-2 rounded-xl bg-slate-100/85 dark:bg-white/[0.05] hover:bg-slate-200/75 dark:hover:bg-white/[0.09] text-slate-800 dark:text-stone-100 flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.96] transition-all"
                                         >
                                           {superSid ? (
                                             <SupermarketLogo
