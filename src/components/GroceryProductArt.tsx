@@ -33,6 +33,14 @@ export type GroceryArtKey =
   | 'rucola'
   | 'radicchio'
   | 'cabbage'
+  | 'herbs_rosemary'
+  | 'herbs_sage'
+  | 'herbs_basil'
+  | 'herbs_parsley'
+  | 'herbs_mint'
+  | 'herbs_thyme'
+  | 'herbs_bay'
+  | 'herbs_chives'
   | 'herbs'
   | 'celery'
   | 'fennel'
@@ -82,6 +90,7 @@ export type GroceryArtKey =
   | 'fruit_yogurt'
   | 'butter'
   | 'tofu'
+  | 'tortellini'
   | 'tortelloni'
   | 'lasagna'
   | 'gnocchi'
@@ -119,10 +128,12 @@ export type GroceryArtKey =
   | 'cookie_macine'
   | 'cookie_ritornelli'
   | 'cookie_oro'
+  | 'cookie_oreo'
   | 'cookie_sandwich'
   | 'cookie_grisbi'
   | 'cookie_coconut'
   | 'cookie_filipinos'
+  | 'cookie_togo'
   | 'biscuit_stick'
   | 'cookie'
   | 'rusk'
@@ -137,6 +148,10 @@ export type GroceryArtKey =
   | 'croissant'
   | 'cereal'
   | 'chocolate'
+  | 'cocoa_powder'
+  | 'chocolate_chips'
+  | 'dark_chocolate'
+  | 'milk_chocolate'
   | 'spread'
   | 'peanut_butter'
   | 'jam'
@@ -188,6 +203,11 @@ export type GroceryArtKey =
   | 'nuts'
   | 'nuts_pistachio'
   | 'nuts_walnut'
+  | 'nuts_hazelnut'
+  | 'nuts_almond'
+  | 'nuts_pine'
+  | 'seeds_chia'
+  | 'seeds_flax'
   | 'water'
   | 'energy_drink'
   | 'beer'
@@ -646,7 +666,8 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
       /\b(?:biscott\w*|frollin\w*|wafer\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*|tartufin\w*)\b.*\b(?:cocco|coconut)\b|\b(?:cocco|coconut)\b.*\b(?:biscott\w*|frollin\w*|wafer\w*|pralin\w*|cioccolatin\w*|dolcett\w*|pallin\w*)\b|\b(?:happy\s+bianco|flis\s+happy|raffaello)\b/,
     key: 'cookie_coconut',
   },
-  { pattern: /\b(togo|mikado)\b/, key: 'biscuit_stick' },
+  { pattern: /\b(togo)\b/, key: 'cookie_togo' },
+  { pattern: /\b(mikado)\b/, key: 'biscuit_stick' },
   { pattern: /\b(abbracc\w*)\b/, key: 'cookie_abbracci' },
   { pattern: /\b(gocciol\w*)\b/, key: 'cookie_gocciole' },
   { pattern: /\b(pan\s+di\s+stelle)\b/, key: 'cookie_pandistelle' },
@@ -669,7 +690,8 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(caramell\w*|chewing\s*gum|gomm[ae]\s+da\s+masticare|gomme|liquirizi[ae]|mentin[ae])\b/, key: 'candy' },
   { pattern: /\b(grisb[iì])\b/, key: 'cookie_grisbi' },
   { pattern: /\b(filipinos)\b/, key: 'cookie_filipinos' },
-  { pattern: /\b(baiocch[io]|ringo|oreo)\b/, key: 'cookie_sandwich' },
+  { pattern: /\b(oreo)\b/, key: 'cookie_oreo' },
+  { pattern: /\b(baiocch[io]|ringo)\b/, key: 'cookie_sandwich' },
   {
     pattern: /\b(oro\s+saiwa|oro\s+ciok|petit|novellin[io]|digestive|campagnol[ae]|tarallucc[io]|gallett[io]|molinett[io]|misura|spicchi\s+di\s+sole|nascondin[io])\b/,
     key: 'cookie_oro',
@@ -678,7 +700,24 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     pattern: /\b(biscott\w*|frollin[io]|cookies?)\b/,
     key: 'cookie',
   },
-  { pattern: /\b(cioccolat\w*|cacao|giandui\w*|ovett\w*|pocket\s+coffee|kinder)\b/, key: 'chocolate' },
+  {
+    pattern: /\b(gocc[ie]\s+(?:di\s+)?cioccolat\w*|scagli[ae]\s+(?:di\s+)?cioccolat\w*)\b/,
+    key: 'chocolate_chips',
+  },
+  {
+    pattern: /\b(cacao(?:\s+(?:amaro|dolce|zuccherato|in\s+polvere|bio))?)\b/,
+    key: 'cocoa_powder',
+  },
+  {
+    pattern:
+      /\b((?:cioccolat[oa]\s+(?:extra\s+)?fondent\w*)|(?:tavolett\w*\s+(?:di\s+)?(?:cioccolat[oa]\s+)?fondent\w*)|fondente\s+\d+%?)\b/,
+    key: 'dark_chocolate',
+  },
+  {
+    pattern: /\b(cioccolat[oa]\s+al\s+latte|tavolett\w*\s+(?:di\s+)?cioccolat[oa]\s+al\s+latte)\b/,
+    key: 'milk_chocolate',
+  },
+  { pattern: /\b(cioccolat\w*|giandui\w*|ovett\w*|pocket\s+coffee|kinder)\b/, key: 'chocolate' },
 
   // Condiments & Sauces (check canned fish in oil & vegetable soup before generic oil/passata)
   {
@@ -701,6 +740,9 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
     pattern: /\b(olio(?:\s+(?:di|d|evo)\s*\w+)*)\b/,
     key: 'oil',
   },
+  // Filled pasta matched before filling/sauce keywords (e.g. "Tortelloni ricotta e spinaci", "Tortellini al ragù")
+  { pattern: /\b(tortellin\w*|cappellett\w*)\b/, key: 'tortellini' },
+  { pattern: /\b(tortellon\w*|raviol\w*|agnolott\w*|fagottin\w*|casoncei)\b/, key: 'tortelloni' },
   {
     pattern: /\b(pesto(?:\s+alla\s+genovese)?)\b(?!.*\brosso\b)/,
     key: 'pesto',
@@ -825,8 +867,16 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(zucca|fiori\s+di\s+zucca)\b/, key: 'pumpkin' },
   { pattern: /\b(patat[ae])\b/, key: 'potato' },
   { pattern: /\b(aglio|aglietto)\b/, key: 'garlic' },
+  { pattern: /\b(rosmarin\w*)\b/, key: 'herbs_rosemary' },
+  { pattern: /\b(salvi[ae])\b/, key: 'herbs_sage' },
+  { pattern: /\b(basilic\w*)\b/, key: 'herbs_basil' },
+  { pattern: /\b(prezzemol\w*|coriandol\w*)\b/, key: 'herbs_parsley' },
+  { pattern: /\b(ment[ae]|mentuccia)\b/, key: 'herbs_mint' },
+  { pattern: /\b(timo|origan\w*|maggiorana)\b/, key: 'herbs_thyme' },
+  { pattern: /\b(allor\w*|lauro)\b/, key: 'herbs_bay' },
+  { pattern: /\b(erba\s+cipollina)\b/, key: 'herbs_chives' },
   {
-    pattern: /\b(erba\s+cipollina|basilico|prezzemolo|menta|rosmarino|salvia|timo|origano|alloro|coriandolo|maggiorana|erbe\s+aromatiche)\b/,
+    pattern: /\b(erbe\s+aromatiche|odori)\b/,
     key: 'herbs',
   },
   { pattern: /\b(cipollott\w*|porr[io])\b/, key: 'scallion' },
@@ -850,7 +900,6 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
 
   // Stuffed/Baked pasta, Individual Pasta Shapes, Gnocchi, Rice, Bakery & Snacks
   { pattern: /\b(lasagn\w*|cannellon\w*|pasta\s+al\s+forno)\b/, key: 'lasagna' },
-  { pattern: /\b(tortell\w*|raviol\w*|cappellett\w*|agnolott\w*|fagottin\w*|casoncei)\b/, key: 'tortelloni' },
   { pattern: /\b(gnocch\w*|chicche)\b/, key: 'gnocchi' },
   {
     pattern: /\b(spaghett\w*|bucatini|linguin\w*|trenett\w*|vermicell\w*|capellin\w*|capelli\s+d\s*angelo|bigol[io]|pici|tajarin|bavett\w*)\b/,
@@ -951,8 +1000,13 @@ const KEYWORD_TO_ART: Array<{ pattern: RegExp; key: GroceryArtKey }> = [
   { pattern: /\b(sals[ae]|dado|hummus|guacamole)\b/, key: 'sauce' },
   { pattern: /\b(pistacch\w*)\b/, key: 'nuts_pistachio' },
   { pattern: /\b(noc[ei]|castagn\w*)\b/, key: 'nuts_walnut' },
+  { pattern: /\b(nocciol\w*)\b/, key: 'nuts_hazelnut' },
+  { pattern: /\b(mandorl\w*)\b/, key: 'nuts_almond' },
+  { pattern: /\b(pinol[io])\b/, key: 'nuts_pine' },
+  { pattern: /\b((?:semi\s+(?:di\s+)?)?chia)\b/, key: 'seeds_chia' },
+  { pattern: /\b((?:semi\s+(?:di\s+)?)?lino)\b/, key: 'seeds_flax' },
   {
-    pattern: /\b(mandorl\w*|nocciol\w*|pinol[io]|arachid\w*|anacard\w*|frutta\s+secca|semi|chia|lino|sesamo|granell\w*)\b/,
+    pattern: /\b(arachid\w*|anacard\w*|frutta\s+secca|semi|sesamo|granell\w*)\b/,
     key: 'nuts',
   },
   { pattern: /\b(energy\s*drink|red\s*bull|monster|gatorade|powerade|bibita\s+energetica)\b/, key: 'energy_drink' },
@@ -1505,15 +1559,157 @@ function renderArtVector(
         </>
       );
 
+    case 'tortellini':
+      return (
+        <>
+          {/* Tortellini: 3 small golden egg-pasta tortellini arranged diagonally like reference photo */}
+          {[
+            { tx: 24.8, ty: 11.2, rot: -14, scale: 0.94 },
+            { tx: 15.2, ty: 19.6, rot: 12, scale: 0.98 },
+            { tx: 23.2, ty: 28.4, rot: 18, scale: 1.02 },
+          ].map(({ tx, ty, rot, scale }, idx) => (
+            <g key={idx} transform={`translate(${tx} ${ty}) rotate(${rot}) scale(${scale})`}>
+              {/* Translucent golden upper egg-pasta collar */}
+              <path
+                d="M-6.8 -1.2 C-6.6 -5.2 -2.2 -6.8 2.8 -6.0 C5.8 -5.4 7.4 -3.2 7.0 0.2 C6.4 3.8 3.2 5.4 -0.4 5.2 C-4.2 5.0 -7.0 2.4 -6.8 -1.2 Z"
+                fill="#fde047"
+                stroke="#ca8a04"
+                strokeWidth="0.7"
+              />
+              {/* Deeper golden cupped under-bowl */}
+              <path
+                d="M-6.4 0.2 C-5.4 4.0 -2.4 5.4 1.0 5.1 C4.0 4.8 6.2 3.0 6.8 0.4 C4.2 2.4 1.2 3.0 -1.8 2.8 C-4.0 2.6 -5.6 1.6 -6.4 0.2 Z"
+                fill="#d97706"
+                opacity="0.72"
+              />
+              {/* Plump stuffed rounded center dome */}
+              <path
+                d="M-4.8 -0.8 C-4.2 -3.6 -1.0 -4.8 2.2 -3.8 C4.6 -3.0 5.4 -0.6 4.4 1.6 C3.4 3.2 1.2 3.2 -0.6 2.2 C-2.4 1.4 -4.0 1.4 -4.8 -0.8 Z"
+                fill="#fef08a"
+                stroke="#eab308"
+                strokeWidth="0.55"
+              />
+              {/* Warm specular highlight on stuffed belly */}
+              <path
+                d="M-2.8 -2.2 C-1.0 -3.2 1.4 -3.0 2.8 -1.8"
+                stroke="#fefce8"
+                strokeWidth="0.95"
+                strokeLinecap="round"
+                fill="none"
+                opacity="0.75"
+              />
+              {/* Characteristic tucked navel dimple & pinched folded tips */}
+              <path
+                d="M-1.2 0.2 C0.0 1.6 1.8 2.0 3.4 1.4 M-3.6 0.6 C-2.2 2.6 -0.2 3.2 1.8 2.4"
+                stroke="#b45309"
+                strokeWidth="0.85"
+                strokeLinecap="round"
+                fill="none"
+              />
+              <ellipse cx="0.8" cy="1.2" rx="1.25" ry="0.75" fill="#92400e" opacity="0.5" />
+            </g>
+          ))}
+        </>
+      );
+
     case 'tortelloni':
       return (
         <>
-          <path d="M9.5 24 C8.5 15.5 14 10 20 10 C26 10 31.5 15.5 30.5 24 C32 26.5 30 29.5 27.5 28.5 C25 26 22.5 25 20 25 C17.5 25 15 26 12.5 28.5 C10 29.5 8 26.5 9.5 24 Z" fill="#f59e0b" />
-          <path d="M12 21.5 C12 15.5 15.5 12.5 20 12.5 C24.5 12.5 28 15.5 28 21.5 C25.5 20 22.5 19.5 20 19.5 C17.5 19.5 14.5 20 12 21.5 Z" fill="#fde68a" />
-          <path d="M13.5 25.5 C15.5 23 17.8 22.2 20 22.2 C22.2 22.2 24.5 23 26.5 25.5" stroke="#b45309" strokeWidth="2" strokeLinecap="round" fill="none" />
-          <path d="M14.5 14 L16 17 M20 13 L20 16.5 M25.5 14 L24 17" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" />
-          <path d="M18.5 9.5 C21 6.5 25.5 7 25 10.5 C22.5 11.2 20 10.8 18.5 9.5 Z" fill="#22c55e" />
-          <path d="M10 32.5 C14.5 30.5 25.5 30.5 30 32.5" stroke="#ef4444" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+          {/* Tortelloni: 2 large plump golden egg-pasta tortelloni + small ricotta basket & spinach garnish */}
+          {/* Top-left large tortellone */}
+          <g transform="translate(15.2 13.6) rotate(22)">
+            {/* Wide flaring translucent egg-pasta collar */}
+            <path
+              d="M-9.6 -1.0 C-9.4 -6.8 -3.4 -9.4 3.4 -8.4 C7.8 -7.6 9.8 -4.2 9.2 0.8 C8.4 5.8 4.2 7.8 -0.8 7.4 C-6.2 7.0 -9.8 3.8 -9.6 -1.0 Z"
+              fill="#facc15"
+              stroke="#b45309"
+              strokeWidth="0.8"
+            />
+            {/* Collar translucent ribbing */}
+            <path
+              d="M-5.5 -6.8 L-4.5 -4.4 M0.0 -8.0 L0.2 -5.4 M5.4 -6.6 L4.2 -4.2"
+              stroke="#fef08a"
+              strokeWidth="0.8"
+              strokeLinecap="round"
+              opacity="0.75"
+            />
+            {/* Cupped under-shadow */}
+            <path
+              d="M-9.0 1.2 C-7.4 6.0 -3.0 7.6 1.8 7.2 C5.6 6.8 8.2 4.4 9.0 1.0 C5.6 3.8 1.6 4.6 -2.4 4.2 C-5.4 3.8 -7.8 2.8 -9.0 1.2 Z"
+              fill="#ca8a04"
+              opacity="0.78"
+            />
+            {/* Large plump stuffed pillow (subtle herb-ricotta tint inside) */}
+            <path
+              d="M-6.8 -0.8 C-5.8 -4.8 -1.4 -6.4 3.2 -5.2 C6.4 -4.2 7.4 -0.6 5.8 2.6 C4.4 4.6 1.6 4.4 -1.0 3.0 C-3.4 1.8 -5.8 2.0 -6.8 -0.8 Z"
+              fill="#fef08a"
+              stroke="#d97706"
+              strokeWidth="0.65"
+            />
+            <ellipse cx="-0.4" cy="-1.6" rx="3.2" ry="1.8" fill="#d9f99d" opacity="0.28" />
+            {/* Deep tucked fold & crossed pinched ends */}
+            <ellipse cx="0.6" cy="1.8" rx="2.0" ry="1.35" fill="#78350f" opacity="0.58" />
+            <path
+              d="M-4.6 1.6 C-2.4 4.2 0.8 4.8 4.4 3.4 M-1.4 0.8 C0.6 2.6 2.8 3.2 5.4 2.2"
+              stroke="#a16207"
+              strokeWidth="1.05"
+              strokeLinecap="round"
+              fill="none"
+            />
+          </g>
+
+          {/* Mid-right large tortellone */}
+          <g transform="translate(26.4 21.6) rotate(-18)">
+            <path
+              d="M-9.4 -1.0 C-9.2 -6.6 -3.2 -9.0 3.4 -8.0 C7.6 -7.2 9.6 -4.0 9.0 0.8 C8.2 5.6 4.0 7.4 -0.8 7.0 C-6.0 6.6 -9.6 3.6 -9.4 -1.0 Z"
+              fill="#fde047"
+              stroke="#b45309"
+              strokeWidth="0.8"
+            />
+            <path
+              d="M-4.8 -6.6 L-4.0 -4.2 M0.6 -7.6 L0.6 -5.0 M5.8 -6.0 L4.6 -3.8"
+              stroke="#fef9c3"
+              strokeWidth="0.8"
+              strokeLinecap="round"
+              opacity="0.75"
+            />
+            <path
+              d="M-8.8 1.2 C-7.2 5.8 -2.8 7.2 1.8 6.8 C5.4 6.4 8.0 4.2 8.8 1.0 C5.4 3.6 1.4 4.4 -2.4 4.0 C-5.2 3.6 -7.6 2.6 -8.8 1.2 Z"
+              fill="#ca8a04"
+              opacity="0.76"
+            />
+            <path
+              d="M-6.6 -0.8 C-5.6 -4.6 -1.2 -6.2 3.0 -5.0 C6.2 -4.0 7.2 -0.6 5.6 2.4 C4.2 4.4 1.6 4.2 -1.0 2.8 C-3.4 1.6 -5.6 1.8 -6.6 -0.8 Z"
+              fill="#fef3c7"
+              stroke="#d97706"
+              strokeWidth="0.65"
+            />
+            <ellipse cx="0.2" cy="-1.6" rx="3.0" ry="1.7" fill="#d9f99d" opacity="0.26" />
+            <ellipse cx="-1.0" cy="1.6" rx="1.85" ry="1.25" fill="#78350f" opacity="0.55" />
+            <path
+              d="M-5.2 2.2 C-2.6 3.8 0.4 4.2 3.8 2.4 M-4.2 0.8 C-2.0 2.6 0.4 3.0 3.0 1.4"
+              stroke="#a16207"
+              strokeWidth="1.05"
+              strokeLinecap="round"
+              fill="none"
+            />
+          </g>
+
+          {/* Bottom-left spinach leaves & mini white ribbed ricotta */}
+          <g>
+            <ellipse cx="9.2" cy="30.6" rx="3.4" ry="2.0" transform="rotate(-24 9.2 30.6)" fill="#15803d" stroke="#14532d" strokeWidth="0.55" />
+            <ellipse cx="12.2" cy="32.2" rx="3.5" ry="2.1" transform="rotate(14 12.2 32.2)" fill="#16a34a" stroke="#14532d" strokeWidth="0.55" />
+            <path d="M7.2 31.4 L10.8 29.8 M9.8 31.8 L14.2 32.6" stroke="#86efac" strokeWidth="0.6" strokeLinecap="round" />
+            {/* Mini ribbed white ricotta */}
+            <path
+              d="M15.8 28.0 L22.2 28.0 L23.2 34.0 C23.2 34.6 21.4 35.0 19.0 35.0 C16.6 35.0 14.8 34.6 14.8 34.0 Z"
+              fill="#f8fafc"
+              stroke="#cbd5e1"
+              strokeWidth="0.7"
+            />
+            <ellipse cx="19.0" cy="28.0" rx="3.2" ry="1.0" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.6" />
+            <path d="M15.5 30.2 L22.5 30.2 M15.2 32.2 L22.8 32.2" stroke="#cbd5e1" strokeWidth="0.6" />
+          </g>
         </>
       );
 
@@ -1841,62 +2037,62 @@ function renderArtVector(
     case 'cookie_gocciole':
       return (
         <>
-          {/* Gocciole Pavesi: curved golden teardrop shortbread studded with glossy dark chocolate drops */}
-          {/* Warm sandy-golden cookie base & baked rim */}
+          {/* Gocciole Pavesi: upright tilted golden teardrop shortbread with embedded dark chocolate drops */}
+          {/* Outer baked shortbread rim & subtle warm shadow */}
           <path
-            d="M6.4 21.8 C6.8 16.2 11.4 12.8 16.4 13.6 C19.8 14.2 22.8 14.8 26.2 12.2 C28.6 10.4 31.8 9.6 33.4 11.8 C34.8 13.7 33.8 18.2 31.4 22.4 C28 28.2 21.2 31.4 14.4 30.4 C9.2 29.6 6 26.2 6.4 21.8 Z"
-            fill="#c68642"
-            stroke="#9a5f25"
+            d="M8.8 22.8 C8.9 18.5 11.8 15.8 15.2 13.6 C18.2 11.7 19.5 8.5 21.8 6.4 C23.3 5.0 26.2 5.0 27.9 6.5 C30.8 9.2 31.6 15.6 30.4 22.2 C28.8 30.2 23.2 34.6 16.8 34.3 C11.4 34.0 8.6 29.2 8.8 22.8 Z"
+            fill="#bd8244"
+            stroke="#925824"
             strokeWidth="1.05"
             strokeLinejoin="round"
           />
-          {/* Main toasted sandy-golden dough surface */}
+          {/* Main golden toasted shortbread face */}
           <path
-            d="M7.6 21.5 C8 16.8 12 13.9 16.4 14.6 C20 15.2 23.2 15.7 26.8 13.1 C28.9 11.6 31.2 11 32.3 12.6 C33.3 14.1 32.3 18.2 30.2 21.8 C27 27.1 20.8 29.9 14.6 29 C10.1 28.3 7.3 25.3 7.6 21.5 Z"
-            fill="#e5b479"
+            d="M9.9 22.7 C10.0 18.9 12.6 16.5 15.8 14.5 C18.6 12.7 19.9 9.7 22.1 7.6 C23.3 6.4 25.8 6.4 27.2 7.7 C29.7 10.1 30.4 16.0 29.3 22.0 C27.8 29.3 22.7 33.3 16.9 33.0 C12.2 32.7 9.7 28.5 9.9 22.7 Z"
+            fill="#dfaa6c"
           />
-          {/* Soft warm top baked dome highlight */}
+          {/* Soft warm upper dome highlight matching baked shortbread relief */}
           <path
-            d="M9.6 19.6 C10.4 16.3 13.4 14.8 16.8 15.3 C20 15.8 23.4 16 26.8 13.9 C28.4 12.9 30.2 12.6 31 13.5 C28.4 16.4 24.4 19.4 19.2 20.4 C15.2 21.2 11.8 21.2 9.6 19.6 Z"
-            fill="#f1ca96"
-            opacity="0.72"
+            d="M11.6 21.8 C11.8 18.7 14.1 16.8 16.9 15.0 C19.3 13.5 20.6 10.8 22.5 8.9 C23.5 7.9 25.4 7.9 26.3 8.9 C27.2 12.4 26.1 17.6 22.8 21.4 C19.5 25.1 14.2 26.2 11.6 21.8 Z"
+            fill="#ecc189"
+            opacity="0.76"
           />
-          {/* Subtle crumb speckles */}
-          <circle cx="15.2" cy="17.2" r="0.55" fill="#9c5d24" opacity="0.55" />
-          <circle cx="22.8" cy="19.6" r="0.55" fill="#9c5d24" opacity="0.55" />
-          <circle cx="12.6" cy="24.8" r="0.5" fill="#9c5d24" opacity="0.5" />
-          <circle cx="25.8" cy="22.6" r="0.5" fill="#9c5d24" opacity="0.5" />
+          {/* Fine baked crumb speckles & subtle surface cracks */}
+          <path
+            d="M16.2 21.4 L19.4 22.6 M22.4 16.4 L24.2 15.6"
+            stroke="#a86d32"
+            strokeWidth="0.65"
+            strokeLinecap="round"
+            opacity="0.55"
+          />
+          <circle cx="17.8" cy="14.2" r="0.45" fill="#9c5d24" opacity="0.52" />
+          <circle cx="26.2" cy="18.6" r="0.45" fill="#9c5d24" opacity="0.52" />
+          <circle cx="14.6" cy="29.4" r="0.45" fill="#9c5d24" opacity="0.5" />
+          <circle cx="24.8" cy="24.2" r="0.45" fill="#9c5d24" opacity="0.5" />
 
-          {/* Embedded glossy 3D dark chocolate drops */}
+          {/* Embedded glossy 3D dark chocolate drops matching real Gocciole layout */}
           <g>
-            <circle cx="12.5" cy="19.4" r="2.25" fill="#3b1908" stroke="#8f5420" strokeWidth="0.45" />
-            <circle cx="11.8" cy="18.6" r="0.65" fill="#fff7ed" opacity="0.78" />
+            {/* Upper-right prominent drop */}
+            <circle cx="25.8" cy="12.2" r="2.35" fill="#2d160d" stroke="#8f5623" strokeWidth="0.45" />
+            <circle cx="25.1" cy="11.4" r="0.72" fill="#f8ead8" opacity="0.82" />
 
-            <circle cx="21.4" cy="24.6" r="2.35" fill="#3b1908" stroke="#8f5420" strokeWidth="0.45" />
-            <circle cx="20.6" cy="23.8" r="0.7" fill="#fff7ed" opacity="0.78" />
+            {/* Center-left prominent drop */}
+            <circle cx="14.8" cy="18.0" r="2.2" fill="#2d160d" stroke="#8f5623" strokeWidth="0.45" />
+            <circle cx="14.1" cy="17.2" r="0.68" fill="#f8ead8" opacity="0.8" />
 
-            <circle cx="26.2" cy="17.8" r="1.85" fill="#3b1908" stroke="#8f5420" strokeWidth="0.4" />
-            <circle cx="25.6" cy="17.2" r="0.52" fill="#fff7ed" opacity="0.78" />
+            {/* Lower-left medium drop */}
+            <circle cx="12.4" cy="25.6" r="1.75" fill="#361b10" stroke="#8f5623" strokeWidth="0.4" />
+            <circle cx="11.8" cy="25.0" r="0.54" fill="#f8ead8" opacity="0.78" />
 
-            <circle cx="16.2" cy="26.1" r="1.55" fill="#461f0b" stroke="#8f5420" strokeWidth="0.4" />
-            <circle cx="15.7" cy="25.6" r="0.42" fill="#fff7ed" opacity="0.7" />
+            {/* Lower-center-right prominent drop */}
+            <circle cx="21.4" cy="26.6" r="2.2" fill="#2d160d" stroke="#8f5623" strokeWidth="0.45" />
+            <circle cx="20.7" cy="25.8" r="0.68" fill="#f8ead8" opacity="0.82" />
 
-            <circle cx="29.4" cy="13.5" r="1.45" fill="#3b1908" stroke="#8f5420" strokeWidth="0.4" />
-            <circle cx="28.9" cy="13" r="0.42" fill="#fff7ed" opacity="0.75" />
-
-            <circle cx="18.8" cy="19" r="1.45" fill="#461f0b" stroke="#8f5420" strokeWidth="0.4" />
-            <circle cx="18.3" cy="18.5" r="0.4" fill="#fff7ed" opacity="0.7" />
+            {/* Small authentic embedded chocolate flecks */}
+            <circle cx="18.8" cy="11.0" r="0.85" fill="#3a1d11" stroke="#8f5623" strokeWidth="0.3" />
+            <circle cx="21.2" cy="20.4" r="0.8" fill="#3a1d11" />
+            <circle cx="17.4" cy="31.2" r="0.9" fill="#3a1d11" stroke="#8f5623" strokeWidth="0.3" />
           </g>
-
-          {/* Iconic floating glossy chocolate drops around the biscuit */}
-          <circle cx="10.4" cy="9.4" r="1.75" fill="#431c09" stroke="#2d1104" strokeWidth="0.5" />
-          <circle cx="9.8" cy="8.8" r="0.55" fill="#fff7ed" opacity="0.82" />
-
-          <circle cx="33" cy="25.6" r="1.9" fill="#431c09" stroke="#2d1104" strokeWidth="0.5" />
-          <circle cx="32.4" cy="24.9" r="0.58" fill="#fff7ed" opacity="0.82" />
-
-          <circle cx="10.4" cy="33.1" r="1.4" fill="#431c09" stroke="#2d1104" strokeWidth="0.45" />
-          <circle cx="9.9" cy="32.6" r="0.42" fill="#fff7ed" opacity="0.78" />
         </>
       );
 
@@ -1967,10 +2163,92 @@ function renderArtVector(
         </>
       );
 
+    case 'cookie_oreo':
+      return (
+        <>
+          {/* Oreo: dark ridged cocoa wafer slid open to show thick white vanilla creme + embossed OREO medallion */}
+          {/* Bottom-right cocoa wafer edge */}
+          <circle cx="23.6" cy="21.0" r="10.8" fill="#241915" stroke="#140d0b" strokeWidth="0.9" />
+          <circle
+            cx="23.6"
+            cy="21.0"
+            r="10.1"
+            fill="none"
+            stroke="#42302a"
+            strokeWidth="1.2"
+            strokeDasharray="1.25 1.15"
+          />
+          {/* Thick white vanilla creme filling */}
+          <circle cx="22.8" cy="20.6" r="9.6" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="0.7" />
+          <path
+            d="M27.4 13.4 A8.8 8.8 0 0 1 25.0 29.0"
+            fill="none"
+            stroke="#e2e8f0"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+          />
+          {/* Top-left front dark Oreo cocoa wafer */}
+          <circle cx="16.2" cy="19.2" r="10.9" fill="#2b1e1a" stroke="#140d0b" strokeWidth="0.95" />
+          {/* Ridged scalloped wafer rim */}
+          <circle
+            cx="16.2"
+            cy="19.2"
+            r="10.1"
+            fill="none"
+            stroke="#4d3932"
+            strokeWidth="1.3"
+            strokeDasharray="1.3 1.1"
+          />
+          {/* Inner wafer face & embossed decorative border */}
+          <circle cx="16.2" cy="19.2" r="8.8" fill="#241915" stroke="#4f3b34" strokeWidth="0.65" />
+          <circle
+            cx="16.2"
+            cy="19.2"
+            r="6.7"
+            fill="none"
+            stroke="#5c463e"
+            strokeWidth="1.25"
+            strokeDasharray="0.95 1.7"
+            strokeLinecap="round"
+          />
+          {/* Embossed Nabisco double-cross crest above medallion */}
+          <path
+            d="M16.2 13.7 L16.2 16.4 M14.6 14.5 L17.8 14.5 M14.3 15.5 L18.1 15.5"
+            stroke="#6d544b"
+            strokeWidth="0.75"
+            strokeLinecap="round"
+          />
+          {/* Central OREO oval medallion */}
+          <ellipse cx="16.2" cy="19.4" rx="4.5" ry="2.45" fill="#291d19" stroke="#6d544b" strokeWidth="0.75" />
+          <text
+            x="16.2"
+            y="19.6"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize="2.8"
+            fontWeight="900"
+            letterSpacing="0.25"
+            fontFamily="var(--font-sans)"
+            fill="#8c7166"
+          >
+            OREO
+          </text>
+          {/* Subtle top specular rim so dark wafer stands out cleanly */}
+          <path
+            d="M8.8 12.6 A10.7 10.7 0 0 1 22.8 11.4"
+            fill="none"
+            stroke="#785e54"
+            strokeWidth="0.7"
+            strokeLinecap="round"
+            opacity="0.55"
+          />
+        </>
+      );
+
     case 'cookie_sandwich':
       return (
         <>
-          {/* Ringo / Baiocchi / Grisbì filled sandwich cookie */}
+          {/* Ringo / Baiocchi filled sandwich cookie */}
           <circle cx="19" cy="22" r="10.5" fill="#451a03" />
           <ellipse cx="20.2" cy="19.8" rx="10.2" ry="9.8" fill="#fef3c7" stroke="#e2e8f0" strokeWidth="0.9" />
           <circle cx="21" cy="17.5" r="10.5" fill="#f59e0b" stroke="#b45309" strokeWidth="1.1" />
@@ -2298,6 +2576,147 @@ function renderArtVector(
           <path d="M8 25.5 C7.5 17 13.5 12 20 12 C26.5 12 32.5 17 32 25.5 C30 27 27.5 26.5 26 24.5 C23.5 22 22 21.5 20 21.5 C18 21.5 16.5 22 14 24.5 C12.5 26.5 10 27 8 25.5 Z" fill="#f59e0b" />
           <path d="M16 13 L15 22.5 M24 13 L25 22.5" stroke="#b45309" strokeWidth="1.8" strokeLinecap="round" />
           <path d="M17.5 15 C19 14.3 21 14.3 22.5 15" stroke="#fef3c7" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      );
+
+    case 'cocoa_powder':
+      return (
+        <>
+          {/* Cocoa powder tin + mound of rich dark cocoa powder */}
+          {/* Vintage cocoa tin box */}
+          <rect x="7" y="10.5" width="17.5" height="21.5" rx="2.6" fill="#5c2810" stroke="#3b1808" strokeWidth="1.1" />
+          {/* Tin lid */}
+          <rect x="6.4" y="7.4" width="18.7" height="3.8" rx="1.4" fill="#f59e0b" stroke="#b45309" strokeWidth="0.9" />
+          {/* Cream label band & cocoa pod emblem */}
+          <rect x="8.8" y="14.5" width="13.9" height="10.5" rx="1.4" fill="#fef3c7" />
+          <ellipse cx="15.75" cy="19.75" rx="3.4" ry="2.2" transform="rotate(-18 15.75 19.75)" fill="#5c2810" />
+          <path d="M13.5 20.4 Q15.75 18.8 18 19.2" stroke="#d97706" strokeWidth="0.8" fill="none" strokeLinecap="round" />
+          {/* Mound of sifted dark cocoa powder in front */}
+          <path
+            d="M16.5 33.2 C18.2 26.2 21.8 22.8 25.8 22.8 C29.8 22.8 33.4 26.2 35 33.2 Z"
+            fill="#471d0a"
+            stroke="#2a0f04"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M20.2 31.2 C21.8 26.8 24.1 24.8 26.2 24.8 C27.8 24.8 29.4 25.8 30.8 28.4"
+            fill="none"
+            stroke="#78350f"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+          <circle cx="23.2" cy="29.4" r="0.65" fill="#7c3a1a" />
+          <circle cx="28.4" cy="30.2" r="0.65" fill="#7c3a1a" />
+          <circle cx="25.6" cy="27.2" r="0.55" fill="#8b451f" />
+        </>
+      );
+
+    case 'chocolate_chips':
+      return (
+        <>
+          {/* Gocce di cioccolato: heaped pyramid mound of swirled-peak & flat-bottomed cocoa chips + loose foreground chips */}
+          {/* Warm cocoa mound shadow base */}
+          <path
+            d="M7.5 29.2 C10.0 21.8 14.8 14.0 20.0 13.0 C25.2 14.0 30.0 21.8 32.5 29.2 C28.2 31.2 11.8 31.2 7.5 29.2 Z"
+            fill="#36180f"
+            stroke="#240e08"
+            strokeWidth="0.7"
+          />
+
+          {/* Top peak chip */}
+          <g transform="translate(20.0 12.6)">
+            <path d="M-3.2 2.2 C-3.2 0.2 -1.2 -1.8 0.0 -3.2 C0.6 -1.6 3.2 0.2 3.2 2.2 C3.2 3.6 -3.2 3.6 -3.2 2.2 Z" fill="#592e20" stroke="#2c130b" strokeWidth="0.65" />
+            <path d="M-1.5 0.6 C-0.8 -0.4 -0.2 -1.2 0.1 -2.0" stroke="#8c5442" strokeWidth="0.75" strokeLinecap="round" fill="none" />
+          </g>
+
+          {/* Upper-mid row chips */}
+          <g transform="translate(15.6 17.6) rotate(-14)">
+            <path d="M-3.2 2.0 C-3.0 0.0 -1.0 -1.8 0.2 -3.0 C0.8 -1.4 3.0 0.2 3.2 2.0 C3.2 3.4 -3.2 3.4 -3.2 2.0 Z" fill="#4f271a" stroke="#261009" strokeWidth="0.6" />
+          </g>
+          <g transform="translate(24.0 18.0) rotate(18)">
+            <ellipse cx="0" cy="0.6" rx="3.1" ry="2.6" fill="#633627" stroke="#2c130b" strokeWidth="0.65" />
+            <ellipse cx="-0.4" cy="0.3" rx="1.6" ry="1.2" fill="#7c4736" opacity="0.55" />
+          </g>
+
+          {/* Mid-layer tumbled & upright chips */}
+          <g transform="translate(12.2 22.8) rotate(-24)">
+            <ellipse cx="0" cy="0.4" rx="3.1" ry="2.5" fill="#5b3022" stroke="#261009" strokeWidth="0.6" />
+          </g>
+          <g transform="translate(18.6 22.4)">
+            <ellipse cx="0" cy="0.5" rx="3.3" ry="2.8" fill="#6a3b2b" stroke="#2c130b" strokeWidth="0.65" />
+            <circle cx="-0.6" cy="-0.3" r="1.2" fill="#8c5442" opacity="0.5" />
+          </g>
+          <g transform="translate(25.2 22.8) rotate(12)">
+            <path d="M-3.2 2.0 C-3.0 0.0 -1.0 -1.8 0.0 -3.0 C0.8 -1.4 3.0 0.2 3.2 2.0 C3.2 3.4 -3.2 3.4 -3.2 2.0 Z" fill="#4c2519" stroke="#240e08" strokeWidth="0.6" />
+            <path d="M-1.4 0.6 L0.0 -1.8" stroke="#854f3d" strokeWidth="0.7" strokeLinecap="round" />
+          </g>
+
+          {/* Lower mound row */}
+          <g transform="translate(10.8 26.8)">
+            <ellipse cx="0" cy="0" rx="3.2" ry="2.5" fill="#4f271a" stroke="#240e08" strokeWidth="0.6" />
+          </g>
+          <g transform="translate(15.6 27.0) rotate(8)">
+            <path d="M-3.2 1.8 C-3.0 -0.2 -1.0 -1.8 0.0 -2.9 C0.8 -1.4 3.0 0.0 3.2 1.8 C3.2 3.2 -3.2 3.2 -3.2 1.8 Z" fill="#633627" stroke="#2c130b" strokeWidth="0.6" />
+          </g>
+          <g transform="translate(22.0 27.2) rotate(-10)">
+            <ellipse cx="0" cy="0" rx="3.3" ry="2.6" fill="#5e3223" stroke="#261009" strokeWidth="0.6" />
+            <ellipse cx="-0.3" cy="-0.3" rx="1.6" ry="1.1" fill="#824d3b" opacity="0.5" />
+          </g>
+          <g transform="translate(28.4 26.8) rotate(20)">
+            <path d="M-3.1 1.8 C-2.9 -0.2 -1.0 -1.8 0.0 -2.8 C0.8 -1.4 2.9 0.0 3.1 1.8 C3.1 3.1 -3.1 3.1 -3.1 1.8 Z" fill="#4f271a" stroke="#240e08" strokeWidth="0.6" />
+          </g>
+
+          {/* Distinct loose foreground chocolate chips (left, center, right) */}
+          <g transform="translate(7.4 30.8)">
+            <path d="M-2.8 1.5 C-2.7 -0.2 -0.9 -1.5 0.0 -2.5 C0.7 -1.2 2.6 0.0 2.8 1.5 C2.8 2.7 -2.8 2.7 -2.8 1.5 Z" fill="#592e20" stroke="#240e08" strokeWidth="0.6" />
+            <path d="M-1.2 0.4 L0.0 -1.5" stroke="#8c5442" strokeWidth="0.65" strokeLinecap="round" />
+          </g>
+          <g transform="translate(17.8 32.0)">
+            <path d="M-3.1 1.6 C-3.0 -0.2 -1.0 -1.7 0.0 -2.8 C0.8 -1.4 2.9 0.0 3.1 1.6 C3.1 3.0 -3.1 3.0 -3.1 1.6 Z" fill="#633627" stroke="#240e08" strokeWidth="0.65" />
+            <path d="M-1.4 0.5 L0.0 -1.7" stroke="#965e4b" strokeWidth="0.7" strokeLinecap="round" />
+          </g>
+          <g transform="translate(32.4 30.8)">
+            <path d="M-2.8 1.5 C-2.7 -0.2 -0.9 -1.5 0.0 -2.5 C0.7 -1.2 2.6 0.0 2.8 1.5 C2.8 2.7 -2.8 2.7 -2.8 1.5 Z" fill="#542b1e" stroke="#240e08" strokeWidth="0.6" />
+            <path d="M-1.2 0.4 L0.0 -1.5" stroke="#8c5442" strokeWidth="0.65" strokeLinecap="round" />
+          </g>
+        </>
+      );
+
+    case 'dark_chocolate':
+      return (
+        <>
+          {/* Dark chocolate bar: deep espresso cocoa squares + black & gold foil wrapper + snapped piece */}
+          <rect x="9.5" y="7" width="18" height="25.5" rx="2.4" fill="#231008" stroke="#140804" strokeWidth="0.9" />
+          {/* Dark chamfered squares */}
+          <rect x="11.5" y="9" width="6" height="5" rx="0.9" fill="#3a1a0d" stroke="#532815" strokeWidth="0.6" />
+          <rect x="19.5" y="9" width="6" height="5" rx="0.9" fill="#3a1a0d" stroke="#532815" strokeWidth="0.6" />
+          <rect x="11.5" y="15.3" width="6" height="5" rx="0.9" fill="#3a1a0d" stroke="#532815" strokeWidth="0.6" />
+          <rect x="19.5" y="15.3" width="6" height="5" rx="0.9" fill="#3a1a0d" stroke="#532815" strokeWidth="0.6" />
+          {/* Matte black wrapper with metallic gold diagonal sash */}
+          <path d="M8.5 19.8 L28.5 23.2 L28.5 31.2 C28.5 32.3 27.6 33.1 26.5 33.1 L10.5 33.1 C9.4 33.1 8.5 32.3 8.5 31.2 Z" fill="#1c1917" stroke="#0c0a09" strokeWidth="0.8" />
+          <path d="M8.5 21.8 L28.5 25.2 L28.5 27.4 L8.5 24.0 Z" fill="#f59e0b" />
+          <rect x="13" y="28.2" width="11" height="1.8" rx="0.9" fill="#fbbf24" opacity="0.85" />
+          {/* Small snapped dark square at bottom-right */}
+          <rect x="25.5" y="27.2" width="7.2" height="6.2" rx="1.2" transform="rotate(-12 29.1 30.3)" fill="#2d1409" stroke="#532815" strokeWidth="0.7" />
+        </>
+      );
+
+    case 'milk_chocolate':
+      return (
+        <>
+          {/* Milk chocolate bar: warm caramel-brown squares + sky-blue & cream milk splash wrapper */}
+          <rect x="10.5" y="7" width="19" height="26" rx="2.5" fill="#8b4a22" stroke="#5c2d12" strokeWidth="0.9" />
+          {/* Smooth creamy milk chocolate squares */}
+          <rect x="12.6" y="9" width="6.4" height="5" rx="1.1" fill="#aa5e2f" stroke="#ca7e4b" strokeWidth="0.6" />
+          <rect x="21" y="9" width="6.4" height="5" rx="1.1" fill="#aa5e2f" stroke="#ca7e4b" strokeWidth="0.6" />
+          <rect x="12.6" y="15.4" width="6.4" height="5" rx="1.1" fill="#aa5e2f" stroke="#ca7e4b" strokeWidth="0.6" />
+          <rect x="21" y="15.4" width="6.4" height="5" rx="1.1" fill="#aa5e2f" stroke="#ca7e4b" strokeWidth="0.6" />
+          {/* Sky-blue wrapper with cream milk wave & droplet */}
+          <path d="M9.5 20.5 L30.5 23.8 L30.5 31.6 C30.5 32.8 29.5 33.6 28.3 33.6 L11.7 33.6 C10.5 33.6 9.5 32.8 9.5 31.6 Z" fill="#0284c7" />
+          <path d="M9.5 25.8 Q15.5 22.8 20.5 26.2 T30.5 26.8 L30.5 31.6 C30.5 32.8 29.5 33.6 28.3 33.6 L11.7 33.6 C10.5 33.6 9.5 32.8 9.5 31.6 Z" fill="#fffbeb" />
+          <path d="M20 25.4 C21.2 27.1 22 28.1 22 29.2 C22 30.3 21.1 31.1 20 31.1 C18.9 31.1 18 30.3 18 29.2 C18 28.1 18.8 27.1 20 25.4 Z" fill="#e0f2fe" stroke="#38bdf8" strokeWidth="0.7" />
         </>
       );
 
@@ -3206,6 +3625,305 @@ function renderArtVector(
         </>
       );
 
+    case 'herbs_rosemary':
+      return (
+        <>
+          {/* Rosmarino: woody stems packed with slender spiky pine-needle leaves */}
+          {/* Woody central & side stems */}
+          <path
+            d="M15.5 33.5 L22.5 8.5 M18.2 24.5 L10.2 14.5 M20.0 20.5 L29.2 14.2"
+            stroke="#78350f"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Left-side pine needles along main sprig */}
+          <path
+            d="M16.5 29.0 L11.0 24.2 M17.6 25.0 L12.0 19.6 M18.8 20.8 L13.4 15.2 M20.0 16.6 L15.2 11.2 M21.2 12.6 L17.6 8.2"
+            stroke="#15803d"
+            strokeWidth="1.85"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Right-side pine needles along main sprig */}
+          <path
+            d="M17.0 29.2 L23.4 25.8 M18.2 25.2 L24.6 21.8 M19.4 21.0 L25.8 17.6 M20.6 16.8 L26.8 13.6 M21.6 12.8 L26.6 9.6"
+            stroke="#16a34a"
+            strokeWidth="1.85"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Needles on left side-branch */}
+          <path
+            d="M14.8 20.2 L9.5 18.8 M12.8 17.6 L8.6 15.2 M11.6 16.2 L12.2 11.2 M13.8 19.0 L14.6 13.8"
+            stroke="#22c55e"
+            strokeWidth="1.55"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Needles on right side-branch */}
+          <path
+            d="M23.5 18.2 L28.4 19.4 M26.2 16.2 L31.2 16.8 M24.8 17.2 L26.4 12.0 M27.4 15.4 L29.8 11.2"
+            stroke="#22c55e"
+            strokeWidth="1.55"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Top tip needles */}
+          <path
+            d="M22.5 8.5 L20.2 5.6 M22.5 8.5 L24.8 5.8"
+            stroke="#4ade80"
+            strokeWidth="1.65"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      );
+
+    case 'herbs_sage':
+      return (
+        <>
+          {/* Salvia: broad, elongated silvery-sage velvety leaves with pale midrib */}
+          {/* Stems */}
+          <path
+            d="M20 34 L20 22 M20 29 L14 23 M20 27 L26 22"
+            stroke="#6b7280"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Back-left silvery sage leaf */}
+          <g transform="rotate(-34 12.5 19.5)">
+            <ellipse cx="12.5" cy="19.5" rx="4.2" ry="8.8" fill="#84a98c" stroke="#52796f" strokeWidth="0.9" />
+            <path d="M12.5 11.8 L12.5 26.8" stroke="#d8e2dc" strokeWidth="1.0" strokeLinecap="round" />
+            <path d="M12.5 16.2 L10.2 14.4 M12.5 19.8 L14.8 17.8 M12.5 22.8 L10.2 21.0" stroke="#cad2c5" strokeWidth="0.7" strokeLinecap="round" />
+          </g>
+          {/* Back-right silvery sage leaf */}
+          <g transform="rotate(34 27.5 19.5)">
+            <ellipse cx="27.5" cy="19.5" rx="4.2" ry="8.8" fill="#95b89d" stroke="#52796f" strokeWidth="0.9" />
+            <path d="M27.5 11.8 L27.5 26.8" stroke="#e2ece9" strokeWidth="1.0" strokeLinecap="round" />
+            <path d="M27.5 16.2 L29.8 14.4 M27.5 19.8 L25.2 17.8 M27.5 22.8 L29.8 21.0" stroke="#d8e2dc" strokeWidth="0.7" strokeLinecap="round" />
+          </g>
+          {/* Center hero velvety sage leaf */}
+          <ellipse cx="20" cy="16.5" rx="4.8" ry="10.2" fill="#a3c4a8" stroke="#52796f" strokeWidth="1.0" />
+          <path d="M20 7.6 L20 25.4" stroke="#f0f4f1" strokeWidth="1.15" strokeLinecap="round" />
+          <path
+            d="M20 12.2 L17.2 10.2 M20 15.8 L22.8 13.8 M20 19.2 L17.2 17.2 M20 22.4 L22.6 20.6"
+            stroke="#e2ece9"
+            strokeWidth="0.8"
+            strokeLinecap="round"
+          />
+        </>
+      );
+
+    case 'herbs_basil':
+      return (
+        <>
+          {/* Basilico: glossy cupped bright-emerald spoon-shaped basil leaves */}
+          <path d="M20 34 L20 21 M20 28.5 L14 23.5 M20 27.5 L26 23" stroke="#15803d" strokeWidth="2.0" strokeLinecap="round" fill="none" />
+          {/* Left cupped basil leaf */}
+          <g transform="rotate(-38 12.8 20.2)">
+            <path
+              d="M12.8 12.4 C17.0 14.0 18.8 19.2 17.2 24.0 C15.8 27.2 14.0 28.0 12.8 28.0 C11.6 28.0 9.8 27.2 8.4 24.0 C6.8 19.2 8.6 14.0 12.8 12.4 Z"
+              fill="#16a34a"
+              stroke="#14532d"
+              strokeWidth="0.9"
+            />
+            <path d="M12.8 14.5 L12.8 26.8" stroke="#86efac" strokeWidth="1.0" strokeLinecap="round" />
+          </g>
+          {/* Right cupped basil leaf */}
+          <g transform="rotate(38 27.2 20.2)">
+            <path
+              d="M27.2 12.4 C31.4 14.0 33.2 19.2 31.6 24.0 C30.2 27.2 28.4 28.0 27.2 28.0 C26.0 28.0 24.2 27.2 22.8 24.0 C21.2 19.2 23.0 14.0 27.2 12.4 Z"
+              fill="#22c55e"
+              stroke="#15803d"
+              strokeWidth="0.9"
+            />
+            <path d="M27.2 14.5 L27.2 26.8" stroke="#bbf7d0" strokeWidth="1.0" strokeLinecap="round" />
+          </g>
+          {/* Center hero glossy cupped basil leaf */}
+          <path
+            d="M20 7.2 C25.2 9.4 27.2 15.8 25.0 21.4 C23.4 24.8 21.4 25.8 20 25.8 C18.6 25.8 16.6 24.8 15.0 21.4 C12.8 15.8 14.8 9.4 20 7.2 Z"
+            fill="#22c55e"
+            stroke="#15803d"
+            strokeWidth="1.0"
+          />
+          {/* Glossy cupped highlight & central midrib */}
+          <path d="M17.2 11.2 C16.0 14.2 16.2 18.2 17.5 21.4" stroke="#86efac" strokeWidth="1.35" strokeLinecap="round" fill="none" opacity="0.65" />
+          <path d="M20 9.6 L20 24.4 M20 14.5 L17.2 13.0 M20 18.2 L22.8 16.8" stroke="#bbf7d0" strokeWidth="1.05" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'herbs_parsley':
+      return (
+        <>
+          {/* Prezzemolo / Coriandolo: slender stalks fanning into jagged 3-lobed flat-leaf parsley clusters */}
+          {/* Slender green stalks */}
+          <path
+            d="M20 34 L20 17 M20 28 L12.5 18.5 M20 26 L27.5 18"
+            stroke="#15803d"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Left 3-lobed parsley leaf cluster */}
+          <path
+            d="M12.5 19.5 C9.0 19.2 7.2 16.8 8.4 14.5 C9.4 14.8 10.2 15.4 10.6 15.8 C9.8 13.5 10.8 11.0 12.8 11.2 C14.6 11.4 15.2 13.6 14.4 15.6 C15.2 14.8 16.2 14.4 17.0 14.8 C17.8 17.2 15.8 19.5 12.5 19.5 Z"
+            fill="#16a34a"
+            stroke="#14532d"
+            strokeWidth="0.85"
+            strokeLinejoin="round"
+          />
+          {/* Right 3-lobed parsley leaf cluster */}
+          <path
+            d="M27.5 19.2 C24.2 19.2 22.2 17.0 23.0 14.6 C23.8 14.2 24.8 14.6 25.6 15.4 C24.8 13.4 25.4 11.2 27.2 11.0 C29.2 10.8 30.2 13.2 29.4 15.6 C29.8 15.2 30.6 14.6 31.6 14.4 C32.8 16.6 31.0 19.0 27.5 19.2 Z"
+            fill="#22c55e"
+            stroke="#15803d"
+            strokeWidth="0.85"
+            strokeLinejoin="round"
+          />
+          {/* Top center lush 3-lobed parsley cluster */}
+          <path
+            d="M20 18.2 C16.0 17.8 14.0 15.0 15.4 12.4 C16.6 12.8 17.4 13.6 17.8 14.2 C16.8 11.4 18.0 8.2 20.0 8.2 C22.0 8.2 23.2 11.4 22.2 14.2 C22.6 13.6 23.4 12.8 24.6 12.4 C26.0 15.0 24.0 17.8 20 18.2 Z"
+            fill="#22c55e"
+            stroke="#14532d"
+            strokeWidth="0.9"
+            strokeLinejoin="round"
+          />
+          <path d="M20 11.5 L20 17.5 M12.5 14.0 L12.5 18.5 M27.5 13.8 L27.5 18.2" stroke="#bbf7d0" strokeWidth="0.9" strokeLinecap="round" />
+        </>
+      );
+
+    case 'herbs_mint':
+      return (
+        <>
+          {/* Menta: cool teal-emerald serrated opposite-paired mint leaves with crisp mint-vein ribs */}
+          <path d="M20 34 L20 12" stroke="#047857" strokeWidth="1.9" strokeLinecap="round" fill="none" />
+          {/* Left serrated mint leaf */}
+          <g transform="rotate(-44 13.2 22.0)">
+            <path
+              d="M13.2 14.2 L15.2 16.5 L16.2 16.2 L16.0 18.6 L17.0 19.0 L15.8 21.4 L16.6 22.2 L14.8 24.8 L13.2 27.2 L11.6 24.8 L9.8 22.2 L10.6 21.4 L9.4 19.0 L10.4 18.6 L10.2 16.2 L11.2 16.5 Z"
+              fill="#059669"
+              stroke="#064e3b"
+              strokeWidth="0.85"
+              strokeLinejoin="round"
+            />
+            <path d="M13.2 16.5 L13.2 25.8" stroke="#a7f3d0" strokeWidth="0.9" strokeLinecap="round" />
+          </g>
+          {/* Right serrated mint leaf */}
+          <g transform="rotate(44 26.8 22.0)">
+            <path
+              d="M26.8 14.2 L28.8 16.5 L29.8 16.2 L29.6 18.6 L30.6 19.0 L29.4 21.4 L30.2 22.2 L28.4 24.8 L26.8 27.2 L25.2 24.8 L23.4 22.2 L24.2 21.4 L23.0 19.0 L24.0 18.6 L23.8 16.2 L24.8 16.5 Z"
+              fill="#10b981"
+              stroke="#065f46"
+              strokeWidth="0.85"
+              strokeLinejoin="round"
+            />
+            <path d="M26.8 16.5 L26.8 25.8" stroke="#a7f3d0" strokeWidth="0.9" strokeLinecap="round" />
+          </g>
+          {/* Top pair of crisp serrated mint leaves */}
+          <path
+            d="M20 7.2 L22.2 10.0 L23.4 9.8 L23.2 12.6 L24.2 13.2 L22.8 16.2 L23.6 17.0 L21.6 19.8 L20 21.8 L18.4 19.8 L16.4 17.0 L17.2 16.2 L15.8 13.2 L16.8 12.6 L16.6 9.8 L17.8 10.0 Z"
+            fill="#10b981"
+            stroke="#064e3b"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          <path d="M20 9.6 L20 20.6 M20 13.2 L17.8 11.8 M20 16.4 L22.2 15.0" stroke="#d1fae5" strokeWidth="0.95" strokeLinecap="round" />
+        </>
+      );
+
+    case 'herbs_thyme':
+      return (
+        <>
+          {/* Timo / Origano / Maggiorana: delicate branching woody twigs dotted with tiny oval micro-leaves */}
+          <path
+            d="M17.5 33.5 L20.5 9.0 M18.6 25.0 L11.5 13.5 M19.5 21.0 L28.5 12.5"
+            stroke="#78350f"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Tiny paired oval leaves along left twig */}
+          <ellipse cx="10.2" cy="12.2" rx="1.6" ry="2.2" transform="rotate(-35 10.2 12.2)" fill="#65a30d" />
+          <ellipse cx="13.8" cy="14.2" rx="1.6" ry="2.2" transform="rotate(15 13.8 14.2)" fill="#84cc16" />
+          <ellipse cx="11.4" cy="17.2" rx="1.6" ry="2.2" transform="rotate(-55 11.4 17.2)" fill="#4d7c0f" />
+          <ellipse cx="15.8" cy="18.2" rx="1.6" ry="2.2" transform="rotate(10 15.8 18.2)" fill="#65a30d" />
+          <ellipse cx="14.0" cy="21.5" rx="1.6" ry="2.2" transform="rotate(-45 14.0 21.5)" fill="#84cc16" />
+          {/* Tiny paired oval leaves along center sprig */}
+          <ellipse cx="20.6" cy="8.2" rx="1.7" ry="2.4" fill="#84cc16" />
+          <ellipse cx="17.8" cy="11.2" rx="1.7" ry="2.3" transform="rotate(-35 17.8 11.2)" fill="#4d7c0f" />
+          <ellipse cx="22.8" cy="11.4" rx="1.7" ry="2.3" transform="rotate(35 22.8 11.4)" fill="#65a30d" />
+          <ellipse cx="17.4" cy="15.6" rx="1.7" ry="2.3" transform="rotate(-35 17.4 15.6)" fill="#65a30d" />
+          <ellipse cx="22.4" cy="15.8" rx="1.7" ry="2.3" transform="rotate(35 22.4 15.8)" fill="#84cc16" />
+          <ellipse cx="16.4" cy="24.2" rx="1.6" ry="2.2" transform="rotate(-40 16.4 24.2)" fill="#4d7c0f" />
+          <ellipse cx="21.6" cy="24.6" rx="1.6" ry="2.2" transform="rotate(40 21.6 24.6)" fill="#65a30d" />
+          {/* Tiny paired oval leaves along right twig */}
+          <ellipse cx="29.4" cy="11.4" rx="1.6" ry="2.2" transform="rotate(35 29.4 11.4)" fill="#84cc16" />
+          <ellipse cx="25.6" cy="12.8" rx="1.6" ry="2.2" transform="rotate(-15 25.6 12.8)" fill="#4d7c0f" />
+          <ellipse cx="28.2" cy="16.2" rx="1.6" ry="2.2" transform="rotate(50 28.2 16.2)" fill="#65a30d" />
+          <ellipse cx="24.2" cy="17.6" rx="1.6" ry="2.2" transform="rotate(-10 24.2 17.6)" fill="#84cc16" />
+          <ellipse cx="25.8" cy="20.8" rx="1.6" ry="2.2" transform="rotate(45 25.8 20.8)" fill="#4d7c0f" />
+        </>
+      );
+
+    case 'herbs_bay':
+      return (
+        <>
+          {/* Alloro: stiff glossy dark-olive pointed laurel leaves with warm chartreuse center rib */}
+          <path d="M18.5 34 L20.5 22" stroke="#78350f" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+          {/* Back-left dark laurel leaf */}
+          <g transform="rotate(-32 13.5 19.5)">
+            <path
+              d="M13.5 8.5 C17.2 12.2 18.0 19.5 15.8 25.4 C15.0 27.2 14.1 28.0 13.5 28.0 C12.9 28.0 12.0 27.2 11.2 25.4 C9.0 19.5 9.8 12.2 13.5 8.5 Z"
+              fill="#14532d"
+              stroke="#052e16"
+              strokeWidth="0.9"
+            />
+            <path d="M13.5 10.6 L13.5 26.8" stroke="#a3e635" strokeWidth="1.05" strokeLinecap="round" opacity="0.85" />
+          </g>
+          {/* Back-right dark laurel leaf */}
+          <g transform="rotate(28 26.5 20.0)">
+            <path
+              d="M26.5 9.0 C30.2 12.7 31.0 20.0 28.8 25.9 C28.0 27.7 27.1 28.5 26.5 28.5 C25.9 28.5 25.0 27.7 24.2 25.9 C22.0 20.0 22.8 12.7 26.5 9.0 Z"
+              fill="#166534"
+              stroke="#052e16"
+              strokeWidth="0.9"
+            />
+            <path d="M26.5 11.1 L26.5 27.3" stroke="#bef264" strokeWidth="1.05" strokeLinecap="round" opacity="0.85" />
+          </g>
+          {/* Hero upright pointed laurel leaf */}
+          <path
+            d="M20.2 6.8 C24.4 11.0 25.2 19.2 22.8 25.8 C21.9 27.8 20.9 28.8 20.2 28.8 C19.5 28.8 18.5 27.8 17.6 25.8 C15.2 19.2 16.0 11.0 20.2 6.8 Z"
+            fill="#15803d"
+            stroke="#052e16"
+            strokeWidth="1.0"
+          />
+          <path d="M20.2 9.2 L20.2 27.5" stroke="#bef264" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M18.0 13.0 C17.3 15.8 17.3 19.0 17.8 21.8" stroke="#4ade80" strokeWidth="1.0" strokeLinecap="round" fill="none" opacity="0.5" />
+        </>
+      );
+
+    case 'herbs_chives':
+      return (
+        <>
+          {/* Erba cipollina: tall bundled hollow bright-green grass-like stalks tied with twine */}
+          <path d="M15.5 33.5 L12.0 8.5" stroke="#15803d" strokeWidth="2.3" strokeLinecap="round" fill="none" />
+          <path d="M17.8 33.5 L16.2 7.2" stroke="#22c55e" strokeWidth="2.3" strokeLinecap="round" fill="none" />
+          <path d="M20.0 33.5 L20.0 6.8" stroke="#4ade80" strokeWidth="2.3" strokeLinecap="round" fill="none" />
+          <path d="M22.2 33.5 L23.8 7.5" stroke="#16a34a" strokeWidth="2.3" strokeLinecap="round" fill="none" />
+          <path d="M24.5 33.5 L28.0 9.0" stroke="#22c55e" strokeWidth="2.3" strokeLinecap="round" fill="none" />
+          {/* Tiny snipped hollow tips */}
+          <ellipse cx="12.0" cy="8.4" rx="1.1" ry="0.65" fill="#bbf7d0" />
+          <ellipse cx="16.2" cy="7.1" rx="1.1" ry="0.65" fill="#bbf7d0" />
+          <ellipse cx="20.0" cy="6.7" rx="1.1" ry="0.65" fill="#dcfce7" />
+          <ellipse cx="23.8" cy="7.4" rx="1.1" ry="0.65" fill="#bbf7d0" />
+          <ellipse cx="28.0" cy="8.9" rx="1.1" ry="0.65" fill="#bbf7d0" />
+          {/* Twine tie band near the base */}
+          <rect x="13.8" y="25.8" width="12.4" height="2.6" rx="1.3" fill="#d97706" stroke="#92400e" strokeWidth="0.6" />
+        </>
+      );
+
     case 'herbs':
       return (
         <>
@@ -3373,10 +4091,55 @@ function renderArtVector(
         </>
       );
 
+    case 'cookie_togo':
+      return (
+        <>
+          {/* Togo Pavesi: black & amber-gold wrapper + standing glossy rippled chocolate sticks + snapped biscuit-core stick */}
+          {/* Two standing rippled dark-chocolate Togo sticks on the left */}
+          <g transform="rotate(-10 8.5 22)">
+            <rect x="6.5" y="12.5" width="3.6" height="19.5" rx="1.8" fill="#45150c" stroke="#260a05" strokeWidth="0.7" />
+            <path d="M7.6 14.5 L7.6 30.0 M7.2 16.5 L9.4 16.0 M7.2 20.0 L9.4 19.5 M7.2 23.5 L9.4 23.0 M7.2 27.0 L9.4 26.5" stroke="#7c2d12" strokeWidth="0.6" strokeLinecap="round" opacity="0.75" />
+          </g>
+          <g transform="rotate(8 13.0 19)">
+            <rect x="11.2" y="8.2" width="3.6" height="20.5" rx="1.8" fill="#52190e" stroke="#260a05" strokeWidth="0.7" />
+            <path d="M12.3 10.2 L12.3 26.5 M11.9 13.0 L14.1 12.5 M11.9 16.5 L14.1 16.0 M11.9 20.0 L14.1 19.5" stroke="#8c3718" strokeWidth="0.6" strokeLinecap="round" opacity="0.75" />
+          </g>
+
+          {/* Black & amber-gold Togo wrapper on the right */}
+          <rect x="15.5" y="13.5" width="19.0" height="18.0" rx="2.0" fill="#181210" stroke="#0c0908" strokeWidth="0.8" />
+          {/* Warm amber radial glow behind TOGO lettering */}
+          <ellipse cx="25.0" cy="22.5" rx="7.6" ry="5.5" fill="#b45309" opacity="0.65" />
+          <rect x="15.5" y="13.5" width="19.0" height="2.6" rx="1.0" fill="#9a4510" opacity="0.85" />
+          {/* Crisp white & amber-outlined TOGO wordmark */}
+          <text
+            x="25.0"
+            y="24.2"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize="6.4"
+            fontWeight="900"
+            letterSpacing="0.3"
+            fontFamily="var(--font-sans)"
+            fill="#ffffff"
+            stroke="#f59e0b"
+            strokeWidth="0.55"
+            paintOrder="stroke"
+          >
+            TOGO
+          </text>
+          {/* Snapped dark-chocolate Togo stick perched horizontally on upper-right showing golden biscuit interior */}
+          <g transform="rotate(-6 26.5 16.8)">
+            <rect x="20.5" y="15.2" width="12.5" height="3.2" rx="1.5" fill="#4b170d" stroke="#260a05" strokeWidth="0.6" />
+            <ellipse cx="21.0" cy="16.8" rx="1.2" ry="1.4" fill="#fde68a" stroke="#d97706" strokeWidth="0.45" />
+            <path d="M23.5 16.0 L31.2 16.0" stroke="#8c3718" strokeWidth="0.6" strokeLinecap="round" opacity="0.75" />
+          </g>
+        </>
+      );
+
     case 'biscuit_stick':
       return (
         <>
-          {/* Togo & Mikado: slender crisp golden biscuit sticks half-dipped in glossy chocolate */}
+          {/* Mikado: slender crisp golden biscuit sticks half-dipped in glossy chocolate */}
           <g transform="rotate(-18 20 20)">
             <rect x="12" y="6" width="4.4" height="27.5" rx="2.2" fill="#f59e0b" stroke="#b45309" strokeWidth="0.9" />
             <path d="M12 8.2 C12 6.9 13 6 14.2 6 C15.4 6 16.4 6.9 16.4 8.2 L16.4 23 L12 23 Z" fill="#3f1d0b" />
@@ -4065,6 +4828,342 @@ function renderArtVector(
         <>
           <ellipse cx="20" cy="21" rx="10.5" ry="11.5" fill="#92400e" />
           <path d="M20 9.5 L20 32.5 M14 15.5 C16.5 18.5 16.5 23.5 14 26.5 M26 15.5 C23.5 18.5 23.5 23.5 26 26.5" stroke="#78350f" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </>
+      );
+
+    case 'nuts_hazelnut':
+      return (
+        <>
+          {/* Nocciole: bright serrated green leaves, whole mahogany nuts (in husk & with tan cap), halved hollow-cored nut & peeled ribbed nut */}
+          {/* Back serrated green hazelnut leaves */}
+          <path
+            d="M14.5 18.5 L11.5 11.2 L13.8 11.4 L15.4 6.8 L18.2 10.6 L20.4 9.6 L20.2 18.0 Z"
+            fill="#a3e635"
+            stroke="#4d7c0f"
+            strokeWidth="0.7"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M18.8 18.0 L21.0 11.4 L23.4 13.0 L25.8 11.6 L24.6 15.2 L26.2 16.0 L22.0 19.4 Z"
+            fill="#65a30d"
+            stroke="#3f6212"
+            strokeWidth="0.7"
+            strokeLinejoin="round"
+          />
+          <path d="M15.6 9.2 L16.2 16.5" stroke="#ecfccb" strokeWidth="0.7" strokeLinecap="round" opacity="0.8" />
+
+          {/* Back-right whole mahogany hazelnut with rough pale-tan cap at top-right */}
+          <g transform="rotate(28 24.4 20.4)">
+            <ellipse cx="24.4" cy="20.4" rx="5.6" ry="6.4" fill="#882d14" stroke="#451a03" strokeWidth="0.8" />
+            {/* Pale-tan rough cap at top */}
+            <path
+              d="M19.4 17.2 C21.2 15.6 27.6 15.6 29.4 17.2 C28.6 14.5 26.7 13.8 24.4 13.8 C22.1 13.8 20.2 14.5 19.4 17.2 Z"
+              fill="#d6b083"
+              stroke="#9a6b3d"
+              strokeWidth="0.55"
+            />
+            <path d="M22.2 18.5 C21.8 20.8 22.0 23.0 22.8 24.6" stroke="#c25e32" strokeWidth="1.0" strokeLinecap="round" fill="none" opacity="0.7" />
+          </g>
+
+          {/* Left whole hazelnut nestled in leafy green husk */}
+          <g transform="rotate(-64 11.4 21.8)">
+            <path
+              d="M11.4 15.4 C15.2 17.8 16.8 21.0 16.2 24.2 C15.6 26.8 13.6 28.0 11.4 28.0 C9.2 28.0 7.2 26.8 6.6 24.2 C6.0 21.0 7.6 17.8 11.4 15.4 Z"
+              fill="#8f3418"
+              stroke="#451a03"
+              strokeWidth="0.8"
+            />
+            <path d="M9.6 18.8 C9.0 20.8 9.0 22.8 9.6 24.6" stroke="#d6b89c" strokeWidth="1.2" strokeLinecap="round" fill="none" opacity="0.6" />
+          </g>
+          {/* Green leafy calyx gripping left nut */}
+          <path
+            d="M8.0 16.6 C10.4 15.2 13.8 16.2 16.4 19.6 L14.8 20.6 C12.6 18.4 10.2 17.8 8.0 18.2 Z"
+            fill="#84cc16"
+            stroke="#4d7c0f"
+            strokeWidth="0.65"
+            strokeLinejoin="round"
+          />
+
+          {/* Front-left halved hazelnut showing creamy interior & almond-shaped hollow core */}
+          <path
+            d="M16.2 19.4 C19.2 21.6 21.2 24.6 20.8 28.2 C20.4 31.4 18.4 33.2 16.2 33.2 C14.0 33.2 12.0 31.4 11.6 28.2 C11.2 24.6 13.2 21.6 16.2 19.4 Z"
+            fill="#fef3c7"
+            stroke="#9a4414"
+            strokeWidth="1.05"
+            strokeLinejoin="round"
+          />
+          <ellipse cx="16.2" cy="27.2" rx="1.95" ry="2.7" fill="#c28445" stroke="#a16207" strokeWidth="0.55" />
+          <path d="M16.2 29.9 L16.2 33.0" stroke="#d99b52" strokeWidth="0.65" />
+
+          {/* Front-right whole peeled cinnamon-tan hazelnut with fine vertical skin ribs */}
+          <path
+            d="M27.8 21.0 C31.2 23.4 33.4 26.2 33.0 29.4 C32.6 32.2 30.4 33.6 27.8 33.6 C25.2 33.6 23.0 32.2 22.6 29.4 C22.2 26.2 24.4 23.4 27.8 21.0 Z"
+            fill="#c97b42"
+            stroke="#7c3610"
+            strokeWidth="0.85"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M25.6 24.4 C24.8 26.8 24.8 29.6 25.8 31.8 M27.8 22.8 L27.8 32.6 M30.0 24.4 C30.8 26.8 30.8 29.6 29.8 31.8"
+            stroke="#9a4b1f"
+            strokeWidth="0.85"
+            strokeLinecap="round"
+            fill="none"
+            opacity="0.78"
+          />
+          <path d="M26.4 25.0 C26.0 26.6 26.0 28.4 26.4 29.8" stroke="#f5c794" strokeWidth="0.85" strokeLinecap="round" fill="none" opacity="0.7" />
+        </>
+      );
+
+    case 'nuts_almond':
+      return (
+        <>
+          {/* Mandorle: natural overlapping trio of whole golden-cinnamon textured almonds + halved ivory-cored almond */}
+          {/* Back-left tilted almond */}
+          <g transform="rotate(-38 15.2 16.8)">
+            <path
+              d="M15.2 6.8 C20.2 11.8 21.6 17.8 20.2 22.8 C19.0 26.2 17.2 27.4 15.2 27.4 C13.2 27.4 11.4 26.2 10.2 22.8 C8.8 17.8 10.2 11.8 15.2 6.8 Z"
+              fill="#b46427"
+              stroke="#6c320d"
+              strokeWidth="0.9"
+            />
+            <path
+              d="M13.2 11.6 C12.4 15.6 12.6 19.8 13.4 23.4 M15.3 10.4 L15.3 25.0 M17.2 11.8 C17.9 15.8 17.8 19.8 17.0 23.4"
+              stroke="#7c3c13"
+              strokeWidth="0.75"
+              strokeLinecap="round"
+              fill="none"
+              opacity="0.72"
+            />
+            <path d="M12.6 12.6 C11.9 15.6 12.0 18.8 12.6 21.4" stroke="#f5c78e" strokeWidth="0.95" strokeLinecap="round" fill="none" opacity="0.65" />
+          </g>
+
+          {/* Right upright-tilted hero whole almond */}
+          <g transform="rotate(20 24.4 20.0)">
+            <path
+              d="M24.4 9.0 C29.8 14.4 31.4 21.0 29.8 26.4 C28.5 30.2 26.5 31.4 24.4 31.4 C22.3 31.4 20.3 30.2 19.0 26.4 C17.4 21.0 19.0 14.4 24.4 9.0 Z"
+              fill="#cf8340"
+              stroke="#6c320d"
+              strokeWidth="0.95"
+            />
+            <path
+              d="M22.0 14.2 C21.2 18.6 21.4 23.4 22.3 27.2 M24.5 12.6 L24.5 29.0 M26.8 14.4 C27.5 18.8 27.4 23.4 26.5 27.2"
+              stroke="#8f4818"
+              strokeWidth="0.8"
+              strokeLinecap="round"
+              fill="none"
+              opacity="0.78"
+            />
+            <path d="M21.5 15.0 C20.7 18.4 20.8 22.0 21.5 25.0" stroke="#fde68a" strokeWidth="1.05" strokeLinecap="round" fill="none" opacity="0.7" />
+          </g>
+
+          {/* Front-left halved almond showing crisp creamy-white interior inside thin cinnamon skin */}
+          <g transform="rotate(-14 14.2 26.8)">
+            <path
+              d="M14.2 18.4 C18.2 22.4 19.2 27.2 18.0 31.2 C17.0 34.0 15.6 34.8 14.2 34.8 C12.8 34.8 11.4 34.0 10.4 31.2 C9.2 27.2 10.2 22.4 14.2 18.4 Z"
+              fill="#fffbeb"
+              stroke="#9a4d19"
+              strokeWidth="1.25"
+              strokeLinejoin="round"
+            />
+            <path d="M14.2 21.2 L14.2 32.8" stroke="#fde68a" strokeWidth="0.85" strokeLinecap="round" />
+            <ellipse cx="13.2" cy="26.5" rx="1.6" ry="3.4" fill="#ffffff" opacity="0.75" />
+          </g>
+        </>
+      );
+
+    case 'nuts_pine':
+      return (
+        <>
+          {/* Pinoli: rustic pine cone + green pine needle sprig behind 3 natural overlapping ivory pine nuts */}
+          {/* Fresh pine needle sprig peeking behind */}
+          <path
+            d="M14.0 15.0 L9.2 8.2 M15.4 14.2 L13.8 6.8 M17.0 14.4 L18.8 7.5"
+            stroke="#16a34a"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            fill="none"
+          />
+
+          {/* Rustic scaled pine cone (pigna) on the left/back */}
+          <g transform="rotate(-24 14.8 20.2)">
+            <ellipse cx="14.8" cy="20.2" rx="7.2" ry="9.8" fill="#78350f" stroke="#451a03" strokeWidth="0.9" />
+            {/* Overlapping warm brown cone scales */}
+            <path d="M11.6 13.8 Q14.8 15.4 18.0 13.8" stroke="#d97706" strokeWidth="1.35" strokeLinecap="round" fill="none" />
+            <path d="M9.6 17.6 Q14.8 19.6 20.0 17.6" stroke="#b45309" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+            <path d="M9.4 21.6 Q14.8 23.8 20.2 21.6" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+            <path d="M10.8 25.4 Q14.8 27.2 18.8 25.4" stroke="#b45309" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+            <path d="M14.8 11.4 L11.4 16.0 M14.8 11.4 L18.2 16.0 M11.6 17.8 L14.8 22.8 M18.0 17.8 L14.8 22.8" stroke="#451a03" strokeWidth="0.7" opacity="0.6" />
+          </g>
+
+          {/* Three natural overlapping ivory-cream pine nut kernels nestled in the foreground */}
+          {/* Back-right upright pine nut */}
+          <g transform="rotate(14 27.8 20.8)">
+            <path
+              d="M27.8 13.8 C30.8 17.4 31.6 21.4 30.8 25.0 C30.2 27.6 29.1 28.6 27.8 28.6 C26.5 28.6 25.4 27.6 24.8 25.0 C24.0 21.4 24.8 17.4 27.8 13.8 Z"
+              fill="#fde68a"
+              stroke="#b45309"
+              strokeWidth="0.9"
+            />
+            <path d="M26.8 16.4 L27.8 14.5 L28.8 16.4 Z" fill="#f59e0b" opacity="0.7" />
+          </g>
+
+          {/* Front-center-left overlapping pine nut */}
+          <g transform="rotate(-48 20.8 27.6)">
+            <path
+              d="M20.8 20.2 C24.0 24.0 24.8 28.4 24.0 32.2 C23.3 34.8 22.1 35.8 20.8 35.8 C19.5 35.8 18.3 34.8 17.6 32.2 C16.8 28.4 17.6 24.0 20.8 20.2 Z"
+              fill="#fffbeb"
+              stroke="#b45309"
+              strokeWidth="0.95"
+            />
+            <path d="M19.6 22.8 L20.8 20.8 L22.0 22.8 Z" fill="#f59e0b" opacity="0.65" />
+            <path d="M19.4 25.6 C19.0 28.2 19.1 30.8 19.6 33.0" stroke="#ffffff" strokeWidth="1.0" strokeLinecap="round" fill="none" />
+          </g>
+
+          {/* Front-right tilted pine nut resting beside it */}
+          <g transform="rotate(56 28.2 29.2)">
+            <path
+              d="M28.2 22.0 C31.2 25.6 32.0 29.8 31.2 33.4 C30.6 36.0 29.5 37.0 28.2 37.0 C26.9 37.0 25.8 36.0 25.2 33.4 C24.4 29.8 25.2 25.6 28.2 22.0 Z"
+              fill="#fef3c7"
+              stroke="#b45309"
+              strokeWidth="0.95"
+            />
+            <path d="M27.1 24.4 L28.2 22.5 L29.3 24.4 Z" fill="#f59e0b" opacity="0.65" />
+            <path d="M26.8 27.2 C26.4 29.6 26.5 32.0 27.0 34.2" stroke="#ffffff" strokeWidth="0.95" strokeLinecap="round" fill="none" />
+          </g>
+        </>
+      );
+
+    case 'seeds_chia':
+      return (
+        <>
+          {/* Semi di chia: small slate-white bowl brimming with marbled charcoal, ash-grey & silver-white oval chia seeds */}
+          {/* Heaped mound of chia seeds */}
+          <path
+            d="M8.5 22.5 C9.8 13.8 14.4 9.8 20.0 9.8 C25.6 9.8 30.2 13.8 31.5 22.5 Z"
+            fill="#334155"
+            stroke="#1e293b"
+            strokeWidth="0.9"
+          />
+          {/* Marbled dark/grey/pale seed texture across the mound */}
+          <ellipse cx="14.5" cy="16.5" rx="1.5" ry="1.0" transform="rotate(-25 14.5 16.5)" fill="#0f172a" />
+          <ellipse cx="18.2" cy="13.8" rx="1.5" ry="1.0" transform="rotate(18 18.2 13.8)" fill="#64748b" />
+          <ellipse cx="22.4" cy="14.2" rx="1.6" ry="1.0" transform="rotate(-12 22.4 14.2)" fill="#0f172a" />
+          <ellipse cx="25.8" cy="17.2" rx="1.5" ry="1.0" transform="rotate(30 25.8 17.2)" fill="#94a3b8" />
+          <ellipse cx="19.6" cy="17.8" rx="1.7" ry="1.1" transform="rotate(8 19.6 17.8)" fill="#1e293b" />
+          <ellipse cx="15.8" cy="20.0" rx="1.6" ry="1.0" transform="rotate(24 15.8 20.0)" fill="#cbd5e1" />
+          <ellipse cx="23.6" cy="19.8" rx="1.6" ry="1.0" transform="rotate(-20 23.6 19.8)" fill="#0f172a" />
+          <circle cx="17.8" cy="16.0" r="0.65" fill="#e2e8f0" />
+          <circle cx="21.5" cy="16.6" r="0.6" fill="#cbd5e1" />
+          <circle cx="20.4" cy="12.2" r="0.65" fill="#94a3b8" />
+          <circle cx="12.6" cy="19.6" r="0.65" fill="#64748b" />
+          <circle cx="27.4" cy="20.0" r="0.65" fill="#0f172a" />
+
+          {/* Clean ceramic bowl holding the seeds */}
+          <path
+            d="M7.2 21.8 L32.8 21.8 C31.8 28.8 27.0 32.2 20.0 32.2 C13.0 32.2 8.2 28.8 7.2 21.8 Z"
+            fill="#f1f5f9"
+            stroke="#64748b"
+            strokeWidth="1.1"
+            strokeLinejoin="round"
+          />
+          <path d="M9.8 24.4 L30.2 24.4" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
+
+          {/* Distinct oversized marbled chia seeds spilled in the foreground */}
+          <g transform="rotate(-20 11.2 33.4)">
+            <ellipse cx="11.2" cy="33.4" rx="2.1" ry="1.3" fill="#1e293b" stroke="#0f172a" strokeWidth="0.55" />
+            <circle cx="10.6" cy="33.1" r="0.45" fill="#cbd5e1" />
+          </g>
+          <g transform="rotate(14 19.8 34.0)">
+            <ellipse cx="19.8" cy="34.0" rx="2.2" ry="1.35" fill="#475569" stroke="#0f172a" strokeWidth="0.55" />
+            <path d="M18.8 33.6 L20.8 34.2" stroke="#e2e8f0" strokeWidth="0.6" strokeLinecap="round" />
+          </g>
+          <g transform="rotate(26 28.2 33.2)">
+            <ellipse cx="28.2" cy="33.2" rx="2.0" ry="1.25" fill="#1e293b" stroke="#0f172a" strokeWidth="0.55" />
+            <circle cx="28.7" cy="33.0" r="0.42" fill="#94a3b8" />
+          </g>
+        </>
+      );
+
+    case 'seeds_flax':
+      return (
+        <>
+          {/* Semi di lino: warm olive-wood spoon heaped with tiny glossy mahogany-amber flax seeds + spilled seeds below */}
+          {/* Wooden spoon outer shadow & bowl + handle */}
+          <path
+            d="M35.5 9.2 L26.2 15.2 C23.2 12.6 18.4 12.0 13.6 13.4 C8.8 14.8 6.4 18.2 7.2 21.8 C8.0 25.6 12.4 27.6 18.2 26.8 C22.8 26.2 26.2 23.6 27.4 19.8 L36.4 13.4 C37.2 12.6 36.6 9.8 35.5 9.2 Z"
+            fill="#d99345"
+            stroke="#8c4c16"
+            strokeWidth="0.9"
+            strokeLinejoin="round"
+          />
+          {/* Wood-grain lines on handle & lower rim */}
+          <path
+            d="M28.2 16.8 L35.2 11.8 M10.2 24.4 C14.6 26.4 21.0 25.8 25.4 22.4"
+            stroke="#a1591d"
+            strokeWidth="0.85"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Recessed inner spoon cavity */}
+          <ellipse
+            cx="17.2"
+            cy="19.6"
+            rx="8.4"
+            ry="5.2"
+            transform="rotate(-8 17.2 19.6)"
+            fill="#7c2d12"
+            stroke="#9a5219"
+            strokeWidth="0.8"
+          />
+
+          {/* Heaped mound of tiny glossy mahogany-amber flax seeds inside the spoon */}
+          <path
+            d="M9.6 19.4 C11.4 14.8 16.2 13.6 21.0 14.8 C24.0 15.6 25.2 17.8 24.8 19.6 C22.6 22.8 14.2 23.2 9.6 19.4 Z"
+            fill="#9a3412"
+          />
+          {[
+            { x: 13.6, y: 16.6, r: -28, c: '#b45309' },
+            { x: 17.2, y: 15.6, r: 16, c: '#7c2d12' },
+            { x: 20.8, y: 16.4, r: 34, c: '#c2410c' },
+            { x: 12.0, y: 18.8, r: 22, c: '#9a3412' },
+            { x: 15.6, y: 18.4, r: -14, c: '#b45309' },
+            { x: 19.2, y: 18.6, r: 40, c: '#7c2d12' },
+            { x: 22.6, y: 18.8, r: -20, c: '#b45309' },
+            { x: 14.2, y: 20.6, r: 10, c: '#c2410c' },
+            { x: 17.8, y: 20.8, r: -30, c: '#9a3412' },
+            { x: 21.0, y: 20.4, r: 24, c: '#7c2d12' },
+          ].map((s, i) => (
+            <g key={i} transform={`translate(${s.x} ${s.y}) rotate(${s.r})`}>
+              <path
+                d="M0 -1.8 C1.0 -0.6 1.2 0.8 0.6 1.7 C0.2 2.1 -0.2 2.1 -0.6 1.7 C-1.2 0.8 -1.0 -0.6 0 -1.8 Z"
+                fill={s.c}
+                stroke="#431407"
+                strokeWidth="0.35"
+              />
+              <circle cx="-0.3" cy="-0.4" r="0.32" fill="#fde68a" opacity="0.8" />
+            </g>
+          ))}
+
+          {/* Spilled glossy flax seeds scattered across foreground */}
+          {[
+            { x: 9.8, y: 30.2, r: -48, c: '#9a3412' },
+            { x: 13.8, y: 31.8, r: 24, c: '#b45309' },
+            { x: 18.0, y: 30.6, r: -18, c: '#7c2d12' },
+            { x: 22.4, y: 32.0, r: 52, c: '#c2410c' },
+            { x: 26.8, y: 30.0, r: -30, c: '#9a3412' },
+            { x: 31.2, y: 31.6, r: 16, c: '#b45309' },
+          ].map((s, i) => (
+            <g key={`fg-${i}`} transform={`translate(${s.x} ${s.y}) rotate(${s.r}) scale(1.25)`}>
+              <path
+                d="M0 -2.0 C1.1 -0.7 1.3 0.9 0.7 1.9 C0.2 2.3 -0.2 2.3 -0.7 1.9 C-1.3 0.9 -1.1 -0.7 0 -2.0 Z"
+                fill={s.c}
+                stroke="#431407"
+                strokeWidth="0.4"
+              />
+              <path d="M-0.4 -0.7 L-0.3 0.7" stroke="#fef3c7" strokeWidth="0.4" strokeLinecap="round" opacity="0.82" />
+            </g>
+          ))}
         </>
       );
 
